@@ -13,6 +13,7 @@ Plain HTML and CSS. No build step, no CSS framework, no JavaScript framework. A 
 | `icon/` | App icon: source SVG, adaptive foreground and background, monochrome layer |
 | `tokens/tokens.css` | Every colour, type, shape, spacing and motion value, as CSS custom properties named by role, for light and dark |
 | `mockups/components.html` | Every component in every state. The reference the app's Compose components are built from. |
+| `mockups/components.css` | Styles for the components. `frame.css` styles only the page around the phones, and `demo.js` makes the mockups tappable. |
 | `mockups/<screen>.html` | One file per designed screen, for example `thread-list.html` |
 | `fonts/` | Font files and their licences |
 | `handoff.md` | Notes for turning the mockups into Compose |
