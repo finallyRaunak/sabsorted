@@ -8,7 +8,12 @@ None yet. Each library added to `gradle/libs.versions.toml` is listed here with 
 
 ## Fonts and icons
 
-None yet. Lucide icons are planned for interface icons. Lucide is under the ISC licence, and the icons it inherited from Feather are under the MIT licence; both notices will be included here.
+Used in `design/`. None of these ship in the app yet.
+
+- **IBM Plex Sans Devanagari**, copyright 2017 IBM Corp., SIL Open Font License 1.1. Full text: `design/fonts/OFL.txt`.
+- **Lucide** interface icons, ISC licence, with the icons it inherited from Feather under the MIT licence. Full text: `design/mockups/LUCIDE-LICENSE.txt`.
+
+The SabSorted app icon in `design/icon/` is original work.
 
 ## Brand logos
 
