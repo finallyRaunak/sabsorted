@@ -90,21 +90,20 @@ document.addEventListener('click', e => {
   if (b.matches('.go-top')) app.querySelector('.scroll')?.scrollTo({ top: 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
 });
 
-const inMore = ['orders', 'offers', 'codes'];
 function show(app, tab, from) {
   const sheet = app.querySelector('.scrim');
   if (tab === 'more') { if (!sheet) return; from ? openSheet(sheet, from) : sheet.hidden = false; return; }
   closeSheet(sheet); if (sheet) sheet.hidden = true;
   app.querySelectorAll('.tiles button').forEach(b => b.setAttribute('aria-current', b.dataset.tab === tab));
-  app.querySelectorAll('.nav > button').forEach(b => b.setAttribute('aria-pressed', b.dataset.tab === tab || (b.dataset.tab === 'more' && inMore.includes(tab))));
+  app.querySelectorAll('.nav > button').forEach(b => b.setAttribute('aria-pressed', b.dataset.tab === tab || (b.dataset.tab === 'more' && !app.querySelector(`.nav > [data-tab="${tab}"]`))));
   app.querySelectorAll('h2 [data-title]').forEach(t => t.hidden = t.dataset.title !== tab);
   // Write only makes sense in All and People. Reminders gets its own button.
   app.querySelectorAll('[data-on]').forEach(b => b.hidden = !b.dataset.on.split(' ').includes(tab));
   app.querySelectorAll('.empty').forEach(p => p.hidden = p.dataset.for !== tab);
   if (!app.querySelector('.messages')) return;
-  app.querySelector('.reminders').hidden = tab !== 'reminders';
+  const later = app.querySelector('.reminders'); if (later) later.hidden = tab !== 'reminders';
   app.querySelector('.messages').hidden = tab === 'reminders';
-  const next = app.querySelector('.next'); next.hidden = tab !== 'all' && !next.matches('.sorting');
+  const next = app.querySelector('.next'); if (next) next.hidden = tab !== 'all' && !next.matches('.sorting');
   app.querySelectorAll('.messages li').forEach(l => l.hidden = tab !== 'all' && !(l.dataset.cat || '').split(' ').includes(tab));
   app.querySelectorAll('.messages .day').forEach(d => d.hidden = !d.querySelector('li:not([hidden])'));
   app.querySelector('.scroll').scrollTop = 0;
