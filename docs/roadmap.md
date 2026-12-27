@@ -6,7 +6,7 @@ SabSorted is built in small phases. Each phase ends with something that can be c
 
 | Phase | What | Status |
 |-------|------|--------|
-| 0 | Foundation | Not started |
+| 0 | Foundation | Done |
 | 1 | Requirements and data model | Not started |
 | 2 | Proving the risky parts on real phones | Not started |
 | 3 | Parser | Not started |

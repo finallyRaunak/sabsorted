@@ -1,0 +1,78 @@
+# Architecture
+
+This page says what exists in the code now and what is planned. Planned items are not built yet. See the [roadmap](roadmap.md) for when each arrives.
+
+## What exists now
+
+- Two Gradle modules, `:app` and `:parser`.
+- The app opens one screen with its name and tagline, in English and Hindi, light and dark.
+- Hilt is wired into the application and its activity.
+- Room, Roborazzi, Robolectric and the code-quality tools are in the build. There is no database, no repository, no ViewModel and no SMS code yet.
+- `:parser` has no parsing code. It holds test fixtures that other tests use to make up messages.
+- Two build variants, `foss` and `play`.
+
+## Modules
+
+| Module | What it holds |
+|--------|---------------|
+| `:parser` | Pure Kotlin, no Android code. Planned: sorting, OTP, bank, bill and trip parsing, sender-code and brand matching. |
+| `:app` | The Android app. Planned: screens, the database, SMS and MMS send and receive, backup. It depends on `:parser`. |
+
+A test-only `:benchmark` module is planned for the performance work.
+
+## Layers (planned)
+
+- MVVM with one-way data flow. Composables render state and send events. ViewModels depend only on repository interfaces, which Hilt provides.
+- One folder per feature under `ui/<feature>/`.
+- No polling and no permanent service. The app wakes for a new SMS, a user action, a due reminder or the weekly backup.
+- Each message is sorted once and the result is stored. Lists load by page. Search uses a database full-text index.
+
+## Data (planned)
+
+Android's shared SMS/MMS store is the main copy of every message. The inbox must show a message even when sorting failed or has not run.
+
+SabSorted's own database holds two kinds of data:
+
+| Kind | Examples | Rule |
+|------|----------|------|
+| Derived data | category, chips, search index | Can be rebuilt at any time. Versioned with the rules that produced it. |
+| User decisions | stars, corrections, blocked and trusted senders, archive, recycle bin, reminders, settings | Cannot be rebuilt. Migrated, included in backups, and never dropped to repair derived data. |
+
+The search index is message data. It is deleted with the message.
+
+## Receiving a message (planned)
+
+1. Save it to the shared SMS store.
+2. Run a quick OTP check and show the alert.
+3. Run full sorting and store the result.
+
+An alert never waits for full sorting, a database migration or an import.
+
+## Sending a message (planned)
+
+The app never switches SIM silently. It never resends automatically when the result of a send is unknown.
+
+## Build variants
+
+| Variant | Firebase | Notes |
+|---------|----------|-------|
+| `foss` | None | The default. Builds from a clean clone with no private file. Has no usage-data switch. |
+| `play` | Crashlytics and basic Analytics | Needs `app/google-services.json`, which is not in the repository. |
+
+In `play`, all collection is switched off in the manifest, and nothing that exists today switches it on. Collection will start only after the first-run privacy page, which is not built yet.
+
+## Privacy rules in code
+
+In place now:
+
+- All app data is excluded from Android's cloud backup and device transfer.
+- `scripts/ci/check-source-rules.py` rejects, in all shipped Kotlin: `print` and `println`, `printStackTrace`, `android.util.Log`, `System.out` and `System.err`, and, in Compose files, string literals used as screen text. CI runs it in the `guard` job. detekt also rejects the `android.util.Log` import.
+- CI compares the permissions of the built APK with a list, and fails when they differ. Pull requests check `foss` against `config/permissions/foss.txt`. `play` is checked against `play.txt` in the nightly run only.
+- CI checks that the `foss` variant contains no Firebase or Google Play libraries.
+- `scripts/ci/guard.sh` fails when a private file, such as a key or a database, is tracked.
+- The made-up message type used in tests does not show its content in `toString()`.
+
+Rules for all code still to be written:
+
+- Message content never goes into crash reports, logs, exception messages, navigation routes, WorkManager inputs or `toString()` output. Pass IDs, not text.
+- No real SMS anywhere in the repository.
