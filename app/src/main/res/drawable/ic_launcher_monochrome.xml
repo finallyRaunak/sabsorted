@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillType="evenOdd"
+        android:fillColor="#000000"
+        android:pathData="M38 32h32a8 8 0 0 1 8 8v20a8 8 0 0 1-8 8H50l-9.300 8.200A1.600 1.600 0 0 1 38 75V68a8 8 0 0 1-8-8V40a8 8 0 0 1 8-8zM40.750 39.500h26.500a2.750 2.750 0 0 1 0 5.500h-26.500a2.750 2.750 0 0 1 0-5.500zM40.750 47.500h17.500a2.750 2.750 0 0 1 0 5.500h-17.500a2.750 2.750 0 0 1 0-5.500zM40.750 55.500h8.500a2.750 2.750 0 0 1 0 5.500h-8.500a2.750 2.750 0 0 1 0-5.500z" />
+</vector>

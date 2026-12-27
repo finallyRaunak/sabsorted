@@ -1,0 +1,8 @@
+# Applied on top of detekt's default rules.
+naming:
+  FunctionNaming:
+    ignoreAnnotated: ['Composable']
+style:
+  MagicNumber:
+    # Colour values are the constants being defined.
+    excludes: ['**/ui/theme/Color.kt']
