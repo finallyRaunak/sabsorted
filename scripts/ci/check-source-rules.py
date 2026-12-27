@@ -16,16 +16,26 @@ import re
 import subprocess
 import sys
 
+PRINT = re.compile(r"(?<![\w`])print(?:ln)?\s*\(|(?<![\w`)\]?])::\s*print(?:ln)?\b")
+PRINT_REASON = "No print or println."
+# What may stand before a print that is not the standard library's: another receiver, or `fun`.
+OTHER_PRINT = re.compile(r"(?:(?<!\bkotlin\.io)\.|\bfun(?:\s*<[^<>()]*>)?)$")
+
 LOGGING = [
-    (r"(?<![\w`])print(?:ln)?\s*\(|::\s*print(?:ln)?\b", "No print or println."),
     (r"\bprintStackTrace\b", "No printStackTrace."),
-    (r"\bandroid\s*\.\s*util\s*\.\s*Log\b", "No android.util.Log."),
+    (r"\bandroid\s*\.\s*util\s*\.\s*Log\b|\bimport\s+android\s*\.\s*util\s*\.\s*\*", "No android.util.Log."),
     (r"\bSystem\s*\.\s*(?:out|err)\b", "No System.out or System.err."),
 ]
 
 # Each ends at the opening quote of the literal.
-SCREEN_TEXT = re.compile(r'(?:\b(?:Basic)?Text\s*\(|\b(?:text|contentDescription|label)\s*=)\s*(?=")')
+SCREEN_TEXT = re.compile(r'(?:\b(?:Basic)?Text\s*\(|\b(?:text|contentDescription|onClickLabel)\s*=)\s*(?=")')
 SCREEN_TEXT_REASON = "Screen text must come from a string resource."
+# `val text = "abc"` declares a value; it is not an argument.
+DECLARATION = re.compile(r"\b(?:val|var)$")
+
+
+class ScanError(Exception):
+    """A string literal that cannot be closed, so the rest of the file cannot be trusted."""
 
 
 def scan(source):
@@ -64,7 +74,13 @@ def scan(source):
         raw = quote == '"""'
         i += len(quote)
         text = []
-        while i < end and not source.startswith(quote, i):
+        while True:
+            if i >= end or (not raw and (source[i] == "\n" or source.startswith("\\\n", i))):
+                raise ScanError(source.count("\n", 0, opening) + 1)
+            if source.startswith(quote, i):
+                # A raw string may end in quotes: only the last three close it.
+                if not (raw and source.startswith('"', i + 3)):
+                    break
             if not raw and source[i] == "\\":
                 # An escape such as \n is not a word; a \uXXXX one may be.
                 if source.startswith("u", i + 1):
@@ -135,12 +151,21 @@ def violations(source):
     def add(offset, reason):
         found.add((code.count("\n", 0, offset) + 1, reason))
 
+    for match in PRINT.finditer(code):
+        before = code[: match.start()].rstrip()
+        if not (match.group().startswith("print") and OTHER_PRINT.search(before)):
+            add(match.start(), PRINT_REASON)
+
     for pattern, reason in LOGGING:
         for match in re.finditer(pattern, code):
             add(match.start(), reason)
 
     if re.search(r"\bandroidx\s*\.\s*compose\b|@Composable\b", code):
         for match in SCREEN_TEXT.finditer(code):
+            if match.group().startswith(("text", "contentDescription")) and DECLARATION.search(
+                code[: match.start()].rstrip()
+            ):
+                continue
             if any(c.isalpha() for c in literals.get(match.end(), "")):
                 add(match.end(), SCREEN_TEXT_REASON)
 
@@ -171,7 +196,12 @@ def main(argv):
         except (OSError, UnicodeError) as error:
             print("Source rule check could not read %s: %s" % (path, type(error).__name__), file=sys.stderr)
             return 2
-        for line, reason in violations(source):
+        try:
+            found = violations(source)
+        except ScanError as error:
+            print("Source rule check could not read %s: unclosed string on line %d." % (path, error.args[0]), file=sys.stderr)
+            return 2
+        for line, reason in found:
             print("::error file=%s,line=%d::%s:%d: %s" % (path, line, path, line, reason))
             failed = True
 

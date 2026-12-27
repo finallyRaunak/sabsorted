@@ -100,6 +100,52 @@ hit "code after a nested block comment" 2 <<'EOT'
 fun a() = println()
 EOT
 
+hit "android.util wildcard import" 1 <<'EOT'
+import android.util.*
+EOT
+hit "fully qualified println" 1 <<'EOT'
+fun a() = kotlin.io.println("x")
+EOT
+hit "bare call after a call on a receiver" 2 <<'EOT'
+fun a() = writer.flush()
+fun b() { print("x") }
+EOT
+hit "code after a raw string ending in a quote" 2 <<'EOT'
+val a = """say "hi""""
+fun b() = println()
+EOT
+hit "code after a raw string ending in two quotes" 2 <<'EOT'
+val a = """x"""""
+fun b() = println()
+EOT
+hit "screen text after a raw string ending in a quote" 3 <<'EOT'
+import androidx.compose.runtime.Composable
+val a = """say "hi""""
+@Composable fun A() { Text("Hello") }
+EOT
+
+# broken <case>: a string the scanner cannot close must stop the check.
+broken() {
+  new_repo
+  write "$main/A.kt"
+  run "$repo"
+  [ "$status" -eq 2 ] || report "$1"
+}
+broken "string open at the end of a line" <<'EOT'
+val a = "open
+val b = "closed"
+EOT
+broken "string open at the end of the file" <<'EOT'
+val a = "open
+EOT
+broken "escape at the end of a line" <<'EOT'
+val a = "open\
+"
+EOT
+broken "raw string open at the end of the file" <<'EOT'
+val a = """open
+EOT
+
 # Hardcoded text in Compose
 compose='import androidx.compose.runtime.Composable'
 hit "Text literal" 2 <<EOT
@@ -122,9 +168,9 @@ hit "contentDescription argument" 2 <<EOT
 $compose
 @Composable fun A() { Icon(icon, contentDescription = "Back") }
 EOT
-hit "label argument" 2 <<EOT
+hit "onClickLabel argument" 2 <<EOT
 $compose
-@Composable fun A() { Field(label = "Name") }
+@Composable fun A(m: Modifier) { m.clickable(onClickLabel = "Open") {} }
 EOT
 hit "preview is not exempt" 3 <<EOT
 $compose
@@ -148,6 +194,35 @@ clean "look-alike names" <<'EOT'
 fun fingerprint(key: String) = sprint(key) + blueprint(key)
 val a = fingerprint("x")
 val b = android.util.LogPrinter(1, "t")
+EOT
+clean "print on another receiver, and print declarations" <<'EOT'
+fun a(x: Int) {
+    writer.print(x)
+    out.println(x)
+    writer?.print(x)
+    writer
+        .println(x)
+    list.forEach(writer::println)
+}
+fun print(x: Int) = Unit
+fun Report.println(x: Int) = Unit
+fun <T> print(x: T) = Unit
+EOT
+clean "text declarations" <<'EOT'
+val text = "abc"
+var contentDescription = "abc"
+private const val text = "abc"
+EOT
+clean "animation debug labels" <<'EOT'
+@Composable fun A(target: Float) {
+    val alpha by animateFloatAsState(target, label = "x")
+}
+EOT
+clean "multi-line templates and raw strings with quotes" <<'EOT'
+val a = "n ${
+    1 + 1
+}"
+val b = """""" + """"quoted""""
 EOT
 clean "comments" <<'EOT'
 // println("x") and Text("Hello")
@@ -203,6 +278,20 @@ if [ "$status" -ne 1 ] ||
   report "every shipped source set and every offender is listed"
 fi
 
+new_repo
+echo 'fun a() = println()' | write "$main/Gone.kt"
+rm "$repo/$main/Gone.kt"
+run "$repo"
+[ "$status" -eq 0 ] || report "a tracked file that was deleted is skipped"
+
+new_repo
+echo 'val a = 1' | write "$main/A.kt"
+echo 'not an index' > "$repo/.git/index"
+run "$repo"
+[ "$status" -eq 2 ] || report "a git listing failure must not pass"
+
+new_repo
+echo 'fun a() = println()' | write "$main/A.kt"
 status=0
 output="$(cd "$repo" && python3 "$script" 2>&1)" || status=$?
 [ "$status" -eq 1 ] || report "root defaults to the current directory"

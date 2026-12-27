@@ -95,6 +95,17 @@ write F.py 'pass'
 expect_offender "file name with a space" 'my dir/E file.kt'
 expect_offender "every offender is listed" F.py
 
+new_repo deleted
+write H.kt 'package h'
+rm "$repo/H.kt"
+expect_pass "a tracked file that was deleted is skipped"
+
+new_repo corrupt
+write I.kt "$slash_header"
+echo 'not an index' > "$repo/.git/index"
+run "$repo"
+[ "$status" -ne 0 ] || report "a git listing failure must not pass"
+
 new_repo default_root
 write G.kt 'package g'
 status=0

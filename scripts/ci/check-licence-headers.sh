@@ -12,6 +12,10 @@ cd "${1:-.}"
 git rev-parse --is-inside-work-tree > /dev/null
 
 fail=0
+list="$(mktemp)"
+trap 'rm -f "$list"' EXIT
+# Listed first: a failure inside a process substitution would go unnoticed.
+git ls-files -z -- '*.kt' '*.kts' '*.sh' '*.py' > "$list" || exit 2
 
 while IFS= read -r -d '' file; do
   [ -f "$file" ] || continue
@@ -28,7 +32,7 @@ $mark SPDX-License-Identifier: GPL-3.0-or-later"
     echo "::error file=$file::Missing or wrong licence header."
     fail=1
   fi
-done < <(git ls-files -z -- '*.kt' '*.kts' '*.sh' '*.py')
+done < "$list"
 
 if [ "$fail" -ne 0 ]; then
   echo "Licence header check failed."
