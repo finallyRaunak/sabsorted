@@ -1,6 +1,6 @@
 # Contributing to SabSorted
 
-Thank you for helping. The project is at an early stage and there is no app code yet. Issues and ideas are welcome now. Code contributions open once the first build is published.
+Thank you for helping. The project is at an early stage and the app does not handle messages yet. Issues and ideas are welcome now. Code contributions open once the first build is published.
 
 ## Licence of contributions
 
@@ -16,7 +16,7 @@ By contributing you agree that your contribution is licensed under **GPL-3.0-or-
 
 - Sorting and parsing live in the pure-Kotlin `:parser` module. Every new bank or sender format comes with made-up test messages.
 - No hardcoded user-facing text. Add English and Hindi strings.
-- Run the tests for the code you changed. CI runs the rest on your pull request.
+- Run the tests for the code you changed. CI runs the rest on your pull request. See [building and testing](docs/building.md).
 - Brand logos belong to their owners. Add one only unaltered, with its source and terms recorded in `THIRD_PARTY_NOTICES.md`. Every sender must still look right with initials alone.
 
 ## Forks

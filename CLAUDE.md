@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 **SabSorted: SMS Organizer** — a free, open-source (GPL-3.0-or-later) Android app that becomes the default SMS app and sorts messages on the phone: OTPs, bank alerts, bills, offers, spam. India first, English and Hindi. No login, no ads, no server. Package `com.itoolverse.sabsorted`.
 
-**State of the repo: no app code yet.** Gradle, modules and the full CI arrive in Phase 0 of `docs/roadmap.md`.
+**State of the repo: the foundation only.** The Gradle project, the `:app` and `:parser` modules and CI exist. There is no SMS, database or parsing code yet. See `docs/roadmap.md`.
 
 ## Start here
 
@@ -58,7 +58,7 @@ Locally, run the tests for the code you touched: the tests you wrote plus the ex
 - Logic and ViewModel tests are plain JVM with fake repositories. Robolectric is for screenshot tests only. `:parser` has no Android code.
 - A unit test class that takes more than 10 seconds is a defect: fix it or move it to the slow tier.
 
-These commands exist after Phase 0. Lint for touched modules: `./gradlew :<module>:ktlintCheck :<module>:detekt`.
+The test class names above are examples; some are not written yet. Lint for touched modules: `./gradlew :<module>:ktlintCheck :<module>:detekt`.
 
 ## CI and branches
 
