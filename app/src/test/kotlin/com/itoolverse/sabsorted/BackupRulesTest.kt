@@ -36,6 +36,14 @@ class BackupRulesTest {
     }
 
     @Test
+    fun `transfer to another platform takes nothing`() {
+        val section = parse("res/xml/data_extraction_rules.xml").single("cross-platform-transfer")
+
+        assertEquals("ios", section.getAttribute("platform"))
+        assertExcludesEverything(section)
+    }
+
+    @Test
     fun `backup before Android 12 takes nothing`() {
         val rules = parse("res/xml/backup_rules.xml")
 
