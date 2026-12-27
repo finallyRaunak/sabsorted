@@ -32,7 +32,7 @@ jobs:
       - name: Check the licence headers
         run: bash scripts/ci/check-licence-headers.sh
       - name: Check the source rules
-        run: bash scripts/ci/check-source-rules.sh
+        run: python3 scripts/ci/check-source-rules.py
       - name: Test the CI scripts
         run: |
           count=0
