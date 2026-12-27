@@ -1,0 +1,74 @@
+// SabSorted: SMS Organizer
+// Copyright (C) 2026 The SabSorted authors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package com.itoolverse.sabsorted.parser.fixtures
+
+import java.util.concurrent.atomic.AtomicInteger
+
+/** A message invented for a test. Build one with [madeUpSms]; never copy a real SMS into it. */
+class MadeUpSms(
+    val sender: String,
+    val body: String,
+    val receivedAtMillis: Long,
+    val simSlot: Int,
+) {
+    // Test failures and logs must not show message content, here as in the app.
+    override fun toString(): String = "MadeUpSms(content hidden)"
+}
+
+/** The suffix letter of an Indian business sender header. */
+enum class SenderType(
+    val suffix: Char,
+) {
+    PROMOTIONAL('P'),
+    SERVICE('S'),
+    TRANSACTIONAL('T'),
+    GOVERNMENT('G'),
+}
+
+class MadeUpSmsBuilder {
+    var sender: String = businessSender("DEMOCO", SenderType.SERVICE)
+    var body: String = "Made-up test message."
+    var receivedAtMillis: Long = NEW_YEAR_2026_UTC
+    var simSlot: Int = 0
+
+    private val markers = mutableListOf<String>()
+
+    /**
+     * Returns a new word that occurs in no other message and adds it to the end of the body,
+     * whether [body] is set before or after this call. Search tests look for it.
+     */
+    fun marker(): String = "zq%06d".format(nextMarker.incrementAndGet()).also(markers::add)
+
+    fun build(): MadeUpSms =
+        MadeUpSms(
+            sender = sender,
+            body = (listOf(body) + markers).joinToString(" "),
+            receivedAtMillis = receivedAtMillis,
+            simSlot = simSlot,
+        )
+
+    private companion object {
+        const val NEW_YEAR_2026_UTC = 1_767_225_600_000
+        val nextMarker = AtomicInteger()
+    }
+}
+
+fun madeUpSms(block: MadeUpSmsBuilder.() -> Unit = {}): MadeUpSms = MadeUpSmsBuilder().apply(block).build()
+
+/** A business header such as `AX-DEMOCO-T`. */
+fun businessSender(
+    code: String,
+    type: SenderType,
+): String = "AX-$code-${type.suffix}"
+
+private const val LAST_PHONE_SENDER = 99_999
+private const val SUBSCRIBER_DIGITS = 6
+
+/** The [n]th made-up phone number, for [n] from 0 to 99999. */
+fun phoneSender(n: Int): String {
+    require(n in 0..LAST_PHONE_SENDER) { "Phone sender index out of range" }
+    // Never a valid number: Indian mobiles do not start with 5, and a landline's local part does not start with 0.
+    return "+915550" + n.toString().padStart(SUBSCRIBER_DIGITS, '0')
+}
