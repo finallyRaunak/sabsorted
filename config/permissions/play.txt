@@ -1,6 +1,5 @@
 # Permissions of the play build. The check fails on any difference, in both directions.
 # No advertising ID and no Privacy Sandbox (ACCESS_ADSERVICES_*) permissions.
-# Not yet confirmed against a play APK: that build does not include Firebase so far.
 
 # Declared by AndroidX for receivers that other apps cannot reach.
 com.itoolverse.sabsorted.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION
