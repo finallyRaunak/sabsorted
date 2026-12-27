@@ -1,5 +1,6 @@
 # Applied on top of detekt's default rules. There is no baseline file: fix, do not record.
 # The plain detekt task has no type information, so only rules that work without it belong here.
+# Logging and screen text literals are checked by scripts/ci/check-source-rules.py.
 naming:
   FunctionNaming:
     ignoreAnnotated: ['Composable']
