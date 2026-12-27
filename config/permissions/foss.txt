@@ -1,0 +1,4 @@
+# Permissions of the foss build. The check fails on any difference, in both directions.
+
+# Declared by AndroidX for receivers that other apps cannot reach.
+com.itoolverse.sabsorted.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION
