@@ -64,6 +64,16 @@ class TestBudgetTest(unittest.TestCase):
 
         self.assertEqual(1, self.check(results, "--limit", "0.3").returncode)
 
+    def test_rejects_a_limit_that_is_not_a_positive_number(self):
+        results = self.write("r/TEST-a.xml", suite("a.FastTest", "0.4"))
+
+        for limit in ("nan", "inf", "-inf", "0", "-1"):
+            with self.subTest(limit):
+                run = self.check(results, f"--limit={limit}")
+
+                self.assertEqual(2, run.returncode, run.stdout)
+                self.assertIn("--limit", run.stderr)
+
     def test_reads_every_directory_and_their_subdirectories(self):
         first = self.write("first/TEST-a.xml", suite("a.FastTest", "1"))
         self.write("second/device/TEST-b.xml", f"<testsuites>{suite('a.SlowTest', '11')}</testsuites>")

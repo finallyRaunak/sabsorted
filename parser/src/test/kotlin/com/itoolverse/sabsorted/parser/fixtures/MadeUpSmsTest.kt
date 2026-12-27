@@ -82,8 +82,19 @@ class MadeUpSmsTest {
         madeUpSms { third = marker() }
 
         assertEquals(3, setOf(first, second, third).size)
-        assertTrue(listOf(first, second, third).all { it.matches(Regex("zq[0-9]{6}")) })
+        assertTrue(listOf(first, second, third).all { it.matches(Regex("zq[a-z]{6}")) })
         assertNotEquals(first, third)
+    }
+
+    @Test
+    fun `a marker never has a digit, so it cannot pass for a code, and stays unique`() {
+        val markers = mutableListOf<String>()
+
+        madeUpSms { repeat(20_000) { markers.add(marker()) } }
+
+        assertTrue(markers.none { marker -> marker.any(Char::isDigit) })
+        assertTrue(markers.all { it.length == 8 })
+        assertEquals(markers.size, markers.toSet().size)
     }
 
     @ParameterizedTest

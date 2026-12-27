@@ -38,8 +38,20 @@ class MadeUpSmsBuilder {
     /**
      * Returns a new word that occurs in no other message and adds it to the end of the body,
      * whether [body] is set before or after this call. Search tests look for it.
+     * It is letters only, so nothing that reads the message can take it for a code or an amount.
      */
-    fun marker(): String = "zq%06d".format(nextMarker.incrementAndGet()).also(markers::add)
+    fun marker(): String = ("zq" + letters(nextMarker.incrementAndGet())).also(markers::add)
+
+    // The number in base 26, written with a to z and padded to a fixed width, so no marker contains another.
+    private fun letters(number: Int): String {
+        var rest = number
+        val word = CharArray(MARKER_LETTERS)
+        for (position in word.indices.reversed()) {
+            word[position] = 'a' + rest % ALPHABET
+            rest /= ALPHABET
+        }
+        return String(word)
+    }
 
     fun build(): MadeUpSms =
         MadeUpSms(
@@ -51,6 +63,8 @@ class MadeUpSmsBuilder {
 
     private companion object {
         const val NEW_YEAR_2026_UTC = 1_767_225_600_000
+        const val MARKER_LETTERS = 6
+        const val ALPHABET = 26
         val nextMarker = AtomicInteger()
     }
 }

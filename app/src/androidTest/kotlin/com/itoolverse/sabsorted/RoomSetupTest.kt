@@ -55,6 +55,7 @@ class RoomSetupTest {
 }
 
 // Internal, not private: the code Room generates is in another file and must see these.
+// A real message entity must not be a data class like this one: its toString() would show the content.
 @Entity
 internal data class SampleRow(
     @PrimaryKey val id: Long,

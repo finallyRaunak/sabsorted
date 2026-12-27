@@ -26,10 +26,17 @@ def class_times(file):
     return times
 
 
+def positive_seconds(text):
+    seconds = float(text)
+    if not (math.isfinite(seconds) and seconds > 0):
+        raise argparse.ArgumentTypeError(f"not a positive number of seconds: {text}")
+    return seconds
+
+
 def main():
     parser = argparse.ArgumentParser(description="Check that no test class is too slow.")
     parser.add_argument("results_dirs", nargs="+", type=Path, metavar="results-dir")
-    parser.add_argument("--limit", type=float, default=10.0, help="seconds allowed per class (default: 10)")
+    parser.add_argument("--limit", type=positive_seconds, default=10.0, help="seconds allowed per class (default: 10)")
     arguments = parser.parse_args()
 
     problems = []

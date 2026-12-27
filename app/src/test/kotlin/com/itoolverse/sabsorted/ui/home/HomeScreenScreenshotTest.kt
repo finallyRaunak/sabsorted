@@ -8,11 +8,14 @@ import android.app.Application
 import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.itoolverse.sabsorted.ui.theme.SabSortedTheme
+import org.junit.After
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import java.util.TimeZone
 
 /**
  * The pattern for a screenshot test. It runs only under a Roborazzi task.
@@ -24,6 +27,15 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [36], application = Application::class, qualifiers = "w411dp-h891dp-420dpi")
 class HomeScreenScreenshotTest {
+    private val machineTimeZone = TimeZone.getDefault()
+
+    // Screens that show dates must look the same wherever the images are made.
+    @Before
+    fun pinTimeZone() = TimeZone.setDefault(TimeZone.getTimeZone("Asia/Kolkata"))
+
+    @After
+    fun restoreTimeZone() = TimeZone.setDefault(machineTimeZone)
+
     @Test
     fun light() = capture("home-light")
 
@@ -53,9 +65,9 @@ class HomeScreenScreenshotTest {
         )
 
     private companion object {
-        // Share of pixels that may differ (about 250 here). Images recorded on macOS are compared on Linux,
-        // where a few text edge pixels can differ. An added letter or a changed text colour still fails;
-        // something as small as a full stop does not.
+        // Share of pixels that may differ (about 250 here). The aim is that images recorded on one operating
+        // system pass on another despite small differences at text edges. An added letter or a changed text
+        // colour still fails; something as small as a full stop does not.
         const val CHANGE_THRESHOLD = 0.0001f
     }
 }
