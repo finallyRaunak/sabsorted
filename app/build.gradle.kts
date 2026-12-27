@@ -2,6 +2,8 @@
 // Copyright (C) 2026 The SabSorted authors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import com.google.firebase.crashlytics.buildtools.gradle.CrashlyticsExtension
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -11,6 +13,25 @@ plugins {
     alias(libs.plugins.roborazzi)
     alias(libs.plugins.ktlint)
     alias(libs.plugins.detekt)
+}
+
+// Firebase belongs to the play variant alone. Its configuration file is private, so the two
+// Gradle plugins are applied only where it exists and a clean clone still builds foss.
+val hasFirebaseConfig = file("google-services.json").exists()
+
+if (hasFirebaseConfig) {
+    apply(
+        plugin =
+            libs.plugins.google.services
+                .get()
+                .pluginId,
+    )
+    apply(
+        plugin =
+            libs.plugins.firebase.crashlytics
+                .get()
+                .pluginId,
+    )
 }
 
 android {
@@ -47,6 +68,15 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+        }
+        // A build never uploads anything. Release is minified, where upload is on by default.
+        if (hasFirebaseConfig) {
+            configureEach {
+                configure<CrashlyticsExtension> {
+                    mappingFileUploadEnabled = false
+                    nativeSymbolUploadEnabled = false
+                }
+            }
         }
     }
 
@@ -95,6 +125,13 @@ detekt {
     source.setFrom("src")
 }
 
+// Both plugins add tasks to every variant. Without these, foss would get Firebase resources.
+tasks.configureEach {
+    if ("Foss" in name && ("GoogleServices" in name || "Crashlytics" in name)) {
+        enabled = false
+    }
+}
+
 // Screenshot classes run only under a Roborazzi task, and only they run then. The task graph is
 // checked, not the typed names, so an abbreviated name such as vRFD behaves like the full one.
 val requestedTaskNames = gradle.startParameter.taskNames
@@ -118,6 +155,11 @@ fun selects(
 
 gradle.taskGraph.whenReady {
     val ownTasks = allTasks.filter { it.project == project }
+    if (!hasFirebaseConfig && ownTasks.any { Regex("prePlay.*Build") matches it.name }) {
+        throw GradleException(
+            "The play variant needs app/google-services.json, which is not in the repository; build foss instead.",
+        )
+    }
     val screenshotRun = ownTasks.any { Regex("(record|verify|compare|verifyAndRecord)Roborazzi.*") matches it.name }
     val testTasks = ownTasks.filterIsInstance<Test>()
     if (screenshotRun) {
@@ -141,6 +183,7 @@ dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.activity.compose)
+    implementation(libs.coroutines.android)
 
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)
@@ -148,6 +191,10 @@ dependencies {
     implementation(libs.compose.ui.tooling.preview)
     debugImplementation(libs.compose.ui.tooling)
     debugImplementation(libs.compose.ui.test.manifest)
+
+    "playImplementation"(platform(libs.firebase.bom))
+    "playImplementation"(libs.firebase.crashlytics)
+    "playImplementation"(libs.firebase.analytics)
 
     implementation(libs.hilt.android)
     ksp(libs.hilt.compiler)

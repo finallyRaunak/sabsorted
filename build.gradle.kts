@@ -11,6 +11,8 @@ plugins {
     alias(libs.plugins.room) apply false
     alias(libs.plugins.roborazzi) apply false
     alias(libs.plugins.detekt) apply false
+    alias(libs.plugins.google.services) apply false
+    alias(libs.plugins.firebase.crashlytics) apply false
     // Applied here too, so the root build scripts are checked.
     alias(libs.plugins.ktlint)
 }
