@@ -1,8 +1,32 @@
-# Applied on top of detekt's default rules.
+# Applied on top of detekt's default rules. There is no baseline file: fix, do not record.
+# The plain detekt task has no type information, so only rules that work without it belong here.
 naming:
   FunctionNaming:
     ignoreAnnotated: ['Composable']
+
+complexity:
+  LongMethod:
+    ignoreAnnotated: ['Composable']
+    excludes: ['**/src/test/**', '**/src/androidTest/**']
+
+exceptions:
+  # Catches only the calls made on the exception inside its catch block.
+  PrintStackTrace:
+    active: true
+
 style:
+  ForbiddenImport:
+    active: true
+    imports:
+      - value: 'android.util.Log'
+        reason: 'Message content must never reach a log.'
+    excludes: ['**/src/test/**', '**/src/androidTest/**']
   MagicNumber:
     # Colour values are the constants being defined.
-    excludes: ['**/ui/theme/Color.kt']
+    excludes: ['**/ui/theme/Color.kt', '**/src/test/**', '**/src/androidTest/**', '**/src/testFixtures/**']
+  MaxLineLength:
+    # ktlint enforces the same limit on tests and allows long backticked names.
+    excludes: ['**/src/test/**', '**/src/androidTest/**', '**/src/testFixtures/**']
+  WildcardImport:
+    active: true
+    excludeImports: []

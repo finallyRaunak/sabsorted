@@ -4,9 +4,44 @@ root = true
 charset = utf-8
 end_of_line = lf
 insert_final_newline = true
+trim_trailing_whitespace = true
 
 [*.{kt,kts}]
 indent_style = space
 indent_size = 4
 max_line_length = 120
+ktlint_code_style = ktlint_official
+ij_kotlin_allow_trailing_comma = true
+ij_kotlin_allow_trailing_comma_on_call_site = true
+# No wildcard imports, not even the ones ktlint would otherwise allow.
+ij_kotlin_packages_to_use_import_on_demand = unset
 ktlint_function_naming_ignore_when_annotated_with = Composable
+
+# Test names written as sentences in backticks may pass the line limit.
+[**/src/{test,androidTest,testFixtures}/**/*.kt]
+ktlint_ignore_back_ticked_identifier = true
+
+[*.xml]
+indent_style = space
+indent_size = 4
+
+[*.{yml,yaml}]
+indent_style = space
+indent_size = 2
+
+[*.md]
+indent_style = space
+indent_size = 2
+# Two trailing spaces are a line break.
+trim_trailing_whitespace = false
+
+[*.sh]
+indent_style = space
+indent_size = 2
+
+[*.py]
+indent_style = space
+indent_size = 4
+
+[*.bat]
+end_of_line = crlf
