@@ -51,6 +51,11 @@ jobs:
           target: default
           arch: x86_64
           script: ./gradlew :app:connectedFossDebugAndroidTest
+      # The Gradle task also passes when it finds no test at all.
+      - name: Check that device tests ran
+        run: |
+          found="$(find app/build/outputs/androidTest-results -name 'TEST-*.xml' -exec grep -l '<testcase[ >]' {} + || true)"
+          [ -n "$found" ] || { echo "::error::No device test ran."; exit 1; }
       - name: Upload the test reports
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -132,7 +137,7 @@ jobs:
           TITLE: Nightly checks failed
         run: |
           failed="$(jq -r '[to_entries[] | select(.value.result == "failure" or .value.result == "cancelled") | .key] | join(", ")' <<< "$NEEDS")"
-          body="$(printf 'Failed jobs: %s\nRun: %s' "$failed" "$RUN_URL")"
+          body="$(printf 'Failed or cancelled jobs: %s\nRun: %s' "$failed" "$RUN_URL")"
           # Creates the label, or leaves it as it is described here.
           gh label create "$LABEL" --force --color B60205 --description "The nightly checks failed"
           number="$(gh issue list --state open --label "$LABEL" --limit 1 --json number --jq '.[0].number // empty')"
