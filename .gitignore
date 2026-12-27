@@ -1,0 +1,44 @@
+# --- Never publish ---------------------------------------------------------
+# local working notes
+scratchpad/
+
+# --- Secrets and machine-local files ---------------------------------------
+google-services.json
+*.jks
+*.keystore
+keystore.properties
+signing.properties
+local.properties
+*.p12
+*.pem
+*service-account*.json
+.env
+.env.*
+CLAUDE.local.md
+.claude/settings.local.json
+.claude/worktrees/
+.superpowers/
+
+# --- Android / Gradle / Kotlin ---------------------------------------------
+.gradle/
+.kotlin/
+build/
+captures/
+.externalNativeBuild/
+.cxx/
+*.apk
+*.aab
+*.hprof
+
+# --- App data and test output ---------------------------------------------
+*.ssbak
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+/local-output/
+
+# --- IDE and OS ------------------------------------------------------------
+.idea/
+*.iml
+.DS_Store
