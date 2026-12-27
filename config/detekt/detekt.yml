@@ -1,8 +1,50 @@
-# Applied on top of detekt's default rules.
+# Applied on top of detekt's default rules. There is no baseline file: fix, do not record.
+# The plain detekt task has no type information, so only rules that work without it belong here.
+# Logging and screen text literals are checked by scripts/ci/check-source-rules.py.
+#
+# detekt's own test exemptions do not know the testFixtures folder. The rules that have them by
+# default are listed here with all three test source sets.
 naming:
   FunctionNaming:
     ignoreAnnotated: ['Composable']
+    excludes: &testSources ['**/src/test/**', '**/src/androidTest/**', '**/src/testFixtures/**']
+
+complexity:
+  LongMethod:
+    ignoreAnnotated: ['Composable']
+  TooManyFunctions:
+    excludes: *testSources
+
+exceptions:
+  InstanceOfCheckForException:
+    excludes: *testSources
+  # Catches only the calls made on the exception inside its catch block.
+  PrintStackTrace:
+    active: true
+  ThrowingExceptionsWithoutMessageOrCause:
+    excludes: *testSources
+  TooGenericExceptionCaught:
+    excludes: *testSources
+
+performance:
+  ForEachOnRange:
+    excludes: *testSources
+  SpreadOperator:
+    excludes: *testSources
+
 style:
+  ForbiddenImport:
+    active: true
+    imports:
+      - value: 'android.util.Log'
+        reason: 'Message content must never reach a log.'
+    excludes: *testSources
   MagicNumber:
     # Colour values are the constants being defined.
-    excludes: ['**/ui/theme/Color.kt']
+    excludes: ['**/ui/theme/Color.kt', '**/src/test/**', '**/src/androidTest/**', '**/src/testFixtures/**']
+  MaxLineLength:
+    # ktlint enforces the same limit on tests and allows long backticked names.
+    excludes: *testSources
+  WildcardImport:
+    active: true
+    excludeImports: []
