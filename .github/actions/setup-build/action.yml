@@ -1,0 +1,26 @@
+name: Set up the build
+description: JDK and Gradle for a job that has checked out the repository.
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+      with:
+        distribution: temurin
+        java-version: '21.0.13.1+2'
+
+    # The basic cache has one key for all jobs, and an entry is never overwritten,
+    # so the first job to finish would decide what every job gets. Any file named
+    # versions.properties is part of the key: this one gives each job its own.
+    - name: Give this job its own Gradle cache
+      shell: bash
+      run: |
+        mkdir -p .ci-cache-key
+        echo "job=$GITHUB_JOB" > .ci-cache-key/versions.properties
+
+    - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+      with:
+        # The open-source (MIT) cache. The default provider is closed source
+        # and has its own terms of use.
+        cache-provider: basic
+        cache-read-only: ${{ github.ref != 'refs/heads/main' }}

@@ -12,10 +12,16 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+defaults:
+  run:
+    # Fails a piped command when any part of it fails.
+    shell: bash
+
+# No job uses a secret, so a pull request from a fork runs the same checks.
 jobs:
   guard:
     name: guard
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -23,6 +29,131 @@ jobs:
           persist-credentials: false
       - name: Check that no private file is tracked
         run: bash scripts/ci/guard.sh
+      - name: Check the licence headers
+        run: bash scripts/ci/check-licence-headers.sh
+      - name: Check the source rules
+        run: bash scripts/ci/check-source-rules.sh
+      - name: Test the CI scripts
+        run: |
+          count=0
+          for test in scripts/ci/tests/test_*; do
+            [ -x "$test" ] || continue
+            echo "== $test"
+            "$test"
+            count=$((count + 1))
+          done
+          [ "$count" -gt 0 ] || { echo "No script test found."; exit 1; }
+
+  # Decides which of the jobs below have anything to check.
+  changes:
+    name: changes
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    outputs:
+      parser: ${{ steps.areas.outputs.parser }}
+      app: ${{ steps.areas.outputs.app }}
+      ui: ${{ steps.areas.outputs.ui }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Find the changed areas
+        id: areas
+        env:
+          # Empty on a push to main, which runs everything.
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: bash scripts/ci/changed-areas.sh "$BASE_SHA" | tee -a "$GITHUB_OUTPUT"
+
+  parser:
+    name: parser
+    needs: changes
+    if: needs.changes.outputs.parser == 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-build
+      - name: Parser tests
+        run: ./gradlew :parser:test
+      - name: No test class over the time limit
+        run: python3 scripts/ci/check-test-budget.py parser/build/test-results/test
+
+  app-unit:
+    name: app-unit
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-build
+      - name: App JVM tests
+        run: ./gradlew :app:testFossDebugUnitTest
+      - name: No test class over the time limit
+        run: python3 scripts/ci/check-test-budget.py app/build/test-results/testFossDebugUnitTest
+
+  lint:
+    name: lint
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-build
+      - name: ktlint, detekt and Android Lint
+        run: ./gradlew ktlintCheck detekt :app:lintFossDebug
+
+  build:
+    name: build
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-build
+      - name: Build the foss debug app and its test APK
+        run: ./gradlew :app:assembleFossDebug :app:assembleFossDebugAndroidTest
+      - name: Check the permissions
+        run: >-
+          bash scripts/ci/check-permissions.sh
+          app/build/outputs/apk/foss/debug/app-foss-debug.apk
+          config/permissions/foss.txt
+      - name: Check that the foss build has no Firebase
+        run: bash scripts/ci/check-no-firebase.sh
+
+  screenshots:
+    name: screenshots
+    needs: changes
+    if: needs.changes.outputs.ui == 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-build
+      - name: Compare the screenshots
+        run: ./gradlew :app:verifyRoborazziFossDebug
+      - name: Upload the differences
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: screenshot-differences
+          path: |
+            app/build/outputs/roborazzi
+            app/build/reports/roborazzi
+          retention-days: 7
 
   # The only required check on main. It passes when every job it needs
   # passed or was skipped, so jobs can be added without touching the
@@ -30,8 +161,8 @@ jobs:
   gate:
     name: gate
     if: always()
-    needs: [guard]
-    runs-on: ubuntu-latest
+    needs: [guard, changes, parser, app-unit, lint, build, screenshots]
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     steps:
       - name: All required jobs passed
