@@ -125,6 +125,14 @@ detekt {
     source.setFrom("src")
 }
 
+// Some unit tests read these sources themselves. Declared so that editing one reruns them.
+tasks.withType<Test>().configureEach {
+    inputs
+        .files("src/main/AndroidManifest.xml", "src/main/res/xml", "src/play/AndroidManifest.xml")
+        .withPropertyName("sourcesReadByTests")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
+}
+
 // Both plugins add tasks to every variant. Without these, foss would get Firebase resources.
 tasks.configureEach {
     if ("Foss" in name && ("GoogleServices" in name || "Crashlytics" in name)) {
