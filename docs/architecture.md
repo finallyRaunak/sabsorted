@@ -65,9 +65,9 @@ In `play`, all collection is switched off in the manifest, and nothing that exis
 
 In place now:
 
-- Android cloud backup and device transfer are switched off for all app data.
-- Lint and detekt rules in `config/` reject, among other things, printing and Android logging calls in app code.
-- CI compares the permissions of the built APK with `config/permissions/foss.txt` or `play.txt`, and fails when they differ.
+- All app data is excluded from Android's cloud backup and device transfer.
+- `scripts/ci/check-source-rules.py` rejects, in all shipped Kotlin: `print` and `println`, `printStackTrace`, `android.util.Log`, `System.out` and `System.err`, and, in Compose files, string literals used as screen text. CI runs it in the `guard` job. detekt also rejects the `android.util.Log` import.
+- CI compares the permissions of the built APK with a list, and fails when they differ. Pull requests check `foss` against `config/permissions/foss.txt`. `play` is checked against `play.txt` in the nightly run only.
 - CI checks that the `foss` variant contains no Firebase or Google Play libraries.
 - `scripts/ci/guard.sh` fails when a private file, such as a key or a database, is tracked.
 - The made-up message type used in tests does not show its content in `toString()`.

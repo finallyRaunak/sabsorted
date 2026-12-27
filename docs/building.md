@@ -31,10 +31,25 @@ Setting `ANDROID_HOME` works in place of `local.properties`. Then, with a device
 
 Open SabSorted on the device. To build the APK without installing it, run `./gradlew :app:assembleFossDebug`. It is written to `app/build/outputs/apk/foss/debug/`.
 
+Always name the variant. `assemble` and `assembleDebug` include `play`, and fail without `app/google-services.json`.
+
 ## Variants
 
 - `foss` is the default. It has no Firebase and needs no private file. Contributors need only this one.
 - `play` adds Firebase Crashlytics and Analytics. It builds only when `app/google-services.json` exists. That file is not in the repository and must never be committed.
+
+To build `play` without the real file, write a made-up one, build, and delete it:
+
+```bash
+bash scripts/ci/write-fake-google-services.sh app/google-services.json &&
+  ./gradlew :app:assemblePlayDebug
+```
+
+```bash
+rm app/google-services.json    # only if the script wrote it
+```
+
+The script never overwrites an existing file. What it writes is made up, so an app built with it cannot reach Firebase.
 
 ## Tests
 
@@ -47,7 +62,13 @@ Run the tests for the code you changed, not the whole suite. Do not run bare `./
   -Pandroid.testInstrumentationRunnerArguments.class=com.itoolverse.sabsorted.MainActivityTest
 ```
 
-The last command needs a device or emulator.
+The last command needs a device or emulator. If you installed the app there by hand, uninstall it first:
+
+```bash
+adb uninstall com.itoolverse.sabsorted
+```
+
+Otherwise Gradle can report success although the install failed and no test ran.
 
 For made-up messages in tests, use the `madeUpSms { }` builder from `parser/src/testFixtures`.
 
@@ -75,11 +96,14 @@ After recording, open the changed images and look at them before committing.
 ```bash
 ./gradlew :app:ktlintCheck :app:detekt :app:lintFossDebug
 ./gradlew :parser:ktlintCheck :parser:detekt
+python3 scripts/ci/check-source-rules.py
 ```
 
 `./gradlew ktlintFormat` fixes most style problems. Settings are in `.editorconfig`, `config/detekt/detekt.yml` and `config/lint/lint.xml`.
 
 New `.kt`, `.kts`, `.sh` and `.py` files need the licence header. Copy it from any existing file. Check with `bash scripts/ci/check-licence-headers.sh`.
+
+`check-source-rules.py` and `check-licence-headers.sh` read tracked files only, so `git add` new files before running them.
 
 ## CI
 
@@ -87,12 +111,12 @@ New `.kt`, `.kts`, `.sh` and `.py` files need the licence header. Copy it from a
 
 | Job | What it does |
 |-----|--------------|
-| `guard` | Checks that no private file is tracked, checks licence headers, and tests the CI scripts. |
+| `guard` | Checks that no private file is tracked, checks licence headers and source rules (`check-source-rules.py`), and tests the CI scripts. |
 | `changes` | Works out which areas changed (`scripts/ci/changed-areas.sh`), so other jobs can be skipped. |
 | `parser` | Parser tests. |
 | `app-unit` | App unit tests. |
 | `lint` | ktlint, detekt and Android Lint. |
-| `build` | `foss` debug build, permission check (`check-permissions.sh`) and Firebase check (`check-no-firebase.sh`). |
+| `build` | `foss` debug build and device-test APK, permission check (`check-permissions.sh`) and Firebase check (`check-no-firebase.sh`). |
 | `screenshots` | Compares screenshots when UI files changed. |
 | `gate` | The only required check. Passes when every other job passed or was skipped. |
 
@@ -115,8 +139,10 @@ Use the latest stable version. Look it up on Google Maven, Maven Central or the 
 |------|-------|
 | Libraries and plugins | `gradle/libs.versions.toml` |
 | Gradle | `gradle/wrapper/gradle-wrapper.properties`, using the command below |
-| JDK | the workflow files in `.github/workflows/` |
-| GitHub Actions | the workflow files, pinned by commit SHA with the version in a comment |
+| JDK, `setup-java` and `setup-gradle` actions | `.github/actions/setup-build/action.yml` |
+| Other GitHub Actions | the workflow files in `.github/workflows/` |
+
+Actions are pinned by commit SHA, with the version in a comment.
 
 ```bash
 ./gradlew wrapper --gradle-version <version> --gradle-distribution-sha256-sum <sha256>
