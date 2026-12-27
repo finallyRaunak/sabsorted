@@ -59,6 +59,11 @@ android {
         compose = true
     }
 
+    // Only the languages the app is written in; libraries ship many more.
+    androidResources {
+        localeFilters += listOf("en", "hi")
+    }
+
     testOptions {
         unitTests {
             isIncludeAndroidResources = true
@@ -90,18 +95,42 @@ detekt {
     source.setFrom("src")
 }
 
-// Screenshot classes run only under a Roborazzi task, and only they run then.
-val screenshotRun = gradle.startParameter.taskNames.any { it.contains("Roborazzi") }
+// Screenshot classes run only under a Roborazzi task, and only they run then. The task graph is
+// checked, not the typed names, so an abbreviated name such as vRFD behaves like the full one.
+val requestedTaskNames = gradle.startParameter.taskNames
 
-tasks.withType<Test>().configureEach {
-    // A module whose only tests are filtered out, or that has none yet, must not fail.
-    failOnNoDiscoveredTests.set(false)
-    filter {
+// True when a typed name such as "a:tFDUT" can select the task of this project with that name.
+fun selects(
+    request: String,
+    taskName: String,
+): Boolean {
+    fun abbreviates(
+        short: String,
+        full: String,
+    ): Boolean {
+        val humps = short.split(Regex("(?<=.)(?=[A-Z])"))
+        return Regex(humps.joinToString("") { Regex.escape(it) + "[a-z0-9]*" } + ".*").matches(full)
+    }
+    val projectPart = request.substringBeforeLast(':', "").trim(':')
+    return (projectPart.isEmpty() || abbreviates(projectPart, project.name)) &&
+        abbreviates(request.substringAfterLast(':'), taskName)
+}
+
+gradle.taskGraph.whenReady {
+    val ownTasks = allTasks.filter { it.project == project }
+    val screenshotRun = ownTasks.any { Regex("(record|verify|compare|verifyAndRecord)Roborazzi.*") matches it.name }
+    val testTasks = ownTasks.filterIsInstance<Test>()
+    if (screenshotRun) {
+        val plainTestNames = testTasks.map { it.name } + listOf("test", "check", "build")
+        if (requestedTaskNames.any { request -> plainTestNames.any { selects(request, it) } }) {
+            throw GradleException("Run the unit tests and the Roborazzi task as two separate Gradle commands.")
+        }
+    }
+    testTasks.forEach {
         if (screenshotRun) {
-            includeTestsMatching("*ScreenshotTest")
-            isFailOnNoMatchingTests = false
+            it.filter.includeTestsMatching("*ScreenshotTest")
         } else {
-            excludeTestsMatching("*ScreenshotTest")
+            it.filter.excludeTestsMatching("*ScreenshotTest")
         }
     }
 }
