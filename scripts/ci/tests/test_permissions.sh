@@ -56,6 +56,13 @@ rm "$tmp/app.apk"
 check "missing APK" fail "APK not found" a.ONE
 touch "$tmp/app.apk"
 
+# A good-looking report does not count when aapt2 itself fails.
+mkdir -p "$tmp/sdk/build-tools/99.0.0"
+printf '#!/bin/sh\ncat "%s"\nexit 1\n' "$tmp/report" > "$tmp/sdk/build-tools/99.0.0/aapt2"
+chmod +x "$tmp/sdk/build-tools/99.0.0/aapt2"
+check "failing aapt2" fail "aapt2 could not read" a.ONE
+rm -r "$tmp/sdk/build-tools/99.0.0"
+
 # Without ANDROID_HOME the SDK comes from local.properties.
 printf 'sdk.dir=%s\n' "$tmp/sdk" > "$tmp/repo/local.properties"
 printf 'a.ONE\n' > "$tmp/allow.txt"

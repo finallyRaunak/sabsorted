@@ -56,6 +56,16 @@ check false true true app/src/main/res/values/strings.xml
 check false true true app/src/foss/res/values/strings.xml
 check false true true app/src/test/screenshots/home-light.png
 check false true true app/src/test/kotlin/com/x/HomeScreenshotTest.kt
+check false true true app/src/test/resources/robolectric.properties
+check false true true app/src/test/kotlin/com/x/ScreenshotHarness.kt
+check false true true app/src/test/kotlin/com/x/HomeScreenshots.kt
+check false true true app/src/main/assets/fonts/a.ttf
+check false true true app/src/foss/assets/sample.json
+
+# Inside a module the folder decides, also for Markdown.
+check false true false app/README.md
+check false true true app/src/main/assets/help.md
+check true true false parser/src/test/resources/cases.md
 
 for file in build.gradle.kts settings.gradle.kts gradle.properties gradlew gradlew.bat \
     app/build.gradle.kts parser/build.gradle.kts gradle/libs.versions.toml \
@@ -64,7 +74,7 @@ for file in build.gradle.kts settings.gradle.kts gradle.properties gradlew gradl
     check true true true "$file"
 done
 
-for file in README.md app/README.md parser/notes.md docs/roadmap.md docs/a/b.png design/tokens/tokens.css \
+for file in README.md parser/notes.md docs/roadmap.md docs/a/b.png design/tokens/tokens.css \
     LICENSE .gitignore .github/dependabot.yml .github/ISSUE_TEMPLATE/config.yml; do
     check false false false "$file"
 done
@@ -79,6 +89,7 @@ expect "no argument" true true true "$(bash "$script")"
 expect "unknown base" true true true "$(bash "$script" 0000000000000000000000000000000000000000)"
 expect "unrelated history" true true true "$(
     git checkout -q --orphan other
+    echo unrelated > other.txt # Otherwise it can be the very same commit as the first one.
     commit
     bash "$script" "$(git rev-parse main)"
 )"
