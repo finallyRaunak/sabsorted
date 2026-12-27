@@ -333,3 +333,12 @@ mark { background: var(--tag-due); color: var(--on-tag-due); border-radius: var(
 .menu { padding: var(--space-2) 0; border-radius: var(--shape-large); background: var(--color-surface-high); box-shadow: var(--shadow); }
 .menu button { display: flex; align-items: center; gap: var(--space-4); width: 100%; min-height: var(--size-touch); padding: 0 var(--space-5); font-size: var(--text-name); }
 .menu svg { color: var(--color-on-surface-variant); }
+
+/* Category row: a handle to move it, a switch to show it */
+.arrange { display: flex; align-items: center; padding-inline-start: var(--space-1); }
+.arrange .setting { flex: 1; min-width: 0; padding-inline-start: var(--space-1); }
+
+/* First-run pages */
+.slip .code { margin: 0; } .grow { flex: 1; font-weight: var(--weight-medium); }
+.slip.wide { margin-inline: 0; }
+.bottom .stack { padding: var(--space-2) var(--space-3) var(--space-4); }

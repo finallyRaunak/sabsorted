@@ -23,3 +23,6 @@ figure { width: 360px; margin: 0; } figcaption { min-height: 48px; }
 .panel .empty { flex: none; } .index { columns: 3 200px; margin-bottom: 32px; } .index a { display: block; padding: 6px 0; color: #1c1d21; }
 .icons { display: flex; flex-wrap: wrap; gap: 24px; align-items: center; } .icons figure { width: auto; } .icons img { display: block; margin-bottom: 8px; }
 .icons .crop { width: 96px; height: 96px; overflow: hidden; margin-bottom: 8px; } .icons .crop img { width: 144px; height: 144px; margin: -24px; }
+.icons .crop { border-radius: var(--shape-xl); } .icons .crop.round { border-radius: var(--shape-full); }
+.icons .layered { background: url(../icon/adaptive-background.svg) center/144px; } .icons .themed { background: var(--color-primary-container); }
+.roles { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 0 12px; } .role { padding: 8px 12px; border-radius: 8px; font-size: 13px; } .role b, .role span { display: block; } .role b { font-weight: 600; }
