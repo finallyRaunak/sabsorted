@@ -2,9 +2,6 @@
 // Copyright (C) 2026 The SabSorted authors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// Expected values are clearer written out in a test.
-@file:Suppress("MagicNumber")
-
 package com.itoolverse.sabsorted.parser.fixtures
 
 import org.junit.jupiter.api.Assertions.assertEquals
