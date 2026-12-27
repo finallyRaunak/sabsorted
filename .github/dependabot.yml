@@ -1,5 +1,40 @@
 version: 2
 updates:
+  - package-ecosystem: gradle
+    directory: /
+    schedule:
+      interval: weekly
+    # Libraries are named group:artifact, plugins by their id. The first matching group wins.
+    groups:
+      test-tools:
+        patterns:
+          - androidx.test*
+          - app.cash.turbine*
+          - io.github.takahirom.roborazzi*
+          - junit:*
+          - org.jetbrains.kotlinx:kotlinx-coroutines-test
+          - org.junit*
+          - org.robolectric*
+      androidx-compose:
+        patterns:
+          - androidx.*
+      kotlin-ksp-hilt:
+        patterns:
+          - com.google.dagger*
+          - com.google.devtools.ksp*
+          - org.jetbrains.kotlin.*
+          - org.jetbrains.kotlin:*
+      firebase:
+        patterns:
+          - com.google.firebase*
+          - com.google.gms*
+    ignore:
+      # Hilt 2.61 cannot read Kotlin 2.5 metadata. Remove when a newer Hilt can.
+      - dependency-name: org.jetbrains.kotlin.*
+        versions: ['>=2.5']
+      - dependency-name: org.jetbrains.kotlin:*
+        versions: ['>=2.5']
+
   - package-ecosystem: github-actions
     directories:
       - /
