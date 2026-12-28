@@ -78,9 +78,12 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-build
       - name: Parser tests
-        run: ./gradlew :parser:test
+        run: ./gradlew :parser:test :parser:heldOutTest
       - name: No test class over the time limit
-        run: python3 scripts/ci/check-test-budget.py parser/build/test-results/test
+        run: >-
+          python3 scripts/ci/check-test-budget.py
+          parser/build/test-results/test
+          parser/build/test-results/heldOutTest
 
   app-unit:
     name: app-unit

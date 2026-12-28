@@ -77,6 +77,12 @@ Otherwise Gradle can report success although the install failed and no test ran.
 
 For made-up messages in tests, use the `madeUpSms { }` builder from `parser/src/testFixtures`.
 
+The same folder holds a labelled set of made-up messages to write sorting rules against. A second set in `parser/src/heldOut` is kept back to measure them: read [its rules](../parser/src/heldOut/kotlin/com/itoolverse/sabsorted/parser/heldout/README.md) before opening it. Its tests run on their own:
+
+```bash
+./gradlew :parser:heldOutTest
+```
+
 A unit test class that takes more than 10 seconds is a defect. CI checks this with `scripts/ci/check-test-budget.py`:
 
 ```bash

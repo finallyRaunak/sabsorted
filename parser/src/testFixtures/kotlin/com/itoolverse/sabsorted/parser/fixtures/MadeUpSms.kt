@@ -71,11 +71,15 @@ class MadeUpSmsBuilder {
 
 fun madeUpSms(block: MadeUpSmsBuilder.() -> Unit = {}): MadeUpSms = MadeUpSmsBuilder().apply(block).build()
 
-/** A business header such as `AX-DEMOCO-T`. */
+/**
+ * A business header such as `AX-DEMOCO-T`. The code may be all digits.
+ * A null [type] gives the older form with no ending, such as `AX-DEMOCO`.
+ */
 fun businessSender(
     code: String,
-    type: SenderType,
-): String = "AX-$code-${type.suffix}"
+    type: SenderType?,
+    prefix: String = "AX",
+): String = listOfNotNull(prefix, code, type?.suffix?.toString()).joinToString("-")
 
 private const val LAST_PHONE_SENDER = 99_999
 private const val SUBSCRIBER_DIGITS = 6

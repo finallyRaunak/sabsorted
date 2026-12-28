@@ -108,6 +108,12 @@ class MadeUpSmsTest {
         assertEquals(expected, businessSender("DEMOCO", type))
     }
 
+    @Test
+    fun `business sender can have another prefix, digits only and no ending`() {
+        assertEquals("VM-000123-P", businessSender("000123", SenderType.PROMOTIONAL, prefix = "VM"))
+        assertEquals("AX-DEMOCO", businessSender("DEMOCO", type = null))
+    }
+
     @ParameterizedTest
     @CsvSource("0, +915550000000", "42, +915550000042", "99999, +915550099999")
     fun `phone sender cannot be a real Indian number`(

@@ -1,0 +1,213 @@
+// SabSorted: SMS Organizer
+// Copyright (C) 2026 The SabSorted authors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package com.itoolverse.sabsorted.parser.fixtures.corpus
+
+import java.time.Instant
+import java.time.ZoneOffset
+
+// Checks on the message sets themselves. Each returns the problems it finds, naming
+// messages only by id, so that a failing test never shows what a message says.
+
+private val header = Regex("[A-Za-z]{2}-([A-Za-z0-9]{3,11})(?:-([PSTG]))?")
+private val madeUpPhone = Regex("""\+915550\d{6}(?!\d)""")
+private val shortCode = Regex("""\d{3,8}""")
+private val longDigitRun = Regex("""\p{Nd}{10,}""")
+
+// A host name: labels joined by dots, ending in two or more letters. The name part of a UPI handle is not one.
+private val link = Regex("""(?<![A-Za-z0-9.-])(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}(?![A-Za-z0-9._-]*@)""")
+
+fun senderKind(sender: String): SenderKind =
+    when {
+        sender.isBlank() -> SenderKind.UNKNOWN
+        madeUpPhone.matches(sender) -> SenderKind.PHONE_NUMBER
+        header.matches(sender) -> SenderKind.BUSINESS_HEADER
+        shortCode.matches(sender) -> SenderKind.SHORT_CODE
+        else -> SenderKind.UNRECOGNISED_HEADER
+    }
+
+/** The ending letter of a business header, or null when it has none. */
+private fun ending(sender: String): String? =
+    header
+        .matchEntire(sender)
+        ?.groupValues
+        ?.get(2)
+        ?.ifEmpty { null }
+
+private fun foldDigits(text: String): String =
+    text.map { if (it.isDigit()) Character.digit(it, DECIMAL).digitToChar() else it }.joinToString("")
+
+private fun LabelledSms.kind() = senderKind(sms.sender)
+
+private fun problemsIn(
+    messages: List<LabelledSms>,
+    what: String,
+    isBad: (LabelledSms) -> Boolean,
+): List<String> = messages.filter(isBad).map { "${it.id}: $what" }
+
+private fun <K> repeated(
+    messages: List<LabelledSms>,
+    what: String,
+    key: (LabelledSms) -> K,
+): List<String> =
+    messages
+        .groupBy(key)
+        .values
+        .filter { it.size > 1 }
+        .map { same -> "$what: ${same.joinToString { it.id }}" }
+
+private fun hasUnknownSender(message: LabelledSms): Boolean {
+    val sender = message.sms.sender
+    return when (message.kind()) {
+        SenderKind.BUSINESS_HEADER -> header.matchEntire(sender)!!.groupValues[1] !in MadeUpBrands.codes
+        SenderKind.SHORT_CODE, SenderKind.UNRECOGNISED_HEADER -> sender !in MadeUpBrands.otherSenders
+        SenderKind.PHONE_NUMBER, SenderKind.UNKNOWN -> false
+    }
+}
+
+private fun showsContent(message: LabelledSms): Boolean {
+    val shown = "$message ${message.sms} ${message.expected}"
+    val content =
+        listOfNotNull(message.sms.body, message.sms.sender, message.expected.payee) + message.expected.codes
+    return content.any { it.length >= SHORTEST_CONTENT && it in shown }
+}
+
+/** Faults in single messages, and ids or bodies used twice. */
+fun contentProblems(
+    set: String,
+    messages: List<LabelledSms>,
+): List<String> {
+    val id = Regex("$set-(${ExpectedCategory.entries.joinToString("|") { it.name.lowercase() }})-\\d{3}")
+    return repeated(messages, "same id") { it.id } +
+        repeated(messages, "same body") { it.sms.body } +
+        problemsIn(messages, "id has the wrong form") {
+            id.matchEntire(it.id)?.groupValues?.get(1) != it.category.name.lowercase()
+        } +
+        problemsIn(messages, "blank body") { it.sms.body.isBlank() } +
+        problemsIn(messages, "an expected code is not in the body") { message ->
+            message.expected.codes.any { it !in foldDigits(message.sms.body) }
+        } +
+        problemsIn(messages, "ten or more digits together") {
+            longDigitRun.containsMatchIn(it.sms.body.replace(madeUpPhone, ""))
+        } +
+        problemsIn(messages, "a link does not end in .example") { message ->
+            link.findAll(message.sms.body).any { !it.value.endsWith(".example") }
+        } +
+        problemsIn(messages, "sender is not a made-up one", ::hasUnknownSender) +
+        problemsIn(messages, "content shows in toString", ::showsContent) +
+        // Only an ordinary number may be put in spam, and never a message with a code.
+        problemsIn(messages, "may be spam, but must not be") {
+            it.expected.mayBeSpam && (it.kind() != SenderKind.PHONE_NUMBER || it.expected.codes.isNotEmpty())
+        }
+}
+
+/** Gaps in category by language, sender kinds and header endings. */
+fun coverageProblems(
+    messages: List<LabelledSms>,
+    perCell: Int,
+): List<String> {
+    val cells =
+        ExpectedCategory.entries.flatMap { category ->
+            Language.entries.mapNotNull { language ->
+                val count = messages.count { it.category == category && it.language == language }
+                "$category in $language has $count, needs $perCell".takeIf { count < perCell }
+            }
+        }
+    val kinds = (SenderKind.entries - messages.map { it.kind() }.toSet()).map { "no sender of kind $it" }
+    val present =
+        messages
+            .filter { it.kind() == SenderKind.BUSINESS_HEADER }
+            .map { ending(it.sms.sender) }
+            .toSet()
+    val endings = (listOf("P", "S", "T", "G", null) - present).map { "no header with ending ${it ?: "none"}" }
+    return cells + kinds + endings
+}
+
+/** Hard cases that a set does not hold. */
+fun missingCases(messages: List<LabelledSms>): List<String> =
+    hardCases.filterNot { (_, holds) -> messages.any(holds) }.map { (name, _) -> "missing: $name" }
+
+/** Banks with too few messages, when [minBanks] banks need [perBank] messages each. */
+fun bankProblems(
+    messages: List<LabelledSms>,
+    minBanks: Int,
+    perBank: Int,
+): List<String> {
+    val full =
+        MadeUpBrands.banks.count { bank ->
+            messages.count { header.matchEntire(it.sms.sender)?.groupValues?.get(1) == bank.code } >= perBank
+        }
+    return listOfNotNull("$full banks have $perBank messages, needs $minBanks".takeIf { full < minBanks })
+}
+
+/** Wording shared by two sets: a family name, or a body that differs only in digits and names. */
+fun overlapProblems(
+    first: List<LabelledSms>,
+    second: List<LabelledSms>,
+): List<String> {
+    val names = MadeUpBrands.names.sortedByDescending { it.length }
+
+    fun skeleton(message: LabelledSms): String {
+        val unnamed = names.fold(message.sms.body) { body, name -> body.replace(name, "", ignoreCase = true) }
+        val words = unnamed.lowercase().filter { it.isLetter() }
+        // A body with no words, such as a lone dot, is compared as it is.
+        return words.ifEmpty { message.sms.body }
+    }
+    val shapes = first.map { it.shape }.toSet()
+    val bodies = first.associateBy(::skeleton)
+    return problemsIn(second, "wording family is in both sets") { it.shape in shapes } +
+        second.mapNotNull { message -> bodies[skeleton(message)]?.let { "${message.id}: same wording as ${it.id}" } }
+}
+
+private fun LabelledSms.hasIn(script: Character.UnicodeScript) =
+    sms.body.any { Character.UnicodeScript.of(it.code) == script }
+
+private val hardCases: List<Pair<String, (LabelledSms) -> Boolean>> =
+    listOf(
+        "code message with an amount" to { it.category == ExpectedCategory.OTP && it.expected.amountPaise != null },
+        "two codes in one message" to { it.expected.codes.size > 1 },
+        "order number that looks like a code" to {
+            it.category == ExpectedCategory.ORDERS && it.expected.codes.isEmpty() &&
+                Regex("""(?<!\d)\d{6}(?!\d)""").containsMatchIn(it.sms.body)
+        },
+        "Devanagari digits" to { message -> message.sms.body.any { it in '०'..'९' } },
+        "lakh amount" to { (it.expected.amountPaise ?: 0) >= paise("100000") },
+        "crore amount" to { (it.expected.amountPaise ?: 0) >= paise("10000000") },
+        "payment with no payee" to {
+            it.category == ExpectedCategory.MONEY && it.expected.transactionDate != null && it.expected.payee == null
+        },
+        "transaction date before the arrival date" to {
+            val stated = it.expected.transactionDate
+            stated != null && Instant
+                .ofEpochMilli(it.sms.receivedAtMillis)
+                .atZone(ZoneOffset.UTC)
+                .toLocalDate() > stated
+        },
+        "available limit stated" to { "limit" in it.sms.body.lowercase() && it.category == ExpectedCategory.MONEY },
+        "government notice" to { ending(it.sms.sender) == "G" && it.category == ExpectedCategory.GENERAL },
+        "government notice in a third script" to {
+            ending(it.sms.sender) == "G" &&
+                (it.hasIn(Character.UnicodeScript.BENGALI) || it.hasIn(Character.UnicodeScript.TAMIL))
+        },
+        "ticket from a phone number" to {
+            it.kind() == SenderKind.PHONE_NUMBER && it.category == ExpectedCategory.ORDERS
+        },
+        "scam from a phone number that names a bank" to { message ->
+            message.kind() == SenderKind.PHONE_NUMBER && message.expected.suspicious && message.expected.mayBeSpam &&
+                MadeUpBrands.banks.any { bank -> bank.names.any { it in message.sms.body } }
+        },
+        "genuine bank message with a link" to {
+            it.category == ExpectedCategory.MONEY && !it.expected.suspicious &&
+                it.kind() == SenderKind.BUSINESS_HEADER && ".example" in it.sms.body
+        },
+        "personal message with a number" to { message ->
+            message.category == ExpectedCategory.PEOPLE && message.sms.body.any { it.isDigit() }
+        },
+        "empty-looking body" to { message -> message.sms.body.none { it.isLetterOrDigit() } },
+        "very long body" to { it.sms.body.length > VERY_LONG },
+    )
+
+private const val DECIMAL = 10
+private const val SHORTEST_CONTENT = 4
+private const val VERY_LONG = 600
