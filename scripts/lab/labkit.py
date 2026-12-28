@@ -204,15 +204,22 @@ class Device:
     def _boot_id(self):
         return self.shell("cat " + BOOT_ID, timeout=10).strip()
 
+    def _is_root(self):
+        try:
+            return self.shell("id -u", timeout=10).strip() == "0"
+        except (LabError, subprocess.TimeoutExpired):
+            return False  # adb itself restarts when root is switched on.
+
     def reboot(self, seconds=180, interval=1):
         """Restarts the emulator and returns when the new boot has finished, or raises TimeoutError.
 
         `adb reboot` returns early, and for a while the old boot still answers as a booted device,
-        so only a new boot id counts.
+        so only a new boot id counts. A restart ends adb's root, which is asked for again if it was on.
         """
         before = self._boot_id()
         if not before:
             raise LabError("No boot id")
+        root = self._is_root()
         self._adb("reboot")
 
         def restarted():
@@ -224,6 +231,9 @@ class Device:
                 return False  # Not yet: the device is going down or coming up.
 
         self.wait_for(restarted, seconds, interval)
+        if root:
+            self._adb("root")
+            self.wait_for(self._is_root, 30, interval)
         guard(self.serial, self._runner)
 
 

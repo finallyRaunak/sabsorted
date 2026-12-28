@@ -240,6 +240,25 @@ class RebootTest(unittest.TestCase):
         self.assertEqual(3, adb.reads_of("boot_completed"))
         self.assertEqual(2, adb.reads_of("avd name"))
 
+    def test_asks_for_root_again_when_it_was_on(self):
+        class Rooted(Restarting):
+            uid = "0"
+
+            def __call__(self, args, timeout=None):
+                line = " ".join(args)
+                if line.endswith(" reboot"):
+                    self.uid = "2000"
+                if line.endswith(" root"):
+                    self.uid = "0"
+                answer = super().__call__(args, timeout)
+                return self.uid + "\n" if line.endswith("id -u") else answer
+
+        adb = Rooted(["old", "new"])
+
+        labkit.Device("emulator-5554", runner=adb).reboot(seconds=5, interval=0)
+
+        self.assertEqual("0", adb.uid)
+
     def test_raises_when_it_never_restarts(self):
         adb = Restarting(["old"])
 
