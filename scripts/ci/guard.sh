@@ -15,6 +15,8 @@ git ls-files -z > "$list" || exit 2
 
 forbidden='(^|/)scratchpad/|(^|/)CLAUDE\.local\.md$|(^|/)google-services\.json$|(^|/)(keystore|signing|local)\.properties$|(^|/)\.env(\..*)?$|service-account.*\.json$|\.(jks|keystore|p12|pem|ssbak|hprof|db|db-shm|db-wal|sqlite|jpg|jpeg)$'
 
+# Upload.JKS is as private as upload.jks.
+shopt -s nocasematch
 while IFS= read -r -d '' file; do
   count=$((count + 1))
   if [[ "$file" =~ $forbidden ]]; then

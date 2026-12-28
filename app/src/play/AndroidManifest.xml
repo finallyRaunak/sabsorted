@@ -23,6 +23,15 @@
         not switch anything off today.
     -->
     <application>
+        <!--
+            The switches below stop sending, but a started Crashlytics still writes crashes to
+            the phone and sends them once it is switched on. So Firebase does not start by
+            itself: the app has to start it, and may do so only after the user agrees.
+        -->
+        <provider
+            android:name="com.google.firebase.provider.FirebaseInitProvider"
+            android:authorities="${applicationId}.firebaseinitprovider"
+            tools:node="remove" />
         <meta-data
             android:name="firebase_crashlytics_collection_enabled"
             android:value="false" />

@@ -22,6 +22,9 @@ PRINT_REASON = "No print or println."
 OTHER_PRINT = re.compile(r"(?:(?<!\bkotlin\.io)\.|\bfun(?:\s*<[^<>()]*>)?)$")
 
 LOGGING = [
+    # An import can give either of these another name, which the other patterns would miss.
+    (r"\bimport\s+kotlin\s*\.\s*io\s*\.\s*print(?:ln)?\b", PRINT_REASON),
+    (r"\bimport\s+java\s*\.\s*lang\s*\.\s*System\s+as\b", "No renamed System import."),
     (r"\bprintStackTrace\b", "No printStackTrace."),
     (r"\bandroid\s*\.\s*util\s*\.\s*Log\b|\bimport\s+android\s*\.\s*util\s*\.\s*\*", "No android.util.Log."),
     (r"\bSystem\s*\.\s*(?:out|err)\b", "No System.out or System.err."),
@@ -31,6 +34,13 @@ LOGGING = [
 
 # Each ends at the opening quote of the literal.
 SCREEN_TEXT = re.compile(r'(?:\b(?:Basic)?Text\s*\(|\b(?:text|contentDescription|onClickLabel)\s*=)\s*(?=")')
+# The start of an argument whose value may choose between literals.
+TEXT_ARGUMENT = re.compile(r"\b(?:Basic)?Text\s*\(|(?<=[(,])\s*(?:text|contentDescription|onClickLabel)\s*=(?!=)")
+# What stands before a literal that is the result of an if, when or ?: expression.
+RESULT = re.compile(r"(?:\)|\belse|->|\?:)\s*\{?$")
+# A literal before an arrow, or in a list of them inside braces, is a condition of a when.
+CONDITION = re.compile(r'"+\s*"+\s*->')
+CONDITION_LIST = re.compile(r'"+\s*"+\s*,')
 SCREEN_TEXT_REASON = "Screen text must come from a string resource."
 # `val text = "abc"` declares a value; it is not an argument.
 DECLARATION = re.compile(r"\b(?:val|var)$")
@@ -146,6 +156,26 @@ def scan(source):
     return "".join(code), literals
 
 
+def chosen_literals(code, literals, start):
+    """Yields the literals an argument starting at start may result in, not those passed to a call in it."""
+    parens = braces = 0
+    for i in range(start, len(code)):
+        char = code[i]
+        if char == "(":
+            parens += 1
+        elif char == ")":
+            parens -= 1
+        elif char == "{":
+            braces += 1
+        elif char == "}":
+            braces -= 1
+        if parens < 0 or braces < 0 or (char == "," and parens == braces == 0):
+            return
+        if i in literals and parens == 0 and RESULT.search(code[start:i].rstrip()):
+            if not (CONDITION.match(code, i) or (braces and CONDITION_LIST.match(code, i))):
+                yield i
+
+
 def violations(source):
     code, literals = scan(source)
     found = set()
@@ -170,6 +200,10 @@ def violations(source):
                 continue
             if any(c.isalpha() for c in literals.get(match.end(), "")):
                 add(match.end(), SCREEN_TEXT_REASON)
+        for match in TEXT_ARGUMENT.finditer(code):
+            for offset in chosen_literals(code, literals, match.end()):
+                if any(c.isalpha() for c in literals[offset]):
+                    add(offset, SCREEN_TEXT_REASON)
 
     return sorted(found)
 

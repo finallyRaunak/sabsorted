@@ -41,6 +41,16 @@ class PlayManifestTest {
     }
 
     @Test
+    fun `Firebase does not start by itself`() {
+        val providers =
+            manifest.elements("provider").associate {
+                it.getAttribute("android:name") to it.getAttribute("tools:node")
+            }
+
+        assertEquals(mapOf("com.google.firebase.provider.FirebaseInitProvider" to "remove"), providers)
+    }
+
+    @Test
     fun `advertising permissions are removed`() {
         val permissions =
             manifest.elements("uses-permission").associate {

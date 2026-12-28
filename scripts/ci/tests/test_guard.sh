@@ -57,6 +57,10 @@ new_repo accented
 track 'scratchpad/café.md'
 expect_offender "a private file with a non-ASCII name fails" 'scratchpad/café.md'
 
+new_repo upper
+track app/Upload.JKS
+expect_offender "a private file with an upper-case extension fails" app/Upload.JKS
+
 new_repo large
 head -c 1048577 /dev/zero > "$repo/big.bin"
 track big.bin

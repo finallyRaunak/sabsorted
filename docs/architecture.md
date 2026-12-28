@@ -59,7 +59,7 @@ The app never switches SIM silently. It never resends automatically when the res
 | `foss` | None | The default. Builds from a clean clone with no private file. Has no usage-data switch. |
 | `play` | Crashlytics and basic Analytics | Needs `app/google-services.json`, which is not in the repository. |
 
-In `play`, all collection is switched off in the manifest, and nothing that exists today switches it on. Collection will start only after the first-run privacy page, which is not built yet.
+In `play`, all collection is switched off in the manifest, and Firebase does not start by itself, so no crash is written down either. Nothing that exists today starts it or switches it on. Collection will start only after the first-run privacy page, which is not built yet.
 
 ## Privacy rules in code
 

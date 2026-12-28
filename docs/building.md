@@ -2,7 +2,8 @@
 
 ## What to install
 
-- **JDK 21.** The one bundled with Android Studio works.
+- **Android Studio Rabbit 2 (2026.2.2) or newer**, if you use it. Older versions cannot open the project, because they do not support Android Gradle plugin 9.5. The command line works without it.
+- **A JDK to start Gradle with.** The one bundled with Android Studio works. The build itself runs on JDK 21, set in `gradle/gradle-daemon-jvm.properties`. Gradle downloads it if you do not have it.
 - **Android SDK** with platform 37.2 and build tools. Android Studio installs both.
 - **Git.**
 - For emulator tests, an emulator or a test phone with Android 8 or newer.
@@ -29,7 +30,11 @@ Setting `ANDROID_HOME` works in place of `local.properties`. Then, with a device
 ./gradlew :app:installFossDebug
 ```
 
-Open SabSorted on the device. To build the APK without installing it, run `./gradlew :app:assembleFossDebug`. It is written to `app/build/outputs/apk/foss/debug/`.
+Open SabSorted on the device.
+
+In Android Studio instead: open the folder, wait for the sync to finish, check that **Build Variants** shows `fossDebug` for `:app`, pick a device and press **Run** or **Debug**.
+
+To build the APK without installing it, run `./gradlew :app:assembleFossDebug`. It is written to `app/build/outputs/apk/foss/debug/`.
 
 Always name the variant. `assemble` and `assembleDebug` include `play`, and fail without `app/google-services.json`.
 
@@ -139,7 +144,8 @@ Use the latest stable version. Look it up on Google Maven, Maven Central or the 
 |------|-------|
 | Libraries and plugins | `gradle/libs.versions.toml` |
 | Gradle | `gradle/wrapper/gradle-wrapper.properties`, using the command below |
-| JDK, `setup-java` and `setup-gradle` actions | `.github/actions/setup-build/action.yml` |
+| JDK | `.github/actions/setup-build/action.yml` and, with `./gradlew updateDaemonJvm --jvm-version <version>`, `gradle/gradle-daemon-jvm.properties` |
+| `setup-java` and `setup-gradle` actions | `.github/actions/setup-build/action.yml` |
 | Other GitHub Actions | the workflow files in `.github/workflows/` |
 
 Actions are pinned by commit SHA, with the version in a comment.
@@ -151,4 +157,4 @@ Actions are pinned by commit SHA, with the version in a comment.
 ## Versions held back
 
 - **Kotlin stays on 2.4.x.** Hilt 2.61 cannot read the metadata that Kotlin 2.5 writes, so the build fails. Move up when a Hilt release supports it.
-- **The JDK stays on 21.** The stable detekt release (1.23.x) does not run on a newer one, and 21 is what Android Studio bundles. The app is compiled to Java 17 bytecode.
+- **The JDK stays on 21.** The stable detekt release (1.23.x) does not run on the JDK 25 that Android Studio bundles. The app is compiled to Java 17 bytecode.

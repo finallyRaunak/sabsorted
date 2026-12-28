@@ -112,6 +112,16 @@ EOT
 hit "fully qualified println" 1 <<'EOT'
 fun a() = kotlin.io.println("x")
 EOT
+hit "println import under another name" 1 <<'EOT'
+import kotlin.io.println as trace
+fun a() = trace("x")
+EOT
+hit "print import" 1 <<'EOT'
+import kotlin.io.print
+EOT
+hit "System import under another name" 1 <<'EOT'
+import java.lang.System as Machine
+EOT
 hit "bare call after a call on a receiver" 2 <<'EOT'
 fun a() = writer.flush()
 fun b() { print("x") }
@@ -191,6 +201,27 @@ hit "literal with a template and words" 2 <<EOT
 $compose
 @Composable fun A(n: Int) { Text("\$n messages") }
 EOT
+hit "if branch" 2 <<EOT
+$compose
+@Composable fun A(a: Boolean) { Text(if (a) "Ready" else stringResource(R.string.b)) }
+EOT
+hit "else branch" 2 <<EOT
+$compose
+@Composable fun A(a: Boolean) { Text(text = if (a) stringResource(R.string.b) else { "Loading" }) }
+EOT
+hit "when branch" 5 <<EOT
+$compose
+@Composable fun A(a: Int) {
+    Icon(icon, contentDescription = when (a) {
+        1 -> stringResource(R.string.b)
+        else -> "Loading"
+    })
+}
+EOT
+hit "fallback for a missing value" 2 <<EOT
+$compose
+@Composable fun A(a: String?) { Text(a ?: "Unknown") }
+EOT
 hit "raw string literal" 2 <<EOT
 $compose
 @Composable fun A() { Text("""Hello""") }
@@ -247,6 +278,23 @@ clean "tags, routes and resources" <<'EOT'
 @Composable fun A() {
     Text(stringResource(R.string.home), Modifier.testTag("home_name_text"))
     navigate(route = "inbox")
+}
+EOT
+clean "conditions and arguments that are not the shown text" <<'EOT'
+@Composable fun A(a: String, b: Boolean) {
+    Text(if (a == "x") stringResource(R.string.a) else stringResource(R.string.b), tag(if (b) "y" else "z"))
+    Text(when (a) { "x" -> stringResource(R.string.a); else -> "" })
+    Text(
+        when (a) {
+            "x" -> stringResource(R.string.a)
+            "y", "z" -> stringResource(R.string.b)
+            else -> a
+        },
+    )
+    Text(date.format(if (b) "HH:mm" else "h:mm a"))
+    if (state.text == "x") navigate(if (b) "inbox" else "search")
+    state.text = a
+    navigate(if (b) "inbox" else "search")
 }
 EOT
 clean "literals without words" <<'EOT'
