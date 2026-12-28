@@ -108,6 +108,12 @@ class MadeUpSmsTest {
         assertEquals(expected, businessSender("DEMOCO", type))
     }
 
+    @Test
+    fun `business sender can have another prefix, digits only and no ending`() {
+        assertEquals("VM-000123-P", businessSender("000123", SenderType.PROMOTIONAL, prefix = "VM"))
+        assertEquals("AX-DEMOCO", businessSender("DEMOCO", type = null))
+    }
+
     @ParameterizedTest
     @CsvSource("0, +915550000000", "42, +915550000042", "99999, +915550099999")
     fun `phone sender cannot be a real Indian number`(
@@ -121,5 +127,20 @@ class MadeUpSmsTest {
     @ValueSource(ints = [-1, 100_000])
     fun `phone sender rejects numbers outside the never-valid range`(n: Int) {
         assertThrows(IllegalArgumentException::class.java) { phoneSender(n) }
+    }
+
+    @ParameterizedTest
+    @CsvSource("0, +447700900000", "42, +447700900042", "999, +447700900999")
+    fun `foreign sender stays in the range kept for drama`(
+        n: Int,
+        expected: String,
+    ) {
+        assertEquals(expected, foreignSender(n))
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = [-1, 1_000])
+    fun `foreign sender rejects numbers outside that range`(n: Int) {
+        assertThrows(IllegalArgumentException::class.java) { foreignSender(n) }
     }
 }

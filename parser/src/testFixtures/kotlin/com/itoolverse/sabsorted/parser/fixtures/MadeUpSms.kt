@@ -71,11 +71,15 @@ class MadeUpSmsBuilder {
 
 fun madeUpSms(block: MadeUpSmsBuilder.() -> Unit = {}): MadeUpSms = MadeUpSmsBuilder().apply(block).build()
 
-/** A business header such as `AX-DEMOCO-T`. */
+/**
+ * A business header such as `AX-DEMOCO-T`. The code may be all digits.
+ * A null [type] gives the older form with no ending, such as `AX-DEMOCO`.
+ */
 fun businessSender(
     code: String,
-    type: SenderType,
-): String = "AX-$code-${type.suffix}"
+    type: SenderType?,
+    prefix: String = "AX",
+): String = listOfNotNull(prefix, code, type?.suffix?.toString()).joinToString("-")
 
 private const val LAST_PHONE_SENDER = 99_999
 private const val SUBSCRIBER_DIGITS = 6
@@ -85,4 +89,17 @@ fun phoneSender(n: Int): String {
     require(n in 0..LAST_PHONE_SENDER) { "Phone sender index out of range" }
     // Never a valid number: Indian mobiles do not start with 5, and a landline's local part does not start with 0.
     return "+915550" + n.toString().padStart(SUBSCRIBER_DIGITS, '0')
+}
+
+private const val LAST_FOREIGN_SENDER = 999
+private const val DRAMA_DIGITS = 3
+
+/**
+ * The [n]th made-up foreign number, for [n] from 0 to 999. It is in the mobile range that the UK
+ * regulator keeps for drama, so it can never be real.
+ * See [Ofcom's numbers for drama](https://www.ofcom.org.uk/phones-and-broadband/phone-numbers/numbers-for-drama).
+ */
+fun foreignSender(n: Int): String {
+    require(n in 0..LAST_FOREIGN_SENDER) { "Foreign sender index out of range" }
+    return "+447700900" + n.toString().padStart(DRAMA_DIGITS, '0')
 }
