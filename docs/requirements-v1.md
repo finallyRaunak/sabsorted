@@ -81,7 +81,9 @@ Reminders, scheduled messages, an accounts or transactions view, daily summaries
   - If the app cannot keep it either, the alert carries the full text and is then the last copy, and it says so. It is lost if the alert is cleared or the phone restarts. Opening the alert shows the text.
   - This last-copy alert ignores app lock and the app's alert settings for its content. The text is hidden on the lock screen and readable once the phone is unlocked. If the phone blocks the app's notifications, it cannot be shown.
 - **RECV-7** If the app is closed or crashes **before** the message is saved, Android does not hand it over again, and it can be lost ([Android's receive code](https://android.googlesource.com/platform/frameworks/base/+/refs/heads/android17-release/services/core/java/com/android/server/am/BroadcastQueueImpl.java)). No app can close this gap. SabSorted keeps it as short as it can, with nothing before the save that can fail. To be proven in Phase 2.
-- **RECV-8** If the app dies **after saving but before the alert**, it notices the saved message the next time it runs and alerts once. When that will be is not promised.
+- **RECV-8** If the app dies **after saving but before the alert**, it notices the saved message the next time it runs. When that will be is not promised.
+  - If the message arrived in the last 24 hours, it alerts once then. Older ones stay unread, without a sound. **(Proposed)**
+  - More than five missed messages at once give one summary alert, but every message with a code gets its own. **(Proposed)**
 - **RECV-9** If the app dies **after the alert but before sorting**, the message is sorted the next time the app runs, with no second alert.
 - **RECV-10** After a restart and before the first unlock, Android holds new messages and shows its own general "new message" notice ([Android's receive code](https://android.googlesource.com/platform/frameworks/opt/telephony/+/refs/heads/android17-release/src/java/com/android/internal/telephony/InboundSmsHandler.java)). SabSorted saves and alerts them after unlock.
 - **RECV-11** Numbers already blocked in the phone's own call or message app are dropped by Android before SabSorted sees them ([blocked numbers](https://developer.android.com/reference/android/provider/BlockedNumberContract)). The Blocked page says this.
@@ -194,6 +196,7 @@ Reminders, scheduled messages, an accounts or transactions view, daily summaries
 - **SEND-11** If the chosen SIM was removed or turned off, the draft stays and the person chooses again. Nothing goes from another SIM without that choice.
   - If it is removed after Send was tapped, the message shows "Not sent".
 - **SEND-12** A message to several people is sent either as a group picture message or as a separate SMS to each (see `MMS-5`). With separate SMS, each person's copy has its own state.
+  - If some people were already sent to and the rest could not be, the rest show "Not sent", each with its own "Tap to try again".
 - **SEND-13** "Forward" opens a new message with the text filled in. Nothing is sent until the person picks who and taps Send.
 - **SEND-14** Other apps can open a new message with `sms:`, `smsto:`, `mms:` and `mmsto:` links or shares. The number, text and attachment are filled in, and **nothing is sent without a tap on Send**.
   - If a draft already exists for that person, it is kept and the new text is added after it. **(Proposed)**
@@ -230,7 +233,7 @@ Reminders, scheduled messages, an accounts or transactions view, daily summaries
 - **MMS-12** If the app dies before the notice is saved, Android may not hand it over again, and the picture message can be lost. No app can close this gap; SabSorted keeps it as short as it can. To be proven in Phase 2.
 - **MMS-13** If the phone's store refuses the notice, the app keeps it itself and alerts. It shows in All and in its chat, marked "Not saved yet", as in `RECV-6`. The app tries again after a growing delay and each time it runs.
   - If the app cannot keep it either, the alert says who sent a picture message that could not be saved, and to ask them to send it again.
-- **MMS-14** If the app dies after saving the notice but before the alert, it alerts once the next time it runs. When that will be is not promised.
+- **MMS-14** If the app dies after saving the notice but before the alert, the missed alert comes the next time it runs, under the same rules as `RECV-8`. **(Proposed)**
 
 ## SORT: what sorting shows and how to correct it
 
@@ -288,7 +291,7 @@ Reminders, scheduled messages, an accounts or transactions view, daily summaries
 - **SPAM-3** Spam is kept until the person deletes it. **(Proposed)** It is listed under Spam in More, with a count, and search still finds it.
 - **SPAM-4** "Not spam" returns the message to its own category, and it stays out after updates and re-sorting. It also removes a spam rule the person made for that sender, so later messages stay out too.
 - **SPAM-5** "Mark as spam" moves the chat's messages to Spam, with "Undo". Later messages from that sender go there too: it adds a sender spam rule that the person can see and remove. "Undo" removes that rule too.
-  - A message with a code is the exception: it stays in the inbox and alerts. Only "Block" stops codes.
+  - A message with a code is the exception: it stays in the inbox and alerts, including codes already in the chat. Only "Block" stops codes.
 - **SPAM-6** The person can make their own spam rules by sender or by words, and test a rule on a sample message before saving.
   - No rule of the person, by sender or by words, ever catches a message with a code.
   - Word rules also skip money movements and government senders.
@@ -302,6 +305,7 @@ Reminders, scheduled messages, an accounts or transactions view, daily summaries
 - **BIN-4** A binned message can be restored to where it was.
 - **BIN-5** The bin is emptied 30 days after deleting. Choices are 7, 30, 90 days, or never. **(Proposed)**
   - If SabSorted is not the SMS app when the time comes, nothing is deleted until it is again.
+  - Automatic emptying also waits, and the Recycle bin page says so, when settings were damaged, after a restore that did not bring settings, or when the phone's clock is more than 7 days ahead of when the app last ran (also after the phone was off that long). It goes on once the person opens the recycle bin or confirms the limit. **(Proposed)**
 - **BIN-6** "Delete forever" asks first. It removes the message from the phone's store, from search and from new backups. Backups already made still hold it until they are replaced.
   - If the app dies part way, it finishes the job the next time it runs.
   - If the message in the store no longer matches the one the person chose, it is not deleted.
@@ -328,6 +332,7 @@ The file format is in the [data model](data-model.md).
 - **BACKUP-1** Backup is off until the person sets a passphrase of at least 8 characters, typed twice. **(Proposed)** They confirm that nobody can reset it.
 - **BACKUP-2** A backup holds SMS and picture messages and the person's choices: stars, archive, pins, recycle bin entries, corrections, "Not spam" and spam marks, blocked, trusted and muted senders, spam rules, category order and settings. It is compressed and encrypted.
   - Categories are not in the file: they are worked out again after a restore, and the corrections are applied. Drafts are not in it.
+  - An attachment over 32 MiB is left out. The Backup page counts such attachments and says so; they are never dropped silently. **(Proposed)**
 - **BACKUP-3** The app backs up every week by itself (see `BACKUP-19`) and keeps the last two. **(Proposed)** A new backup is checked before the oldest is removed. "Back up now" runs one at any time.
   - If the phone is busy, idle limits or battery saving may delay it.
   - If the app dies during a backup, the last good backup is untouched.
@@ -343,6 +348,7 @@ The file format is in the [data model](data-model.md).
   - If the phone's saved key is lost, the app asks for the passphrase and backs up nothing until then.
 - **BACKUP-12** Without the SMS role, weekly backup and restore wait, and the page says why. **(Proposed)**
 - **BACKUP-13** Restore looks for the newest backup. After a reinstall or on a new phone, the person allows the folder once or chooses the file. "Choose another file" is always offered.
+  - Starting a restore from another file ends an unfinished one. Messages already added stay.
 - **BACKUP-14** After the passphrase, and before anything is added, restore shows how many messages the file holds, how many are already on the phone and how many will be added. It warns that messages deleted since that backup will come back. Nothing on the phone is removed.
   - If the newest file is damaged or cut off, the app says so and offers the older one.
   - If the passphrase is wrong, nothing changes and the person can try again.
@@ -418,6 +424,7 @@ These are targets, to be confirmed in Phase 2, mainly on a phone with 4 GB of me
 | `FIRST-14` | Offer restore right after the SMS app step |
 | `ROLE-3` | One notification when the role is lost |
 | `RECV-5` | Low storage warning |
+| `RECV-8` | Missed alerts: within 24 hours only; a summary above five, codes alone |
 | `RECV-12` | Flash and replace messages saved as ordinary messages |
 | `ALERT-2` | Offers silent |
 | `ALERT-3` | Spam silent, with a count |
@@ -443,6 +450,7 @@ These are targets, to be confirmed in Phase 2, mainly on a phone with 4 GB of me
 | `MMS-2` | Pictures shrunk to the network's limit |
 | `MMS-5` | Group picture messages by default |
 | `MMS-6` | Auto-download on, off while roaming |
+| `MMS-14` | Missed picture message alerts follow `RECV-8` |
 | `SORT-1` | Trips and bookings in Orders |
 | `SORT-3` | Government notices in All with a tag |
 | `SORT-4` | Delivery tag reads one message |
@@ -456,11 +464,12 @@ These are targets, to be confirmed in Phase 2, mainly on a phone with 4 GB of me
 | `SPAM-7` | No spam reporting. Indian rules limit call-management apps that offer it without passing reports to operators ([TRAI regulations](https://trai.gov.in/sites/default/files/2026-11/CR_10112026.pdf), regulation 34A); whether a local Spam list is affected needs a legal reading |
 | `BIN-1` | A new message brings an archived chat back |
 | `BIN-2` | Starred lists messages only |
-| `BIN-5` | Bin kept 30 days; 7, 30, 90 or never |
+| `BIN-5` | Bin kept 30 days; 7, 30, 90 or never; when automatic emptying waits |
 | `BIN-7` | Clean-up groups, ages and what is never included |
 | `SEARCH-2` | Devanagari and ordinary digits match |
 | `SEARCH-6` | Search covers archive, spam and blocked, not the bin |
 | `BACKUP-1` | Passphrase of at least 8 characters |
+| `BACKUP-2` | Attachments over 32 MiB left out, and said so |
 | `BACKUP-3` | Weekly, keep two |
 | `BACKUP-6` | Monthly reminder to save a copy |
 | `BACKUP-12` | Backup and restore wait without the SMS role |
