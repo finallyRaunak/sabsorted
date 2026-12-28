@@ -103,6 +103,12 @@ EOT
 hit "android.util wildcard import" 1 <<'EOT'
 import android.util.*
 EOT
+hit "java.util.logging import" 1 <<'EOT'
+import java.util.logging.Logger
+EOT
+hit "fully qualified java.util.logging" 1 <<'EOT'
+fun a() = java.util.logging.Logger.getGlobal()
+EOT
 hit "fully qualified println" 1 <<'EOT'
 fun a() = kotlin.io.println("x")
 EOT
@@ -277,6 +283,19 @@ if [ "$status" -ne 1 ] ||
   ! printf '%s\n' "$output" | grep -qF 'parser/src/main/kotlin/my dir/C.kt:1: '; then
   report "every shipped source set and every offender is listed"
 fi
+
+new_repo
+echo 'class J {}' | write app/src/main/java/J.java
+run "$repo"
+if [ "$status" -ne 1 ] ||
+  ! printf '%s\n' "$output" | grep -qF 'app/src/main/java/J.java:1: The app is Kotlin only.'; then
+  report "a Java file in a shipped source set"
+fi
+
+new_repo
+echo 'class J {}' | write app/src/test/java/J.java
+run "$repo"
+[ "$status" -eq 0 ] || report "Java in a test source set is not checked"
 
 new_repo
 echo 'fun a() = println()' | write "$main/Gone.kt"

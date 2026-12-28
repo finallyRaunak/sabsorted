@@ -2,13 +2,13 @@
 # SabSorted: SMS Organizer
 # Copyright (C) 2026 The SabSorted authors
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Source rules the other linters cannot enforce, for every shipped Kotlin file.
+"""Source rules the other linters cannot enforce, for every shipped source file.
 
 Usage: check-source-rules.py [repository root]
 Exit status: 0 clean, 1 rule broken, 2 the check could not run.
 
-No logging (message content must never reach a log) and, in Compose files, no
-string literal as screen text.
+No logging (message content must never reach a log), no Java files and, in Compose
+files, no string literal as screen text.
 """
 
 import os
@@ -25,6 +25,8 @@ LOGGING = [
     (r"\bprintStackTrace\b", "No printStackTrace."),
     (r"\bandroid\s*\.\s*util\s*\.\s*Log\b|\bimport\s+android\s*\.\s*util\s*\.\s*\*", "No android.util.Log."),
     (r"\bSystem\s*\.\s*(?:out|err)\b", "No System.out or System.err."),
+    # On Android this reaches logcat.
+    (r"\bjava\s*\.\s*util\s*\.\s*logging\b", "No java.util.logging."),
 ]
 
 # Each ends at the opening quote of the literal.
@@ -173,14 +175,14 @@ def violations(source):
 
 
 def shipped(path):
-    """True for Kotlin under src/<set>/ where the set is not a test set."""
+    """True for a file under src/<set>/ where the set is not a test set."""
     match = re.search(r"(?:^|/)src/([^/]+)/", path)
     return bool(match) and not match.group(1).startswith(("test", "androidTest"))
 
 
 def main(argv):
     root = argv[1] if len(argv) > 1 else "."
-    listing = subprocess.run(["git", "-C", root, "ls-files", "-z", "--", "*.kt"], stdout=subprocess.PIPE)
+    listing = subprocess.run(["git", "-C", root, "ls-files", "-z", "--", "*.kt", "*.java"], stdout=subprocess.PIPE)
     if listing.returncode != 0:
         print("Source rule check could not list the files.", file=sys.stderr)
         return 2
@@ -190,6 +192,11 @@ def main(argv):
         full = os.path.join(root, path)
         if not os.path.lexists(full):
             continue  # Deleted but not yet staged.
+        if path.endswith(".java"):
+            # No other check here reads Java, so none is let through.
+            print("::error file=%s,line=1::%s:1: The app is Kotlin only." % (path, path))
+            failed = True
+            continue
         try:
             with open(full, encoding="utf-8") as file:
                 source = file.read()
