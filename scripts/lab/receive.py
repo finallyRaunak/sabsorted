@@ -1363,6 +1363,40 @@ class Bench:
 
         self.attempts(names, runs, once)
 
+    # A20: a message that comes after a crash
+
+    def a20(self, title, runs, crashes):
+        """The app crashes with no message in hand, under the phone's own rules for its "has stopped"
+        box. While that box is open Android may take the app for one that is still crashing."""
+        names = [title + " [box shown, rows, alerts, lost]",
+                 title + ", box closed: the message before it, and a new one [rows, alerts, lost]"]
+
+        def once(run, record):
+            self.reset(run)
+            try:
+                self.shell("settings delete global hide_error_dialogs")
+                for _ in range(crashes):
+                    self.open_lab()
+                    self.shell("input keyevent 3")
+                    self.sleep(1)
+                    self.shell("am crash " + PKG)
+                    self.sleep(4)
+                if self.crash_lines() < crashes:
+                    raise Unfinished("the app did not crash as often as asked")
+                box = int(("Application Error: " + PKG) in self.shell("dumpsys window windows"))
+                self.send(run)
+                seen = self.watch(run)
+                if not seen.modem_messages:
+                    raise Unfinished("the message never reached the phone")
+                record(0, seen.lost == 0, box, seen.rows, len(seen.alerts), seen.lost)
+            finally:
+                self.restore("the box of a crash", "settings put global hide_error_dialogs 1", self.cold)
+            self.send(run)
+            seen = self.watch(run)
+            record(1, seen.lost == 0, seen.rows, len(seen.alerts), seen.lost)
+
+        self.attempts(names, runs, once)
+
     # A12: another app changes nothing
 
     def a12(self, title, runs):
@@ -1857,6 +1891,7 @@ def _cases():
         "A17": {"limit": ("a17", 1, {})},
         "A18": {"creator": ("a18", 3, {})},
         "A19": {"codes": ("a19", 1, {})},
+        "A20": {"once": ("a20", 3, dict(crashes=1)), "again": ("a20", 3, dict(crashes=2))},
         "STORE": {
             "text": probe("textAddressAndTimeAreReadBackEqual"),
             "without_role": probe("insertWithoutRoleWritesNothing"),

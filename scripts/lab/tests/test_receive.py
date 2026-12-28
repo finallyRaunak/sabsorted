@@ -26,6 +26,7 @@ class Phone:
     def __init__(self, api=30, **faults):
         self.api = api
         self.faults = faults
+        self.crashes, self.box = 0, False
         self.rows = []
         self.alerts = []  # (id, tag, text)
         self.log = []
@@ -117,6 +118,8 @@ class Phone:
         if self.sent == 4 and self.faults.get("modem_misses_one"):
             self.log.pop()
             return "OK"
+        if self.box:
+            return "OK"  # Android skips an app that it takes for crashing.
         if self.faulty("not_handed") or (self.faults.get("one_not_handed") and self.sent == 3):
             return "OK"  # The modem had it; Android never gave it to the app.
         if self.locked:
@@ -293,7 +296,13 @@ class Phone:
             self.alerts = []
             self.alive = False
         if command.startswith("am kill"):
-            self.alive = False
+            self.alive = self.box = False
+        if command.startswith("am crash") and not self.faults.get("crash_ignored"):
+            self.crashes += 1
+            self.log.append("E AndroidRuntime: Process: %s, PID: 4321" % PKG)
+            self.box = self.crashes == self.faults.get("box_at_crash")
+        if command == "dumpsys window windows":
+            return "  Window{1 u0 Application Error: %s}\n" % PKG if self.box else ""
         if command.startswith("pidof"):
             return "4321\n" if self.alive or self.faults.get("unkillable") else "\n"
         if command.startswith("run-as"):
@@ -643,6 +652,26 @@ class BenchTest(unittest.TestCase):
 
         asked = [c for c in self.phone.shells if c.endswith("--projection _id:creator")]
         self.assertEqual(2, len(asked), asked)
+
+    # A20: a message that comes after a crash
+
+    def test_a20_passes_when_a_message_after_a_crash_is_saved(self):
+        open_box, closed = self.run_case("A20:once")
+
+        self.assertEqual(("1", "0, 1, 1, 0"), (open_box[3], open_box[4]), open_box)
+        self.assertEqual(("1", "2, 2, 0"), (closed[3], closed[4]), closed)
+
+    def test_a20_counts_a_message_lost_behind_the_box(self):
+        open_box, closed = self.run_case("A20:once", box_at_crash=1)
+
+        self.assertEqual(("0", "1, 0, 0, 1"), (open_box[3], open_box[4]), open_box)
+        self.assertEqual(("0", "1, 1, 1"), (closed[3], closed[4]), closed)
+
+    def test_a20_again_crashes_the_app_twice(self):
+        self.assertEqual("0", self.run_case("A20:again", box_at_crash=2)[0][3])
+
+    def test_a20_does_not_finish_without_a_crash(self):
+        self.assertUnfinished(self.run_case("A20:once", crash_ignored=True)[0], "did not crash")
 
     # A19: more codes than the limit
 
@@ -1021,7 +1050,7 @@ class ParseTest(unittest.TestCase):
 
     def test_every_case_is_listed_with_its_runs(self):
         self.assertEqual(
-            {"A%d" % n for n in range(1, 20)} | {"STORE"}, set(receive.CASES)
+            {"A%d" % n for n in range(1, 21)} | {"STORE"}, set(receive.CASES)
         )
 
 
