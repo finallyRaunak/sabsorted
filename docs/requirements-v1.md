@@ -1,0 +1,445 @@
+# Requirements for version 1
+
+Status: draft. Fixed only after the device tests of Phase 2.
+
+This page says what a person sees and can do in version 1, and what happens when something goes wrong. Nothing here is built yet. See the [roadmap](roadmap.md) for when each part arrives.
+
+- How data is stored, and how the app recovers from a crash: [data model](data-model.md).
+- How a message is put in a category, and when a warning is shown: [sorting rules](sorting-rules.md).
+- How screens look and move: [design handoff](../design/handoff.md).
+
+## What version 1 is
+
+SabSorted is an Android SMS app. It becomes the phone's default SMS app, sends and receives SMS and picture messages (MMS), and sorts messages on the phone. India first, English and Hindi. No login and no ads.
+
+Three rules come before everything else, in this order:
+
+1. Never lose an SMS.
+2. Never delay an OTP (one-time code).
+3. Never hide a real message.
+
+## Not in version 1
+
+Reminders, scheduled messages, an accounts or transactions view, daily summaries, money totals, a fraud help screen, a backup viewer, choosing which chats to restore, custom categories and sorting rules, widgets, translation, reporting spam to anyone, budgets and manual expense entry, iOS.
+
+## How to read this page
+
+- Each requirement has an id such as `RECV-3`. An id is never reused or renumbered.
+- "If ... then ..." lines are failure cases.
+- **(Proposed)** marks a choice that is not settled. All of them are listed [at the end](#proposed-not-settled).
+- "To be proven in Phase 2" means only a test on a real phone can show it.
+- Names in `CODE STYLE` are the states and categories used in code. The person sees the words in quotes.
+
+## FIRST: first run and import
+
+- **FIRST-1** First run goes: three welcome pages, the privacy page, the default SMS app request, then sorting. "Skip" goes to the privacy page, never past it.
+- **FIRST-2** The app starts in the phone's language, English or Hindi. Any other phone language gets English. It can be changed in Settings. **(Proposed)**
+- **FIRST-3** The default SMS app page says, before the person switches: old messages are kept and any SMS app can show them; they can switch back at any time; RCS chats stay in the app they use for them now.
+  - No official way was found for another app to send or receive RCS chats ([Android's IMS classes](https://developer.android.com/reference/android/telephony/ims/ImsRcsManager)). Whether old RCS chats show up here is to be proven in Phase 2, so the app does not promise it.
+- **FIRST-4** If the person says no to being the SMS app, the inbox says "SabSorted is not your SMS app", explains that new messages go to the other app and that sorting, sending and code alerts are off, and offers "Set as SMS app". It shows no messages.
+  - If Android will not let a copy installed outside an app store become the SMS app, the screen explains how to allow it. To be proven in Phase 2.
+- **FIRST-5** Contacts access is asked separately and is optional. Android may already give it with the SMS role ([Android's role list](https://android.googlesource.com/platform/packages/modules/Permission/+/refs/heads/android17-release/PermissionController/res/xml/roles.xml); to be proven in Phase 2), and then no second question is shown.
+  - If contacts access is refused or turned off, the app works fully: numbers show instead of names, and a new message is written by typing the number.
+- **FIRST-6** Newer Android versions can turn notifications off ([notification permission](https://developer.android.com/develop/ui/views/notifications/notification-permission)). The app asks only if they are not already allowed.
+  - If notifications are refused or later turned off, messages still arrive and are sorted. A banner says "Alerts are off, so you will not hear about new messages or codes" and opens the phone's settings.
+- **FIRST-7** With no SIM, setup still works and old messages are sorted.
+  - If there is no SIM, the message box says so and Send is off. Nothing else is blocked.
+- **FIRST-8** If SabSorted is already the SMS app, for example after clearing its data, the default app page is skipped.
+- **FIRST-9** If the phone has no messages, sorting is skipped and the inbox shows "No messages yet" with "Write a message".
+- **FIRST-10** Import sorts the newest messages first and shows live counts for each category. "Open inbox" works at once; messages not yet sorted show in All without a tag.
+  - If one message cannot be sorted, it stays in All and the import goes on.
+  - Import never moves or deletes a message.
+- **FIRST-11** Import pauses when the battery is low and shows "Sorting is paused" with "Resume now". It goes on by itself when the phone is charged.
+- **FIRST-12** After a restart, a crash or a lost role, import carries on from where it stopped, with no gaps and no doubles.
+- **FIRST-13** A message that arrives during import is saved, alerted and sorted as usual. It does not wait for the import, and it is counted once.
+- **FIRST-14** After the SMS app step, the app offers "Restore from a backup" (see `BACKUP-13`). Skipping it loses nothing; restore stays in Settings. **(Proposed)**
+- **FIRST-15** A short battery guide for the phone's maker explains how to stop the phone from delaying alerts and backups. It is offered, never forced, and stays in Settings.
+- **FIRST-16** A person coming from another SMS app is told that their messages stay, and that the other app's own settings, labels and reminders do not move over.
+
+## ROLE: default SMS app
+
+- **ROLE-1** Only the default SMS app can change the phone's SMS store ([Android's notes](https://android-developers.googleblog.com/2013/10/getting-your-sms-apps-ready-for-kitkat.html)). The app checks that it still is, each time it is opened and before each write.
+  - If a write is refused without an error, the app notices it and does not show the action as done.
+- **ROLE-2** If another app becomes the SMS app, SabSorted stops SMS work at once: no alerts, no sending, no sorting of new messages, no restore, no emptying of the recycle bin. Android may close the app at that moment.
+- **ROLE-3** A person who removes the app from default gets no more code or message alerts from SabSorted. Their new SMS app shows them. When SabSorted is next opened, it shows the screen of `FIRST-4`.
+  - Where Android tells the app about the change, it also shows one notification: "SabSorted is no longer your SMS app. Its alerts are off." **(Proposed)**
+- **ROLE-4** Drafts, unsent and failed messages written in SabSorted are kept. They may not be visible while another app is the default, and they return with the role.
+  - A message that was in the undo time becomes "Not sent". A message already handed to Android may still go out.
+- **ROLE-5** When the role comes back, the app picks up every message that arrived or was deleted in between. It does not alert again for those messages.
+- **ROLE-6** On Android 17, codes less than 3 hours old are hidden from apps that are not the SMS app ([Android 17 changes](https://developer.android.com/about/versions/17/behavior-changes-17)). After regaining the role, the app reads again once they are older, so none stay missing.
+
+## RECV: receiving
+
+- **RECV-1** An incoming SMS is saved to the phone's shared SMS store before anything else. Then comes the quick code check and the alert, then full sorting. An alert never waits for full sorting, an update of the app's data, or an import.
+- **RECV-2** A saved message always shows in the inbox, under All, even if sorting failed or has not run.
+- **RECV-3** A long message sent in parts appears as one message once all parts are in ([Android's receive code](https://android.googlesource.com/platform/frameworks/opt/telephony/+/refs/heads/android17-release/src/java/com/android/internal/telephony/InboundSmsHandler.java)).
+  - If parts are still missing, Android holds the message and the app cannot see it. Android may delete the parts after about 7 days; the app never gets them.
+- **RECV-4** Two genuine messages with the same text are both kept and both alerted. Android may itself drop an exact network repeat of one message.
+- **RECV-5** If the phone's storage is full, Android may refuse a message before any app sees it ([Android's receive code](https://android.googlesource.com/platform/frameworks/opt/telephony/+/refs/heads/android17-release/src/java/com/android/internal/telephony/gsm/GsmInboundSmsHandler.java)). Whether the network sends it again is to be proven in Phase 2.
+  - The app shows a low storage warning when space is nearly gone. **(Proposed)**
+- **RECV-6** If the phone's store refuses to save a message that reached the app, the app keeps it itself, alerts, and tries again until the store takes it.
+  - If the app cannot keep it either, the alert carries the full text and stays until opened. It is then the last copy, and it says so.
+- **RECV-7** If the app is closed or crashes **before** the message is saved, Android does not hand it over again, and it can be lost ([Android's receive code](https://android.googlesource.com/platform/frameworks/base/+/refs/heads/android17-release/services/core/java/com/android/server/am/BroadcastQueueImpl.java)). No app can close this gap. SabSorted keeps it as short as it can, with nothing before the save that can fail. To be proven in Phase 2.
+- **RECV-8** If the app dies **after saving but before the alert**, it notices the saved message the next time it runs and alerts once.
+- **RECV-9** If the app dies **after the alert but before sorting**, the message is sorted the next time the app runs, with no second alert.
+- **RECV-10** After a restart and before the first unlock, Android holds new messages and shows its own general "new message" notice ([Direct Boot](https://developer.android.com/privacy-and-security/direct-boot)). SabSorted saves and alerts them after unlock.
+- **RECV-11** Numbers already blocked in the phone's own call or message app are dropped by Android before SabSorted sees them ([blocked numbers](https://developer.android.com/reference/android/provider/BlockedNumberContract)). The Blocked page says this.
+- **RECV-12** A "flash" message and a message that asks to replace an earlier one are saved and alerted as ordinary new messages. Nothing is overwritten. **(Proposed)**
+- **RECV-13** A message with an empty body, or an old, foreign or odd sender name, is shown like any other and goes to `GENERAL` if nothing else fits.
+
+## ALERT: notifications
+
+- **ALERT-1** Each kind of alert is its own notification channel: codes, people, money, orders, offers, other messages, spam, and problems (not sent, backup). The person sets sound and pop-up in the phone's settings, and the app cannot change them afterwards ([channels](https://developer.android.com/develop/ui/views/notifications/channels)).
+- **ALERT-2** Offers are silent by default. **(Proposed)**
+- **ALERT-3** Spam makes no sound and no pop-up. A count shows on Spam in More. **(Proposed)**
+- **ALERT-4** The alert is posted with what is known at that moment. When sorting finishes, it is updated quietly and never sounds twice.
+  - If the category is not known in time, the message is alerted as "other". If sorting later finds spam, the alert already shown stays, with no further sound.
+  - If the sender lists cannot be read, the app alerts anyway.
+- **ALERT-5** If a category's alerts are turned off, its messages still arrive and show unread. A code always uses the codes channel, whatever the sender's category.
+  - If the codes channel is off or silent, Settings under OTPs says so and links to the phone's settings.
+- **ALERT-6** Tapping an alert opens that exact message.
+  - If the message has since been deleted, the chat opens.
+- **ALERT-7** Alerts from several chats are grouped, one entry for each chat.
+- **ALERT-8** An alert offers "Mark read", and "Reply" when the sender can get replies. A reply from an alert follows the same send rules as `SEND`, using the SIM of that chat.
+  - If the reply cannot be sent, a "Not sent" alert appears and the text is kept in the chat.
+- **ALERT-9** By default the lock screen shows the sender but not the message or the code; the person unlocks to see it. **(Proposed)** "Hide content on the lock screen" can be turned off. The phone's own lock screen settings also apply.
+- **ALERT-10** No alert ever covers the whole screen.
+
+## OTP: codes
+
+- **OTP-1** A message with a code alerts with a "Copy" button, and the chat and list show the code with "Copy". The copied code is marked as sensitive so the phone does not preview it ([clipboard guidance](https://developer.android.com/privacy-and-security/risks/secure-clipboard-handling)).
+  - If the code is not recognised, the message still alerts and shows in full. The text can be copied.
+- **OTP-2** Where the message says what the code is for, the app shows that line above it.
+  - If it does not say, no purpose is shown.
+- **OTP-3** When a message holds several codes, each is shown with its own "Copy". The alert offers the first two; the rest are copied from the message. **(Proposed)**
+- **OTP-4** If the message states how long the code is valid, "Copy" shows until then, and after that a grey "Expired at" tag.
+- **OTP-5** If no time is stated, the app makes none up and never says "Expired". The chat keeps "Copy"; the list row shows "Copy" for 24 hours and then a plain "Code" tag. **(Proposed)**
+- **OTP-6** "Copy codes automatically" is off by default. **(Proposed)** When on, it says that it replaces whatever was copied last.
+  - If Android does not allow copying in the background, the alert's "Copy" button still works. To be proven in Phase 2.
+- **OTP-7** "Delete old codes" is off by default. **(Proposed)** When on, the whole message moves to the recycle bin after 24 hours, with any payment details in it, and the setting says so. **(Proposed)**
+  - Unread and starred messages are not moved. **(Proposed)**
+- **OTP-8** "Copy codes while the phone is locked" is off by default. **(Proposed)** When off, "Copy" asks to unlock first.
+- **OTP-9** "Lock the OTP list" asks for unlock before the OTPs tab opens. It is off, and can be turned on only when app lock is on.
+- **OTP-10** A code is never treated as spam, and never held back by a mute. A sender the person blocked stays blocked.
+
+## INBOX: list, tabs and selecting
+
+- **INBOX-1** All is always the first tab and shows every category. The other tabs are People, Money, Orders, Offers and OTPs. Messages in `GENERAL`, including government notices, show only in All. **(Proposed)**
+- **INBOX-2** The first three visible categories fill the bottom bar, and the rest sit in More. **(Proposed)** More also holds Starred, Archive, Spam, Blocked, Recycle bin and Settings.
+- **INBOX-3** Each row is one chat: sender, newest message of that tab, time, unread mark, and at most one tag. A warning wins over a tag. On a phone with two SIMs the SIM is marked where it matters.
+- **INBOX-4** Money also shows refunds, which belong to Orders. Counts use each message's one category, so they add up.
+- **INBOX-5** The app opens on All. **(Proposed)**
+- **INBOX-6** "Pin" keeps a chat at the top of All and of each tab where it shows, with no limit on how many. **(Proposed)**
+  - A new message in a pinned chat does not unpin it.
+- **INBOX-7** Holding a row starts selecting. The person can select many chats and mark read or unread, archive, pin, mute, delete or block them. One chat or message can also be copied, forwarded or starred.
+- **INBOX-8** Swiping a row right marks it read and left archives it. Each side can be set to: mark read or unread, archive, delete, or nothing. **(Proposed)**
+  - Every swipe can be undone from the bar that appears.
+- **INBOX-9** Deleting or archiving shows an "Undo" bar. Delete moves to the recycle bin, never straight out.
+- **INBOX-10** The menu offers "Mark all read" and "Show unread only".
+- **INBOX-11** Each tab has its own empty state. While old messages are still being sorted, the list says so with a count.
+- **INBOX-12** Scrolling, floating buttons and the go-to-top button follow the [design handoff](../design/handoff.md).
+  - If the list cannot be loaded, the screen says so and offers "Try again". It never shows "No messages yet" for an error.
+
+## CHAT: conversation
+
+- **CHAT-1** A chat shows all messages with one sender or group, oldest to newest, with day labels, the time, and the SIM on a two-SIM phone. It loads older messages as the person scrolls.
+- **CHAT-2** Each sent message shows its state: see `SEND-6`.
+- **CHAT-3** Holding a message offers copy, forward, star, delete, details and "Why is this here?".
+- **CHAT-4** Links open only when tapped. A link marked suspicious is switched off (see [sorting rules](sorting-rules.md)).
+  - If no app can open a link, the app says so.
+- **CHAT-5** Chats with people offer a few short quick replies. Tapping one puts it in the box; the person still taps Send. **(Proposed)**
+- **CHAT-6** A sender that cannot get replies, such as a business name, has no message box. The chat says "This sender can't receive replies".
+- **CHAT-7** A message with no text and nothing attached shows as "Empty message".
+  - If a message holds broken characters, the rest still shows.
+- **CHAT-8** Opening a chat marks its messages read.
+
+## SEND: compose, drafts, undo and SIM
+
+- **SEND-1** A new message starts from a list of recent people, a contact search, or a typed number.
+  - If the number is too short or not a number, the box says why and Send stays off.
+  - If the number is not saved, the app offers "Send to" that number and says it is not in contacts.
+- **SEND-2** Send is off while there is nothing to send.
+- **SEND-3** The box shows the characters left and how many SMS the text needs. Hindi and many emoji fit far fewer characters per SMS than plain English: about 70 instead of 160, and less in each part of a long message ([Android's limits](https://android.googlesource.com/platform/frameworks/base/+/refs/heads/android17-release/telephony/java/android/telephony/SmsMessage.java)).
+- **SEND-4** Unfinished text is kept as a draft, one for each chat. It survives leaving the chat, closing the app and a restart, and the list shows "Draft".
+  - If a draft cannot be saved, the app says so while the text is still on screen.
+- **SEND-5** "Undo before send" is off by default; choices are off, 3, 5 and 10 seconds. **(Proposed)** While it counts, the message says "Sending" with "Undo". Undo returns the text to the box. There is no undo after that time.
+  - If the app dies during the undo time, nothing was sent. The message shows "Not sent" and is never sent by itself.
+- **SEND-6** A sent message shows one of these states.
+
+  | State | The person sees | Meaning |
+  |---|---|---|
+  | `UNDO_WAIT` | "Sending" with Undo | nothing handed to Android yet |
+  | `SENDING` | "Sending" | handed to Android, no result yet |
+  | `SENT` | "Sent" | the network accepted every part |
+  | `DELIVERED` | "Delivered" | a delivery report came for every part |
+  | `FAILED` | "Not sent" | a definite failure, with "Tap to try again" |
+  | `UNKNOWN` | "Not sure if sent" | no clear result, with "Send again" |
+
+- **SEND-7** With no signal or in flight mode, the message shows "Not sent" with the reason "No signal". It is sent again only when the person taps.
+- **SEND-8** If no result comes, the parts disagree, or the phone restarted or the app died while sending, the message shows "Not sure if sent". The app warns that it may have arrived, and **never resends by itself**.
+  - If a result arrives later, the state is corrected.
+  - No other SMS app should send it by itself either; it is saved in the phone's store as not sent.
+- **SEND-9** "Delivery reports" is off by default, because some networks charge for them. **(Proposed)**
+  - If no report comes, the message stays "Sent". That does not mean it failed.
+- **SEND-10** On a two-SIM phone the chosen SIM is always visible. A new chat uses the phone's default SMS SIM, or asks if the phone has none; after that a chat keeps the SIM last chosen in it. **(Proposed)** The setting "SIM for new chats" offers: the phone's default, SIM 1, SIM 2, or ask each time. **(Proposed)** The app never switches SIM by itself.
+- **SEND-11** If the chosen SIM was removed or turned off, the draft stays and the person chooses again. Nothing goes from another SIM without that choice.
+  - If it is removed after Send was tapped, the message shows "Not sent".
+- **SEND-12** A message to several people is sent either as a group picture message or as a separate SMS to each (see `MMS-5`). With separate SMS, each person's copy has its own state.
+- **SEND-13** "Forward" opens a new message with the text filled in. Nothing is sent until the person picks who and taps Send.
+- **SEND-14** Other apps can open a new message with `sms:`, `smsto:`, `mms:` and `mmsto:` links or shares. The number, text and attachment are filled in, and **nothing is sent without a tap on Send**.
+  - If a draft already exists for that person, it is kept and the new text is added after it. **(Proposed)**
+  - If SabSorted is not the SMS app, or app lock is on, it asks for that first.
+- **SEND-15** "Reply with a message" on the phone's call screen sends that text as an SMS to the caller, from the SIM of the call where Android tells us. The phone asks SabSorted to do this ([Android's SMS intents](https://developer.android.com/reference/android/provider/Telephony)). The person's choice on the call screen is the tap.
+  - If it cannot be sent, a "Not sent" alert appears and the text is kept in the chat.
+- **SEND-16** Android may ask the person to confirm a message to a paid short code.
+  - If the person says no, or Android refuses, the message shows "Not sent".
+- **SEND-17** A signature can be added to outgoing messages. It is off by default. **(Proposed)**
+- **SEND-18** If the phone is too full to save a message before sending, it is not sent, the text stays in the box and the app says why.
+
+## MMS: pictures and groups
+
+- **MMS-1** The person can attach a picture or file, preview it, remove it, and see its size. Received attachments can be opened, saved and shared.
+- **MMS-2** Each mobile network limits the size of a picture message ([carrier settings](https://developer.android.com/reference/android/telephony/CarrierConfigManager)). A large picture is made smaller to fit, and the person sees the result before sending. The "MMS size limit" setting defaults to the network's limit. **(Proposed)**
+  - If a file cannot be made small enough, it is not attached and the app says the limit.
+- **MMS-3** Sending uses the states of `SEND-6`.
+  - If mobile data is off or the send fails, it shows "Not sent" with the reason and "Tap to try again".
+  - If the app dies while sending, it shows "Not sure if sent" until a result comes.
+- **MMS-4** An incoming picture message appears at once with sender and time, even before the content is downloaded. It shows as waiting (`MMS_WAITING`), downloading (`MMS_DOWNLOADING`), ready (`MMS_READY`), failed (`MMS_FAILED`) or expired (`MMS_EXPIRED`).
+- **MMS-5** Group messages show one chat with all members and each sender's name. "Group messages" is set to group picture message by default, or separate SMS to each. **(Proposed)**
+  - If the app does not know the phone's own number, so it cannot tell who the other members are, it asks for the number. To be proven in Phase 2.
+  - If the network does not allow group picture messages, the app says so and offers separate SMS.
+- **MMS-6** "Download automatically" is on by default, and off while roaming. **(Proposed)** When off, the message shows "Download".
+- **MMS-7** While roaming, a waiting message says that downloading may cost money; the person can download it by hand.
+- **MMS-8** If a download fails, the message stays with "Try again". The reason is shown, for example that mobile data is off.
+  - If the app dies while downloading, the message is not lost: it goes back to waiting and can be downloaded again.
+  - If the download works but saving fails, for example on a full phone, the message stays as failed.
+- **MMS-9** If the network's holding time has passed, the message shows "Expired" and suggests asking the sender to send it again. It is not deleted by itself.
+- **MMS-10** The alert for a picture message that is not downloaded says so. It never waits for the download.
+
+## SORT: what sorting shows and how to correct it
+
+- **SORT-1** Each message has exactly one category.
+
+  | Category | Tab | Holds |
+  |---|---|---|
+  | `PEOPLE` | People | messages from and to people |
+  | `MONEY` | Money | bank, card, wallet, UPI, bills, recharges due |
+  | `ORDERS` | Orders | orders, deliveries, refunds, bookings and trips **(Proposed)** |
+  | `OFFERS` | Offers | promotions |
+  | `OTP` | OTPs | one-time codes |
+  | `GENERAL` | none | government notices and everything else, including anything not understood |
+
+  Spam is not a category; see `SPAM`.
+- **SORT-2** Anything unknown, or a failure while sorting, goes to `GENERAL`. It is never hidden.
+- **SORT-3** A row shows at most one tag, such as Debited, Credited, Refund, Due, a delivery date, Offer or Government. Date wording follows the [design handoff](../design/handoff.md). Government notices show in All only, with "Government". **(Proposed)**
+- **SORT-4** A delivery tag comes from its own message only; a later "delivered" message does not change an earlier one. **(Proposed)**
+- **SORT-5** If a payee cannot be read, the app shows "Unknown". If a stated value such as a limit cannot be found, it shows "Not found". It never shows a text fragment or a made-up 0.
+- **SORT-6** "Why is this here?" shows the category, the reason in a sentence, and the words that decided it.
+  - If the reason is that nothing matched, it says so plainly.
+- **SORT-7** From that sheet the person moves the message to another category. This moves only that message unless "Also move future messages" is ticked; the tick starts off. **(Proposed)**
+  - A correction survives a restart, an app update, re-sorting and restore.
+- **SORT-8** Settings under Categories changes the order and visibility of tabs. All stays first and cannot be hidden. Hiding a category hides its tab, never its messages. The default order is People, Money, Orders, Offers, OTPs. **(Proposed)** "Move up" and "Move down" work without dragging.
+- **SORT-9** When an app update improves the rules, old messages are sorted again in the background. The old result stays visible until replaced, and the person's choices are kept.
+- **SORT-10** "Show tags" is on by default.
+
+## SENDER: sender check, blocked, trusted and muted
+
+- **SENDER-1** Tapping the sender's name opens the sender check, with one of three results. It checks the sender's name only, not the message or its links.
+
+  | Result | Meaning |
+  |---|---|
+  | "Recognised sender format" | the official Indian business format, explained part by part |
+  | "Unknown sender format" | not that format; may be foreign or old |
+  | A mismatch warning | it says it is a bank or business but came from an ordinary number |
+
+- **SENDER-2** The app never calls a sender or message safe. A recognised format does not prove that.
+- **SENDER-3** A mismatch warning stays on the message and offers "Block sender" and "See why". The explanation gives the cybercrime helpline 1930 for lost money ([Sanchar Saathi](https://sancharsaathi.gov.in/sfc/)). The app never offers a number or link taken from a suspicious message.
+- **SENDER-4** A known business shows its logo only when the whole sender is in the official format and its code matches exactly. An ordinary phone number never gets a logo, whatever the text says. Logos are used only with a recorded source and terms; initials otherwise. **(Proposed)**
+- **SENDER-5** A saved contact shows its name and photo. A business with no logo shows initials.
+- **SENDER-6** "Block" keeps the sender's messages, lists them under Blocked, and sends no alert. SabSorted uses its own block list, so nothing is thrown away.
+  - If the person unblocks, the kept messages return to the inbox.
+- **SENDER-7** "Trust" means the sender is never put in spam automatically. Warnings still show.
+- **SENDER-8** "Mute" keeps a chat in the inbox with no sound. A code from it still alerts.
+- **SENDER-9** One Settings page lists blocked, trusted and muted senders, with add and remove for each.
+
+## SPAM
+
+- **SPAM-1** Automatic spam is on and narrow: only an ordinary phone number that is not a contact, that the person never wrote to and has not trusted, and whose message matches a strong scam or bulk pattern. **(Proposed)** See [sorting rules](sorting-rules.md).
+- **SPAM-2** Never put in spam automatically: a business sender in the official format, a government sender, a message with a code, a trusted sender. Language or script never raises the risk. **(Proposed)**
+- **SPAM-3** Spam is kept until the person deletes it. **(Proposed)** It is listed under Spam in More, with a count, and search still finds it.
+- **SPAM-4** "Not spam" returns the message to its own category, and it stays out after updates and re-sorting.
+- **SPAM-5** "Mark as spam" moves a chat to Spam.
+- **SPAM-6** The person can make their own spam rules by sender or by words, and test a rule on a sample message before saving.
+  - A rule that the person wrote applies to codes too, and the rule screen warns about this. **(Proposed)**
+- **SPAM-7** Version 1 only sorts spam on the phone. Nothing is sent to anyone, and the app never uses the word "report" for it. **(Proposed)**
+
+## BIN: archive, star, recycle bin and clean inbox
+
+- **BIN-1** "Archive" hides a chat from the inbox. It is listed under Archive and can be moved back. A new message brings the chat back to the inbox. **(Proposed)**
+- **BIN-2** "Star" marks a message; Starred lists them. Starring never moves a message.
+- **BIN-3** "Delete" moves messages to the recycle bin. They stay in the phone's shared store and are only hidden in SabSorted. The page says: other SMS apps can still see them, and uninstalling SabSorted brings them back.
+- **BIN-4** A binned message can be restored to where it was.
+- **BIN-5** The bin is emptied 30 days after deleting. Choices are 7, 30, 90 days, or never. **(Proposed)**
+  - If SabSorted is not the SMS app when the time comes, nothing is deleted until it is again.
+- **BIN-6** "Delete forever" asks first. It removes the message from the phone's store, from search and from new backups. Backups already made still hold it until they are replaced.
+  - If the app dies part way, it finishes the job the next time it runs.
+  - If the message in the store no longer matches the one the person chose, it is not deleted.
+- **BIN-7** "Clean inbox" offers old codes, offers and business messages, older than a chosen age: 1, 3, 6 or 12 months. **(Proposed)** It shows the count for each before anything moves, then moves them to the recycle bin with "Undo".
+  - Starred, unread, pinned and people's messages are never included. **(Proposed)**
+  - If nothing matches, it says so.
+
+## SEARCH
+
+- **SEARCH-1** Search looks through message text and sender names, shows the newest first, and opens a result at the matching message.
+- **SEARCH-2** English and Hindi both work, and Devanagari digits match ordinary digits. **(Proposed)** A word is matched in the script the message uses; there is no translation.
+- **SEARCH-3** Typing an amount finds it however it is written: 1240 finds "Rs 1,240.00" and "₹1,240".
+- **SEARCH-4** Typing a month, in English or Hindi, finds messages from that month and messages that mention it.
+- **SEARCH-5** While old messages are still being indexed, results show with "Still going through older messages. More results may appear."
+- **SEARCH-6** Results include archived, spam and blocked messages, labelled, and never the recycle bin. **(Proposed)**
+- **SEARCH-7** Recent searches are kept on the phone only and can be cleared.
+  - If nothing is found, the screen suggests checking the spelling or trying part of a name, an amount or a month.
+
+## BACKUP: backup, restore and XML
+
+The file format is in the [data model](data-model.md).
+
+- **BACKUP-1** Backup is off until the person sets a passphrase of at least 8 characters, typed twice. **(Proposed)** They confirm that nobody can reset it.
+- **BACKUP-2** A backup holds SMS, picture messages, categories, corrections, stars, sender lists, spam rules and settings. It is compressed and encrypted.
+- **BACKUP-3** The app backs up every week by itself and keeps the last two. **(Proposed)** A new backup is checked before the oldest is removed. "Back up now" runs one at any time.
+  - If the phone is busy, idle limits or battery saving may delay it.
+  - If the app dies during a backup, the last good backup is untouched.
+- **BACKUP-4** Backups go to `Documents/SabSorted`, which stays after uninstalling. If the phone does not allow that, the person picks a folder once. To be proven in Phase 2. Android 8 and 9 need the storage permission ([shared storage](https://developer.android.com/training/data-storage)).
+- **BACKUP-5** The Backup page shows the last good backup and says it is on this phone only: if the phone is lost, so is the backup. "Save a copy elsewhere" opens the share menu.
+- **BACKUP-6** Once a month the app reminds the person to save a copy elsewhere. It can be turned off. **(Proposed)**
+- **BACKUP-7** If a backup is overdue, the app says since when and offers "Back up now".
+- **BACKUP-8** If a backup fails, the page says why in plain words, confirms that the last backup is still safe, and offers "Try again".
+  - If the phone is nearly full, it says how much space is needed and free.
+- **BACKUP-9** If the backup folder was moved or deleted, or access was lost, it asks the person to choose a folder again ([folder access](https://developer.android.com/training/data-storage/shared/documents-files)).
+- **BACKUP-10** A lost passphrase cannot be recovered. The person can set a new one; older files still need the old one.
+- **BACKUP-11** Weekly backups do not ask for the passphrase again on the same phone.
+  - If the phone's saved key is lost, the app asks for the passphrase and backs up nothing until then.
+- **BACKUP-12** Without the SMS role, weekly backup and restore wait, and the page says why. **(Proposed)**
+- **BACKUP-13** Restore looks for the newest backup. After a reinstall or on a new phone, the person allows the folder once or chooses the file. "Choose another file" is always offered.
+- **BACKUP-14** After the passphrase, and before anything is added, restore shows how many messages the file holds, how many are already on the phone and how many will be added. It warns that messages deleted since that backup will come back. Nothing on the phone is removed.
+  - If the newest file is damaged or cut off, the app says so and offers the older one.
+  - If the passphrase is wrong, nothing changes and the person can try again.
+  - If the file was made by a newer version that this one cannot read, it says to update the app.
+- **BACKUP-15** An interrupted restore carries on later. Running the same restore twice adds nothing.
+  - If the phone fills up, restore stops, says why, and carries on once there is space.
+- **BACKUP-16** Restore never sends a message and never raises alerts for old ones. It does not change app lock or the usage-data switch.
+- **BACKUP-17** "Export a readable file" writes plain XML in a layout that widely used SMS backup tools can read. A warning first says that anyone with the file can read it.
+  - If the export fails or is cut off, the app says so and does not show it as done.
+- **BACKUP-18** "Import XML" adds messages from such a file, shows counts first, skips messages already on the phone, and can be interrupted like restore.
+  - If the file is broken or too large to be safe, the app says so and does not crash. Any messages already added stay, and the count is shown.
+
+## LOCK: app lock
+
+- **LOCK-1** App lock is off by default. When on, it asks for fingerprint or face, with the phone's PIN, pattern or password as fallback ([Android's limits on older versions](https://developer.android.com/identity/sign-in/biometric-auth)).
+  - If the phone has no screen lock, app lock cannot be turned on and the app says why.
+  - If no fingerprint is set up or it fails, the phone's PIN works.
+  - If the screen lock is later removed, app lock turns off and the app says so. **(Proposed)**
+- **LOCK-2** It locks again after a chosen time away: at once, 1 minute (default) or 5 minutes. **(Proposed)**
+- **LOCK-3** With app lock on, the recent apps view shows no message content. To be proven in Phase 2 on older Android.
+- **LOCK-4** With app lock on, alerts show no message text or code, and "Reply" opens the app, which asks to unlock first. **(Proposed)**
+- **LOCK-5** Export, saving a copy of a backup, and links or shares from other apps all ask to unlock first.
+- **LOCK-6** The lock page says that it does not lock other SMS apps, which can still read the same messages.
+- **LOCK-7** "Block screenshots" and "Hide amounts until tapped" are separate settings, both off by default. **(Proposed)**
+
+## PRIV: privacy page and usage data
+
+- **PRIV-1** The first-run privacy page says: "SabSorted sorts your messages on this phone. We never upload them to our servers." Nothing is collected before "Continue" is tapped there.
+- **PRIV-2** In the `play` build, one switch covers crash reports and basic usage data. It starts on, sits above "Continue", and can be turned off there or later. Turning it off stops both and deletes unsent crash reports.
+- **PRIV-3** The `play` page lists what is shared (what went wrong, phone model, Android version, app opens and time, installs, updates, removal, rough location from the internet connection), that Google Firebase handles it, and what is never collected: messages, codes, amounts, names, contacts and phone numbers.
+- **PRIV-4** The `foss` build has no crash reporting or usage data. Its page says so and has no switch.
+- **PRIV-5** Settings under Privacy shows the same facts, plus the permissions the app holds and why, and a link to the source code.
+- **PRIV-6** The page says where messages can still go: they are sent when the person sends, shares or copies a backup, and Android's own backup may copy SMS if it is on. SabSorted's own data is kept out of Android's backup and device transfer ([auto backup](https://developer.android.com/identity/data/autobackup)).
+
+## SET: settings, language, help and feedback
+
+- **SET-1** Settings shows whether SabSorted is the SMS app, then groups: Inbox (OTPs, categories, swipe actions), Look and language, Alerts and sending, Privacy and safety, Backup, About.
+- **SET-2** Theme is light, dark or same as phone (default). Colour is Blue (default), Mint, Iris, Rose or Amber. **(Proposed)**
+- **SET-3** Language is English, Hindi or same as phone (default). "SabSorted" stays in English. **(Proposed)**
+- **SET-4** Time shows in the phone's 12 or 24 hour style. **(Proposed)**
+- **SET-5** Every screen works in light and dark, in both languages, with large text and a screen reader. Nothing is shown by colour alone, and motion stops when the phone's animations are off.
+- **SET-6** "Country for each SIM" tells the app how to read numbers without a country code. It defaults to the SIM's own country, or India if unknown. **(Proposed)**
+- **SET-7** "Help and feedback" lets the person write feedback and send it with an app of their choice. It never attaches messages, numbers or codes. It may add the app and Android version, shown before sending.
+  - If no app can send it, the text stays and a public link for feedback is shown.
+- **SET-8** "About" shows the version, what is new, licences and a link to the source code.
+
+## PERF: limits
+
+These are targets, to be confirmed in Phase 2, mainly on a phone with 4 GB of memory.
+
+| Id | Measure | Target |
+|---|---|---|
+| **PERF-1** | New SMS handed over by Android to alert posted | usually under 0.5 seconds; 95% under 2 seconds. Judged on at least 100 deliveries, with the app already running and not running measured apart |
+| **PERF-2** | App start from closed | under 1 second |
+| **PERF-3** | Memory with the app open | under 150 MB |
+| **PERF-4** | Memory while handling an SMS in the background | under 60 MB |
+| **PERF-5** | Image memory in the background | under 5 MB |
+| **PERF-6** | Time the app is awake in the background | under 1 minute a day |
+| **PERF-7** | Scrolling 50,000 messages | at least 99% of frames on time |
+| **PERF-8** | Download size | under 15 MB |
+| **PERF-9** | First import of 10,000 messages | a usable first page less than 1 minute after the privacy page is accepted |
+
+- **PERF-10** The app never polls and keeps no permanent service. It wakes for a new message, a user action, a result from Android, or the backup.
+
+## Proposed, not settled
+
+| Id | Proposed |
+|---|---|
+| `FIRST-2` | Start in the phone's language, else English |
+| `FIRST-14` | Offer restore right after the SMS app step |
+| `ROLE-3` | One notification when the role is lost |
+| `RECV-5` | Low storage warning |
+| `RECV-12` | Flash and replace messages saved as ordinary messages |
+| `ALERT-2` | Offers silent |
+| `ALERT-3` | Spam silent, with a count |
+| `ALERT-9` | Content hidden on the lock screen |
+| `OTP-3` | Alert offers Copy for two codes at most |
+| `OTP-5` | No stated time: Copy in the list for 24 hours, then "Code" |
+| `OTP-6` | Automatic copy off |
+| `OTP-7` | Deleting old codes off; after 24 hours; unread and starred kept |
+| `OTP-8` | Copy while locked off |
+| `INBOX-1` | `GENERAL`, including government notices, shows only in All |
+| `INBOX-2` | First three categories in the bottom bar, rest in More |
+| `INBOX-5` | Open on All |
+| `INBOX-6` | Pinned in every tab where the chat shows, no limit |
+| `INBOX-8` | Swipe defaults and choices |
+| `CHAT-5` | Quick replies only fill the box |
+| `SEND-5` | Undo off; 3, 5 or 10 seconds |
+| `SEND-9` | Delivery reports off |
+| `SEND-10` | SIM rule for new and existing chats, and its setting |
+| `SEND-14` | Shared text added after an existing draft |
+| `SEND-17` | Signature off |
+| `MMS-2` | Pictures shrunk to the network's limit |
+| `MMS-5` | Group picture messages by default |
+| `MMS-6` | Auto-download on, off while roaming |
+| `SORT-1` | Trips and bookings in Orders |
+| `SORT-3` | Government notices in All with a tag |
+| `SORT-4` | Delivery tag reads one message |
+| `SORT-7` | A correction moves one message unless ticked |
+| `SORT-8` | Default category order |
+| `SENDER-4` | Logos only with a recorded source and terms |
+| `SPAM-1` | Narrow automatic spam |
+| `SPAM-2` | What is never spam automatically |
+| `SPAM-3` | Spam kept until deleted |
+| `SPAM-6` | The person's own rules also catch codes, with a warning |
+| `SPAM-7` | No spam reporting. Indian rules limit call-management apps that offer it without passing reports to operators ([TRAI regulations](https://trai.gov.in/sites/default/files/2026-11/CR_10112026.pdf), regulation 34A); whether a local Spam list is affected needs a legal reading |
+| `BIN-1` | A new message brings an archived chat back |
+| `BIN-5` | Bin kept 30 days; 7, 30, 90 or never |
+| `BIN-7` | Clean-up ages and what is never included |
+| `SEARCH-2` | Devanagari and ordinary digits match |
+| `SEARCH-6` | Search covers archive, spam and blocked, not the bin |
+| `BACKUP-1` | Passphrase of at least 8 characters |
+| `BACKUP-3` | Weekly, keep two |
+| `BACKUP-6` | Monthly reminder to save a copy |
+| `BACKUP-12` | Backup and restore wait without the SMS role |
+| `LOCK-1` | App lock turns off if the screen lock is removed |
+| `LOCK-2` | Lock after 1 minute away |
+| `LOCK-4` | Locked alerts show no text; reply opens the app |
+| `LOCK-7` | Block screenshots and hide amounts, both off |
+| `SET-2` | Five colour choices in version 1 |
+| `SET-3` | Language choices and default |
+| `SET-4` | Follow the phone's time style |
+| `SET-6` | Country from the SIM, else India |
