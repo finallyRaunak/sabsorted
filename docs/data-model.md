@@ -381,7 +381,10 @@ The `SMS_DELIVER` broadcast that the default app saves from is followed by [`SMS
   - Anything thrown while receiving, before the save, is caught, and the message goes the way of a refused save (`DATA-19`): held file, reserve, last-copy alert. After the save it is caught too, and the alert is tried once more; if that fails as well, the row stays `seen`=0 for the check for missed alerts (`DATA-18`).
   - For anything else that fails, on any thread and at any time, the app's own handler for uncaught errors ends the process. It never passes the error on to Android, so no box appears, and the next message, or the second announcement of one in hand, finds an app that Android can start. It then saves the message, or the check for missed alerts brings the alert of one already saved.
   - **A message in hand goes first.** The process ends only when no message is in hand, or after 2 seconds at most: until then the receiving thread goes on to its save, held file or last-copy alert, and to its alert. At a start for an incoming message, no other work of the app runs before that message is safe, so an error in start-up work cannot take it along each time.
-  - **An error that repeats must not lock the person out.** The handler notes the time and kind of each error, never message content. After two such ends within 5 minutes the app starts in a **reduced state**: it receives, saves and alerts, and its screen shows only that something keeps failing, with "Try again". No recovery, sorting, search or worker runs in it.
+  - **An error that repeats must not lock the person out.** The handler notes the time, the kind of each error and the step that was running, never message content. After two such ends within 5 minutes the app starts in a **reduced state**:
+    - It receives, saves and alerts, checks for missed alerts (`DATA-18`), retries held messages (`DATA-19`), fetches picture messages, and finishes sends already begun. It leaves out sorting, search, imports, backup and other upkeep, and any step that itself ended the process twice; receiving is never left out.
+    - Its screen says that something keeps failing. Below that is a plain list of the newest messages, read from Android's store alone (`DATA-1`) and behind app lock if that is on, with "Try again" and a way to choose another SMS app. An alert opens this list. "Reply" in an alert is not offered; a reply that still comes in, also from the call screen, is kept as a draft and the person is told.
+    - It ends with "Try again", an update of the app, or at the first start after 24 hours; the app then starts as usual.
   - The handler is set at the earliest point the app has, before its own content providers do any work. A crash reporter in the `play` version records the error and then calls this handler; neither calls Android's.
   - The next time the app is opened after such an end, it says once that it closed because of an error.
 - What can still lose a message: the app dying both times, a crash that the app's own handler cannot catch (in native code, for example), or a forced stop, before the save; and a message that comes while Android shows its box after such a crash.
@@ -902,7 +905,7 @@ The fields below follow that page. Whether real files from other tools read well
 | Light pass | After outside changes and on opening the app |
 | Exact repeat already alerted | Kept, no second alert |
 | Second chance | Compare with messages that arrived in the last 10 minutes |
-| Errors | With a message in hand: caught, and the message held or its alert tried again. Every other uncaught error ends the process with no crash box, after a message in hand is safe or 2 seconds have passed, and the app says so once at the next opening. Two ends within 5 minutes: reduced state |
+| Errors | With a message in hand: caught, and the message held or its alert tried again. Every other uncaught error ends the process with no crash box, after a message in hand is safe or 2 seconds have passed, and the app says so once at the next opening. Two ends within 5 minutes: a reduced state that receives, alerts and lists messages, until "Try again", an update or 24 hours |
 | Undo count under another app's see-through window | Goes on; that is not leaving |
 | Single-part picture message with no fetch report | Fetched again |
 | Too little memory for the key | No backup, and say so; no weaker setting unasked |
@@ -942,6 +945,7 @@ Only real phones can show these. Some are confirmed again when the code is writt
 | Receive gap | How long from hand-over to stored message, cold and warm. Is anything redelivered after a crash, a forced stop or a reboot |
 | Second chance | On phones, does the later `SMS_RECEIVED` still arrive and start the app after it died while receiving (so far seen only with an experiment app on emulators with Android 8, 11 and 17) |
 | Crashes | That ending the process at once, instead of crashing, brings the second announcement and the next messages on each Android version and phone; that a crash reporter still records the error; that the 2 seconds are enough on a slow phone; that an error repeating at every start still lets messages in; how phone makers' own crash boxes behave |
+| Refused messages | Whether Android's announcement of a refused message (`SMS_REJECTED_ACTION`) reaches the app, and which reason it gives |
 | Stopped or updating | What happens to messages that arrive while the app is already force stopped, and while it is being updated |
 | Unreadable messages | Does Android ever hand over an SMS the app cannot read, whole or in part |
 | Picture notice, second chance | Is a picture notice broadcast a second time too, and can that save one whose delivery died |
