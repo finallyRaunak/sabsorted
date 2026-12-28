@@ -1386,9 +1386,10 @@ class Bench:
                     self.sleep(1)
                     self.shell("am crash " + PKG)
                     self.sleep(4)
-                if self.crash_lines() < crashes:
+                crashed = self.shell("logcat -b crash -d").count("Process: " + PKG)
+                if crashed < crashes:
                     raise Unfinished("the app did not crash as often as asked")
-                box = int(("Application Error: " + PKG) in self.shell("dumpsys window windows"))
+                box = self.crash_box()
                 self.send(run)
                 seen = self.watch(run)
                 if not seen.modem_messages:
@@ -1396,11 +1397,18 @@ class Bench:
                 record(0, seen.lost == 0, box, seen.rows, len(seen.alerts), seen.lost)
             finally:
                 self.restore("the box of a crash", "settings put global hide_error_dialogs 1", self.cold)
+            if self.crash_box():
+                raise Unfinished("the box of the crash did not close")
             self.send(run)
             seen = self.watch(run)
+            if seen.modem_messages < 2:
+                raise Unfinished("the second message never reached the phone")
             record(1, seen.lost == 0, seen.rows, len(seen.alerts), seen.lost)
 
         self.attempts(names, runs, once)
+
+    def crash_box(self):
+        return int(("Application Error: " + PKG) in self.shell("dumpsys window windows"))
 
     # A12: another app changes nothing
 

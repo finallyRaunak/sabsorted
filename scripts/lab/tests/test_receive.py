@@ -296,7 +296,8 @@ class Phone:
             self.alerts = []
             self.alive = False
         if command.startswith("am kill"):
-            self.alive = self.box = False
+            self.alive = False
+            self.box = self.box and bool(self.faults.get("box_stays"))
         if command.startswith("am crash") and not self.faults.get("crash_ignored"):
             self.crashes += 1
             self.log.append("E AndroidRuntime: Process: %s, PID: 4321" % PKG)
@@ -666,6 +667,18 @@ class BenchTest(unittest.TestCase):
 
         self.assertEqual(("0", "1, 0, 0, 1"), (open_box[3], open_box[4]), open_box)
         self.assertEqual(("0", "1, 1, 1"), (closed[3], closed[4]), closed)
+
+    def test_a20_does_not_finish_when_the_box_stays_open(self):
+        open_box, closed = self.run_case("A20:once", box_at_crash=1, box_stays=True)
+
+        self.assertEqual("0", open_box[3], open_box)
+        self.assertUnfinished(closed, "did not close")
+
+    def test_a20_puts_the_crash_box_setting_back(self):
+        self.run_case("A20:once", box_at_crash=1)
+
+        changes = [c for c in self.phone.shells if "hide_error_dialogs" in c and "get" not in c]
+        self.assertEqual("settings put global hide_error_dialogs 1", changes[2], changes)
 
     def test_a20_again_crashes_the_app_twice(self):
         self.assertEqual("0", self.run_case("A20:again", box_at_crash=2)[0][3])
