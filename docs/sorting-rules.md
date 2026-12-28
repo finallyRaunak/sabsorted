@@ -161,7 +161,7 @@ The stored reason is the placement step's when steps 1 to 7 matched, otherwise t
 
 | Language | Forms |
 |---|---|
-| English | `N is your … code`; `your … code is N` (here `…` is up to 6 words); `use N to` or `enter N to` followed by `verify`, `log in`, `login`, `sign in`, `confirm` or `continue`; `use` or `enter`, then `code`, `otp` or `pin`, then `N to`, with any verb, unless the message has an offer signal (a percentage, an amount with `off`, `coupon`, `cashback` or `discount`); `pickup code N`, `delivery code N`, `collection code N` |
+| English | `N is your … code`; `your … code|otp|pin|password … is N` (up to 3 words before the code word and up to 6 after it; `pin code` is a postal code and is not matched); `use N to` or `enter N to` followed by `verify`, `log in`, `login`, `sign in`, `confirm` or `continue`; `use` or `enter`, then `code`, `otp` or `pin`, then `N to`, with any verb, unless the message has an offer signal (a percentage, an amount with `off`, `coupon`, `cashback` or `discount`); `pickup code N`, `delivery code N`, `collection code N` |
 | Hindi | `आपका … कोड N है`; `N आपका … कोड है`; `सत्यापन के लिए N दर्ज {karein}`; `डिलीवरी कोड N`, `पिकअप कोड N` |
 | Hinglish | `aapka … code N hai`; `N aapka … code hai`; `verify karne ke liye N daal~`, `login karne ke liye N dal~`; `delivery code N`, `pickup code N` |
 
@@ -172,8 +172,7 @@ A direct form does not apply when the word before `code` is `pin`, `postal`, `zi
 A number is a code when it survives the exclusions below and:
 - it is in a direct form; or
 - it is within 8 words of a code word (with a use word, for a weak one); or
-- there is a strong word and no number passes the two tests above: then the nearest surviving number anywhere in the message; or
-- there is a strong word, nothing else is a code, and exactly one number survives every exclusion other than the `order` one below: that number is the code.
+- there is a strong word and no number passes the two tests above: then the nearest surviving number anywhere in the message.
 
 It is never a code when it is:
 - part of an amount (currency marker next to it, a comma group, a decimal, or after `debited by` and the like);
@@ -182,7 +181,8 @@ It is never a code when it is:
 - directly after `block`, `call`, `dial`, `sms` or `to`;
 - a masked or last-digits number: a word starting `xx` or `**` (`XX1234`), or a number after `xx`, `**` or `ending`;
 - directly after `account`, `a/c`, `acct`, `card` or `खाता`, with or without `no`, `number` or `id`. With a strong word this does not apply across `:` or `is`;
-- directly after `order`, `ref`, `txn`, `booking`, `application`, `ticket`, `invoice` or `ऑर्डर`, with or without `id`, `no`, `number`, `#` or `:`. With a strong word, only when `id`, `no`, `number` or `#` stands between;
+- directly after `order`, `ref`, `txn`, `booking`, `application`, `ticket`, `invoice` or `ऑर्डर` with `id`, `no`, `number` or `#` (also with `:`);
+- a number directly after one of those words without `id`, `no`, `number` or `#` (a `:` changes nothing) is never a code when another candidate remains. When it is the only one, it is a code only if a strong word stands before that word in the same sentence;
 - directly after `pnr`, `awb` or `tracking`, with or without `id`, `no`, `number`, `#` or `:`;
 - after `pin code`;
 - part of a link or a call-back number;
@@ -225,11 +225,14 @@ Examples:
 | `Document verification pending for application 583920` | none | no code word |
 | `Order ID 482915`, `Ref no 482915`, `a/c no. 4821` | none | reference and account numbers |
 | `Use code 482915 to reset your password` | 482915 | direct form; also `to complete registration`, `to access your account` |
-| `OTP for your txn: 482915` | 482915 | strong word, no `id` or `no` after `txn` |
+| `OTP for your txn: 482915` | 482915 | the only candidate, with a strong word before `txn` |
 | `OTP for your order: 4821` | 4821 | same |
 | `Delivery OTP for your order: 4821` | 4821 | same |
 | `Do not share this code with anyone: 482915` | 482915 | number after a `:` |
 | `Your PIN for card ending 1234 is 4821` | 4821 | direct form; 1234 is masked |
+| `OTP for order 58213 is 482915` | 482915 | another candidate remains, so the order number is not a code |
+| `OTP for txn 482915` | 482915 | the only candidate, after a strong word |
+| `Your order 58213 is out for delivery. Share the delivery OTP sent earlier with our agent.` | none | no strong word before `order` in its sentence |
 
 ## 6. Categories
 
@@ -278,30 +281,31 @@ It does not count when:
 - in the same sentence, within 4 words before the movement word, there is `will be`, `to be`, `would be`, `get`, `up to`, `upto`, `win`, `earn` or `if`. Words after it do not count, so "If not you, call" changes nothing;
 - the word directly after it, or after a `हो`, `ho`, `कर` or `kar` that follows it, is a future or a request: `{hoga}`, `{jayega}` or `{karein}`;
 - the same sentence has `failed`, `declined`, `requested`, `विफल` or `fail ho` ("as requested" does not count, and neither does one of these after `if`);
-- the sender is a `PHONE_NUMBER` and `I`, `maine` or `मैंने` comes before the movement word in the same sentence: that is a person talking;
+- the sender is a `PHONE_NUMBER` and `I`, `I've`, `I have`, `we`, `hum`, `हम`, `maine` or `मैंने` comes before the movement word in the same sentence, or that sentence starts with `Sent`: that is a person talking, and such a movement raises no `SENDER_MISMATCH`;
 - `received` is followed by `your request`, `your application`, `your order`, `your complaint`, `your query` or `your documents`.
 
 The first movement word that counts sets debit or credit.
 
 **RULE-28. Bill due** needs a bill word, a due word, and an amount or a date.
 - Bill words: `bill`, `emi`, `instalment`, `installment`, `premium`, `loan`, `card`, `recharge`, `plan`, `subscription`, `mandate`, `fee`, `fees`, `rent`, `tax`, `बिल`, `किस्त`, `प्रीमियम`, `रिचार्ज`, `फ़ीस`, `kist`; and `कार्ड` within 3 words of `बकाया` or `देय`.
-- Due words: `due` (not `due to`), `overdue`, `outstanding`, `last date`, `pay by`, `bill generated`, `bill is ready`, `bill ban {gaya}`, `बिल बन {gaya}`, `expires`, `expiring`, `ends soon`, `recharge before`, `will be debited`, `auto-debit`, `autopay`, `डेबिट {hoga}`, `debit {hoga}`, `debit ho {jayega}`, `कटेगा`, `कटेगी`, `कटेंगे`, `katega`, `katenge`, `कट {jayega}`, `kat {jayega}`, `देय`, `बकाया`, `अंतिम तारीख`, `आखिरी तारीख`, `aakhri tareekh`, `aakhri tarikh`, `akhri tarikh`, `समाप्त होने`, `समाप्त {hoga}`, `समाप्त हो {jayega}`, `खत्म {hoga}`, `खत्म हो`, `khatam {hoga}`, `khatam ho`, `khatam hone`, `due hai`, `bhar {dein}`, `भर {dein}`.
+- Due words: `due` (not `due to`), `overdue`, `outstanding`, `last date`, `pay by`, `bill generated`, `bill is ready`, `bill ban {gaya}`, `बिल बन {gaya}`, `expires`, `expiring`, `ends soon`, `recharge before`, `will be debited`, `auto-debit`, `autopay`, `डेबिट {hoga}`, `debit {hoga}`, `debit ho {jayega}`, `कटेगा`, `कटेगी`, `कटेंगे`, `katega`, `katenge`, `कट {jayega}`, `kat {jayega}`, `देय`, `बकाया`, `अंतिम तारीख`, `आखिरी तारीख`, `aakhri tareekh`, `aakhri tarikh`, `akhri tarikh`, `समाप्त होने`, `समाप्त {hoga}`, `समाप्त हो {jayega}`, `खत्म {hoga}`, `खत्म हो`, `खत्म होने`, `khatam {hoga}`, `khatam ho`, `khatam hone`, `due hai`, `bhar {dein}`, `भर {dein}`.
 - `expires`, `expiring` and `ends soon` do not count within 4 words of `offer`, `sale`, `discount` or `ऑफ़र`.
+- For a `PHONE_NUMBER`, `khatam ho {gaya}` and `खत्म हो {gaya}` are not due words.
 - It does not count with `cash on delivery`, `cod` or `pay on delivery`.
 
-**RULE-29. Refund** needs a refund word (`refund`, `refunded`, `reversal`, `reversed`, `रिफंड`, `पैसे वापस`, `paise wapas`, `paisa wapas`) and either an amount or a progress word (`initiated`, `processed`, `complete`, `completed`, `issued`, `credited`, `शुरू`, `जमा`, `हो {gaya}`, `shuru`, `ho {gaya}`). "Money back guarantee" is not a refund. A refund word does not count when the same sentence has `if`, `in case`, `अगर`, `यदि` or `agar`; nor, in a message that already has a movement counted by RULE-27, when `will be`, `to be` or `would be` is within 4 words before it. So a debit that says "If failed, amount will be reversed" stays a debit.
+**RULE-29. Refund** needs a refund word (`refund`, `refunded`, `reversal`, `reversed`, `रिफंड`, `पैसे वापस`, `paise wapas`, `paisa wapas`) and either an amount or a progress word (`initiated`, `processed`, `complete`, `completed`, `issued`, `credited`, `शुरू`, `जमा`, `हो {gaya}`, `shuru`, `ho {gaya}`). "Money back guarantee" is not a refund. A refund word does not count when `if`, `in case`, `अगर`, `यदि` or `agar` stands before it in the same sentence; nor, in a message that already has a movement counted by RULE-27, when `will be`, `to be` or `would be` is within 4 words before it. So a debit that says "If failed, amount will be reversed" stays a debit.
 
 **RULE-30. Travel** needs one of:
 - `pnr`;
 - `train`, `trains`, `flight`, `flights`, `ट्रेन~` or `फ़्लाइट` with a journey word (`ticket`, `tickets`, `booking`, `seat`, `seats`, `berth`, `boarding`, `departure`, `departs`, `platform`, `gate`, `check-in`, `delayed`, `cancelled`, `टिकट~`, `सीट~`, `प्लेटफ़ॉर्म`, `रवाना`);
 - `bus`, `buses`, `cab`, `coach`, `बस`, `बसें` or `बसों` with `ticket`, `tickets`, `seat`, `seats`, `टिकट~` or `सीट~`;
-- `ticket`, `tickets` or `टिकट~` with `seat`, `seats` or `सीट~`; or with a time and `departs`, `departure`, `dep`, `boarding`, `प्रस्थान` or `रवाना`.
+- `ticket`, `tickets` or `टिकट~` with a seat number (`seat`, `seats` or `सीट~`, then optionally `no`, `number`, `नंबर`, `#` or `:`, then a word with a digit, such as `14` or `23A`); or with a time and `departs`, `departure`, `dep`, `boarding`, `प्रस्थान` or `रवाना`.
 
 So `School bus cancelled tomorrow` is not travel.
 
 **RULE-31. Delivery** needs one of: `out for delivery`, `delivered`, `shipped`, `dispatched`, `handed to`; `parcel`, `package`, `shipment`, `courier` or `order` with `arriving`, `arrive`, `on the way`, `at your door`, `at your gate`, `reached`; `डिलीवरी के लिए`, `डिलीवर`; `पार्सल` or `ऑर्डर` with `भेज दिया`, `भेज दी`, `भेज दिए`, `भेज{past} {gaya}`, `पहुंच~`, `रास्ते में`, `आएगा`, `आएगी`, `आएंगे`, `आ रहा`, `आ रही`, `आ रहे`; `delivery ke liye`, `deliver ho`, `deliver {hua}`, `deliver {hoga}`; or `parcel` or `order` with `bhej diya`, `bhej di`, `bhej{past} {gaya}`, `pahunch~`, `raaste me`, `raaste mein`, `raste me`, `raste mein`, `aa raha`, `aa rahi`, `aa rahe`, `aayega`, `aayegi`, `aayenge`.
 
-**RULE-32. Order or booking** needs `order`, `orders`, `booking`, `appointment`, `reservation`, `ticket`, `tickets`, `ऑर्डर`, `बुकिंग`, `अपॉइंटमेंट` or `टिकट~` with `placed`, `confirmed`, `received`, `cancelled`, `scheduled`, `rescheduled`, `packed`, `return`, `pickup`, `booked`, `बुक`, `book {hua}`, `book ho`, `मिल {gaya}`, `पक्का`, `पक्की`, `पक्के`, `कन्फ़र्म`, `रद्द`, `confirm ho`, `confirm {hua}`, `cancel ho`, `cancel {hua}`, within 8 words. `बुक` or `book` followed by `{karein}` is an invitation and does not count.
+**RULE-32. Order or booking** needs `order`, `orders`, `booking`, `appointment`, `reservation`, `ticket`, `tickets`, `ऑर्डर`, `बुकिंग`, `अपॉइंटमेंट` or `टिकट~` with `placed`, `confirmed`, `received`, `cancelled`, `scheduled`, `rescheduled`, `packed`, `return`, `pickup`, `booked`, `बुक`, `book {hua}`, `book ho`, `मिल {gaya}`, `पक्का`, `पक्की`, `पक्के`, `कन्फ़र्म`, `रद्द`, `confirm ho`, `confirm {hua}`, `cancel ho`, `cancel {hua}`, within 8 words. `बुक` or `book` followed by `{karein}` is an invitation and does not count. For a `PHONE_NUMBER`, `ticket`, `tickets` and `टिकट~` do not count here.
 
 **RULE-33. `OFFERS`** wording is either of these:
 - enough alone: `% off`, `discount`, `cashback`, `कैशबैक`, `coupon`, `promo code`, `buy 1 get 1`, `for the price of`, `flat` with an amount and `off`, `pre-approved`; `free`, `मुफ़्त` or `muft` within 4 words of `get`, `buy`, `पाएं`, `पाओ`, `पाइए`, `paayein`, `payein` or `pao`;
@@ -373,10 +377,10 @@ Scam patterns (`SPAM_SCAM_PATTERN`):
 
 | Id | All of these |
 |---|---|
-| SCAM-1 account threat | `your`, `aapka`, `aapki`, `आपका` or `आपकी`, then within 2 words `account`, `a/c`, `card`, `kyc`, `sim`, `wallet`, `खाता`, `केवाईसी` or `khata`; then, in the same sentence and within 5 words after that, `blocked`, `suspended`, `deactivated`, `frozen`, `बंद हो`, `बंद कर`, `बंद {hoga}`, `बंद {wala}`, `ब्लॉक`, `band ho`, `band {hoga}`, `band {wala}` or `block ho` (for `kyc` also `expire`, `expired`), without "as requested"; and a link or call-back number |
+| SCAM-1 account threat | `your`, `aapka`, `aapki`, `आपका` or `आपकी`, then within 2 words `account`, `a/c`, `card`, `kyc`, `sim`, `wallet`, `खाता`, `केवाईसी` or `khata`; then, in the same sentence, either within 5 words after that `blocked`, `suspended`, `deactivated`, `frozen`, `ब्लॉक` or `block ho` (for `kyc` also `expire`, `expired`), or within 2 words after it `बंद हो`, `बंद कर`, `बंद {hoga}`, `बंद {wala}`, `band ho`, `band {hoga}` or `band {wala}`; not with "as requested"; and a link or call-back number |
 | SCAM-2 power cut | `electricity`, `power`, `बिजली` or `bijli`; disconnection wording (`disconnected`, `disconnection`, `will be cut`, `कट {jayega}`, `कटेगी`, `काट दी`, `काट दिया`, `kat {jayega}`, `kaat di`, `kaat diya`); unpaid or not-updated wording (`not paid`, `unpaid`, `not updated`, `previous month bill`, `pending bill`, `बकाया`, `जमा नहीं`, `अपडेट नहीं`, `jama nahi`, `update nahi`); and a call-back number or link |
 | SCAM-3 prize | `you won`, `you have won`, `your number has won`, `lottery`, `lucky draw`, `आपने जीत{past}`, `aapne jeet{past}`, `लॉटरी`; an amount; and `claim`, `क्लेम` or a link |
-| SCAM-4 easy money | `earn`, `kama~` or `कमा~` with an amount within 6 words (not after `i`, `we`, `he`, `she` or `they`); and `daily`, `per day`, `a day`, `रोज़`, `roz`, `part time`, `work from home`, `घर बैठे` or `ghar baithe`; and a link or call-back number |
+| SCAM-4 easy money | `earn`, `kamao`, `kamaye`, `kamayein`, `kamaiye`, `कमाएं`, `कमाओ` or `कमाइए` with an amount within 6 words (not after `i`, `we`, `he`, `she` or `they`); and `daily`, `per day`, `a day`, `रोज़`, `roz`, `part time`, `work from home`, `घर बैठे` or `ghar baithe`; and a link or call-back number |
 | SCAM-5 app file | a link whose path ends in `.apk` |
 
 Bulk patterns (`SPAM_BULK_NUMBER`), each also needing a link or call-back number:
@@ -435,7 +439,7 @@ Registered senders' links are checked by operators under a [TRAI direction](http
 
 No spam rule or spam mark ever moves a message with a code; only `BLOCKED` covers codes (Proposed). "Mark as spam" on a chat marks its messages that have no code and adds a sender rule that you can see and remove, so later messages without a code go to Spam. Messages with a code stay in the inbox.
 
-A trusted sender is never caught by any rule (Proposed). Between "Not spam" and a spam rule, the later choice wins; making a sender rule clears that sender's "Not spam", and "Not spam" on a message also removes your sender rule for that sender. A sender cannot be both blocked and trusted; the later choice replaces the earlier.
+A trusted sender is never caught by any rule (Proposed). Between "Not spam" and a spam rule, the later choice wins; making a sender rule does not clear an earlier "Not spam": one older than the spam mark or rule is ignored while that stands, and counts again after Undo or once it is removed. "Not spam" on a message also removes your sender rule for that sender. A sender cannot be both blocked and trusted; the later choice replaces the earlier.
 
 **RULE-45. Test a rule.** You can type or paste a sample message, with an optional sender, and see whether the rule catches it and why, including when the code guard (any rule) or the money or government guard (word rules) stops it. The sample is not saved or sent.
 
@@ -449,7 +453,7 @@ A trusted sender is never caught by any rule (Proposed). Between "Not spam" and 
 
 **RULE-47.** A correction changes the category only, never the code, amount, warnings or alert for a code. It survives every rule update.
 
-**RULE-48. Conflicts.** A choice for one message beats a choice for its sender. Between two of the same kind, the later one wins. A block beats everything; spam marks and "Not spam" follow the same two rules.
+**RULE-48. Conflicts.** A block beats everything. Between "Not spam" and a spam mark or spam rule, the later one wins, whether it was made for one message or for the sender. For every other choice, one made for a message beats one made for its sender, and between two of the same kind the later one wins.
 
 **RULE-61. Same sender.** In every list, correction, trust and sender rule, a business sender is the code together with its ending, without the two operator letters, ignoring letter case (Proposed). So `NILABK-P` and `NILABK-T` are two senders: blocking promotions does not block codes. An older name without an ending is its own sender. Brand match still uses the code alone (RULE-14). Matching and storage are in the [data model](data-model.md).
 
