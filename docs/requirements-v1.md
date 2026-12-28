@@ -120,7 +120,7 @@ Reminders, scheduled messages, an accounts or transactions view, daily summaries
   - Unread and starred messages are not moved. **(Proposed)**
 - **OTP-8** "Copy codes while the phone is locked" is off by default. **(Proposed)** When off, "Copy" asks to unlock first.
 - **OTP-9** "Lock the OTP list" asks for unlock before the OTPs tab opens. It is off, and can be turned on only when app lock is on.
-- **OTP-10** A code is never treated as spam, and never held back by a mute. A sender the person blocked stays blocked.
+- **OTP-10** A code is never put in spam automatically, and never held back by a mute. A sender the person blocked stays blocked.
 
 ## INBOX: list, tabs and selecting
 
