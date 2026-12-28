@@ -50,7 +50,7 @@ val heldOutOrders: List<Draft> =
             message(
                 5,
                 ExpectedCategory.ORDERS,
-                "Bus ticket confirm: seat 7, 8 | Test Pur to Demo Ghat | 5:30 AM | Rs 900 paid.",
+                "Bus ticket confirm hai: seat 7, 8 | Test Pur se Demo Ghat | 5:30 AM | Rs 900 ka payment ho gaya.",
                 Expected(amountPaise = paise("900")),
             )
             message(
@@ -62,7 +62,7 @@ val heldOutOrders: List<Draft> =
             message(
                 7,
                 ExpectedCategory.ORDERS,
-                "PNR RL55302 confirm: train 09998, coach S4 berth 12.",
+                "PNR RL55302 confirm ho gaya hai: train 09998, coach S4 berth 12.",
                 from = businessSender("DMSKYL", SenderType.TRANSACTIONAL),
             )
         } +

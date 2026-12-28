@@ -20,6 +20,16 @@ private val longDigitRun = Regex("""\p{Nd}{10,}""")
 // A host name: labels joined by dots, ending in two or more letters. The name part of a UPI handle is not one.
 private val link = Regex("""(?<![A-Za-z0-9.-])(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}(?![A-Za-z0-9._-]*@)""")
 
+// Common Hindi words in Latin letters. None of them is also an English word.
+private val romanHindi =
+    Regex(
+        """\b(hai|hain|ka|ki|ke|ko|se|aur|nahi|kar|karo|karein|aap|aapka|aapke|aapki|liye|gaya|gayi|gaye|""" +
+            """hoga|tak|abhi|kal|aaj|wala|ne|bola|kab|rahi|sirf|daam|bachi|hui|jayega)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
+private val DEVANAGARI = '\u0900'..'\u097F'
+
 fun senderKind(sender: String): SenderKind =
     when {
         sender.isBlank() -> SenderKind.UNKNOWN
@@ -124,6 +134,13 @@ fun contentProblems(
         } +
         problemsIn(messages, "an offer from a phone number") {
             it.category == ExpectedCategory.OFFERS && it.fromPhone()
+        } +
+        problemsIn(messages, "labelled Hindi, with no Devanagari letter") { message ->
+            message.language == Language.HINDI &&
+                message.sms.body.none { it.isLetter() && it in DEVANAGARI }
+        } +
+        problemsIn(messages, "labelled Hinglish, with no Hindi word") {
+            it.language == Language.HINGLISH && !romanHindi.containsMatchIn(it.sms.body)
         }
 }
 
@@ -249,7 +266,8 @@ private val hardCases: List<Pair<String, (LabelledSms) -> Boolean>> =
         },
         "refund finished" to {
             it.category == ExpectedCategory.ORDERS && it.says("refund|रिफंड") &&
-                it.says("credited|complete|पूरा|जमा हो|aa gaya|mil gaya")
+                it.says("credited|complete|पूरा|जमा हो|aa gaya|mil gaya") &&
+                !it.says("\\bwill\\b|जाएगा|आएँगे|आएगा|jayega|hoga")
         },
         "promotion inside a service message" to {
             ending(it.sms.sender) == "S" && it.category != ExpectedCategory.OFFERS &&
@@ -264,11 +282,15 @@ private val hardCases: List<Pair<String, (LabelledSms) -> Boolean>> =
         "business message from a foreign number" to {
             it.fromAbroad() && it.category != ExpectedCategory.PEOPLE
         },
-        "meeting link from an unsaved number" to { it.ordinary() && ".example" in it.sms.body },
+        "meeting link from an unsaved number" to {
+            it.ordinary() && ".example" in it.sms.body && it.says("\\b(join|meet|meeting|stand-up|review)\\b")
+        },
         "bank details asked for salary" to { it.ordinary() && it.says("bank") && it.says("salary|वेतन|tankhwah") },
         "prize from an unsaved number that is not a scam" to { it.ordinary() && it.says("prize|इनाम|inaam") },
         "power cut notice from an unsaved number" to { it.ordinary() && it.says("power|बिजली|bijli") },
-        "price quoted by an unsaved number" to { it.ordinary() && it.expected.amountPaise != null },
+        "price quoted by an unsaved number" to {
+            it.ordinary() && it.expected.amountPaise != null && it.says("will cost|quote|estimate|lagega|लगेगा")
+        },
         "Sale or Deal in a shop name" to {
             it.category == ExpectedCategory.MONEY && it.expected.payee?.contains(Regex("Sale|Deal")) == true
         },

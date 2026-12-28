@@ -81,12 +81,6 @@ val heldOutGeneral: List<Draft> =
                 "पुस्तकालय की किताब लौटाने का समय हो गया है।",
                 from = "Demo Alerts",
             )
-            message(
-                11,
-                ExpectedCategory.GENERAL,
-                "...",
-                from = "50999",
-            )
         } +
         family("bulletin-ta", Language.OTHER, businessSender("1000009", SenderType.GOVERNMENT)) {
             message(
@@ -94,5 +88,13 @@ val heldOutGeneral: List<Draft> =
                 ExpectedCategory.GENERAL,
                 "வெள்ள எச்சரிக்கை: ஆற்றங்கரைக்கு செல்ல வேண்டாம். - Demo District Office",
                 from = businessSender("1000009", SenderType.GOVERNMENT),
+            )
+        } +
+        family("bulletin-blank", Language.ENGLISH, "50999") {
+            message(
+                11,
+                ExpectedCategory.GENERAL,
+                "...",
+                from = "50999",
             )
         }
