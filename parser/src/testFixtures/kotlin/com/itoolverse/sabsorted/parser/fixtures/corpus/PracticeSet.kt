@@ -10,6 +10,7 @@ object PracticeSet {
         numbered(
             "practice",
             practiceBanksEnglish + practiceBanksIndian + practiceMoney + practiceOtp + practiceOrders +
-                practiceOffers + practicePeople + practiceGeneral + practiceUnsaved + practiceTraps,
+                practiceOffers + practicePeople + practiceGeneral + practiceUnsaved + practiceTraps +
+                practiceScenarios,
         )
 }

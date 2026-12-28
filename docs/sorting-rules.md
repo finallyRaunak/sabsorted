@@ -120,13 +120,13 @@ The stored reason is the placement step's when steps 1 to 7 matched, otherwise t
 
 1. `USER_BLOCKED_SENDER`: the sender is on the `BLOCKED` list. Placement `BLOCKED`. "You blocked {sender}."
 2. `USER_MARKED_SPAM`: you marked this message as spam and it has no code (RULE-63). `SPAM`. "Mark as spam" never moves a message that has a code; it stays in the inbox. A later "Not spam" cancels the mark. "You marked this as spam."
-3. `USER_NOT_SPAM`: you chose "Not spam" for this message or sender, later than any spam mark or spam rule that matches it, and step 5, 6 or 7 would have matched if you had not said so. `INBOX`. "You said this is not spam."
+3. `USER_NOT_SPAM`: you chose "Not spam" for this message, later than any spam mark or spam rule that matches it, or for its sender, which counts against steps 6 and 7 only; and a step it counts against would have matched if you had not said so. `INBOX`. "You said this is not spam."
 4. `USER_TRUSTED_SENDER`: the sender is on the `TRUSTED` list, and step 5, 6 or 7 would have matched if you did not trust it. `INBOX`. "You trust {sender}."
 5. `USER_SPAM_RULE`: one of your spam rules matches (section 9). A rule never matches a message with a code (RULE-63). `SPAM`. "It matches your spam rule “{rule}”."
 6. `SPAM_SCAM_PATTERN`: automatic spam, scam patterns (section 8). `SPAM`. "It came from an unknown number and {found}, like a known scam."
 7. `SPAM_BULK_NUMBER`: automatic spam, bulk patterns (section 8). `SPAM`. "It came from an unknown number and sells {thing}."
 8. `USER_MOVED_MESSAGE`: you moved this message. That category. "You moved this message here."
-9. `USER_MOVED_SENDER`: you chose "Also move future messages" for this sender. That category. "You chose {category} for messages from {sender}."
+9. `USER_MOVED_SENDER`: you chose "Also move future messages" for this sender, and the choice was in force when the message arrived. That category. "You chose {category} for messages from {sender}."
 10. `SORTING_FAILED`: the rules stopped with an error or ran out of time (section 13). `GENERAL`. "It could not be sorted, so it is shown in All."
 11. `SAVED_CONTACT`: the sender is a saved contact. `PEOPLE`. "{name} is in your contacts."
 12. `OTP_FOUND`: a code was found (section 5). `OTP`. "It has a one-time code next to the words “{words}”."
@@ -147,7 +147,7 @@ The stored reason is the placement step's when steps 1 to 7 matched, otherwise t
 
 ## 5. Codes
 
-**RULE-17. Quick check.** A new message is checked for a code before full sorting, so that the alert is not delayed. The quick check uses only the sender text and the first 2,000 characters of the body (Proposed). It does not wait for full sorting, a database migration, an import, the contacts, the sender list, your decisions or the network. It also picks the alert's channel, from what is already in memory (`ALERT-4` in the [requirements](requirements-v1.md)) (Proposed). Full sorting uses the same code rules on up to 4,000 characters: it keeps every code the quick check found and may find more further on. Its time on real phones is to be proven in Phase 2. Whether to alert at all is in the [requirements](requirements-v1.md).
+**RULE-17. Quick check.** A new message is checked for a code before full sorting, so that the alert is not delayed. The quick check uses only the sender text and the body, by the same code rules and on the same part of the text as full sorting (RULE-52), so both find the same codes. It does not wait for full sorting, a database migration, an import, the contacts, the sender list, your decisions or the network. It also picks the alert's channel, from what is already in memory (`ALERT-4` in the [requirements](requirements-v1.md)) (Proposed). Its time on real phones is to be proven in Phase 2. Whether to alert at all is in the [requirements](requirements-v1.md).
 
 **RULE-18. Code words.**
 
@@ -161,7 +161,7 @@ The stored reason is the placement step's when steps 1 to 7 matched, otherwise t
 
 | Language | Forms |
 |---|---|
-| English | `N is your … code`; `your … code|otp|pin|password … is N` (all in one sentence, with up to 3 words before the code word and up to 6 after it; `pin code` is a postal code and is not matched); `use N to` or `enter N to` followed by `verify`, `log in`, `login`, `sign in`, `confirm` or `continue`; `use` or `enter`, then `code`, `otp` or `pin`, then `N to`, with any verb, unless the message has an offer signal (a percentage, an amount with `off`, `coupon`, `cashback` or `discount`); `pickup code N`, `delivery code N`, `collection code N` |
+| English | `N is your … code`; `your … code … is N` (all in one sentence, with up to 3 words before the code word and up to 6 after it; `pin code` is a postal code and is not matched); `use N to` or `enter N to` followed by `verify`, `log in`, `login`, `sign in`, `confirm` or `continue`; `use` or `enter`, then `code`, `otp` or `pin`, then `N to`, with any verb, unless the message has an offer signal (a percentage, an amount with `off`, `coupon`, `cashback` or `discount`); `pickup code N`, `delivery code N`, `collection code N` |
 | Hindi | `आपका … कोड N है`; `N आपका … कोड है`; `सत्यापन के लिए N दर्ज {karein}`; `डिलीवरी कोड N`, `पिकअप कोड N` |
 | Hinglish | `aapka … code N hai`; `N aapka … code hai`; `verify karne ke liye N daal~`, `login karne ke liye N dal~`; `delivery code N`, `pickup code N` |
 
@@ -192,11 +192,11 @@ It is never a code when it is:
 
 **RULE-63. Protected as a code.** A message is protected when it has a code, or a strong code word (RULE-18) that is not only a warning, even if no number can be read (Proposed). Wherever a rule about Spam, muting or the alert says a message "has a code", it means a protected message. Without a readable code the message alerts on the codes channel but gets no Copy, no `CODE` tag and no `OTP` category. So `OTP for order 4821` is protected and offers no code.
 
-**RULE-20. Several codes.** All that pass are kept, each with the words before it so they can be told apart. The order: a code from a direct form; then one directly after `is`, `:`, `है` or `hai` in a sentence with a strong word; then the one nearest a code word; then the order in the text. The first one is offered in the alert.
+**RULE-20. Several codes.** All that pass are kept, each with the words before it so they can be told apart. The order: a code from a direct form; then one directly after `is`, `:`, `है` or `hai` in a sentence with a strong word; then the one nearest a code word; then the order in the text. The alert offers the first two (`OTP-3` in the [requirements](requirements-v1.md)). "Copy codes automatically" copies only the first.
 
 **RULE-21. How long Copy stays.**
 - Stated in the message: `valid for N minutes` (also `valid for the next N`, `valid upto N`, `valid up to N`; units `min`, `mins`, `minutes`, `seconds`, `hours`), `expires in N`, `N मिनट के लिए मान्य`, `N मिनट तक वैध`, `N minute tak valid`, counted from arrival; or `valid till HH:MM`, the first such time after arrival. After it, Copy becomes the grey "Expired at …" tag ([handoff](../design/handoff.md#behaviour)).
-- Not stated, delivery codes included: Copy stays for 24 hours from arrival, then a plain "Code" tag (Proposed). Nothing ever says such a code expired.
+- Not stated, delivery codes included: in the list Copy stays for 24 hours from arrival, then a plain "Code" tag (Proposed). In the chat Copy stays. Nothing ever says such a code expired.
 
 The result records whether the time was stated or assumed. The code stays readable in the message.
 
@@ -369,7 +369,7 @@ So `School bus cancelled tomorrow` is not travel.
 1. the sender is a `PHONE_NUMBER`;
 2. it is known not to be a saved contact;
 3. it is known that you never wrote to it;
-4. it is not trusted, and you have not said "Not spam" for it;
+4. it is not trusted, and you have not said "Not spam" for one of its messages (Proposed);
 5. the message has no code (RULE-63);
 6. a pattern below matches.
 
@@ -443,7 +443,7 @@ Registered senders' links are checked by operators under a [TRAI direction](http
 
 No spam rule or spam mark ever moves a message with a code (RULE-63); only `BLOCKED` covers codes (Proposed). "Mark as spam" on a chat marks its messages that have no code and adds a sender rule that you can see and remove, so later messages without a code go to Spam. Messages with a code stay in the inbox.
 
-A trusted sender is never caught by any rule (Proposed). Between "Not spam" and a spam rule, the later choice wins; making a sender rule does not clear an earlier "Not spam": one older than the spam mark or rule is ignored while that stands, and counts again after Undo or once it is removed. "Not spam" on a message also removes your sender rule for that sender. A sender cannot be both blocked and trusted; the later choice replaces the earlier.
+A trusted sender is never caught by any rule (Proposed). Between "Not spam" and a spam rule, the later choice wins; making a sender rule does not clear an earlier "Not spam": one older than the spam mark or rule is ignored while that stands, and counts again after Undo or once it is removed. "Not spam" on a message also removes your sender rule for that sender, and stops automatic spam for it from then on (Proposed). It does not stop your own word rules: to do that, trust the sender or change the rule. In a group chat "Not spam" covers only the messages chosen. A sender cannot be both blocked and trusted; the later choice replaces the earlier.
 
 **RULE-45. Test a rule.** You can type or paste a sample message, with an optional sender, and see whether the rule catches it and why, including when the code guard (any rule) or the money or government guard (word rules) stops it. The sample is not saved or sent.
 
@@ -453,11 +453,11 @@ A trusted sender is never caught by any rule (Proposed). Between "Not spam" and 
 
 ## 11. Corrections
 
-**RULE-46.** "Why is this here?" moves one message. "Also move future messages" is off until ticked; ticked, it also stores a choice for the sender that applies to later messages (Proposed). It does not move older ones.
+**RULE-46.** "Why is this here?" moves one message. "Also move future messages" is off until ticked; ticked, it also stores a choice for the sender that applies to later messages (Proposed). It does not move older ones, and a later choice for the same sender does not change what messages got under the earlier one. A message moved to OTPs by hand is never binned by "Delete old codes", which needs a code that was read.
 
 **RULE-47.** A correction changes the category only, never the code, amount, warnings or alert for a code. It survives every rule update.
 
-**RULE-48. Conflicts.** A block beats everything. Between "Not spam" and a spam mark or spam rule, the later one wins, whether it was made for one message or for the sender. For every other choice, one made for a message beats one made for its sender, and between two of the same kind the later one wins.
+**RULE-48. Conflicts.** A block beats everything. Between "Not spam" and a spam mark or spam rule, the later one wins, for that message. For its sender, "Not spam" stops automatic spam only. For every other choice, one made for a message beats one made for its sender, and between two for the same message the later one wins; between two for the same sender, the one in force when the message arrived.
 
 **RULE-61. Same sender.** In every list, correction, trust and sender rule, a business sender is the code together with its ending, without the two operator letters, ignoring letter case (Proposed). So `NILABK-P` and `NILABK-T` are two senders: blocking promotions does not block codes. An older name without an ending is its own sender. The sender kind is part of the identity, so `AX-650001` and the short code `650001` are two senders. An empty or hidden sender has no identity: it cannot be blocked, trusted, muted or given a rule or a stored category; only single messages can be marked or moved. Brand match still uses the code alone (RULE-14). Matching and storage are in the [data model](data-model.md).
 
@@ -467,15 +467,15 @@ A trusted sender is never caught by any rule (Proposed). Between "Not spam" and 
 
 **RULE-50.** When it goes up, derived results with an older number are worked out again, in batches; the old result shows until replaced. Saving or deleting a contact re-sorts that sender's messages; the app notices it when it is opened.
 
-**RULE-51.** Sorting again, after a rule update, a contact change or a restore, never changes message text or your decisions, never alerts again, and never moves an already sorted message from `INBOX` into `SPAM`; it may move one out (Proposed).
+**RULE-51.** Sorting again, after a rule update, a contact change or a restore, never changes message text or your decisions, never alerts again, and never moves an already sorted message from `INBOX` into `SPAM`; it may move one out (Proposed). This holds for your own spam rules too: a message protected as a code (RULE-63) stays protected even if newer rules no longer find the code. Only something you do yourself can move it. If the earlier results were lost, see the [data model](data-model.md#rebuild-after-a-rule-update-data-24-rebuild).
 
 ## 13. Hostile and broken input
 
-**RULE-52.** Full sorting reads the first 4,000 characters (Proposed). The whole message is kept, shown and searchable.
+**RULE-52.** The quick check and full sorting read the first 4,000 characters (Proposed). A longer text is cut back to the last space before that point, so a number is never cut in half, and nothing from the last 200 characters of an unfinished last sentence is offered as a code, because the words that would rule it out may be missing. What comes after the cut is not checked for codes. The whole message is kept, shown and searchable.
 
 **RULE-53.** Broken characters are replaced in the working copy and never cause an error. An empty body, unreadable sender or unfamiliar script ends at `NOTHING_MATCHED` or the step its sender gives.
 
-**RULE-54.** Full sorting has a time limit of 200 ms per message (Proposed, to be proven in Phase 2), and patterns must run in time proportional to the text. On a time-out or any error: `GENERAL`, `SORTING_FAILED`, placement `INBOX` unless your own decision says otherwise, and a code already found by the quick check is kept. It is tried again at the next rule version, not in a loop. Errors never contain message text.
+**RULE-54.** Full sorting has a time limit of 200 ms per message (Proposed, to be proven in Phase 2), and patterns must run in time proportional to the text. On a time-out or any error: `GENERAL`, `SORTING_FAILED`, placement `INBOX` unless your own decision says otherwise, and a code already found by the quick check is kept. If it was the quick check that failed and full sorting finds a code, the alert follows the [data model](data-model.md#sms-steps-data-16). It is tried again at the next rule version, not in a loop. Errors never contain message text.
 
 ## 14. Measuring sorting
 
@@ -483,7 +483,7 @@ A trusted sender is never caught by any rule (Proposed). Between "Not spam" and 
 - **practice set**: may be read while writing rules;
 - **held-out set**: not read while writing rules. A message opened to fix a rule moves to the practice set and a new one replaces it.
 
-**RULE-56.** For each category and language, count **wrong** (given this category but expected another) and **missed** (expected this category but given another). Count codes, amounts, payees, dates, spam and warnings separately. The output shows counts and ids, never message text.
+**RULE-56.** For each category and language, count **wrong** (given this category but expected another) and **missed** (expected this category but given another). Count codes, amounts, payees, dates, spam and warnings separately. A code counts as right only if it is the whole expected code; a message with two codes counts twice. The first run of the finished rules is saved as the baseline, for each set apart; "must not rise" in RULE-57 means the count is not above the baseline of the last release. Each message states whether the sender is a saved contact and whether the person ever wrote to it. Labels for how long a code is valid and for the kind of warning are added with the code that reads them. The output shows counts and ids, never message text.
 
 **RULE-57.** Mistakes, worst first:
 
@@ -506,19 +506,19 @@ A trusted sender is never caught by any rule (Proposed). Between "Not spam" and 
 | RULE-14 | brand codes match letter case exactly; logos only with recorded source and terms; sender list recorded entry by entry, regulator's list not bundled |
 | step 21 | offer wording does not move a phone number's message to Offers |
 | RULE-16 | under `-P`, bills, trips, deliveries and orders need a reference |
-| RULE-17 | quick check reads 2,000 characters and picks the alert's channel |
+| RULE-17 | quick check picks the alert's channel |
 | RULE-63 | a clear code word protects a message without a readable code |
 | RULE-21 | no stated validity: Copy for 24 hours, then a plain "Code" tag |
 | RULE-22 | a code from a saved contact stays in People |
 | RULE-26 | trips and bookings are in Orders |
 | RULE-39 | delivery tag reads one message only |
-| RULE-40 | automatic spam is on, limited as written; spam is kept and sorted on the phone only |
+| RULE-40 | automatic spam is on, limited as written; spam is kept and sorted on the phone only; "Not spam" stops it for that sender |
 | RULE-44 | no spam rule or mark moves a code; word rules also skip money movements and government senders; trusted senders skip all rules |
 | RULE-46 | a correction moves one message unless ticked |
 | RULE-60 | a shown alert is updated silently when the message is found to be spam |
 | RULE-61 | business sender identity is the code with its ending |
 | RULE-51 | re-sorting never moves a message into Spam |
-| RULE-52 | full sorting reads 4,000 characters |
+| RULE-52 | the quick check and full sorting read 4,000 characters |
 | RULE-54 | 200 ms per message |
 | RULE-57 | release limits |
 

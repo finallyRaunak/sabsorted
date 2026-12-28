@@ -17,6 +17,9 @@ enum class SenderKind { PHONE_NUMBER, BUSINESS_HEADER, SHORT_CODE, UNRECOGNISED_
 
 enum class ExpectedCategory { PEOPLE, MONEY, ORDERS, OFFERS, OTP, GENERAL }
 
+/** What the phone knows about the sender. [UNKNOWN] is for when contacts cannot be read. */
+enum class Contact { SAVED, NOT_SAVED, UNKNOWN }
+
 /** A made-up message and what sorting is expected to make of it. */
 class LabelledSms(
     val id: String,
@@ -28,6 +31,9 @@ class LabelledSms(
     val expected: Expected,
     /** Set on the alerts of a bank family. */
     val alert: BankAlert? = null,
+    val contact: Contact = Contact.NOT_SAVED,
+    /** True when the person wrote to this sender before. */
+    val wroteTo: Boolean = false,
 ) {
     override fun toString(): String = "LabelledSms($id, content hidden)"
 }
@@ -51,6 +57,8 @@ class Expected(
     val mayBeSpam: Boolean = false,
     /** True when a warning is expected. */
     val suspicious: Boolean = false,
+    /** True when the message has a code, or clearly speaks of one that cannot be read. */
+    val codeProtected: Boolean = codes.isNotEmpty(),
 ) {
     override fun toString(): String = "Expected(content hidden)"
 }

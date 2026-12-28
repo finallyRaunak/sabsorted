@@ -21,6 +21,8 @@ class Draft(
     val expected: Expected,
     val arrival: LocalDate,
     val alert: BankAlert?,
+    val contact: Contact,
+    val wroteTo: Boolean,
 )
 
 /** Messages that share one wording family, language and usual sender. */
@@ -44,9 +46,11 @@ class Family(
         from: String = sender,
         arrival: LocalDate? = null,
         alert: BankAlert? = null,
+        contact: Contact = Contact.NOT_SAVED,
+        wroteTo: Boolean = false,
     ) {
         val day = arrival ?: expected.transactionDate ?: USUAL_ARRIVAL
-        drafts.add(Draft(number, language, shape, category, from, body, expected, day, alert))
+        drafts.add(Draft(number, language, shape, category, from, body, expected, day, alert, contact, wroteTo))
     }
 }
 
@@ -76,6 +80,8 @@ fun numbered(
             category = draft.category,
             expected = draft.expected,
             alert = draft.alert,
+            contact = draft.contact,
+            wroteTo = draft.wroteTo,
         )
     }
 

@@ -34,7 +34,9 @@ class HeldOutSetTest {
 
     @Test
     fun `four further banks each send every kind of alert`() {
-        assertEquals(emptyList<String>(), bankProblems(messages, heldOutBrands, minBanks = 4))
+        val problems = bankProblems(messages, heldOutBrands, minBanks = 4, alreadyCovered = PracticeSet.all)
+
+        assertEquals(emptyList<String>(), problems)
     }
 
     @Test

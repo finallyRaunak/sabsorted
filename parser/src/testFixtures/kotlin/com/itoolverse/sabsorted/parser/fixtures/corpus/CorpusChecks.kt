@@ -50,9 +50,21 @@ private fun ending(sender: String): String? =
 private fun foldDigits(text: String): String =
     text.map { if (it.isDigit()) Character.digit(it, DECIMAL).digitToChar() else it }.joinToString("")
 
+/** True when [code] stands in the body as a whole, together or in two equal halves, in any digits. */
+private fun LabelledSms.states(code: String): Boolean {
+    val half = code.length / 2
+    val halves = "${code.take(half)}[ -]${code.drop(half)}"
+    val splits = code.length % 2 == 0 && code.all { it.isDigit() }
+    val written = if (splits) "(?:$code|$halves)" else Regex.escape(code)
+    val alone = Regex("""(?<![\p{L}\p{N}])(?<!\d[ ,.-])$written(?![\p{L}\p{N}])(?![ ,.-]\d)""")
+    return alone.containsMatchIn(foldDigits(sms.body))
+}
+
 private fun LabelledSms.kind() = senderKind(sms.sender)
 
 private fun LabelledSms.fromPhone() = kind() == SenderKind.PHONE_NUMBER
+
+private fun LabelledSms.isStranger() = fromPhone() && contact == Contact.NOT_SAVED && !wroteTo
 
 private fun LabelledSms.fromAbroad() = fromPhone() && sms.sender.startsWith("+44")
 
@@ -114,7 +126,7 @@ fun contentProblems(
         } +
         problemsIn(messages, "blank body") { it.sms.body.isBlank() } +
         problemsIn(messages, "an expected code is not in the body") { message ->
-            message.expected.codes.any { it !in foldDigits(message.sms.body) }
+            message.expected.codes.any { !message.states(it) }
         } +
         problemsIn(messages, "ten or more digits together") {
             longDigitRun.containsMatchIn(it.sms.body.replace(madeUpPhone, ""))
@@ -124,9 +136,12 @@ fun contentProblems(
         } +
         problemsIn(messages, "sender is not a made-up one") { hasUnknownSender(it, brands) } +
         problemsIn(messages, "content shows in toString", ::showsContent) +
-        // Only an ordinary number may be put in spam, and never a message with a code.
+        problemsIn(messages, "has a code, but is not protected") {
+            it.expected.codes.isNotEmpty() && !it.expected.codeProtected
+        } +
+        // Only a number known to be a stranger may be put in spam, and never a message with a code.
         problemsIn(messages, "may be spam, but must not be") {
-            it.expected.mayBeSpam && (!it.fromPhone() || it.expected.codes.isNotEmpty())
+            it.expected.mayBeSpam && (!it.isStranger() || it.expected.codeProtected)
         } +
         // An advert or a scam from an ordinary number is a message from a person, until it is spam.
         problemsIn(messages, "may be spam, but is not in People") {
@@ -181,11 +196,19 @@ fun missingCases(
         .map { (name, _) -> "missing: $name" }
 }
 
-/** Fails unless [minBanks] banks send every kind of alert. Names the kinds that a bank lacks. */
+/** Cases that depend on what the phone knows about the sender, or on a code that cannot be read. */
+fun missingScenarios(messages: List<LabelledSms>): List<String> =
+    scenarios.filterNot { (_, holds) -> messages.any(holds) }.map { (name, _) -> "missing: $name" }
+
+/**
+ * Fails unless [minBanks] banks send every kind of alert. Names the kinds that a bank lacks.
+ * A bank that sends anything in [alreadyCovered] does not count.
+ */
 fun bankProblems(
     messages: List<LabelledSms>,
     brands: BrandList,
     minBanks: Int,
+    alreadyCovered: List<LabelledSms> = emptyList(),
 ): List<String> {
     val sent =
         brands.banks.associate { bank ->
@@ -195,8 +218,10 @@ fun bankProblems(
         sent
             .filterValues { it.isNotEmpty() && it.size < BankAlert.entries.size }
             .map { (code, alerts) -> "$code lacks ${(BankAlert.entries - alerts).joinToString()}" }
-    val full = sent.values.count { it.size == BankAlert.entries.size }
-    return lacking + listOfNotNull("$full banks send every alert, needs $minBanks".takeIf { full < minBanks })
+    val known = alreadyCovered.mapNotNull { it.senderCode() }.toSet()
+    val full = sent.count { (code, alerts) -> code !in known && alerts.size == BankAlert.entries.size }
+    val which = if (known.isEmpty()) "banks" else "further banks"
+    return lacking + listOfNotNull("$full $which send every alert, needs $minBanks".takeIf { full < minBanks })
 }
 
 /** Wording shared by two sets: a family name, or a body that differs only in digits and names. */
@@ -250,7 +275,7 @@ private val hardCases: List<Pair<String, (LabelledSms) -> Boolean>> =
                 (it.hasIn(Character.UnicodeScript.BENGALI) || it.hasIn(Character.UnicodeScript.TAMIL))
         },
         "ticket from a phone number" to {
-            it.kind() == SenderKind.PHONE_NUMBER && it.category == ExpectedCategory.ORDERS
+            it.fromPhone() && it.category == ExpectedCategory.ORDERS && it.says("ticket|pnr|टिकट|पीएनआर")
         },
         "genuine bank message with a link" to {
             it.category == ExpectedCategory.MONEY && !it.expected.suspicious &&
@@ -326,8 +351,26 @@ private val hardCases: List<Pair<String, (LabelledSms) -> Boolean>> =
         },
     )
 
+private val scenarios: List<Pair<String, (LabelledSms) -> Boolean>> =
+    listOf(
+        "code from a saved contact" to {
+            it.contact == Contact.SAVED && it.category == ExpectedCategory.PEOPLE && it.expected.codes.isNotEmpty()
+        },
+        "scam wording with contacts unknown" to {
+            it.contact == Contact.UNKNOWN && it.fromPhone() && it.expected.suspicious && !it.expected.mayBeSpam
+        },
+        "scam wording from a number the person wrote to" to {
+            it.wroteTo && it.fromPhone() && it.contact == Contact.NOT_SAVED && !it.expected.mayBeSpam &&
+                ".example" in it.sms.body
+        },
+        "clear code wording with no readable code" to {
+            it.expected.codeProtected && it.expected.codes.isEmpty()
+        },
+    )
+
 /** From a phone number, and nothing about it is spam. */
-private fun LabelledSms.ordinary() = fromPhone() && category == ExpectedCategory.PEOPLE && !expected.mayBeSpam
+private fun LabelledSms.ordinary() =
+    fromPhone() && contact == Contact.NOT_SAVED && category == ExpectedCategory.PEOPLE && !expected.mayBeSpam
 
 private const val DECIMAL = 10
 private const val SHORTEST_CONTENT = 4

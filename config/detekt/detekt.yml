@@ -16,7 +16,7 @@ complexity:
     excludes: *testSources
   # A made-up message has one value for each thing it can state.
   LongParameterList:
-    excludes: *testSources
+    excludes: ['**/fixtures/corpus/LabelledSms.kt', '**/fixtures/corpus/CorpusBuilder.kt']
 
 exceptions:
   InstanceOfCheckForException:
