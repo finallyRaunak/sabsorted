@@ -44,6 +44,23 @@ jobs:
             count=$((count + 1))
           done
           [ "$count" -gt 0 ] || { echo "No script test found."; exit 1; }
+      - name: Test the Lab scripts
+        run: |
+          pids=() tests=(scripts/lab/tests/test_*.py)
+          for test in "${tests[@]}"; do
+            python3 -m unittest discover -s scripts/lab/tests -p "${test##*/}" \
+              > "$RUNNER_TEMP/${test##*/}.log" 2>&1 &
+            pids+=($!)
+          done
+          failed=0
+          for i in "${!tests[@]}"; do
+            status=0
+            wait "${pids[$i]}" || status=$?
+            echo "== ${tests[$i]}"
+            cat "$RUNNER_TEMP/${tests[$i]##*/}.log"
+            [ "$status" -eq 0 ] || { echo "::error file=${tests[$i]}::The tests failed."; failed=1; }
+          done
+          exit "$failed"
 
   # Decides which of the jobs below have anything to check.
   changes:
