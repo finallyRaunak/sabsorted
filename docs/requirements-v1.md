@@ -22,7 +22,7 @@ Three rules come before everything else, in this order:
 
 Reminders, scheduled messages, an accounts or transactions view, daily summaries, money totals, a fraud help screen, a backup viewer, choosing which chats to restore, custom categories and sorting rules, widgets, translation, reporting spam to anyone, budgets and manual expense entry, iOS.
 
-Also not in version 1 **(Proposed)**: choosing an app icon, a true black theme, starring whole chats, deleting a code right after it is used, searching settings, choosing the opening tab, choosing list layout or grouping, a separate language page in the first run, and a 12 or 24 hour setting.
+Also not in version 1 **(Proposed)**: choosing an app icon, a true black theme, starring whole chats, deleting a code right after it is used, searching settings, choosing the opening tab, choosing list layout or grouping, a "Today" filter switch, a separate language page in the first run, and a 12 or 24 hour setting.
 
 ## How to read this page
 

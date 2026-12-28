@@ -26,7 +26,7 @@ A test-only `:benchmark` module is planned for the performance work.
 
 - MVVM with one-way data flow. Composables render state and send events. ViewModels depend only on repository interfaces, which Hilt provides.
 - One folder per feature under `ui/<feature>/`.
-- No polling and no permanent service. The app wakes for a new SMS, a user action, a due reminder (from version 1.1) or the weekly backup.
+- No polling and no permanent service. The app wakes for a new SMS, a user action, a due reminder (from version 1.1), the weekly backup, or a short follow-up to one of these, such as a send check or a picture download retry (`PERF-10` in `docs/requirements-v1.md`).
 - Each message is sorted once and the result is stored. Lists load by page. Search uses a database full-text index.
 
 ## Data (planned)

@@ -72,7 +72,7 @@ The test class names above are examples; some are not written yet. Lint for touc
 
 - Two production modules: `:parser` (pure Kotlin: sorting, OTP, bank, bill and trip parsing, sender-code and brand matching) and `:app` (screens, Room, SMS/MMS send and receive, backup). A test-only `:benchmark` module is added with the performance work.
 - MVVM with one-way data flow. ViewModels depend only on repository interfaces injected by Hilt. Composables render state and emit events. One folder per feature under `ui/<feature>/`.
-- No polling and no permanent service. The app wakes only for a new SMS, a user action, a due reminder (from version 1.1) or the weekly backup.
+- No polling and no permanent service. The app wakes only for a new SMS, a user action, a due reminder (from version 1.1), the weekly backup, or a short follow-up to one of these, such as a send check or a picture download retry (`PERF-10` in `docs/requirements-v1.md`).
 - Sort each message once and store the result; never re-sort while scrolling. Lists load by page. Search uses a database full-text index, which is message data and is deleted with the message.
 - Stack: Kotlin, Jetpack Compose + Material 3, Hilt, Room, DataStore, WorkManager, Paging, Biometric, Lucide icons.
 
