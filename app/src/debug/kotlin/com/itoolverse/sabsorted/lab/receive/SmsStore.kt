@@ -11,16 +11,21 @@ import android.database.Cursor
 import android.provider.Telephony.Sms
 import com.itoolverse.sabsorted.lab.insertRow
 import com.itoolverse.sabsorted.lab.isLabEmulator
+import com.itoolverse.sabsorted.lab.labDirectory
+import java.io.File
 
 /** A row of Android's inbox. Its arrival time is the store's `date`. */
 class StoredSms(
     val id: Long,
     val sms: IncomingSms,
+    /** Another app inserted it, as far as that can be told. */
+    val anothers: Boolean = false,
 ) {
     override fun toString() = "StoredSms(id=$id)"
 }
 
 /** Android's message store, as far as receiving needs it. */
+@Suppress("TooManyFunctions")
 interface SmsStore {
     /** The id of the new inbox row, unread. 0 when the store refused it. */
     fun insert(
@@ -39,8 +44,11 @@ interface SmsStore {
     /** The same, for the row of a held message: it is known by its arrival time alone. */
     fun markUnseenArrived(arrivedAt: Long)
 
-    /** The id of the row with this sender, text, arrival time, sent time and SIM, or 0. */
-    fun find(sms: IncomingSms): Long
+    /** The id of a row with this sender, text, arrival time, sent time and SIM, not in [except], or 0. */
+    fun find(
+        sms: IncomingSms,
+        except: Set<Long> = emptySet(),
+    ): Long
 
     fun contains(sms: IncomingSms): Boolean = find(sms) > 0
 
@@ -54,6 +62,9 @@ interface SmsStore {
     fun unseen(): List<StoredSms>
 
     fun isUnseen(id: Long): Boolean
+
+    /** The store holds a message that this app inserted. */
+    fun savedByUs(): Boolean
 
     /** Another row than [id] with this sender, text and sent time is seen. A sent time of 0 never is. */
     fun alertedRepeat(
@@ -71,6 +82,10 @@ private const val BODY = 2
 private const val DATE = 3
 private const val DATE_SENT = 4
 private const val SIM = 5
+private const val CREATOR = 6
+
+// There once an insert of our own has been read back with our name in `creator`.
+private const val CREATOR_WORKS = "creator_works"
 
 @Suppress("TooManyFunctions")
 class AndroidSmsStore(
@@ -78,6 +93,7 @@ class AndroidSmsStore(
 ) : SmsStore {
     private val context = context.applicationContext
     private val resolver get() = context.contentResolver
+    private val creatorWorks = File(labDirectory(this.context), CREATOR_WORKS)
 
     override fun insert(
         sms: IncomingSms,
@@ -94,7 +110,27 @@ class AndroidSmsStore(
                 put(Sms.SEEN, if (seen) 1 else 0)
                 if (sms.subId >= 0) put(Sms.SUBSCRIPTION_ID, sms.subId)
             }
-        return insertRow { resolver.insert(Sms.Inbox.CONTENT_URI, row) }
+        val id = insertRow { resolver.insert(Sms.Inbox.CONTENT_URI, row) }
+        if (id > 0) survive { proveCreator(id) }
+        return id
+    }
+
+    // `creator` may silence a row only where it is known to name us on a row of our own.
+    private fun proveCreator(id: Long) {
+        if (creatorWorks.exists()) return
+        val own = count("${Sms._ID}=? AND ${Sms.CREATOR}=?", id.toString(), context.packageName)
+        if (own > 0) creatorWorks.createNewFile()
+    }
+
+    override fun savedByUs(): Boolean = count("${Sms.CREATOR}=?", context.packageName) > 0
+
+    private fun count(
+        selection: String,
+        vararg values: String,
+    ): Int {
+        val columns = arrayOf(Sms._ID)
+        val cursor = resolver.query(Sms.CONTENT_URI, columns, selection, arrayOf(*values), null)
+        return checkNotNull(cursor) { "lab" }.use { it.count }
     }
 
     override fun markSeen(id: Long): Boolean {
@@ -124,14 +160,17 @@ class AndroidSmsStore(
         )
     }
 
-    override fun find(sms: IncomingSms): Long {
+    override fun find(
+        sms: IncomingSms,
+        except: Set<Long>,
+    ): Long {
         val selection = "${Sms.ADDRESS}=? AND ${Sms.BODY}=? AND ${Sms.DATE}=? AND ${Sms.DATE_SENT}=?"
         val values = listOf(sms.sender, sms.body, sms.arrivedAt.toString(), sms.sentAt.toString())
         val bySim = sms.subId >= 0
         return query(
             if (bySim) "$selection AND ${Sms.SUBSCRIPTION_ID}=?" else selection,
             if (bySim) values + sms.subId.toString() else values,
-        ).firstOrNull()?.id ?: 0
+        ).firstOrNull { it.id !in except }?.id ?: 0
     }
 
     override fun arrivedSince(
@@ -165,7 +204,8 @@ class AndroidSmsStore(
         selection: String,
         values: List<String>,
     ): List<StoredSms> {
-        val columns = arrayOf(Sms._ID, Sms.ADDRESS, Sms.BODY, Sms.DATE, Sms.DATE_SENT, Sms.SUBSCRIPTION_ID)
+        val columns =
+            arrayOf(Sms._ID, Sms.ADDRESS, Sms.BODY, Sms.DATE, Sms.DATE_SENT, Sms.SUBSCRIPTION_ID, Sms.CREATOR)
         val cursor = resolver.query(Sms.Inbox.CONTENT_URI, columns, selection, values.toTypedArray(), null)
         // No cursor is a failed query, not an empty one.
         return checkNotNull(cursor) { "lab" }.use { rows -> List(rows.count) { rows.row(it) } }
@@ -181,6 +221,8 @@ class AndroidSmsStore(
                 sentAt = getLong(DATE_SENT),
                 subId = if (isNull(SIM)) -1 else getInt(SIM),
             )
-        return StoredSms(getLong(ID), sms)
+        val creator = getString(CREATOR)
+        val anothers = !creator.isNullOrEmpty() && creator != context.packageName && creatorWorks.exists()
+        return StoredSms(getLong(ID), sms, anothers)
     }
 }

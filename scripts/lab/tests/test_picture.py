@@ -54,6 +54,9 @@ class FakeApp:
         self.shells = []
         self.sent = []  # The commands, by name.
         self.left = 0  # Rows a reset leaves behind.
+        self.showing = []  # The tags of the alerts on the screen.
+        self.blocked = False  # Android drops every post, without a word to the app.
+        self.no_dump = False
 
     def __call__(self, args, timeout=None):
         line = " ".join(args)
@@ -70,6 +73,15 @@ class FakeApp:
             return "OK\n"
         command = args[-1]
         self.shells.append(command)
+        if "dumpsys notification" in command:
+            if self.no_dump:
+                return ""
+            rows = "".join(
+                "    NotificationRecord(0x1: pkg=%s user=UserHandle{0} id=1 tag=%s importance=3 key=k)\n"
+                % (labkit.PACKAGE, tag)
+                for tag in self.showing
+            )
+            return "Current Notification Manager state:\n  Notification List:\n" + rows
         if "run-as" in command:
             return "".join(self.records) + "read-ok\n"
         if "am broadcast" in command:
@@ -108,6 +120,11 @@ class FakeApp:
     def log(self, area, step, record_id=0, value=0):
         at = len(self.records)
         self.records.append("%d,%d,1,%s,%s,%d,%d;\n" % (at, at, area, step, record_id, value))
+        if step == "ALERTED" and not self.blocked:
+            # The same tag again replaces the alert.
+            tag = "mms:%d:1800000000" % record_id
+            if tag not in self.showing:
+                self.showing.append(tag)
 
 
 def mms(step, record_id=5, value=0):
@@ -312,16 +329,40 @@ class PictureScriptTest(unittest.TestCase):
 
         self.did_not_finish("slow", "not looked at twice while the fetch ran")
 
-    def test_b6_wants_one_row_and_one_alert_for_a_notice_sent_twice(self):
-        again = [mms("NOTICE", value=2)]
-        app = FakeApp(push=[FAILED, again], states=[[NOTICE]])
+    def b6(self, first=FAILED, repeat=(mms("NOTICE", value=2),), states=([NOTICE],), **screen):
+        self.path.unlink(missing_ok=True)
+        app = FakeApp(push=[list(first), list(repeat)], states=list(states))
+        for name, value in screen.items():
+            setattr(app, name, value)
         self.bench(app).one_b6()
-        self.assertEqual(["1 of 1", "1", "1, 31, 2, 1, 0"], self.cells("B6 notice saved and repeat found")[2:])
+        return self.cells("B6 notice saved and repeat found")[2:]
 
-        self.path.unlink()
-        app = FakeApp(push=[FAILED, SAVED], states=[[NOTICE], [NOTICE, NOTICE]])
-        self.bench(app).one_b6()
-        self.assertEqual(["1 of 1", "0"], self.passed("B6 notice saved and repeat found"))
+    def test_b6_wants_one_row_and_one_alert_for_a_notice_sent_twice(self):
+        self.assertEqual(["1 of 1", "1", "1, 31, 2, 1, 1, 0, 1, 1"], self.b6())
+        two_rows = self.b6(repeat=SAVED, states=[[NOTICE], [NOTICE, NOTICE]])
+        self.assertEqual(["1 of 1", "0"], two_rows[:2])
+
+    def test_b6_fails_when_the_first_notice_never_alerted(self):
+        silent = [record for record in FAILED if record[1] != "ALERTED"]
+
+        self.assertEqual(["1 of 1", "0"], self.b6(first=silent)[:2])
+
+    def test_b6_fails_when_the_first_notice_alerted_twice(self):
+        self.assertEqual(["1 of 1", "0"], self.b6(first=FAILED + [mms("ALERTED")])[:2])
+
+    def test_b6_fails_when_the_repeat_alerted(self):
+        repeat = [mms("NOTICE", value=2), mms("ALERTED")]
+
+        self.assertEqual(["1 of 1", "0"], self.b6(repeat=repeat)[:2])
+
+    def test_b6_fails_when_android_showed_nothing(self):
+        self.assertEqual(["1 of 1", "0"], self.b6(blocked=True)[:2])
+
+    def test_b6_does_not_count_an_alert_left_from_before(self):
+        self.assertEqual(["1 of 1", "0"], self.b6(blocked=True, showing=["mms:5:1700000000"])[:2])
+
+    def test_b6_is_did_not_finish_when_the_screen_cannot_be_read(self):
+        self.assertEqual("0 of 1 (did not finish)", self.b6(no_dump=True)[0])
 
     def test_a_send_that_answers_is_judged_by_what_the_server_got(self):
         app = FakeApp(commands={"mms-send": [mms("HANDED_OVER", 9), mms("SENT_RESULT", 9, 200)]})

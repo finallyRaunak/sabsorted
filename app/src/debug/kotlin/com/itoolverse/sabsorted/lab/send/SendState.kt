@@ -56,7 +56,8 @@ fun stateOf(
 
         current.any { !it.accepted() && it.result == null } -> SendState.SENDING
 
-        current.none { it.accepted() } -> SendState.FAILED
+        // Not while any attempt has a part that may have gone.
+        parts.none { it.accepted() || it.result == null } -> SendState.FAILED
 
         else -> SendState.UNKNOWN
     }

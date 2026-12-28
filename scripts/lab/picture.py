@@ -29,6 +29,7 @@ from collections import namedtuple
 import labkit
 import mmsc
 import pdu
+import receive
 import send
 
 PERMISSIONS = ("RECEIVE_SMS", "READ_SMS", "SEND_SMS", "RECEIVE_MMS", "RECEIVE_WAP_PUSH", "READ_PHONE_STATE")
@@ -166,27 +167,39 @@ class PictureBench(send.Bench):
 
     # B6
 
+    def picture_alerts(self):
+        """The tags of the picture messages' alerts on the screen. A dump that cannot be read raises."""
+        records = receive.notification_records(self.device.shell("dumpsys notification"))
+        return {tag for _, tag, _ in records if tag.startswith("mms:")}
+
     def one_b6(self):
         def once(run):
             key, body, parts, size = self.begin()
             # A fetch that fails, so that the notice is still there for its repeat.
             self.server.add(key, "status", body)
             try:
+                before = self.picture_alerts()
                 mark = self.push(key)
                 self.recovered(mark, 60)
                 events = self.since(mark)
-                first = of(events, "NOTICE")[0].value
+                notice = of(events, "NOTICE")[0]
+                first = notice.value
                 columns = next((e.value for e in of(events, "VERIFIED")), 0)
+                own = "mms:%d:" % notice.id
+                alerts = len(of(events, "ALERTED", notice.id))
+                showing = sum(tag.startswith(own) for tag in self.picture_alerts() - before)
                 again = self.push(key)
                 self.sleep(3)  # A second alert or row would show by now.
                 events = self.since(again)
                 second = of(events, "NOTICE")[0].value
-                alerts = len(of(events, "ALERTED"))
+                repeated = len(of(events, "ALERTED"))
+                after = self.picture_alerts() - before
                 waiting = self.look(parts, size).waiting
             finally:
                 self.end()
-            passed = (first, columns, second, waiting, alerts) == (SAVED, ALL_COLUMNS, REPEAT, 1, 0)
-            return passed, (first, columns, second, waiting, alerts)
+            raw = (first, columns, second, waiting, alerts, repeated, showing, len(after))
+            passed = raw == (SAVED, ALL_COLUMNS, REPEAT, 1, 1, 0, 1, 1) and all(tag.startswith(own) for tag in after)
+            return passed, raw
 
         self.attempts("B6 notice saved and repeat found", self.runs, once)
 
