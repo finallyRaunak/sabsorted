@@ -51,6 +51,31 @@ check "no permissions" pass "passed" "# none"
 echo "nothing useful" > "$tmp/report"
 check "unreadable report" fail "no package" "# none"
 
+# Further lists add to the first one: the union is allowed, and all of it is required.
+report "uses-permission: name='a.ONE'" "uses-permission: name='a.TWO'"
+printf 'a.ONE\n' > "$tmp/allow.txt"
+union() { # <name> <pass|fail> <text expected in the output> <extra-list line>...
+    local name="$1" want="$2" text="$3" got=pass out
+    shift 3
+    printf '%s\n' "$@" > "$tmp/extra.txt"
+    out="$(ANDROID_HOME="$tmp/sdk" bash "$tmp/repo/scripts/ci/check-permissions.sh" \
+        "$tmp/app.apk" "$tmp/allow.txt" "$tmp/extra.txt" 2>&1)" || got=fail
+    if [ "$got" != "$want" ] || [[ "$out" != *"$text"* ]]; then
+        echo "FAIL: $name: wanted $want with [$text], got $got: $out"
+        failures=$((failures + 1))
+    fi
+}
+union "union of two lists" pass "passed" a.TWO
+union "a name in both lists" pass "passed" a.ONE a.TWO
+union "missing from the second list" fail "No longer present: a.THREE" a.TWO a.THREE
+union "in neither list" fail "Not allowed: a.TWO" "# none"
+rm "$tmp/extra.txt"
+if out="$(ANDROID_HOME="$tmp/sdk" bash "$tmp/repo/scripts/ci/check-permissions.sh" \
+    "$tmp/app.apk" "$tmp/allow.txt" "$tmp/extra.txt" 2>&1)" || [[ "$out" != *"Allow-list not found"* ]]; then
+    echo "FAIL: missing second list: $out"
+    failures=$((failures + 1))
+fi
+
 report "uses-permission: name='a.ONE'"
 rm "$tmp/app.apk"
 check "missing APK" fail "APK not found" a.ONE
@@ -70,6 +95,39 @@ if ! out="$(env -u ANDROID_HOME bash "$tmp/repo/scripts/ci/check-permissions.sh"
     echo "FAIL: local.properties: $out"
     failures=$((failures + 1))
 fi
+
+# A merged manifest is read as it is, without aapt2 or an SDK.
+manifest() { # <element line>...
+    printf '%s\n' '<?xml version="1.0" encoding="utf-8"?>' \
+        '<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.example.app">' \
+        "$@" '</manifest>' > "$tmp/AndroidManifest.xml"
+}
+xml() { # <name> <pass|fail> <text expected in the output> <allow-list line>...
+    local name="$1" want="$2" text="$3" got=pass out
+    shift 3
+    printf '%s\n' "$@" > "$tmp/allow.txt"
+    out="$(env -u ANDROID_HOME bash "$tmp/repo/scripts/ci/check-permissions.sh" \
+        "$tmp/AndroidManifest.xml" "$tmp/allow.txt" 2>&1)" || got=fail
+    if [ "$got" != "$want" ] || [[ "$out" != *"$text"* ]]; then
+        echo "FAIL: $name: wanted $want with [$text], got $got: $out"
+        failures=$((failures + 1))
+    fi
+}
+rm "$tmp/repo/local.properties"
+manifest '<uses-permission android:name="a.ONE" />' \
+    '<uses-permission
+        android:maxSdkVersion="30"
+        android:name="a.TWO" />' \
+    '<uses-permission-sdk-23 android:name="a.LATE" />' '<permission android:name="a.DECLARED" />'
+xml "manifest: same set" pass "passed" a.ONE a.TWO a.LATE
+xml "manifest: extra permission" fail "Not allowed: a.TWO" a.ONE a.LATE
+xml "manifest: missing permission" fail "No longer present: a.THREE" a.ONE a.TWO a.LATE a.THREE
+manifest '<!-- <uses-permission android:name="a.COMMENT" /> -->'
+xml "manifest: a comment is no permission" pass "passed" "# none"
+echo "nothing useful" > "$tmp/AndroidManifest.xml"
+xml "manifest: unreadable" fail "could not be read" "# none"
+printf '<other />\n' > "$tmp/AndroidManifest.xml"
+xml "manifest: not a manifest" fail "could not be read" "# none"
 
 if [ "$failures" -ne 0 ]; then
     echo "$failures permission test(s) failed."

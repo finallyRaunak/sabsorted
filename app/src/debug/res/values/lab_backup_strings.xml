@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="lab_backup_title">Restore a backup</string>
+    <string name="lab_backup_passphrase">Passphrase (made up only)</string>
+    <string name="lab_backup_pick_file">Pick a backup file</string>
+    <string name="lab_backup_pick_folder">Pick the backup folder</string>
+    <string name="lab_backup_find">Find backups without picking</string>
+    <string name="lab_backup_working">Reading…</string>
+    <string name="lab_backup_no_result">No result yet.</string>
+    <string name="lab_backup_row">%1$s  %2$s, id %3$d, value %4$d</string>
+</resources>

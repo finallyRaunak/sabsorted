@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="lab_mms_channel">लैब तस्वीर संदेश</string>
+    <string name="lab_mms_waiting">तस्वीर संदेश इंतज़ार में है</string>
+    <string name="lab_mms_received">तस्वीर संदेश मिला</string>
+    <string name="lab_mms_unreadable">एक तस्वीर संदेश पढ़ा नहीं जा सका</string>
+</resources>

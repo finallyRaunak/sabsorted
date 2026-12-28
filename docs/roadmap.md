@@ -7,8 +7,8 @@ SabSorted is built in small phases. Each phase ends with something that can be c
 | Phase | What | Status |
 |-------|------|--------|
 | 0 | Foundation | Done |
-| 1 | Requirements and data model | Drafts written; fixed after Phase 2 |
-| 2 | Proving the risky parts on real phones | Not started |
+| 1 | Requirements and data model | Drafts, corrected by the emulator part of Phase 2 |
+| 2 | Proving the risky parts | In progress: tried on emulators, real phones still to come |
 | 3 | Parser | Not started |
 | 4 | Data layer | Not started |
 | 5 | SMS, MMS and notifications | Not started |
@@ -27,7 +27,7 @@ SabSorted is built in small phases. Each phase ends with something that can be c
 
 **Phase 1. Requirements and data model.** Written behaviour for each v1 feature, the database design, the backup file format, and the sorting rules. Published as drafts: [requirements](requirements-v1.md), [data model](data-model.md) and [sorting rules](sorting-rules.md). They are fixed after Phase 2.
 
-**Phase 2. Proving the risky parts.** Small experiments on test devices with made-up messages: receiving without losing a message when the app is killed at any point, sending on two SIMs, picture messages, finding a backup again after a reinstall, and alert speed.
+**Phase 2. Proving the risky parts.** Small debug-only experiments with made-up messages, first on emulators, then on real phones: receiving without losing a message when the app is killed at any point, sending, picture messages, finding a backup again after a reinstall, and alert speed. Two SIMs, phone makers' own changes and real networks can only be tried on real phones.
 
 **Phase 3. Parser.** Sender codes and their type endings, OTP detection, categories, amounts and dates, brand matching. English, Hindi and Hinglish.
 

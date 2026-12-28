@@ -35,6 +35,8 @@ if [ -n "$base" ] && fork="$(git merge-base "$base" HEAD 2> /dev/null)" &&
                 app=true
                 case "$file" in
                     app/src/*/ui/* | app/src/*/res/* | app/src/*/assets/*) ui=true ;;
+                    # The debug-only Lab keeps its screens beside its other code.
+                    app/src/*/lab/*) ui=true ;;
                     app/src/test/resources/* | app/src/test/screenshots/*) ui=true ;;
                     app/src/test/*Screenshot*.kt | *ScreenshotTest.kt) ui=true ;;
                 esac

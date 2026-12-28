@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="lab_nav_list_title">चैट (बनावटी)</string>
+    <string name="lab_nav_model">व्यू मॉडल %1$d</string>
+    <string name="lab_nav_chat_title">चैट %1$d</string>
+    <string name="lab_nav_chat_open">संदेश %1$d खोलें</string>
+    <string name="lab_nav_chat_input">यहाँ लिखें</string>
+    <string name="lab_nav_chat_typed_here">इस स्क्रीन में रखी लंबाई: %1$d</string>
+    <string name="lab_nav_chat_next">अगली चैट खोलें</string>
+    <string name="lab_nav_message_title">संदेश %1$d, चैट %2$d</string>
+    <string name="lab_nav_message_body">यह संदेश %1$d का बनावटी पाठ है।</string>
+    <string name="lab_nav_list_secure">स्क्रीनशॉट और हाल के ऐप की तस्वीर रोकें</string>
+    <string name="lab_nav_list_no_picture">केवल हाल के ऐप की तस्वीर रोकें (Android 13+)</string>
+    <string name="lab_nav_alert_channel">लैब नेविगेशन</string>
+    <string name="lab_nav_alert_title">SabSorted Lab %1$d/%2$d</string>
+</resources>

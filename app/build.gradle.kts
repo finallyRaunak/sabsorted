@@ -7,6 +7,7 @@ import com.google.firebase.crashlytics.buildtools.gradle.CrashlyticsExtension
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
     alias(libs.plugins.hilt)
     alias(libs.plugins.room)
@@ -127,8 +128,9 @@ detekt {
 
 // Some unit tests read these sources themselves. Declared so that editing one reruns them.
 tasks.withType<Test>().configureEach {
+    val manifests = listOf("main", "play", "debug").map { "src/$it/AndroidManifest.xml" }
     inputs
-        .files("src/main/AndroidManifest.xml", "src/main/res/xml", "src/play/AndroidManifest.xml")
+        .files(manifests, "src/main/res/xml")
         .withPropertyName("sourcesReadByTests")
         .withPathSensitivity(PathSensitivity.RELATIVE)
 }
@@ -200,6 +202,18 @@ dependencies {
     debugImplementation(libs.compose.ui.tooling)
     debugImplementation(libs.compose.ui.test.manifest)
 
+    // The Lab: experiments that exist in debug builds only. scripts/ci/check-no-lab.sh guards release.
+    debugImplementation(testFixtures(project(":parser")))
+    debugImplementation(libs.androidx.navigation3.runtime)
+    debugImplementation(libs.androidx.navigation3.ui)
+    debugImplementation(libs.androidx.lifecycle.viewmodel.navigation3)
+    debugImplementation(libs.androidx.hilt.lifecycle.viewmodel.compose)
+    debugImplementation(libs.androidx.work.runtime)
+    debugImplementation(libs.androidx.sqlite.bundled)
+    debugImplementation(libs.tink.android)
+    debugImplementation(libs.bouncycastle)
+    debugImplementation(libs.serialization.core)
+
     "playImplementation"(platform(libs.firebase.bom))
     "playImplementation"(libs.firebase.crashlytics)
     "playImplementation"(libs.firebase.analytics)
@@ -231,4 +245,5 @@ dependencies {
     androidTestImplementation(libs.espresso.core)
     androidTestImplementation(libs.turbine)
     androidTestImplementation(libs.coroutines.test)
+    androidTestImplementation(libs.androidx.uiautomator)
 }

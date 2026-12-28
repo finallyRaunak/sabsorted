@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="lab_backup_title">बैकअप से वापस लाएँ</string>
+    <string name="lab_backup_passphrase">पासफ़्रेज़ (सिर्फ़ मनगढ़ंत)</string>
+    <string name="lab_backup_pick_file">बैकअप फ़ाइल चुनें</string>
+    <string name="lab_backup_pick_folder">बैकअप फ़ोल्डर चुनें</string>
+    <string name="lab_backup_find">बिना चुने बैकअप खोजें</string>
+    <string name="lab_backup_working">पढ़ा जा रहा है…</string>
+    <string name="lab_backup_no_result">अभी कोई नतीजा नहीं।</string>
+    <string name="lab_backup_row">%1$s  %2$s, id %3$d, मान %4$d</string>
+</resources>

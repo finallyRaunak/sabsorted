@@ -102,6 +102,24 @@ Never put a Roborazzi task and a unit test task in the same command. The build s
 
 After recording, open the changed images and look at them before committing.
 
+## The Lab
+
+Debug builds carry a second launcher entry, **SabSorted Lab**: throwaway experiments that try risky Android behaviour, such as receiving, sending and restarts. It lives in `app/src/debug`, `app/src/testDebug` and `app/src/androidTest`, with its own permissions and libraries. A release build has none of it, which this checks, from the APK and, since R8 renames classes, from the build's mapping file:
+
+```bash
+bash scripts/ci/check-no-lab.sh \
+  app/build/outputs/apk/foss/release/app-foss-release-unsigned.apk \
+  app/build/outputs/mapping/fossRelease/mapping.txt
+```
+
+**On a real phone the Lab's SMS parts are off.** A debug build there is not offered as the SMS app and receives no message: its SMS components are disabled in the manifest and switched on only on an emulator. The Lab also refuses its commands and buttons for the role, permissions and messages there. The scripts in `scripts/lab/` accept only an emulator whose virtual device name starts with `SabLab_`:
+
+```bash
+python3 -m unittest discover -s scripts/lab/tests
+```
+
+An "OK" from the emulator console does not prove that a message arrived. Some virtual devices drop raw messages silently, so check the event log or the message rows.
+
 ## Lint and code style
 
 ```bash
@@ -137,10 +155,11 @@ The permission check can be run locally after a build:
 
 ```bash
 bash scripts/ci/check-permissions.sh \
-  app/build/outputs/apk/foss/debug/app-foss-debug.apk config/permissions/foss.txt
+  app/build/outputs/apk/foss/debug/app-foss-debug.apk \
+  config/permissions/foss.txt config/permissions/foss-debug-extra.txt
 ```
 
-If you add a permission on purpose, add it to the list in the same pull request.
+A release build is checked against `foss.txt` alone. If you add a permission on purpose, add it to the list in the same pull request.
 
 ## Updating a version
 

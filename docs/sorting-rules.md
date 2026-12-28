@@ -196,7 +196,7 @@ It is never a code when it is:
 
 **RULE-21. How long Copy stays.**
 - Stated in the message: `valid for N minutes` (also `valid for the next N`, `valid upto N`, `valid up to N`; units `min`, `mins`, `minutes`, `seconds`, `hours`), `expires in N`, `N मिनट के लिए मान्य`, `N मिनट तक वैध`, `N minute tak valid`, counted from arrival; or `valid till HH:MM`, the first such time after arrival. After it, Copy becomes the grey "Expired at …" tag ([handoff](../design/handoff.md#behaviour)).
-- Not stated, delivery codes included: in the list Copy stays for 24 hours from arrival, then a plain "Code" tag (Proposed). In the chat Copy stays. Nothing ever says such a code expired.
+- Not stated, delivery codes included: in the list Copy stays for 24 hours, counted as for alerts ([a message's time](data-model.md#a-messages-time)), then a plain "Code" tag (Proposed). In the chat Copy stays. Nothing ever says such a code expired.
 
 The result records whether the time was stated or assumed. The code stays readable in the message.
 

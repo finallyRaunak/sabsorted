@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="lab_app_label">SabSorted Lab</string>
+    <string name="lab_home_not_emulator">This is not an emulator, so the SMS parts of the Lab are off.</string>
+    <string name="lab_home_role_held">SabSorted is the SMS app.</string>
+    <string name="lab_home_role_not_held">SabSorted is not the SMS app.</string>
+    <string name="lab_home_role_button">Make this the SMS app</string>
+    <string name="lab_home_permissions">Permissions allowed: %1$d of %2$d</string>
+    <string name="lab_home_permissions_button">Allow permissions</string>
+    <string name="lab_home_sims">SIM cards in use: %1$d</string>
+    <string name="lab_home_sims_unknown">SIM cards in use: not known</string>
+    <string name="lab_home_seed">Add 50 made-up messages</string>
+    <string name="lab_home_show_log">Show event log</string>
+    <string name="lab_home_clear_log">Clear log</string>
+    <string name="lab_home_no_result">No result yet.</string>
+    <string name="lab_home_result">Last result: %1$s, value %2$d, at %3$s</string>
+    <string name="lab_log_back">Back</string>
+    <string name="lab_log_title">Event log</string>
+    <string name="lab_log_empty">No events.</string>
+    <string name="lab_log_row">%1$s  %2$s %3$s\nid %4$d, value %5$d, process %6$d</string>
+    <string name="lab_log_newer">Newer</string>
+    <string name="lab_log_older">Older</string>
+    <string name="lab_log_page">Page %1$d of %2$d</string>
+</resources>

@@ -133,6 +133,15 @@ jobs:
           bash scripts/ci/check-permissions.sh
           app/build/outputs/apk/foss/debug/app-foss-debug.apk
           config/permissions/foss.txt
+          config/permissions/foss-debug-extra.txt
+      # The debug list allows the Lab's permissions, so the product's own are checked apart.
+      - name: Merge the foss release manifest
+        run: ./gradlew :app:processFossReleaseManifest
+      - name: Check the release permissions
+        run: >-
+          bash scripts/ci/check-permissions.sh
+          app/build/intermediates/merged_manifests/fossRelease/processFossReleaseManifest/AndroidManifest.xml
+          config/permissions/foss.txt
       - name: Check that the foss build has no Firebase
         run: bash scripts/ci/check-no-firebase.sh
 

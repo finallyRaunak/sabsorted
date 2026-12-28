@@ -3,11 +3,11 @@
 # Logging and screen text literals are checked by scripts/ci/check-source-rules.py.
 #
 # detekt's own test exemptions do not know the testFixtures folder. The rules that have them by
-# default are listed here with all four test source sets.
+# default are listed here with all five test source sets.
 naming:
   FunctionNaming:
     ignoreAnnotated: ['Composable']
-    excludes: &testSources ['**/src/test/**', '**/src/androidTest/**', '**/src/testFixtures/**', '**/src/heldOut/**']
+    excludes: &testSources ['**/src/test/**', '**/src/testDebug/**', '**/src/androidTest/**', '**/src/testFixtures/**', '**/src/heldOut/**']
 
 complexity:
   LongMethod:
@@ -47,6 +47,7 @@ style:
     excludes:
       - '**/ui/theme/Color.kt'
       - '**/src/test/**'
+      - '**/src/testDebug/**'
       - '**/src/androidTest/**'
       - '**/src/testFixtures/**'
       - '**/src/heldOut/**'
