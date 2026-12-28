@@ -22,6 +22,8 @@ Three rules come before everything else, in this order:
 
 Reminders, scheduled messages, an accounts or transactions view, daily summaries, money totals, a fraud help screen, a backup viewer, choosing which chats to restore, custom categories and sorting rules, widgets, translation, reporting spam to anyone, budgets and manual expense entry, iOS.
 
+Also not in version 1 **(Proposed)**: choosing an app icon, a true black theme, starring whole chats, deleting a code right after it is used, searching settings, choosing the opening tab, choosing list layout or grouping, a separate language page in the first run, and a 12 or 24 hour setting.
+
 ## How to read this page
 
 - Each requirement has an id such as `RECV-3`. An id is never reused or renumbered.
@@ -74,7 +76,7 @@ Reminders, scheduled messages, an accounts or transactions view, daily summaries
 - **RECV-2** A saved message always shows in the inbox, under All, even if sorting failed or has not run.
 - **RECV-3** A long message sent in parts appears as one message once all parts are in ([Android's receive code](https://android.googlesource.com/platform/frameworks/opt/telephony/+/refs/heads/android17-release/src/java/com/android/internal/telephony/InboundSmsHandler.java)).
   - If parts are still missing, Android holds the message and the app cannot see it. Android may delete the parts after about 7 days; the app never gets them.
-- **RECV-4** Two genuine messages with the same text are both kept and both alerted. Android may itself drop an exact network repeat of one message.
+- **RECV-4** Two genuine messages with the same text are both kept and both alerted. If the sender, text and sent time are all the same, it is one message delivered twice: both copies are kept, with one alert. Android may itself drop an exact network repeat of one message.
 - **RECV-5** If the phone's storage is full, Android may refuse a message before any app sees it ([Android's receive code](https://android.googlesource.com/platform/frameworks/opt/telephony/+/refs/heads/android17-release/src/java/com/android/internal/telephony/gsm/GsmInboundSmsHandler.java)). Whether the network sends it again is to be proven in Phase 2.
   - The app shows a low storage warning when space is nearly gone. **(Proposed)**
 - **RECV-6** If the phone's store refuses to save a message that reached the app, the app keeps it itself and alerts. The message shows in All and in its chat, marked "Not saved yet". The app tries again after a growing delay and each time it runs, until the store takes it.
@@ -122,7 +124,7 @@ Reminders, scheduled messages, an accounts or transactions view, daily summaries
   - If Android does not allow copying in the background, the alert's "Copy" button still works. To be proven in Phase 2.
 - **OTP-7** "Delete old codes" is off by default. **(Proposed)** When on, the whole message moves to the recycle bin after 24 hours, with any payment details in it, and the setting says so. **(Proposed)**
   - Unread and starred messages are not moved. **(Proposed)**
-- **OTP-8** "Copy codes while the phone is locked" is off by default. **(Proposed)** When off, "Copy" asks to unlock first.
+- **OTP-8** "Copy codes while the phone is locked" is off by default. **(Proposed)** When off, "Copy" asks to unlock first. This is about the phone's own lock only; for app lock see `LOCK-4`.
 - **OTP-9** "Lock the OTP list" asks for unlock before the OTPs tab opens. It is off, and can be turned on only when app lock is on.
 - **OTP-10** A code is never put in spam, automatically or by the person's own spam rules or "Mark as spam", and is never held back by a mute. Only blocking the sender stops it.
 - **OTP-11** "Copy button in alerts" is on by default. When off, the alert has no "Copy"; the chat and list still do.
@@ -136,7 +138,7 @@ Reminders, scheduled messages, an accounts or transactions view, daily summaries
 - **INBOX-5** The app opens on All. **(Proposed)**
 - **INBOX-6** "Pin" keeps a chat at the top of All and of each tab where it shows, with no limit on how many. **(Proposed)**
   - A new message in a pinned chat does not unpin it.
-- **INBOX-7** Holding a row starts selecting. The person can select many chats and mark read or unread, archive, pin, mute, delete or block them. In a chat, messages can be selected to copy, forward or star.
+- **INBOX-7** Holding a row starts selecting. The person can select many chats and mark read or unread, archive, pin, mute, delete or block them (for a group, see `SENDER-8`). In a chat, messages can be selected to copy, forward or star.
 - **INBOX-8** Swiping a row right marks it read and left archives it. Each side can be set to: mark read or unread, archive, delete, or nothing. **(Proposed)**
   - Every swipe can be undone from the bar that appears.
 - **INBOX-9** Deleting or archiving shows an "Undo" bar. Delete moves to the recycle bin, never straight out.
@@ -263,7 +265,7 @@ Reminders, scheduled messages, an accounts or transactions view, daily summaries
 
 ## SENDER: sender check, blocked, trusted and muted
 
-- **SENDER-1** Tapping the sender's name opens the sender check, with one of three results. It checks the sender's name only, not the message or its links.
+- **SENDER-1** Tapping the sender's name opens the sender check, with one of three results. The result comes from the sender's name; the mismatch warning also looks at whether the message says it is from a bank or business. It never checks links or whether the message is true.
 
   | Result | Meaning |
   |---|---|
@@ -279,6 +281,7 @@ Reminders, scheduled messages, an accounts or transactions view, daily summaries
   - If the person unblocks, the kept messages return to the inbox.
 - **SENDER-7** "Trust" means the sender is never put in spam automatically. Warnings still show.
 - **SENDER-8** "Mute" keeps a chat in the inbox with no sound. A code from it still alerts.
+  - Muting a group chat mutes only that group. A group cannot be blocked as a whole; the app offers to block a member, whose messages in the group then go to Blocked. **(Proposed)**
 - **SENDER-9** One Settings page lists blocked, trusted and muted senders, with add and remove for each.
 - **SENDER-10** A business name is shown instead of the code only when the whole sender is in the official format and its code matches our list exactly. The code stays visible in the chat header and the sender check. Otherwise the sender text itself is shown. An ordinary number never gets a business name.
 - **SENDER-11** For a business sender, block, trust, mute, corrections and spam rules cover that sender code with that ending (promotional, service and so on), whatever the two operator letters. **(Proposed)** Blocking a bank's promotions does not block codes it sends with another ending. The block dialog says which kind is blocked.
@@ -299,7 +302,7 @@ Reminders, scheduled messages, an accounts or transactions view, daily summaries
 
 ## BIN: archive, star, recycle bin and clean inbox
 
-- **BIN-1** "Archive" hides a chat from the inbox. It is listed under Archive and can be moved back. A new message brings the chat back to the inbox. **(Proposed)**
+- **BIN-1** "Archive" hides a chat from the inbox. It is listed under Archive and can be moved back. A new message brings the whole chat back to the inbox; a chat is never in both Archive and the inbox. **(Proposed)**
 - **BIN-2** "Star" marks a message. Starring never moves it. Starred lists messages only, not chats, in version 1. **(Proposed)**
 - **BIN-3** "Delete" moves messages to the recycle bin. They stay in the phone's shared store and are only hidden in SabSorted. The page says: other SMS apps can still see them, and uninstalling SabSorted brings them back.
 - **BIN-4** A binned message can be restored to where it was.
@@ -342,6 +345,7 @@ The file format is in the [data model](data-model.md).
 - **BACKUP-7** If a backup is overdue, the app says since when and offers "Back up now".
 - **BACKUP-8** If a backup fails, the page says why in plain words, confirms that the last backup is still safe, and offers "Try again".
   - If the phone is nearly full, it says how much space is needed and free.
+  - When an automatic backup fails, one alert on the problems channel says so, and one more if there has been no good backup for two weeks. **(Proposed)**
 - **BACKUP-9** If the backup folder was moved or deleted, or access was lost, it asks the person to choose a folder again ([folder access](https://developer.android.com/training/data-storage/shared/documents-files)).
 - **BACKUP-10** A lost passphrase cannot be recovered. The person can set a new one; older files still need the old one.
 - **BACKUP-11** Weekly backups do not ask for the passphrase again on the same phone.
@@ -355,12 +359,13 @@ The file format is in the [data model](data-model.md).
   - If the file was made by a newer version that this one cannot read, it says to update the app.
 - **BACKUP-15** An interrupted restore carries on later. Running the same restore twice adds nothing.
   - If the phone fills up, restore stops, says why, and carries on once there is space.
-- **BACKUP-16** Restore never sends a message and never raises alerts for old ones. It does not change app lock or the usage-data switch.
+- **BACKUP-16** Restore never sends a message and never raises alerts for old ones. Settings and category order from a backup are applied only if the person ticks that. App lock and the usage-data switch never change.
 - **BACKUP-17** "Export a readable file" writes plain XML in a layout that widely used SMS backup tools can read. A warning first says that anyone with the file can read it.
   - If the export fails or is cut off, the app says so and does not show it as done.
 - **BACKUP-18** "Import XML" adds messages from such a file, shows counts first, skips messages already on the phone, and can be interrupted like restore. Import never sends and never alerts; waiting or unsent entries are stored as not sent.
   - If the file is broken or too large to be safe, the app says so and does not crash. Any messages already added stay, and the count is shown.
 - **BACKUP-19** "Back up every week" is a switch, on once a passphrase is set. When off, "Back up now" still works.
+- **BACKUP-20** After the first sorting is done, the inbox shows one card, once, offering to set up the weekly backup. Closing it is final; Settings still shows that backup is off. **(Proposed)**
 
 ## LOCK: app lock
 
@@ -370,7 +375,7 @@ The file format is in the [data model](data-model.md).
   - If the screen lock is later removed, app lock turns off and the app says so. **(Proposed)**
 - **LOCK-2** It locks again after a chosen time away: at once, 1 minute (default) or 5 minutes. **(Proposed)**
 - **LOCK-3** With app lock on, the recent apps view shows no message content. To be proven in Phase 2 on older Android.
-- **LOCK-4** With app lock on, alerts hide the text and the code, and "Reply" opens the app, which asks to unlock first. If "Copy button in alerts" (`OTP-11`) is on, "Copy" is still offered and asks to unlock first. **(Proposed)**
+- **LOCK-4** With app lock on, alerts hide the text and the code, and "Reply" opens the app, which asks to unlock first. If "Copy button in alerts" (`OTP-11`) is on, "Copy" is still offered and always asks to unlock first, whatever `OTP-8` says. **(Proposed)**
   - The exception is the last-copy alert of `RECV-6`.
 - **LOCK-5** Export, saving a copy of a backup, and links or shares from other apps all ask to unlock first.
 - **LOCK-6** The lock page says that it does not lock other SMS apps, which can still read the same messages.
@@ -395,8 +400,9 @@ The file format is in the [data model](data-model.md).
 - **SET-6** "Country for each SIM" tells the app how to read numbers without a country code. It defaults to the SIM's own country, or India if unknown. **(Proposed)**
 - **SET-7** "Help and feedback" lets the person write feedback and send it with an app of their choice. It never attaches messages, numbers or codes. It may add the app and Android version, shown before sending.
   - If no app can send it, the text stays and a public link for feedback is shown.
-- **SET-8** "About" shows the version, what is new, licences and a link to the source code, and offers "Share" and "Rate".
+- **SET-8** "About" shows the version, what is new, licences, a link to the source code and a link to the page of released versions, and offers "Share" and "Rate". The app does not check for updates itself.
   - "Rate" opens the app's store page, and is not shown if there is none.
+- **SET-9** Amounts show with the rupee sign and Indian grouping, such as ₹1,00,000. There is no setting for this. **(Proposed)**
 
 ## PERF: limits
 
@@ -420,6 +426,7 @@ These are targets, to be confirmed in Phase 2, mainly on a phone with 4 GB of me
 
 | Id | Proposed |
 |---|---|
+| Not in version 1 | The second list of things left out |
 | `FIRST-2` | Start in the phone's language, else English |
 | `FIRST-14` | Offer restore right after the SMS app step |
 | `ROLE-3` | One notification when the role is lost |
@@ -457,6 +464,7 @@ These are targets, to be confirmed in Phase 2, mainly on a phone with 4 GB of me
 | `SORT-7` | A correction moves one message unless ticked |
 | `SORT-8` | Default category order |
 | `SENDER-4` | Logos only with a recorded source and terms |
+| `SENDER-8` | Group mute covers one group; no blocking a whole group |
 | `SENDER-11` | Block, trust, mute, corrections and spam rules cover one sender code with one ending |
 | `SPAM-1` | Narrow automatic spam |
 | `SPAM-2` | No automatic spam for official business senders |
@@ -472,7 +480,9 @@ These are targets, to be confirmed in Phase 2, mainly on a phone with 4 GB of me
 | `BACKUP-2` | Attachments over 32 MiB left out, and said so |
 | `BACKUP-3` | Weekly, keep two |
 | `BACKUP-6` | Monthly reminder to save a copy |
+| `BACKUP-8` | Alert on a failed automatic backup, and again after two weeks without one |
 | `BACKUP-12` | Backup and restore wait without the SMS role |
+| `BACKUP-20` | One card after first sorting offers weekly backup |
 | `LOCK-1` | App lock turns off if the screen lock is removed |
 | `LOCK-2` | Lock after 1 minute away |
 | `LOCK-4` | Locked alerts show no text; reply opens the app; Copy asks to unlock |
@@ -481,3 +491,4 @@ These are targets, to be confirmed in Phase 2, mainly on a phone with 4 GB of me
 | `SET-3` | Language choices and default |
 | `SET-4` | Follow the phone's time style |
 | `SET-6` | Country from the SIM, else India |
+| `SET-9` | Rupee sign and Indian grouping, no setting |
