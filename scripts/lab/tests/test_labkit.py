@@ -182,7 +182,7 @@ class DeviceTest(unittest.TestCase):
         dump = (
             "  Notification List:\n"
             + record % (ours, 2147483647, "ranker_group")
-            + record % (ours, 0, "Aggregate_AlertingSection")
+            + record % (ours, 0, "0|%s|g:Aggregate_AlertingSection" % ours)
             + record % (ours, 1, "sms one")
         )
 

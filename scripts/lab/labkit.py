@@ -26,12 +26,12 @@ READ_OK = "read-ok"
 NO_ROWS = "No result found."
 # The header Android adds above a group of an app's alerts has this id, whatever its tag.
 GROUP_HEADER_ID = 2**31 - 1
-# Android 17 gives it a small id instead, and this tag; it shows from two alerts on.
+# Android 17 gives it a small id instead, and a tag with this in it; it shows from two alerts on.
 GROUP_HEADER_TAG = "Aggregate_"
 
 
 def is_group_header(alert_id, tag):
-    return alert_id == GROUP_HEADER_ID or tag.startswith(GROUP_HEADER_TAG)
+    return alert_id == GROUP_HEADER_ID or GROUP_HEADER_TAG in tag
 
 
 BOOT_ID = "/proc/sys/kernel/random/boot_id"
