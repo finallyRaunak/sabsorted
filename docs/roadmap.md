@@ -49,7 +49,7 @@ SabSorted is built in small phases. Each phase ends with something that can be c
 
 **Phase 12. Backup and restore screens.** Backup status, passphrase, back up now, restore.
 
-**Phase 13. Hardening and release.** Speed, memory and battery targets, accessibility, full-flow tests, store listing.
+**Phase 13. Hardening and release.** Long reliability tests of the real app, with many repeats: no message lost and no code delayed. Speed, memory and battery targets, accessibility, full-flow tests, store listing.
 
 ## After v1 (tentative)
 
