@@ -161,7 +161,7 @@ The stored reason is the placement step's when steps 1 to 7 matched, otherwise t
 
 | Language | Forms |
 |---|---|
-| English | `N is your … code`; `your … code|otp|pin|password … is N` (up to 3 words before the code word and up to 6 after it; `pin code` is a postal code and is not matched); `use N to` or `enter N to` followed by `verify`, `log in`, `login`, `sign in`, `confirm` or `continue`; `use` or `enter`, then `code`, `otp` or `pin`, then `N to`, with any verb, unless the message has an offer signal (a percentage, an amount with `off`, `coupon`, `cashback` or `discount`); `pickup code N`, `delivery code N`, `collection code N` |
+| English | `N is your … code`; `your … code|otp|pin|password … is N` (all in one sentence, with up to 3 words before the code word and up to 6 after it; `pin code` is a postal code and is not matched); `use N to` or `enter N to` followed by `verify`, `log in`, `login`, `sign in`, `confirm` or `continue`; `use` or `enter`, then `code`, `otp` or `pin`, then `N to`, with any verb, unless the message has an offer signal (a percentage, an amount with `off`, `coupon`, `cashback` or `discount`); `pickup code N`, `delivery code N`, `collection code N` |
 | Hindi | `आपका … कोड N है`; `N आपका … कोड है`; `सत्यापन के लिए N दर्ज {karein}`; `डिलीवरी कोड N`, `पिकअप कोड N` |
 | Hinglish | `aapka … code N hai`; `N aapka … code hai`; `verify karne ke liye N daal~`, `login karne ke liye N dal~`; `delivery code N`, `pickup code N` |
 
@@ -182,7 +182,7 @@ It is never a code when it is:
 - a masked or last-digits number: a word starting `xx` or `**` (`XX1234`), or a number after `xx`, `**` or `ending`;
 - directly after `account`, `a/c`, `acct`, `card` or `खाता`, with or without `no`, `number` or `id`. With a strong word this does not apply across `:` or `is`;
 - directly after `order`, `ref`, `txn`, `booking`, `application`, `ticket`, `invoice` or `ऑर्डर` with `id`, `no`, `number` or `#` (also with `:`);
-- a number directly after one of those words without `id`, `no`, `number` or `#` (a `:` changes nothing) is never a code when another candidate remains. When it is the only one, it is a code only if a strong word stands before that word in the same sentence;
+- a number directly after one of those words without `id`, `no`, `number` or `#` (a `:` changes nothing) is never a code when another candidate remains. When it is the only one, it is a code only if a strong word stands before that word in the same sentence, and either the word is `txn` or a `:` follows it;
 - directly after `pnr`, `awb` or `tracking`, with or without `id`, `no`, `number`, `#` or `:`;
 - after `pin code`;
 - part of a link or a call-back number;
@@ -226,13 +226,15 @@ Examples:
 | `Order ID 482915`, `Ref no 482915`, `a/c no. 4821` | none | reference and account numbers |
 | `Use code 482915 to reset your password` | 482915 | direct form; also `to complete registration`, `to access your account` |
 | `OTP for your txn: 482915` | 482915 | the only candidate, with a strong word before `txn` |
-| `OTP for your order: 4821` | 4821 | same |
+| `OTP for your order: 4821` | 4821 | the only candidate, a strong word before `order` and a `:` after it |
 | `Delivery OTP for your order: 4821` | 4821 | same |
 | `Do not share this code with anyone: 482915` | 482915 | number after a `:` |
 | `Your PIN for card ending 1234 is 4821` | 4821 | direct form; 1234 is masked |
 | `OTP for order 58213 is 482915` | 482915 | another candidate remains, so the order number is not a code |
 | `OTP for txn 482915` | 482915 | the only candidate, after a strong word |
 | `Your order 58213 is out for delivery. Share the delivery OTP sent earlier with our agent.` | none | no strong word before `order` in its sentence |
+| `Please share the delivery OTP for order 58213 with our agent.` | none | no `:` after `order` |
+| `Your UPI PIN was changed. Ref number is 482915` | none | a direct form does not cross a sentence; `number` after `Ref` |
 
 ## 6. Categories
 
@@ -281,7 +283,7 @@ It does not count when:
 - in the same sentence, within 4 words before the movement word, there is `will be`, `to be`, `would be`, `get`, `up to`, `upto`, `win`, `earn` or `if`. Words after it do not count, so "If not you, call" changes nothing;
 - the word directly after it, or after a `हो`, `ho`, `कर` or `kar` that follows it, is a future or a request: `{hoga}`, `{jayega}` or `{karein}`;
 - the same sentence has `failed`, `declined`, `requested`, `विफल` or `fail ho` ("as requested" does not count, and neither does one of these after `if`);
-- the sender is a `PHONE_NUMBER` and `I`, `I've`, `I have`, `we`, `hum`, `हम`, `maine` or `मैंने` comes before the movement word in the same sentence, or that sentence starts with `Sent`: that is a person talking, and such a movement raises no `SENDER_MISMATCH`;
+- the sender is a `PHONE_NUMBER` and `I`, `I've`, `I have`, `we`, `hum`, `हम`, `maine` or `मैंने` comes before the movement word in the same sentence, or that sentence starts with `Sent`: that is a person talking, and such a movement raises no `SENDER_MISMATCH`. `we` does not count this way when the message has `dear customer`, `प्रिय ग्राहक` or `debited`;
 - `received` is followed by `your request`, `your application`, `your order`, `your complaint`, `your query` or `your documents`.
 
 The first movement word that counts sets debit or credit.
@@ -377,7 +379,7 @@ Scam patterns (`SPAM_SCAM_PATTERN`):
 
 | Id | All of these |
 |---|---|
-| SCAM-1 account threat | `your`, `aapka`, `aapki`, `आपका` or `आपकी`, then within 2 words `account`, `a/c`, `card`, `kyc`, `sim`, `wallet`, `खाता`, `केवाईसी` or `khata`; then, in the same sentence, either within 5 words after that `blocked`, `suspended`, `deactivated`, `frozen`, `ब्लॉक` or `block ho` (for `kyc` also `expire`, `expired`), or within 2 words after it `बंद हो`, `बंद कर`, `बंद {hoga}`, `बंद {wala}`, `band ho`, `band {hoga}` or `band {wala}`; not with "as requested"; and a link or call-back number |
+| SCAM-1 account threat | `your`, `aapka`, `aapki`, `आपका` or `आपकी`, then within 2 words `account`, `a/c`, `card`, `kyc`, `sim`, `wallet`, `खाता`, `केवाईसी` or `khata`; then, in the same sentence, either within 5 words after that `blocked`, `suspended`, `deactivated`, `frozen`, `ब्लॉक` or `block ho` (for `kyc` also `expire`, `expired`), or within 3 words after it `बंद हो`, `बंद कर`, `बंद {hoga}`, `बंद {wala}`, `band ho`, `band {hoga}` or `band {wala}`; not with "as requested"; and a link or call-back number |
 | SCAM-2 power cut | `electricity`, `power`, `बिजली` or `bijli`; disconnection wording (`disconnected`, `disconnection`, `will be cut`, `कट {jayega}`, `कटेगी`, `काट दी`, `काट दिया`, `kat {jayega}`, `kaat di`, `kaat diya`); unpaid or not-updated wording (`not paid`, `unpaid`, `not updated`, `previous month bill`, `pending bill`, `बकाया`, `जमा नहीं`, `अपडेट नहीं`, `jama nahi`, `update nahi`); and a call-back number or link |
 | SCAM-3 prize | `you won`, `you have won`, `your number has won`, `lottery`, `lucky draw`, `आपने जीत{past}`, `aapne jeet{past}`, `लॉटरी`; an amount; and `claim`, `क्लेम` or a link |
 | SCAM-4 easy money | `earn`, `kamao`, `kamaye`, `kamayein`, `kamaiye`, `कमाएं`, `कमाओ` or `कमाइए` with an amount within 6 words (not after `i`, `we`, `he`, `she` or `they`); and `daily`, `per day`, `a day`, `रोज़`, `roz`, `part time`, `work from home`, `घर बैठे` or `ghar baithe`; and a link or call-back number |
