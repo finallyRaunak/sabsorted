@@ -2,13 +2,15 @@
 
 This page says what exists in the code now and what is planned. Planned items are not built yet. See the [roadmap](roadmap.md) for when each arrives.
 
+Three drafts say how the planned parts must behave: [requirements](requirements-v1.md), [data model](data-model.md) and [sorting rules](sorting-rules.md). Where this page is shorter than they are, they decide.
+
 ## What exists now
 
 - Two Gradle modules, `:app` and `:parser`.
 - The app opens one screen with its name and tagline, in English and Hindi, light and dark.
 - Hilt is wired into the application and its activity.
 - Room, Roborazzi, Robolectric and the code-quality tools are in the build. There is no database, no repository, no ViewModel and no SMS code yet.
-- `:parser` has no parsing code. It holds test fixtures that other tests use to make up messages.
+- `:parser` has no parsing code. It holds test fixtures: a helper to make up messages, a practice set of labelled made-up messages, and a second set held back to measure the rules (see [building](building.md)).
 - Two build variants, `foss` and `play`.
 
 ## Modules

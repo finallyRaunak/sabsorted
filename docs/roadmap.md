@@ -7,7 +7,7 @@ SabSorted is built in small phases. Each phase ends with something that can be c
 | Phase | What | Status |
 |-------|------|--------|
 | 0 | Foundation | Done |
-| 1 | Requirements and data model | Not started |
+| 1 | Requirements and data model | Drafts written; fixed after Phase 2 |
 | 2 | Proving the risky parts on real phones | Not started |
 | 3 | Parser | Not started |
 | 4 | Data layer | Not started |
@@ -25,7 +25,7 @@ SabSorted is built in small phases. Each phase ends with something that can be c
 
 **Phase 0. Foundation.** Gradle project with two modules, `:parser` (pure Kotlin) and `:app`. Two build variants: one with no Firebase at all, which is the default, and one with crash reporting. Code-quality tools and CI.
 
-**Phase 1. Requirements and data model.** Written behaviour for each v1 feature, the database design, the backup file format, and the sorting rules. Published under `docs/` as drafts, then fixed after Phase 2.
+**Phase 1. Requirements and data model.** Written behaviour for each v1 feature, the database design, the backup file format, and the sorting rules. Published as drafts: [requirements](requirements-v1.md), [data model](data-model.md) and [sorting rules](sorting-rules.md). They are fixed after Phase 2.
 
 **Phase 2. Proving the risky parts.** Small experiments on test devices with made-up messages: receiving without losing a message when the app is killed at any point, sending on two SIMs, picture messages, finding a backup again after a reinstall, and alert speed.
 

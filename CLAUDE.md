@@ -11,7 +11,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Start here
 
 1. `docs/roadmap.md` — what is built in which phase.
-2. `docs/` — requirements, architecture, data model and sorting rules, added as each is written. Binding once present.
+2. `docs/requirements-v1.md`, `docs/data-model.md`, `docs/sorting-rules.md`, `docs/architecture.md`. Binding. The first three are drafts until Phase 2 has tested them on phones.
 3. `design/README.md` — where design source lives and what the Compose code takes from it.
 
 ## This repository is public
@@ -29,6 +29,7 @@ Order of importance: **never lose an SMS, never delay an OTP, never hide a real 
 - **Receiving:** save to the shared store first, then a quick OTP check and the alert, then full sorting. An alert never waits for full sorting, a database migration or an import.
 - **Sending:** never switch SIM silently and never resend automatically when the result of a send is unknown.
 - **No real SMS anywhere in this repo** — tests, fixtures, screenshots, docs, commit messages. Use made-up messages only.
+- **Never write or tune a sorting rule from `parser/src/heldOut`.** That message set only measures the rules. Work from the practice set in `parser/src/testFixtures`.
 - **Message content stays out of everything that can leave the app or be logged:** crash reports, logs, exception messages, navigation routes, WorkManager inputs, `toString()` output. Pass IDs, not text.
 - **Never show a brand icon for a normal phone number**, even if the text names a bank. Match icons only by exact registered sender code in the official format.
 - **Never auto-mark a `-G` (government) sender as spam.** Language or script must never raise a risk signal.
