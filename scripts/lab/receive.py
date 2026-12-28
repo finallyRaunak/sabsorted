@@ -760,6 +760,9 @@ class Bench:
                 # Saved is held: no row can exist while the store refuses.
                 told = seen.held_alerts == len(seen.alerts) == count if exact else seen.held_alerts >= count
                 record(0, seen.lost == 0 and (told or not judged), *raw(seen))
+                if kind == "CRASH" and self.device.api < 28:
+                    # The box of the crash is open there and takes every command with it: closed first.
+                    self.cold()
                 self.command("refuse", store=False)
             else:
                 record(0, passed(seen), *raw(seen))
