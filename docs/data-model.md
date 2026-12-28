@@ -530,7 +530,7 @@ The "queued" box is never used.
 - At start, an outbox row with no `send` record is set to failed (role held, identity checked), so nothing is left looking as if it is being sent.
 - **A failed or outbox row with no `send` record of ours is `UNKNOWN`** (after a damaged `user.db`, or left by another app). It says "Not sure if sent" and warns before trying again, because it may have gone.
 
-**Undo** during step 3: in one transaction change `UNDO_WAIT` to `DRAFT` and put the text back in `draft`, then delete the store row (identity checked). Undo and the timer both run under the send worker's lock and both start from `UNDO_WAIT`, so only one wins (`DATA-35`). Undo is offered only for a send this process owns. A crash in between leaves a `DRAFT` send with a row; the next start deletes the row.
+**Undo** during step 3: in one transaction change `UNDO_WAIT` to `DRAFT` and put the text back in `draft`, then delete the store row (identity checked). Undo and the timer both run under the send worker's lock and both start from `UNDO_WAIT`, so only one wins (`DATA-35`). Undo is offered only for a send this process owns. A crash in between leaves a `DRAFT` send with a row; the next start deletes the row. The same holds if the store refuses the delete or the look-up fails: the send is kept and the delete is tried again at the next start, until the row is seen to be gone. The text is put back in `draft` only once.
 
 ### Results
 
