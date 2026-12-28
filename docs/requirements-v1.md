@@ -85,7 +85,8 @@ Also not in version 1 **(Proposed)**: choosing an app icon, a true black theme, 
   - A second failed try replaces this alert. If the message is saved later, the alert is removed once the message's own alert shows.
   - This last-copy alert shows its text even with app lock on, because hiding it could lose the message. It is posted even for a blocked sender, then without sound. The text is hidden on the lock screen and readable once the phone is unlocked. If the phone blocks the app's notifications, it cannot be shown. Nor can it, or a new code, if such alerts alone fill Android's limit for one app.
 - **RECV-7** If the app is closed or crashes **before** the message is saved, Android does not deliver it for saving again ([Android's receive code](https://android.googlesource.com/platform/frameworks/base/+/refs/heads/android17-release/services/core/java/com/android/server/am/BroadcastQueueImpl.java)). SabSorted is to save and alert it from a second announcement. On an Android 11 emulator, Android was seen to announce the message once more, and an experiment app to save it. Nothing of the product is built; to be proven in Phase 2.
-  - It can still be lost if the app dies both times, or is force stopped, before the save. SabSorted keeps that gap as short as it can: it saves the message first, before doing any other work that could go wrong.
+  - Android skips an app that is crashing, so then there may be no second announcement. The app therefore catches its own errors before the save and keeps the message (`RECV-6`), or ends itself at once instead of crashing. **(Proposed)**
+  - It can still be lost if the app dies both times, crashes in a way it cannot catch, or is force stopped, before the save. SabSorted keeps that gap as short as it can: it saves the message first, before doing any other work that could go wrong.
   - In any doubt it is saved, so it can show twice. An identical message sent in the same second is taken for the same one.
 - **RECV-8** If the app dies **after saving but before the alert**, it notices the saved message the next time it runs. When that will be is not promised. If the app died in the moment between showing an alert and noting that it did, the same alert can show once more, even if it was cleared.
   - If the message arrived in the last 24 hours, it alerts once then. Older ones stay unread, without a sound. **(Proposed)** Messages another app saved do not alert where the phone reliably says who saved them; elsewhere, a recent one may alert once. **(Proposed)**
@@ -470,6 +471,7 @@ These are targets, to be confirmed in Phase 2, mainly on a phone with 4 GB of me
 | `ROLE-3` | One notification when the role is lost |
 | `ROLE-5` | Who saved a message is trusted only where the phone says it reliably |
 | `RECV-5` | Low storage warning |
+| `RECV-7` | An error before the save is caught and the message kept, or the app ends itself instead of crashing |
 | `RECV-8` | Missed alerts: within 24 hours only; a summary above five, codes alone; what the other app saved stays silent only where the phone reliably says so |
 | `RECV-12` | Flash and replace messages saved as ordinary messages |
 | `RECV-13` | A message that cannot be read is kept as it arrived; readable parts are saved with a note |
