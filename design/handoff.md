@@ -116,12 +116,12 @@ Words like "today" go stale, so a tag is worked out when it is shown and never s
 | The time has passed, still the same day | Expected today | grey |
 | The day after, no news | Expected yesterday | grey |
 | Later, no news | Expected 26 Dec | grey |
-| A delivered message arrived for the same order | Delivered | green |
+| The message itself says delivered. From version 1.1, also when a later one says so for the same order | Delivered | green |
 | No date in the message | Out for delivery on the day it came, then no tag | blue |
 
 - Never say "Delivered" or "Late" from the date alone. The parcel may have come, or may still be on its way.
 - Never make up a time. If the message gave none, show none.
-- A new date in a later message for the same order replaces the old one.
+- From version 1.1, a new date in a later message for the same order replaces the old one. In version 1 a tag reads its own message only.
 - From version 1.1, once the day is over the delivery leaves the reminder on top of the inbox and the Reminders list. The message and its grey tag stay.
 - Refresh at midnight and when the app opens. No background polling.
 - Bills follow the same idea: after the due date, "Was due 2 Jan". Never "Unpaid" or "Overdue", because the bill may have been paid elsewhere.

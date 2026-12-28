@@ -50,7 +50,7 @@ There are five kinds. They differ in who may delete them and what a repair may d
 | Derived data | Category, reason, tags, warnings, extracted values, sender match, search index | `derived.db` | The app, at any time | Delete it all and rebuild | Migrate, or delete and rebuild |
 | User decisions | Star, archive, pin, mute, correction, bin entry, "Not spam", blocked and trusted senders, spam rules, category order, settings | `user.db`, and DataStore for settings and category order | Only the person | Never delete. A damaged file is set aside and kept | Migrate only |
 | Operations | Work in progress, drafts, held incoming messages | `user.db`, and small files | The app, when the work is finished | Never delete unfinished work | Migrate only |
-| Phone-only state | Consent, app lock switch, backup folder grant, wrapped backup key, import position, SIM choice per chat, confirmed bin limit, last seen time, `jump_seen_at`, `purge_suspended`, `sim_country`, `own_number`, `recent_searches` | DataStore file `phone_state`, `user.db` (SIM choice), `derived.db` (import position) | The app, or the person | Fall back to the safe value: consent not given, ask again | Migrate |
+| Phone-only state | Consent, app lock switch, backup folder grant, wrapped backup key, import position, SIM choice per chat, confirmed bin limit, last seen time, `jump_seen_at`, `purge_suspended`, `sim_country`, `own_number`, `recent_searches`, a copy of the alert floor | DataStore file `phone_state`, `user.db` (SIM choice), `derived.db` (import position) | The app, or the person | Fall back to the safe value: consent not given, ask again | Migrate |
 
 Message text also sits in the search index, in drafts and in a held incoming message. Those copies are deleted with the message.
 
@@ -113,12 +113,14 @@ Two real messages with the same sender, text and time stay two. Matching and res
 
 A key says who a person or sender is. Fingerprints may shorten a number; **keys never do**, because two people in two countries can share their last 10 digits, and blocking one must not hide the other.
 
-| Sender | `sender_key` **(Proposed)** |
+A key starts with its sender kind ([sorting rules](sorting-rules.md#3-senders)), in every place it is made, stored and compared, so a business code `650001` and the short code `650001` differ. **An empty sender has no key:** it cannot be blocked, trusted, muted, or given a correction or a rule. Only single messages can be marked.
+
+| Sender | After the kind, `sender_key` **(Proposed)** |
 |--------|-------------------------|
 | Phone number that starts with `+` | `+` and its digits |
 | Phone number without a country code | The full international form, made by [`formatNumberToE164`](https://developer.android.com/reference/android/telephony/PhoneNumberUtils) with the country chosen below |
 | A number Android says is not valid for that country, and every short code | The digits as they are, with no country added |
-| `BUSINESS_HEADER` | The two operator letters and their hyphen are dropped and the ending is kept, so a rule follows a business across operators but blocking its `-P` messages does not block its `-T` messages |
+| `BUSINESS_HEADER` | The two operator letters and their hyphen are dropped and the ending is kept, upper-cased, so a rule follows a business across operators but blocking its `-P` messages does not block its `-T` messages |
 | Anything else | Trimmed and upper-cased |
 
 **Which country**, first that applies:
@@ -137,7 +139,9 @@ A key says who a person or sender is. Fingerprints may shorten a number; **keys 
 
 | `chat_key` | Used by |
 |------------|---------|
-| The keys of all other parties of the chat, sorted. A business header is kept whole. `own_number` is left out; when it first becomes known, stored keys that hold it are rewritten without it. Android's thread id is not used, because it is not portable | Pin, group mute, SIM choice, drafts |
+| The keys of all other parties of the chat, sorted. A business header is kept whole. Messages with no sender share one fixed value, the chat "Unknown sender". `own_number` is left out; when it first becomes known, stored keys that hold it are rewritten without it | Grouping messages into chats, archive, pin, group mute, SIM choice, drafts, alert grouping |
+
+**A chat is all messages with the same `chat_key`, never Android's thread id**, also when another app opens one. Android [matches numbers loosely](https://android.googlesource.com/platform/packages/providers/TelephonyProvider/+/refs/heads/android17-release/src/com/android/providers/telephony/MmsSmsProvider.java), so two people can share a thread and a reply could go to the wrong one; it is also not portable. A business name with other operator letters is a separate chat; block, trust and mute still cover both.
 
 ## Databases and tables
 
@@ -154,15 +158,16 @@ The cost of two databases: the effective category and placement are copied into 
 | `row_id` | Primary key, also the search index row |
 | `kind`, `provider_id` | Unique together |
 | `fingerprint` | As above |
-| `thread_id`, `chat_key`, `sender_key`, `key_assumed` | Grouping |
-| `date_ms`, `box`, `is_read`, `sim_sub_id` | Copied from Android's store |
+| `chat_key`, `sender_key`, `key_assumed` | Grouping |
+| `date_ms`, `box`, `is_read`, `sim_sub_id`, `thread_id` | Copied from Android's store. `thread_id` never groups anything |
 | `sender_kind`, `message_type`, `sender_check`, `brand_id` | Sender match |
 | `rule_category`, `rule_reason`, `rule_spam` | What the rules said |
+| `code_protected` | A code, or a clear code word ([RULE-63](sorting-rules.md#5-codes)) |
 | `category`, `reason`, `placement` | The effective result after user decisions. `category` is empty until sorted |
 | `tags`, `warnings` | Names from [sorting-rules.md](sorting-rules.md) |
 | `rule_version`, `sorted_at` | Which rules made this |
 
-Indexes: unique (`kind`, `provider_id`); (`placement`, `category`, `date_ms`); (`placement`, `thread_id`, `date_ms`); (`fingerprint`); (`sender_key`); (`date_ms`); (`rule_version`, `date_ms`).
+Indexes: unique (`kind`, `provider_id`); (`placement`, `category`, `date_ms`); (`placement`, `chat_key`, `date_ms`); (`fingerprint`); (`sender_key`); (`date_ms`); (`rule_version`, `date_ms`).
 
 **`extracted_value`**: codes, amounts, payees and dates found in a message.
 
@@ -193,23 +198,25 @@ Room then gives `user.db` [one connection](https://dl.google.com/dl/android/mave
 
 | Table | Columns | Key and indexes |
 |-------|---------|-----------------|
-| `message_decision` | `id` (never reused), `kind`, `provider_id` (empty when unmatched), `fingerprint`, `recipe`, `date_ms`, `starred_at`, `archived_at`, `bin_at`, `identical_count`, `corrected_category`, `country`, `not_spam_at`, `marked_spam_at`, `unmatched_since`, `change_seq` | key `id`; unique (`kind`, `provider_id`); index `fingerprint`, `bin_at`, `change_seq` |
+| `message_decision` | `id` (never reused), `kind`, `provider_id` (empty when unmatched), `fingerprint`, `recipe`, `date_ms`, `starred_at`, `archived_at`, `bin_at`, `identical_count`, `corrected_category`, `country`, `not_spam_at`, `marked_spam_at`, `decided_at`, `kept_at`, `unmatched_since`, `change_seq` | key `id`; unique (`kind`, `provider_id`); index `fingerprint`, `bin_at`, `change_seq` |
 | `chat_decision` | `chat_key`, `pinned_at`, `muted_at` (group chats only), `change_seq` | key `chat_key` |
 | `sender_rule` | `sender_key`, `list` (`BLOCKED`, `TRUSTED`, `MUTED`), `created_at`, `removed_at`, `change_seq` | key (`sender_key`, `list`) |
 | `sender_correction` | `sender_key`, `category`, `created_at`, `removed_at`, `change_seq` | key `sender_key` |
-| `spam_rule` | `id`, `rule_type` (`SENDER` for "Mark as spam"), `value`, `created_at`, `removed_at`, `change_seq` | key `id` |
+| `spam_rule` | `id`, `rule_type` (`SENDER` for "Mark as spam"), `value`, `created_at`, `removed_at`, `change_seq` | key `id`; unique (`rule_type`, `value`) |
 | `db_info` | `generation_id` | one row |
 | `operation` | `id`, `type`, `state`, `owner` (the process that runs it), `created_at`, `updated_at`, `attempts`, `next_try_at`, `error_code` | key `id`; index (`state`, `type`) |
 | `send` | `id`, `operation_id`, `chat_key`, `recipient`, `kind`, `provider_id`, `fingerprint`, `body`, `attachment_files`, `transaction_id`, `message_date_ms`, `sim_slot`, `sim_sub_id`, `state`, `attempt`, `part_count`, `undo_until`, `handed_at`, `handed_elapsed`, `boot_count`, `pdu_file` | key `id`; index `state`, (`kind`, `provider_id`) |
 | `send_part` | `send_id`, `attempt`, `part_index`, `sent_result`, `sent_error`, `delivery_result` | key (`send_id`, `attempt`, `part_index`) |
 | `draft` | `chat_key`, `body`, `attachment_files`, `sim_slot`, `updated_at` | key `chat_key` |
-| `mms_download` | `operation_id`, `provider_id`, `transaction_id`, `state`, `expires_at`, `pdu_file`, `new_provider_id` | key `operation_id`; unique `transaction_id` |
+| `mms_download` | `operation_id`, `provider_id`, `transaction_id`, `write_id`, `state`, `expires_at`, `pdu_file`, `new_provider_id` | key `operation_id`; unique (`provider_id`) |
 | `delete_item` | `operation_id`, `decision_id`, `kind`, `provider_id`, `fingerprint`, `automatic`, `bin_at`, `started`, `done` | key (`operation_id`, `decision_id`) |
 | `restore_state` | `operation_id`, `file_uri`, `header_hash`, `wrapped_key`, `writing_mms_id`, `added`, `skipped` | key `operation_id` |
-| `backup_file` | `seq` (running number), `name`, `uri`, `created_at`, `message_count`, `verified_at` | key `seq`; unique `name` |
+| `backup_file` | `seq` (running number), `name`, `uri`, `created_at`, `message_count`, `verified_at`, `needs_answer` | key `seq`; unique `name` |
 | `chat_sim` | `chat_key`, `sim_slot`, `sim_sub_id` | key `chat_key` |
 
 `send.body` is empty once Android's store holds the row and the result is final.
+
+`decided_at` is set when the person, or a setting they switched on, first changes a note, and is never cleared. It is empty on a note that only records a country. `kept_at` is set when the person takes a message out of the bin.
 
 ### Effective placement (`DATA-12`)
 
@@ -219,19 +226,19 @@ One placement per message, first match wins:
 |-----------|------|
 | `BIN` | `bin_at` set |
 | `BLOCKED` | The sender is on the blocked list. In a group chat, that means the member who sent the message |
-| `SPAM` | The message has no code, and: the person marked it; or the sender is not trusted and a `spam_rule` matches or `rule_spam` is set. A "Not spam" newer than the mark and every matching rule overrides this |
+| `SPAM` | The message is not protected as a code (RULE-63), and: the person marked it; or the sender is not trusted and a `spam_rule` matches or `rule_spam` is set. A "Not spam" newer than the mark and every matching rule overrides this |
 | `ARCHIVE` | `archived_at` set |
 | `INBOX` | Otherwise |
 
 - The category is `corrected_category`, else the sender correction, else `rule_category`. Leaving spam returns a message to its category.
-- **"Mark as spam"** marks the chat's messages from that `sender_key`, never others that Android filed in the same thread, and adds a sender row to `spam_rule`, which the person can see and remove. It does not clear an earlier "Not spam": one older than the mark or the sender rule is ignored while they stand, and counts again after Undo or once they are removed.
-- **A message with a code is never moved to Spam**, by that mark or by any rule. Only the blocked list moves it.
+- **"Mark as spam"** marks the chat's messages from that `sender_key` and adds a sender row to `spam_rule`, which the person can see and remove. It does not clear an earlier "Not spam": one older than the mark or the sender rule is ignored while they stand, and counts again after Undo or once they are removed.
+- **A message with a code is never moved to Spam**, by that mark or by any rule. Only the blocked list moves it. Here and in every Spam, mute and alert rule below, "a code" includes a clear code word with no readable number ([RULE-63](sorting-rules.md#5-codes)).
 - A trusted sender is skipped by every rule. A rule made of words also skips money movements and government senders, as [sorting-rules.md](sorting-rules.md) says.
 - **"Not spam"** sets `not_spam_at`, clears the mark and removes the person's own sender rule for that sender. Only a newer "Not spam" replaces `not_spam_at`. A restore keeps the original `not_spam_at`, `marked_spam_at` and rule `created_at`, so the same order holds.
 - Automatic spam never applies while contacts or earlier sent messages cannot be checked.
 - **Groups.** Blocking works on senders only: a group is never blocked, and a blocked member's messages in it get `BLOCKED`. "Mark as spam" in a group marks its messages and makes no sender rule, so no member is marked for what another sent.
 - Muting a single sender is a `sender_rule`. Muting a group chat is `chat_decision.muted_at` and mutes only that group.
-- Archiving a chat marks each message now in it. A chat is listed under Archive only when its newest message in `INBOX` or `ARCHIVE` is archived; otherwise the whole chat shows in the inbox, archived messages included. So a new message brings the chat back **(Proposed)**.
+- Archiving a chat marks each message now in it. A chat is listed under Archive only when its newest message in `INBOX` or `ARCHIVE` is archived; otherwise the whole chat shows in the inbox, archived messages included. So a new message brings the chat back, and `archived_at` is then cleared on all its messages, so binning the newest one cannot send the chat back to Archive **(Proposed)**.
 
 ## Keeping in step with Android's store
 
@@ -239,7 +246,7 @@ Other apps, and Android, can change messages while SabSorted is not running. The
 
 | Trigger (`DATA-13`) | Notes |
 |---------|-------|
-| App opened or resumed | Always |
+| App opened or resumed | Always. Contacts are also compared with the last time, and a changed contact's messages are sorted again ([RULE-50](sorting-rules.md#12-rule-version)) |
 | A message received or sent | Just that message |
 | Another app changed messages | The default app is [told by a broadcast](https://android.googlesource.com/platform/frameworks/base/+/refs/heads/android17-release/core/java/android/provider/Telephony.java) (`ACTION_EXTERNAL_PROVIDER_CHANGE`) |
 | While the app is on screen | A [content observer](https://developer.android.com/reference/android/database/ContentObserver) |
@@ -294,7 +301,7 @@ A new message is first put in Android's store. Then the person is alerted. Only 
 
 ### Why the store write comes first
 
-Android does not hand an SMS over a second time if the app dies while receiving it: the delivery is [marked failed and Android drops its own copy](https://android.googlesource.com/platform/frameworks/opt/telephony/+/refs/heads/android17-release/src/java/com/android/internal/telephony/InboundSmsHandler.java). So **`DATA-15`: nothing that can fail runs before the write.** No database of ours, no migration, no settings read, no contact lookup, and an application start that does no work of its own.
+Android does not hand an SMS over a second time if the app dies while receiving it: the delivery is [marked failed and Android drops its own copy](https://android.googlesource.com/platform/frameworks/opt/telephony/+/refs/heads/android17-release/src/java/com/android/internal/telephony/InboundSmsHandler.java). So **`DATA-15`: nothing that can fail runs before the write.** No database of ours, no migration, no settings read, no contact lookup, and an application start that does no work of its own. The one exception is reading a picture notice, which [has to happen first](#downloading-a-picture-message).
 
 The short gap between Android handing over the message and our write finishing **cannot be closed by the app**. A crash or a forced stop in that gap loses the message. It is kept as small as possible, and measured in Phase 2.
 
@@ -303,24 +310,25 @@ The short gap between Android handing over the message and our write finishing *
 | Step | What happens | Saved before it | If the app dies here | Next start |
 |------|--------------|-----------------|----------------------|------------|
 | 1 | Join the parts of the message and insert it: inbox, `read`=0, `seen`=0, `date`=now, `date_sent` from the network, SIM, thread | nothing | Lost. This is the gap above | Nothing to find |
-| 2 | Read the alert snapshot, run the quick code check, apply the snapshot rules below, post the alert | the row in Android's store | Message is safe, not alerted | `DATA-18` alerts it |
+| 2 | Read the alert snapshot, run the quick code check, apply the snapshot rules below, post the alert on the channel the quick check picks | the row in Android's store | Message is safe, not alerted | `DATA-18` alerts it |
 | 3 | Set `seen`=1 on the row, also when the alert was held back on purpose. If the phone does not allow the alert, leave it 0 | row and alert | Alert shown, row still `seen`=0 | `DATA-18` posts under the same notification tag. An alert still showing is updated silently; one already dismissed shows once more |
 | 4 | Full sorting, write `message`, extracted values and index | row | Message shows in All, unsorted | The light pass finds it and sorts it |
 
 - Steps 2 to 4 run inside the time a broadcast receiver is allowed, about [10 seconds](https://developer.android.com/develop/background-work/background-tasks/broadcasts). Step 4 is handed to background work, with ids only, when it cannot finish or a database is not ready.
 - **The alert waits for nothing:** not sorting, not a migration, not an import.
-- If full sorting then places the message in `SPAM` automatically, the alert already posted is updated without sound to say it moved to Spam. A message with a code is never treated this way.
-- **Notification tag:** `kind`, `provider_id` and `fingerprint` together, so an alert can never be updated or removed for another message that reused the id.
+- **The channel** **(Proposed)** comes from what is already in memory, first match wins: a code → codes; ending `-P` with no amount → offers; an ordinary phone number → people; a sender code the app's own list files under Money → money, under Orders → orders; anything else, or a list not loaded yet → other. A sender in a `spam_rule`, not trusted and with no code, uses the spam channel. Sorting may later update the alert, without sound.
+- If full sorting then places the message in `SPAM`, automatically or by a word rule, the alert already posted is updated without sound to say it moved to Spam. A message with a code is never treated this way.
+- **Notification tag:** `kind`, `provider_id` and the arrival time in milliseconds, so an alert can never be updated or removed for another message that reused the id. Never the fingerprint: apps with notification access [can read tags](https://developer.android.com/reference/android/service/notification/StatusBarNotification), and could try every code against it.
 
 | Snapshot rule, used on receive and by `DATA-18` | Alert |
 |------|-------|
 | Blocked sender | Held back on purpose, `seen`=1 |
-| Exact repeat of an alerted message | Held back on purpose, `seen`=1 |
+| Exact repeat of an alerted message (a `date_sent` of 0 never counts) | Held back on purpose, `seen`=1 |
 | Sender in a `spam_rule`, not trusted, no code | Silent |
 | Muted sender or muted group chat, no code | Silent |
 | Anything else, including any code from a sender not blocked | Alert |
 
-- The same message can arrive twice after a power cut, because Android [redelivers what it had not finished](https://android.googlesource.com/platform/frameworks/opt/telephony/+/refs/heads/android17-release/src/java/com/android/internal/telephony/SmsBroadcastUndelivered.java). Both rows are kept, because a duplicate is better than a loss. After step 1, if an identical row (sender, text, `date_sent`) already has `seen`=1, the new one's alert is held back **(Proposed)**.
+- The same message can arrive twice after a power cut, because Android [redelivers what it had not finished](https://android.googlesource.com/platform/frameworks/opt/telephony/+/refs/heads/android17-release/src/java/com/android/internal/telephony/SmsBroadcastUndelivered.java). Both rows are kept, because a duplicate is better than a loss. After step 1, if an identical row (sender, text, `date_sent`) already has `seen`=1, the new one's alert is held back **(Proposed)**. A `date_sent` of 0 never counts as a repeat.
 - Before the first unlock after a restart, Android [holds messages back](https://android.googlesource.com/platform/frameworks/opt/telephony/+/refs/heads/android17-release/src/java/com/android/internal/telephony/InboundSmsHandler.java) and shows its own generic alert. We alert after unlock.
 - When storage is completely full, Android [refuses the SMS to the network](https://android.googlesource.com/platform/frameworks/opt/telephony/+/refs/heads/android17-release/src/java/com/android/internal/telephony/gsm/GsmInboundSmsHandler.java) before any app sees it.
 - A class 0 ("flash") message is saved like any other, and a "replace" type message is saved as a new row and never overwrites one **(Proposed)**.
@@ -328,11 +336,12 @@ The short gap between Android handing over the message and our write finishing *
 
 ### The alert snapshot
 
-`alert_state` is a small file in the app's private storage (`DATA-17`). It holds what the alert needs: a format version, the blocked, muted, trusted and `spam_rule` sender keys, the muted group chat keys, each SIM's country, the alert settings and the **alert floor** (the time from which missed alerts count). It holds no message text. It is replaced whole (`DATA-38`).
+`alert_state` is a small file in the app's private storage (`DATA-17`). It holds what the alert needs: a format version, the blocked, muted, trusted and `spam_rule` sender keys, the muted group chat keys, each SIM's country, the alert settings, the app lock switch, "Hide content on the lock screen", "Copy codes automatically", "Copy codes while the phone is locked", "Copy button in alerts" and the **alert floor** (the time from which missed alerts count). It holds no message text. It is replaced whole (`DATA-38`).
 
-- **If it is missing, unreadable or from a newer version: alert**, with sound, and hide the content on the lock screen.
+- **If it is missing, unreadable or from a newer version: alert**, with sound, and behave as if app lock is on: sender only, and "Copy" asks to unlock. Nothing is copied automatically.
+- "Copy codes automatically" does nothing while app lock is on, or while the phone is locked unless "Copy codes while the phone is locked" is on.
 - It is a copy of `user.db` and the settings, rewritten at every start once they are ready.
-- Write order, so that a crash always errs towards alerting. A change that makes alerts **quieter** (add to blocked, muted or spam, or mute a group; remove from trusted): database first, then file. A change that makes them **louder**: file first, then database.
+- Write order, so that a crash always errs towards alerting. A change that makes alerts **quieter** (add to blocked, muted or spam, or mute a group; remove from trusted): database first, then file. A change that makes them **louder**: file first, then database. For the privacy settings, a change that hides more is written to the file first, one that shows more to the file last.
 
 ### A message saved but never alerted (`DATA-18`)
 
@@ -346,7 +355,7 @@ At every start, once any incoming message in hand has been stored, look in Andro
 
 The check skips messages this process is handling. Each match goes through the snapshot rules above, and one already sorted into `SPAM` is silent. It is then marked `seen`. More than five alerts together give one summary alert, except that a message with a code always gets its own **(Proposed)**. Other unseen rows are marked `seen` without an alert and stay unread.
 
-- The alert floor is set when the app becomes, or again becomes, the default SMS app. If the file holding it was lost, this check uses the last 24 hours alone, then writes a new floor.
+- The alert floor is set when the app becomes, or again becomes, the default SMS app, and also kept in `phone_state`. If `alert_state` has none, that copy is used. If none was ever set, the moment the role was gained is written first (now, if that is not known), so the previous app's messages do not ring again. Only if a floor was set and both copies are lost does this check use the last 24 hours alone, then write a new floor.
 - Restored rows are written with `seen`=1, so a restore never rings.
 - Import writes nothing to Android's store, and the floor already covers old rows.
 
@@ -356,11 +365,11 @@ The check skips messages this process is handling. Each match goes through the s
 |------|--------------|-----------------|----------------------|------------|
 | 1 | The insert fails or returns id 0 | nothing | Lost, same gap as above | Nothing to find |
 | 2 | Write one file under `incoming_hold/` (`DATA-38`): sender, text, both times, SIM. For a picture notice also content location, transaction id, expiry and size | nothing | A complete file, or none | A complete file is retried |
-| 3 | Alert, mark the file as alerted, and show the message in All and in its chat as "Not saved yet" | the file | File is safe | Alert again if not marked |
-| 4 | Retry the insert, on a growing delay and at every start, under the hold worker's lock. Use the arrival time saved in the file, and set `seen`=1 if already alerted | the file | Maybe inserted, file still there | **First look in the store:** an SMS by sender, text and arrival time to the millisecond; a picture notice by transaction id. If present, do not insert again |
+| 3 | Alert by the snapshot rules above, so a blocked sender stays quiet; mark the file as alerted, and show the message in All and in its chat as "Not saved yet" | the file | File is safe | Alert again if not marked |
+| 4 | Retry the insert, on a growing delay and at every start, under the hold worker's lock. Use the arrival time saved in the file, and set `seen`=1 if already alerted | the file | Maybe inserted, file still there | **First look in the store:** an SMS by sender, text and arrival time to the millisecond; a picture notice by transaction id, content location, SIM and arrival time together. If present, do not insert again |
 | 5 | Delete the file | the row | Both exist | Step 4 finds the row and deletes the file |
 
-If the file cannot be written either (for example, storage is full), the alert is still posted with the full text. It is then the last copy, and the app says so. Its content is shown even with app lock on, but is hidden on the lock screen. It is lost if dismissed or if the phone restarts; nothing better is available.
+If the file cannot be written either (for example, storage is full), the alert is still posted with the full text. It is then the last copy, and the app says so. Its content is shown even with app lock on, but is hidden on the lock screen. It is posted for a blocked sender too, then without sound. It is lost if dismissed or if the phone restarts; nothing better is available.
 
 ## Downloading a picture message
 
@@ -370,16 +379,20 @@ Incoming states: `MMS_WAITING`, `MMS_DOWNLOADING`, `MMS_READY`, `MMS_FAILED`, `M
 
 | Step (`DATA-20`) | What happens | Saved before it | If the app dies here | Next start |
 |------|--------------|-----------------|----------------------|------------|
-| 1 | Insert the notice into Android's store, `seen`=0. If refused, hold it as in `DATA-19` | nothing | Lost, same gap as SMS | Nothing to find |
+| 1 | Read the notice and insert it into Android's store, `seen`=0, unless it is a repeat (below). If refused, hold it as in `DATA-19` | nothing | Lost, same gap as SMS | Nothing to find |
 | 2 | Alert, set `seen` | the notice row | Safe | `DATA-18` |
 | 3 | Create the operation, `MMS_WAITING` | notice row | Notice with no operation | The light pass creates one |
 | 4 | Change `MMS_WAITING` to `MMS_DOWNLOADING` and [ask Android to fetch](https://developer.android.com/reference/android/telephony/SmsManager) into a private file | operation | Android may finish without us | If the file is complete, use it. If nothing after 10 minutes of running time or a restart, back to `MMS_WAITING` |
-| 5 | Write the message (with the notice's `seen` value), its addresses and parts to Android's store, recording `new_provider_id` first thing after the first row | the fetched file | A half-written or complete message | A complete message with this transaction id: go to step 6. An incomplete one: delete it and write again from the file |
-| 6 | Move any decisions from the notice to the new id and fingerprint, delete the notice (identity checked), delete the file, `MMS_READY` | complete message | Notice and message both exist | Find the complete message by transaction id, finish step 6. No second alert |
+| 5 | Save a random `write_id` in the operation. Then write the message (with the notice's `seen` value), its addresses and parts to Android's store with that id as its transaction id, recording `new_provider_id` first thing after the first row | the fetched file | A half-written or complete message | A complete message with this `write_id`: go to step 6. An incomplete one: delete it and write again from the file |
+| 6 | Move any decisions from the notice to the new id and fingerprint, delete the notice (identity checked), run the code check below, delete the file, `MMS_READY` | complete message | Notice and message both exist | Find the complete message by `write_id`, finish step 6. No second alert unless the code check asks for one |
 
-- The notice and the fetched message carry the same transaction id. They are told apart by [message type](https://developer.android.com/reference/android/provider/Telephony.BaseMmsColumns): the notice is a notification (130), the message a retrieved message (132).
+- **The network's transaction id can be used again**, so it never identifies a message by itself; Android's own Messaging app [compares it only among unexpired notices](https://android.googlesource.com/platform/packages/apps/Messaging/+/refs/heads/main/src/com/android/messaging/sms/MmsUtils.java). The fetched message is written with a random id of our own, and recovery looks for that id only. Notice and message also differ by [message type](https://developer.android.com/reference/android/provider/Telephony.BaseMmsColumns): a notification (130), a retrieved message (132).
+- **A repeated notice is one notice:** same transaction id, content location and SIM as a notice still in the store, not expired and not yet fetched. It is not inserted or alerted again. If that look-up fails, insert.
+- **A notice that cannot be read** is not thrown away: its raw bytes are kept as a held file under `incoming_hold/`, the app alerts that a picture message could not be read, lists it in All, and tries again after an app update. Other push messages, such as delivery reports, are not shown as messages.
+- Android has [no public decoder](https://android.googlesource.com/platform/packages/services/Mms/+/refs/heads/android17-release/src/com/android/mms/service/DownloadRequest.java) for these notices. The app bundles one: a copy of Android's [own code](https://android.googlesource.com/platform/frameworks/base/+/refs/heads/android17-release/telephony/common/com/google/android/mms/pdu/PduParser.java) (Apache-2.0) **(Proposed)**.
+- **Code check after the fetch:** run the quick code check on the downloaded text. If it has a code (RULE-63), the sender is not blocked and the first alert made no sound, alert once with sound on the codes channel, under the new message's tag.
 - **Incomplete** means: a message row (type 132, or 128 when sending) with fewer address rows or parts than its source, or a part whose length differs.
-- A crash between the first row of step 5 and recording its id leaves such a row. It is found by the transaction id and rewritten. The notice is never touched by that clean-up.
+- A crash between the first row of step 5 and recording its id leaves such a row. It is found by `write_id` and rewritten. The notice is never touched by that clean-up.
 - The fetched file is deleted only after step 6, and lives in app storage, not the cache.
 - The notice names only the sender, so an alert for a muted group may sound before the group is known. Once fetched, it is updated without sound.
 - A failed fetch becomes `MMS_FAILED` and is retried on a growing delay or by hand. Past the notice's expiry it becomes `MMS_EXPIRED`. The notice stays visible in both cases.
@@ -413,13 +426,14 @@ The "queued" box is never used.
 |------|--------------|-----------------|----------------------|------------|
 | 1 | In one transaction: create `send` as `UNDO_WAIT` with text, attachments, SIM, `message_date_ms`, fingerprint and, for a picture message, its own `transaction_id`; delete the draft. A text going to several people separately creates **all** its `send` rows in this transaction | the draft | Either a draft or a send, never neither | Draft, or step 2 |
 | 2 | Insert the row in Android's store as failed, using `message_date_ms`. Record its id | `send` | Row may exist without its id saved | Look for the row (SMS: that fingerprint and exact date, claimed by no other `send`; picture: the `transaction_id`, rewriting an incomplete one). Insert only if absent. State becomes `FAILED` ("Not sent") |
-| 3 | Wait for the undo time (none when undo is off) | `send`, row | Nothing was sent | `FAILED`. It is never sent by itself |
+| 3 | Wait for the undo time (none when undo is off). `undo_until` is in time since boot | `send`, row | Nothing was sent | `FAILED`. It is never sent by itself |
 | 4 | Check the role and that the chosen SIM is present | | | |
 | 5 | Commit `UNDO_WAIT` (for a retry, `FAILED` or `UNKNOWN`) to `SENDING` with `handed_at`, then set the row to outbox. **If the commit fails, do not hand over** | the above | We cannot know if it was handed over | `UNKNOWN` after the wait below. Never resent |
 | 6 | Divide into parts and call [`sendMultipartTextMessage`](https://developer.android.com/reference/android/telephony/SmsManager), one result request per part | `SENDING` | Android [carries on sending](https://android.googlesource.com/platform/frameworks/opt/telephony/+/refs/heads/android17-release/src/java/com/android/internal/telephony/SMSDispatcher.java) and reports to us later | Results are recorded when they arrive |
 | 7 | Record each part result in `send_part` | | Result delivered but not stored | `UNKNOWN` after the wait |
 | 8 | Work out the state, update `send` and then the row's box | all part results | State and box disagree | Rewrite the box from `send` |
 
+- **Leaving the app ends the undo time** and the message is handed over at once **(Proposed)**, because Android [freezes apps in the background](https://source.android.com/docs/core/perf/cached-apps-freezer) and timers stop. If the timer fires more than 30 seconds late, by time since boot, the state becomes `FAILED` and nothing is sent. A reply from an alert or the call screen has no undo time.
 - With several recipients, step 2 runs for all before any is handed over.
 - If an insert in step 2 is refused, none is sent: rows already made are removed, the text goes back to the draft and the person is told.
 - If the commit in step 5 fails (full or damaged database), nothing more is handed over and the person is told.
@@ -428,6 +442,7 @@ The "queued" box is never used.
 - A send left in `UNDO_WAIT` by a failed commit shows "Not sent" at once. Its "Try again" first commits `UNDO_WAIT` to `FAILED`, then goes on as any retry.
 - **Text given back never overwrites newer text.** If the chat has a newer draft, the returned text goes first and the newer text follows on a new line; attachments of both are kept.
 - At start, an outbox row with no `send` record is set to failed (role held, identity checked), so nothing is left looking as if it is being sent.
+- **A failed or outbox row with no `send` record of ours is `UNKNOWN`** (after a damaged `user.db`, or left by another app). It says "Not sure if sent" and warns before trying again, because it may have gone.
 
 **Undo** during step 3: in one transaction change `UNDO_WAIT` to `DRAFT` and put the text back in `draft`, then delete the store row (identity checked). Undo and the timer both run under the send worker's lock and both start from `UNDO_WAIT`, so only one wins (`DATA-35`). Undo is offered only for a send this process owns. A crash in between leaves a `DRAFT` send with a row; the next start deletes the row.
 
@@ -436,7 +451,7 @@ The "queued" box is never used.
 - Each result request is an explicit `PendingIntent`, marked [mutable](https://developer.android.com/reference/android/app/PendingIntent) so Android can add the error code, and carries send id, attempt and part number. A result for an old attempt is stored under that attempt.
 - All parts accepted: `SENT`. All failed: `FAILED`. A mix: `UNKNOWN`.
 - **No result** within 10 minutes of running time since hand-over, or a phone restart: `UNKNOWN` **(Proposed)**. This is checked at each start and by one delayed job, not by polling.
-- **Late results** still count. `UNKNOWN` can become `SENT` or `FAILED` when every part has answered.
+- **Late results** still count. `UNKNOWN` can become `SENT` or `FAILED` when every part has answered. If an earlier attempt turns out to be sent, the message shows `SENT`, even if a later try failed.
 - Delivery reports, when switched on, fill `delivery_result`; all parts gives `DELIVERED`. A missing report changes nothing.
 - Part limits differ by script, so parts are [counted by Android](https://developer.android.com/reference/android/telephony/SmsMessage), never by counting characters.
 
@@ -444,7 +459,7 @@ The "queued" box is never used.
 
 - The send uses the [chosen SIM](https://developer.android.com/reference/android/telephony/SmsManager). If it is gone at step 4, the send is `FAILED`, the message stays, and the person chooses again. **The app never switches SIM by itself.**
 - `sim_sub_id` identifies a SIM on this phone only.
-- "Try again" is always the person's act. It reuses the same row (a failed row left by another app first gets a `send` record), raises `attempt` and starts at step 4, and only from `FAILED` or `UNKNOWN`, so a second tap does nothing. From `UNKNOWN` the person is warned it may arrive twice.
+- "Try again" is always the person's act. It reuses the same row (a failed row with no record first gets a `send` record, as `UNKNOWN`), raises `attempt` and starts at step 4, and only from `FAILED` or `UNKNOWN`, so a second tap does nothing. From `UNKNOWN` the person is warned it may arrive twice.
 - **One risk remains:** if the SMS role moves to another app while a row is in outbox, that app may treat it as waiting and send it again. We cannot prevent it.
 - A group message sent as separate SMS is one `send` per recipient, each with its own state.
 
@@ -456,7 +471,9 @@ The same states and steps apply. The message and its parts are written to Androi
 
 Deleting moves a message to the recycle bin. It is **not copied**: it stays in Android's store and SabSorted hides it. Other SMS apps can still see it, and it comes back if SabSorted is uninstalled. It is removed for real when its time is up or the person chooses "Delete forever".
 
-Moving to the bin sets `bin_at`. Taking it out clears `bin_at`. The time limit is worked out from `bin_at` and the current setting. Due messages are removed when the app is opened and by the weekly job.
+Moving to the bin sets `bin_at`. Taking it out clears `bin_at` and sets `kept_at`. The time limit is worked out from `bin_at` and the current setting. Due messages are removed when the app is opened and by the weekly job.
+
+With "Delete old codes" on, the same two moments set `bin_at` on messages in the `OTP` category only (never `PEOPLE`) that are older than 24 hours, read, not starred and have no `kept_at`. This needs the role.
 
 **`DATA-40`: automatic removal needs a confirmed limit.** The limit the person chose or confirmed is also kept in `phone_state`. Automatic removal runs only when the settings read cleanly and match it. The first run confirms the default. It is suspended, and the kept limit cleared, until the person confirms again, after settings were unreadable or reset, or a restore did not apply them. It also waits or stays suspended after a clock jump ([The clock](#the-clock)). "Delete forever" by hand always works.
 
@@ -495,7 +512,7 @@ Import reads the messages already on the phone so they can be sorted and searche
 | Under the writer lock, in one `derived.db` transaction: insert or update rows by (`kind`, `provider_id`), apply decisions, add sort results and index, save the position | the saved position | All of the page or none | Continue from the position |
 | Mark import finished and the operation `DONE` | all pages | Position at the end | Finds no more pages |
 
-A message that cannot be sorted is stored with `GENERAL` and `SORTING_FAILED`, and the import goes on. The inbox shows messages not yet imported straight from Android's store.
+A message that cannot be sorted is stored with `GENERAL` and `SORTING_FAILED`, and the import goes on. The inbox shows messages not yet imported straight from Android's store, grouped by a `chat_key` worked out as they are read.
 
 ### Rebuild after a rule update (`DATA-24`, `REBUILD`)
 
@@ -505,7 +522,7 @@ A message that cannot be sorted is stored with `GENERAL` and `SORTING_FAILED`, a
 | Sort the batch | `rule_version` on each row | Old results stay | Select again |
 | Under the writer lock, in one transaction: read the decisions, then replace each row's result, extracted values and index with decisions applied | the old rows | Rows not replaced keep the old result | The rest are still on the old version |
 
-The old result stays visible until the new one replaces it. A rebuild never alerts and never writes to Android's store.
+The old result stays visible until the new one replaces it. A rebuild never alerts and never writes to Android's store. A row that was not in Spam never gets `rule_spam` from a rebuild, a contact change or a restore (RULE-51).
 
 ## Search index
 
@@ -520,7 +537,7 @@ The index makes search fast. It is a copy of message text, so it follows the mes
 | Prefix | Typing the start of a word matches |
 | Months | A month name or its short form, in English or Hindi, with or without a year, also becomes a date range on `date_ms`, in the phone's time zone. Without a year it means that month of any year. A message matches if it is dated in the range **or** holds the word; other words typed must still match **(Proposed)** |
 | Binned, spam, blocked | Stay indexed. Search filters by `placement` |
-| Removal | Rows are deleted in the same transaction as their `message` row. Every connection runs with `secure_delete`, and the index is merged after deletes so removed words do not linger in old segments |
+| Removal | Rows are deleted in the same transaction as their `message` row. Every connection runs with `secure_delete`. After each `DELETE_FOREVER` run, and each sync pass that removed rows, before the job is marked done, the app runs FTS4 [`optimize`](https://www.sqlite.org/fts3.html) (`INSERT INTO search_index(search_index) VALUES('optimize')`), which merges the whole index into one, so removed words do not linger in old segments |
 | Repair | The index can be rebuilt from Android's store at any time |
 
 ## Updates, damage and Android's own backup
@@ -564,7 +581,7 @@ A backup is one encrypted file that can be opened on another phone with the pass
 |------|-------|
 | Folder | `Documents/SabSorted/`, or a folder the person picks once. After a reinstall the folder [must be picked again](https://developer.android.com/training/data-storage/shared/media). Android 8 and 9 need [storage permission](https://developer.android.com/training/data-storage) to write there |
 | Name | `sabsorted-backup-YYYY-MM-DD-HHmm.ssbak`, in the phone's local time. A name is never overwritten |
-| Kept | The last two verified backups made by this install, ordered by running number, not by time |
+| Kept | The last two verified backups made by this install, ordered by running number, not by time; more while a sharp drop waits for an answer |
 
 ### Libraries
 
@@ -631,11 +648,11 @@ Each record is a 4-byte payload length, a 1-byte type and the payload. Payloads 
 | Type | Record | Holds |
 |------|--------|-------|
 | 1 | `MANIFEST` | First record: creation time, app version, rule version |
-| 2 | `SMS` | address, text, `date`, `date_sent`, box, read state, SIM slot and label |
-| 3 | `MMS` | addresses with roles, `date`, box, read state, subject, part list, SIM slot and label, `fingerprint`, `content_fingerprint` and `recipe` |
+| 2 | `SMS` | address, text, `date`, `date_sent`, box, read state, SIM slot and label, `send_state` if not sent |
+| 3 | `MMS` | addresses with roles, `date`, box, read state, subject, part list, SIM slot and label, `send_state` if not sent, `fingerprint`, `content_fingerprint` and `recipe` |
 | 4 | `ATTACHMENT_CHUNK` | Raw bytes of one part, in pieces of 64 KiB, straight after its `MMS` |
 | 5 | `MESSAGE_DECISION` | Stands on its own: `kind`, `fingerprint`, `recipe`, `date`, `identical_count`, `country` and the decision fields |
-| 6, 7, 8, 9 | `CHAT_DECISION`, `SENDER_RULE`, `SENDER_CORRECTION`, `SPAM_RULE` | as in the tables |
+| 6, 7, 8, 9 | `CHAT_DECISION`, `SENDER_RULE`, `SENDER_CORRECTION`, `SPAM_RULE` | as in the tables; sender keys start with their kind |
 | 10 | `SETTINGS` | settings and category order |
 | 11 | `END` | Last record: the count of each record type, and of messages |
 
@@ -647,7 +664,7 @@ The SIM number Android gives means nothing on another phone, so only the slot an
 
 **Left out:** derived data (rebuilt after restore), operations, drafts, held messages, picture messages not yet downloaded (counted and reported), and phone-only state: consent, app lock, folder grant, wrapped key, import position, SIM choice per chat, SIM countries, own numbers, recent searches.
 
-Messages still sending, failed or unknown are written as failed.
+Messages still sending, failed or unknown are written in the failed box, with `send_state` `UNKNOWN` (sending, unknown, or no `send` record) or `FAILED` (a definite failure, or still in the undo time).
 
 **The writer keeps to the reader's limits (`DATA-32`)**, so the app never makes a file it cannot read. A long text part is written in chunks like an attachment. An attachment over the limit, or a part beyond the part limit, is **not dropped silently**: its entry is kept and marked left out with its size, the person is shown how many **(Proposed)**. The `MMS` record holds two fingerprints: `fingerprint` of the message as it was, and `content_fingerprint` of what the file really holds (the same when nothing was left out). A backup that would exceed the record limit fails and says so.
 
@@ -662,13 +679,14 @@ It runs weekly, only while charging, idle and with enough battery, and can be st
 | 3 | Create the file and save its `uri` before writing into it | the record | An empty file known by name | Remove it (by name only if it is empty), drop the record |
 | 4 | Stream records, compressed and encrypted | record with `uri` | A cut-off file | Remove that file; old backups untouched |
 | 5 | Close, reopen, decrypt everything, check `END` and counts | | Not verified | Remove, write again |
-| 6 | Set `verified_at` | the checked file | Not marked | Same as step 5 |
-| 7 | Delete verified backups beyond the newest two, by `seq` | `verified_at` | Three files remain | Delete the extra one next run |
+| 6 | Check the role again. Set `verified_at`, and in the same write `needs_answer` if the file holds less than half the messages of the last verified one | the checked file | Not marked | Same as step 5 |
+| 7 | Delete verified backups beyond the newest two, by `seq`. Nothing while any record has `needs_answer` | `verified_at` | Three files remain | Delete the extra one next run |
 
 - **Nothing old is deleted until the new file is verified.** Full storage or a lost folder fails the run and leaves the old files.
 - **The app only ever removes a file it has a record of.** Files with no record, such as every backup after a reinstall, are never touched.
 - A file is removed as unfinished only by recovery, for a run this process does not own.
-- A backup reads Android's store by page. Messages arriving during a run go into the next one.
+- A backup reads Android's store by page. Messages arriving during a run go into the next one. A page that fails or returns no cursor fails the run.
+- **A sharp drop asks first** **(Proposed)**: while `needs_answer` is set, later runs still make backups but delete nothing. The person chooses to keep the old backups (their records are dropped, so the app never removes those files) or to go on (normal removal). Either answer clears the flag.
 
 ## Restore
 
@@ -680,7 +698,7 @@ Restore adds messages that are not already on the phone. It never sends, schedul
 | 2 | Read the whole file once, checking it, and show counts. Messages deleted since the backup will return | nothing | Nothing written | Start again |
 | 3 | After the person agrees: create the operation with the file grant, header hash and wrapped key. Needs the role | nothing | Operation or none | Resume if the same file is still readable, else ask for it |
 | 4 | Count the messages on the phone by fingerprint, after any clean-up from step 6 | the operation | Nothing changed | Count again |
-| 5 | Records that share a `content_fingerprint` are counted together. Add the n-th of them only if the phone has fewer than n messages matching that `content_fingerprint` or any of their `fingerprint`s. Written with `seen`=1 | the operation | Some added | Step 4 counts them, so they are not added again |
+| 5 | Records that share a `content_fingerprint` are counted together. Add the n-th of them only if the phone has fewer than n messages matching that `content_fingerprint` or any of their `fingerprint`s. Written with `seen`=1; one with a `send_state` also gets a `send` record in that state | the operation | Some added | Step 4 counts them, so they are not added again |
 | 6 | A picture message is written with a transaction id of the restore's own. Record `writing_mms_id` after its first row, then add parts, then clear it | the operation | A half-written message | Delete the incomplete row that carries that transaction id, found by `writing_mms_id` or by the id itself, then add it again |
 | 7 | Merge decisions, matched by `DATA-10`, under the writer lock | the added messages | Some merged | Merging again changes nothing |
 | 8 | Sort the added messages, rewrite the alert snapshot, `DONE` | messages and decisions | Unsorted messages show in All | The light pass sorts them |
@@ -688,7 +706,7 @@ Restore adds messages that are not already on the phone. It never sends, schedul
 - **Running twice adds nothing**, because step 5 compares counts and not a progress marker. This holds for a picture message restored without a left-out part: the phone's copy matches `content_fingerprint`, and its decisions are matched by either fingerprint. A merged decision takes the fingerprint of the row on the phone.
 - Restored messages are only ever inbox, sent or failed, so no app will send them. Their SIM is written as unknown.
 - A restored bin entry counts its days from the day of the restore, so a restore never leads straight to a delete **(Proposed)**.
-- Decisions are merged field by field: where the phone already has a value for a message, chat or sender, the phone's wins; a field it lacks comes from the file. The recorded `country` is one such field, and keys are kept as stored in the file. Settings and category order from the file are applied only if the person ticks it **(Proposed)**; if not applied, automatic bin removal is suspended (`DATA-40`).
+- Decisions are merged field by field, and the phone's value wins. **A cleared field is a value:** if the phone already has a note for a message (with `decided_at` set), chat or sender, its star, bin, archive, correction, spam mark and "Not spam" fields all stay as they are, even when empty. The file's apply only where the phone has no such note, and are written with the file's `decided_at`. A removed rule or list entry on the phone also wins. Spam rules are matched by type and value, never by `id`. If a sender would end up both blocked and trusted, the later choice wins. A recorded `country` the phone lacks comes from the file, and keys are kept as stored in the file. Settings and category order from the file are applied only if the person ticks it **(Proposed)**; if not applied, automatic bin removal is suspended (`DATA-40`).
 - A damaged newest file is reported and the older one offered. Only on the person's say-so are the records that did authenticate restored from a damaged file **(Proposed)**.
 
 ### Limits against a hostile file (`DATA-32`)
@@ -709,6 +727,8 @@ Lengths are checked before memory is taken. Attachment names in the file are nev
 
 SabSorted can read and write [the common XML format used by SMS backup tools](https://www.synctech.com.au/sms-backup-restore/fields-in-xml-backup-files/). It is **not encrypted**, and the person is told so before exporting.
 
+The field names below are to be checked before the backup phase.
+
 | Element | Read | Written |
 |---------|------|---------|
 | `smses` | the root, with a `count` | yes |
@@ -717,7 +737,7 @@ SabSorted can read and write [the common XML format used by SMS backup tools](ht
 | `part` under `parts` | `seq`, `ct`, `cl`, `text`, `data` (Base64) | yes |
 | `addr` under `addrs` | `address`, `type` (137 from, 151 to, 130 cc, 129 bcc), `charset` | yes |
 
-- `type` and `msg_box`: 1 received, 2 sent, 3 draft, 4 outbox, 5 failed, and for SMS 6 queued. On import, 4, 5 and 6 become failed and drafts are skipped.
+- `type` and `msg_box`: 1 received, 2 sent, 3 draft, 4 outbox, 5 failed, and for SMS 6 queued. On import, 4, 5 and 6 become failed and drafts are skipped. With no `send` record they show "Not sure if sent".
 - Unknown elements and attributes are ignored. Contact names are not exported **(Proposed)**.
 - A time below 100,000,000,000 is read as seconds, otherwise as milliseconds.
 - Import uses the same counting rule as restore, so importing twice adds nothing, and the same resume rules. A message that cannot be read is skipped and counted.
@@ -729,6 +749,11 @@ SabSorted can read and write [the common XML format used by SMS backup tools](ht
 |-------|-----------------|
 | Databases | Two: derived and user |
 | Process | One |
+| Sender keys | Start with the sender kind; an empty sender has none |
+| Alert channel | Picked by the quick check, before sorting |
+| Picture message decoder | A bundled copy of Android's own code |
+| Leaving the app during the undo time | Sent at once; a timer more than 30 seconds late sends nothing |
+| Sharp drop in a backup (under half) | Ask before any old backup is removed |
 | SQLite driver | `BundledSQLiteDriver` |
 | `user.db` durability | Rollback journal, so Room sets `synchronous=FULL` |
 | Clock jump | Earlier, or 1 to 7 days later: removal waits a day |
@@ -785,6 +810,10 @@ Only real phones can show these. Some are confirmed again when the code is writt
 | Notification tag | A silent update changes the alert without sound on each maker |
 | XML | Real files from other tools, including emoji and picture messages |
 | XML field names | Field names to be checked against the format page before the backup phase |
+| Phone makers' block lists | Whether a maker's own list also drops messages before the app sees them |
+| Leaving during undo | The message is still handed over when the app goes off screen |
+| Picture notice | Content location and SIM read back as written, so a repeat is found |
+| Search `optimize` | How long it takes on a large index, and that removed words are gone |
 
 ## Related
 

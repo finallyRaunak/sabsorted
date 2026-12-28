@@ -26,7 +26,7 @@ A test-only `:benchmark` module is planned for the performance work.
 
 - MVVM with one-way data flow. Composables render state and send events. ViewModels depend only on repository interfaces, which Hilt provides.
 - One folder per feature under `ui/<feature>/`.
-- No polling and no permanent service. The app wakes for a new SMS, a user action, a due reminder or the weekly backup.
+- No polling and no permanent service. The app wakes for a new SMS, a user action, a due reminder (from version 1.1) or the weekly backup.
 - Each message is sorted once and the result is stored. Lists load by page. Search uses a database full-text index.
 
 ## Data (planned)
@@ -38,7 +38,7 @@ SabSorted's own database holds two kinds of data:
 | Kind | Examples | Rule |
 |------|----------|------|
 | Derived data | category, chips, search index | Can be rebuilt at any time. Versioned with the rules that produced it. |
-| User decisions | stars, corrections, blocked and trusted senders, archive, recycle bin, reminders, settings | Cannot be rebuilt. Migrated, included in backups, and never dropped to repair derived data. |
+| User decisions | stars, corrections, blocked and trusted senders, archive, recycle bin, reminders (from version 1.1), settings | Cannot be rebuilt. Migrated, included in backups, and never dropped to repair derived data. |
 
 The search index is message data. It is deleted with the message.
 
