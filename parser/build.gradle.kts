@@ -23,6 +23,9 @@ kotlin {
     }
 }
 
+// Messages kept back to measure the sorting rules. Main and test code cannot see them.
+val heldOut: SourceSet by sourceSets.creating
+
 ktlint {
     version.set(libs.versions.ktlint.get())
 }
@@ -37,7 +40,20 @@ tasks.test {
     useJUnitPlatform()
 }
 
+tasks.register<Test>("heldOutTest") {
+    group = "verification"
+    description = "Runs the tests of the held-out message set."
+    testClassesDirs = heldOut.output.classesDirs
+    classpath = heldOut.runtimeClasspath
+    useJUnitPlatform()
+}
+
 dependencies {
+    "heldOutImplementation"(testFixtures(project))
+    "heldOutImplementation"(platform(libs.junit.jupiter.bom))
+    "heldOutImplementation"(libs.junit.jupiter)
+    "heldOutRuntimeOnly"(libs.junit.platform.launcher)
+
     testImplementation(platform(libs.junit.jupiter.bom))
     testImplementation(libs.junit.jupiter)
     testRuntimeOnly(libs.junit.platform.launcher)
