@@ -112,6 +112,28 @@ class DeviceTest(unittest.TestCase):
         self.assertIn("--ez wait true", line)
         self.assertIn("--es label 'a b'", line)
 
+    def test_clearing_a_busy_log_is_tried_again(self):
+        calls, waits = [], []
+
+        def runner(args, timeout=60):
+            if args[-1] == "logcat -b main -c":
+                calls.append(args[-1])
+                if len(calls) < busy:
+                    raise labkit.LabError("adb ended with status 1")
+                return ""
+            return "SabLab_26\n"
+
+        device = labkit.Device("emulator-5554", runner=runner)
+        busy = 3
+        device.clear_log("-b main", sleep=waits.append)
+        self.assertEqual((3, [1, 1]), (len(calls), waits))
+
+        del calls[:]
+        busy = 11
+        with self.assertRaises(labkit.LabError):
+            device.clear_log("-b main", sleep=waits.append)
+        self.assertEqual(10, len(calls))
+
     def test_console_raises_on_ko(self):
         device = self.device(**{"sms pdu": "KO: bad\n"})
 

@@ -225,8 +225,8 @@ class Bench:
         return shown, reason
 
     def clear_radio(self):
-        self.device.shell("logcat -b radio -c")
-        self.device.shell("logcat -b main -c")
+        self.device.clear_log("-b radio", sleep=self.sleep)
+        self.device.clear_log("-b main", sleep=self.sleep)
 
     def radio_sends(self):
         if ACTIVATING in self.device.shell("logcat -b main -d"):

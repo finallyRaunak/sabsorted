@@ -477,7 +477,7 @@ class Bench:
         self.device.force_stop()
         self.run_as("cd files/lab 2>/dev/null && rm -rf %s; true" % " ".join(STATE_FILES))
         for buffers in ("-b radio -b main -b system", "-b events", "-b crash"):
-            self.shell("logcat %s -c" % buffers)
+            self.device.clear_log(buffers, sleep=self.sleep)
         # Opening it also takes it out of the stopped state, in which nothing is delivered.
         (opener or self.start_lab)()
         self.command("enable")
@@ -667,7 +667,7 @@ class Bench:
                         self.say("%s: run %d, passed 0, %s" % (names[index], number, loss.numbers))
             except NO_ANSWER as error:
                 # Only our own reasons are printed: another error can quote a command.
-                why = str(error) if isinstance(error, Unfinished) else type(error).__name__
+                why = str(error) if isinstance(error, Unfinished) else labkit.why(error)
                 self.say("%s: run %d did not finish: %s" % (names[0], number, why))
             finally:
                 if run.sent:
@@ -699,7 +699,7 @@ class Bench:
             except NO_ANSWER as error:
                 # Something before the first run, such as the trial of a raw message.
                 self.table.rows([title + ": could not start"], runs)
-                why = str(error) if isinstance(error, Unfinished) else type(error).__name__
+                why = str(error) if isinstance(error, Unfinished) else labkit.why(error)
                 self.say("%s: could not start: %s" % (title, why))
 
     # A1, A16: kills
@@ -1896,7 +1896,7 @@ def main(argv=None):
         bench = Bench(device, args.report, runs=args.runs, apk=args.apk, runs_from=args.runs_from,
                       say=lambda line: print(time.strftime("%H:%M:%S"), line, flush=True))
     except ADB_ERRORS as error:
-        print("Refused: %s" % type(error).__name__, file=sys.stderr)
+        print("Refused: %s" % labkit.why(error), file=sys.stderr)
         return 2
     status = 0
     try:
@@ -1910,7 +1910,7 @@ def main(argv=None):
         print("Stopped: %s" % error, file=sys.stderr)
         status = 3
     except NO_ANSWER as error:
-        print("Stopped: %s" % (error if isinstance(error, Unfinished) else type(error).__name__), file=sys.stderr)
+        print("Stopped: %s" % (error if isinstance(error, Unfinished) else labkit.why(error)), file=sys.stderr)
         status = 3
     return status
 

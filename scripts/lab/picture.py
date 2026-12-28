@@ -350,7 +350,7 @@ def main(argv=None):
                 bench.b8_send()
                 bench.b8_group()
     except (send.Stop, send.Unfinished, labkit.LabError, subprocess.TimeoutExpired) as error:
-        print("Stopped: %s" % type(error).__name__, file=sys.stderr)
+        print("Stopped: %s" % labkit.why(error), file=sys.stderr)
         return 3
     finally:
         server.stop()

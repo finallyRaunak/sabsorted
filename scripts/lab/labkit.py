@@ -45,6 +45,13 @@ class Refused(LabError):
     """The device is not a test emulator."""
 
 
+def why(error):
+    """What may be printed of an error: the type, and the text only of a LabError, whose messages
+    are our own. Another error can quote a command, and with it content."""
+    name = type(error).__name__
+    return "%s: %s" % (name, error) if isinstance(error, LabError) else name
+
+
 def _adb_path():
     candidates = [os.environ.get("ADB"), shutil.which("adb")]
     for sdk in (os.environ.get("ANDROID_HOME"), Path.home() / "Library/Android/sdk", Path.home() / "Android/Sdk"):
@@ -95,6 +102,18 @@ class Device:
 
     def shell(self, command, timeout=60):
         return self._adb("shell", command, timeout=timeout)
+
+    def clear_log(self, buffers, sleep=time.sleep):
+        """`logcat -c` for `buffers`, such as "-b main". Some emulators now and then end it with
+        status 1 while the buffer is busy, so it is tried up to 10 times, a second apart."""
+        for attempt in range(10):
+            try:
+                self.shell("logcat %s -c" % buffers)
+                return
+            except LabError:
+                if attempt == 9:
+                    raise
+                sleep(1)
 
     def console(self, command):
         """Sends a command to the emulator console, such as `sms pdu <hex>`.

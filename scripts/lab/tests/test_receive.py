@@ -241,6 +241,9 @@ class Phone:
                 lines.append("        android.text=String (%s)" % text)
         return "\n".join(lines) + "\n"
 
+    def clear_log(self, buffers, sleep=None):
+        self.shell("logcat %s -c" % buffers)
+
     def shell(self, command, timeout=60):
         self.shells.append(command)
         if self.faults.get("adb_gone") and self.sent > 1 and "content query" in command:
