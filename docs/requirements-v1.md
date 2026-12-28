@@ -36,7 +36,7 @@ Reminders, scheduled messages, an accounts or transactions view, daily summaries
 - **FIRST-2** The app starts in the phone's language, English or Hindi. Any other phone language gets English. It can be changed in Settings. **(Proposed)**
 - **FIRST-3** The default SMS app page says, before the person switches: old messages are kept and any SMS app can show them; they can switch back at any time; RCS chats stay in the app they use for them now.
   - No official way was found for another app to send or receive RCS chats ([Android's IMS classes](https://developer.android.com/reference/android/telephony/ims/ImsRcsManager)). Whether old RCS chats show up here is to be proven in Phase 2, so the app does not promise it.
-- **FIRST-4** If the person says no to being the SMS app, the inbox says "SabSorted is not your SMS app", explains that new messages go to the other app and that sorting, sending and code alerts are off, and offers "Set as SMS app". It shows no messages from the phone, only drafts written in SabSorted.
+- **FIRST-4** If the person says no to being the SMS app, the inbox says "SabSorted is not your SMS app", explains that new messages go to the other app and that sorting, sending and code alerts are off, and offers "Set as SMS app". It shows no messages from the phone, only drafts, unsent messages and any held message marked "Not saved yet" (see `RECV-6`).
   - If Android will not let a copy installed outside an app store become the SMS app, the screen explains how to allow it. To be proven in Phase 2.
 - **FIRST-5** Contacts access is asked separately and is optional. Android may already give it with the SMS role ([Android's role list](https://android.googlesource.com/platform/packages/modules/Permission/+/refs/heads/android17-release/PermissionController/res/xml/roles.xml); to be proven in Phase 2), and then no second question is shown.
   - If contacts access is refused or turned off, the app works fully: numbers show instead of names, and a new message is written by typing the number.
@@ -63,7 +63,7 @@ Reminders, scheduled messages, an accounts or transactions view, daily summaries
 - **ROLE-2** If another app becomes the SMS app, SabSorted stops SMS work at once: no alerts, no sending, no sorting of new messages, no restore, no emptying of the recycle bin. Android may close the app at that moment.
 - **ROLE-3** A person who removes the app from default gets no more code or message alerts from SabSorted. Their new SMS app shows them. When SabSorted is next opened, it shows the screen of `FIRST-4`.
   - The app also tries to show one notification: "SabSorted is no longer your SMS app. Its alerts are off." **(Proposed)** This may be impossible, because losing the role can remove the permission to notify ([Android's role code](https://android.googlesource.com/platform/packages/modules/Permission/+/refs/heads/android17-release/PermissionController/role-controller/java/com/android/role/controller/model/Role.java)). To be proven in Phase 2. The screen in the app is the sure place to learn it.
-- **ROLE-4** Drafts and unsent messages written in SabSorted are kept.
+- **ROLE-4** Drafts and unsent messages written in SabSorted are kept, and still show without the role, as do held messages marked "Not saved yet".
   - A message that was in the undo time becomes "Not sent". A message already handed to Android may still go out.
 - **ROLE-5** When the role comes back, the app picks up every message that arrived or was deleted in between. It does not alert again for those messages.
 - **ROLE-6** On Android 17, some codes less than 3 hours old are hidden from apps that are not the SMS app ([Android 17 changes](https://developer.android.com/about/versions/17/behavior-changes-17)). After regaining the role, the app reads again once they are older, so none stay missing.
@@ -127,7 +127,7 @@ Reminders, scheduled messages, an accounts or transactions view, daily summaries
 
 ## INBOX: list, tabs and selecting
 
-- **INBOX-1** All is always the first tab and shows every category. The other tabs are People, Money, Orders, Offers and OTPs. Messages in `GENERAL` show only in All; this includes government notices. **(Proposed)** for government notices.
+- **INBOX-1** All is always the first tab and shows every category. The other tabs are People, Money, Orders, Offers and OTPs. Messages in `GENERAL` show only in All. Government notices are among them. **(Proposed)**: that government notices have no tab of their own.
 - **INBOX-2** The bottom bar holds All, the first three visible categories, and More. The other categories sit in More. **(Proposed)** More also holds Starred, Archive, Spam, Blocked, Recycle bin and Settings.
 - **INBOX-3** Each row is one chat: sender, newest message of that tab, time, unread mark, and at most one tag. A warning wins over a tag. On a phone with two SIMs the SIM is marked where it matters.
 - **INBOX-4** Money also shows refunds, which belong to Orders. Counts use each message's one category, so they add up.
@@ -171,7 +171,7 @@ Reminders, scheduled messages, an accounts or transactions view, daily summaries
 - **SEND-3** The box shows the characters left and how many SMS the text needs. Hindi and many emoji fit far fewer characters per SMS than plain English: about 70 instead of 160, and less in each part of a long message ([Android's limits](https://android.googlesource.com/platform/frameworks/base/+/refs/heads/android17-release/telephony/java/android/telephony/SmsMessage.java)).
 - **SEND-4** Unfinished text is kept as a draft, one for each chat. It survives leaving the chat, closing the app and a restart, and the list shows "Draft". Drafts stay visible in SabSorted even when it is not the SMS app.
   - If a draft cannot be saved, the app says so while the text is still on screen.
-- **SEND-5** "Undo before send" is off by default; choices are off, 3, 5 and 10 seconds. **(Proposed)** While it counts, the message says "Sending" with "Undo". Undo returns the text to the box. There is no undo after that time.
+- **SEND-5** "Undo before send" is off by default; choices are off, 3, 5 and 10 seconds. **(Proposed)** While it counts, the message says "Sending" with "Undo". Undo returns the text to the box; if something new has been typed there, the returned text goes first and the new text after it. There is no undo after that time.
   - If the app dies during the undo time, nothing was sent. The message shows "Not sent" and is never sent by itself.
 - **SEND-6** A sent message shows one of these states.
 
@@ -228,7 +228,7 @@ Reminders, scheduled messages, an accounts or transactions view, daily summaries
 - **MMS-10** The alert for a picture message that is not downloaded says so. It never waits for the download.
 - **MMS-11** The phone first gets a short notice of a picture message ([Android's MMS receive code](https://android.googlesource.com/platform/frameworks/opt/telephony/+/refs/heads/android17-release/src/java/com/android/internal/telephony/WapPushOverSms.java)). The app saves that notice before anything else, then alerts, then downloads.
 - **MMS-12** If the app dies before the notice is saved, Android may not hand it over again, and the picture message can be lost. No app can close this gap; SabSorted keeps it as short as it can. To be proven in Phase 2.
-- **MMS-13** If the phone's store refuses the notice, the app keeps it itself, alerts, and tries again after a growing delay and each time it runs.
+- **MMS-13** If the phone's store refuses the notice, the app keeps it itself and alerts. It shows in All and in its chat, marked "Not saved yet", as in `RECV-6`. The app tries again after a growing delay and each time it runs.
   - If the app cannot keep it either, the alert says who sent a picture message that could not be saved, and to ask them to send it again.
 - **MMS-14** If the app dies after saving the notice but before the alert, it alerts once the next time it runs. When that will be is not promised.
 
@@ -286,8 +286,8 @@ Reminders, scheduled messages, an accounts or transactions view, daily summaries
   - If contacts or "never wrote to" cannot be checked, for example contacts access is refused or the first import has not finished, there is no automatic spam.
 - **SPAM-2** Never put in spam automatically: a government sender, a trusted sender, a message with a code. Language or script never raises the risk. Also never: a business sender in the official format. **(Proposed)** for this last one.
 - **SPAM-3** Spam is kept until the person deletes it. **(Proposed)** It is listed under Spam in More, with a count, and search still finds it.
-- **SPAM-4** "Not spam" returns the message to its own category, and it stays out after updates and re-sorting.
-- **SPAM-5** "Mark as spam" moves the chat's messages to Spam, with "Undo". Later messages from that sender go there too: it adds a sender spam rule that the person can see and remove.
+- **SPAM-4** "Not spam" returns the message to its own category, and it stays out after updates and re-sorting. It also removes a spam rule the person made for that sender, so later messages stay out too.
+- **SPAM-5** "Mark as spam" moves the chat's messages to Spam, with "Undo". Later messages from that sender go there too: it adds a sender spam rule that the person can see and remove. "Undo" removes that rule too.
   - A message with a code is the exception: it stays in the inbox and alerts. Only "Block" stops codes.
 - **SPAM-6** The person can make their own spam rules by sender or by words, and test a rule on a sample message before saving.
   - No rule of the person, by sender or by words, ever catches a message with a code.
@@ -305,7 +305,7 @@ Reminders, scheduled messages, an accounts or transactions view, daily summaries
 - **BIN-6** "Delete forever" asks first. It removes the message from the phone's store, from search and from new backups. Backups already made still hold it until they are replaced.
   - If the app dies part way, it finishes the job the next time it runs.
   - If the message in the store no longer matches the one the person chose, it is not deleted.
-- **BIN-7** "Clean inbox" offers three groups: old codes (`OTP`), offers (`OFFERS`) and order updates (`ORDERS`), older than a chosen age: 1, 3, 6 or 12 months. **(Proposed)** It never offers money, people's or government messages. It shows the count for each group before anything moves, then moves them to the recycle bin with "Undo".
+- **BIN-7** "Clean inbox" offers three groups: old codes (`OTP`), offers (`OFFERS`) and order updates (`ORDERS`), older than a chosen age: 1, 3, 6 or 12 months. **(Proposed)** Old codes can be from any sender, including a government one. Money messages, people's messages and government notices are never offered. Refunds are never counted as order updates. It shows the count for each group before anything moves, then moves them to the recycle bin with "Undo".
   - Starred, unread and pinned messages are never included. **(Proposed)**
   - If nothing matches, it says so.
 
@@ -364,7 +364,7 @@ The file format is in the [data model](data-model.md).
   - If the screen lock is later removed, app lock turns off and the app says so. **(Proposed)**
 - **LOCK-2** It locks again after a chosen time away: at once, 1 minute (default) or 5 minutes. **(Proposed)**
 - **LOCK-3** With app lock on, the recent apps view shows no message content. To be proven in Phase 2 on older Android.
-- **LOCK-4** With app lock on, alerts hide the text and the code, and "Reply" opens the app, which asks to unlock first. "Copy" is still offered and asks to unlock first. **(Proposed)**
+- **LOCK-4** With app lock on, alerts hide the text and the code, and "Reply" opens the app, which asks to unlock first. If "Copy button in alerts" (`OTP-11`) is on, "Copy" is still offered and asks to unlock first. **(Proposed)**
   - The exception is the last-copy alert of `RECV-6`.
 - **LOCK-5** Export, saving a copy of a backup, and links or shares from other apps all ask to unlock first.
 - **LOCK-6** The lock page says that it does not lock other SMS apps, which can still read the same messages.
