@@ -377,9 +377,9 @@ The `SMS_DELIVER` broadcast that the default app saves from is followed by [`SMS
 
 - **When in doubt, store:** a double is better than a loss. A message with no sent time is always stored, so a double of it is possible.
 - An identical message with the same sent second is taken for the same one.
-- **The app never crashes with an unsaved message in hand (Proposed).** Android [skips an app that is crashing](https://android.googlesource.com/platform/frameworks/base/+/refs/tags/android-8.0.0_r1/services/core/java/com/android/server/am/BroadcastQueue.java) when it announces the message again: on an Android 8 emulator, one crash before the save lost the message for good, while a process that was simply ended got it back. So:
-  - Anything thrown while receiving, before the save, is caught, and the message goes the way of a refused save (`DATA-19`): held file, reserve, last-copy alert.
-  - If something else in the app fails at that moment, on any thread, the app's own handler for uncaught errors ends the process at once, without passing the error on to Android. The second announcement then finds an app it can start. Such an error is counted, not reported. With no unsaved message in hand, crashes are handled as usual.
+- **The app never crashes with a message in hand (Proposed)**, that is until its alert is confirmed (`DATA-18`). Android [skips an app that is crashing](https://android.googlesource.com/platform/frameworks/base/+/refs/tags/android-8.0.0_r1/services/core/java/com/android/server/am/BroadcastQueue.java) when it announces the message again: on an Android 8 emulator, one crash before the save lost the message for good, while a process that was simply ended got it back. A crash after the save lost nothing, but the alert waited until the app next ran, where an ended process alerted at once. So:
+  - Anything thrown while receiving, before the save, is caught, and the message goes the way of a refused save (`DATA-19`): held file, reserve, last-copy alert. After the save it is caught too, and the alert is tried again.
+  - If something else in the app fails at that moment, on any thread, the app's own handler for uncaught errors ends the process at once, without passing the error on to Android. The second announcement then finds an app it can start, which saves the message, or alerts for one already saved. Such an error is counted, not reported. With no message in hand, crashes are handled as usual.
 - What can still lose a message: the app dying both times, a crash that the app's own handler cannot catch (in native code, for example), or a forced stop, before the save.
 
 ### A message's time
@@ -898,7 +898,7 @@ The fields below follow that page. Whether real files from other tools read well
 | Light pass | After outside changes and on opening the app |
 | Exact repeat already alerted | Kept, no second alert |
 | Second chance | Compare with messages that arrived in the last 10 minutes |
-| Error before the save | Caught, and the message is held; an uncaught one ends the process at once instead of crashing |
+| Error with a message in hand | Caught: the message is held, or its alert tried again; an uncaught one ends the process at once instead of crashing |
 | Undo count under another app's see-through window | Goes on; that is not leaving |
 | Single-part picture message with no fetch report | Fetched again |
 | Too little memory for the key | No backup, and say so; no weaker setting unasked |
@@ -937,7 +937,7 @@ Only real phones can show these. Some are confirmed again when the code is writt
 | Power cut during a commit | A state committed to `user.db` is still there, and the file opens |
 | Receive gap | How long from hand-over to stored message, cold and warm. Is anything redelivered after a crash, a forced stop or a reboot |
 | Second chance | On phones, does the later `SMS_RECEIVED` still arrive and start the app after it died while receiving (so far seen only with an experiment app on an Android 11 emulator) |
-| Crash before the save | That ending the process at once, instead of crashing, brings the second announcement on each Android version and phone |
+| Crash with a message in hand | That ending the process at once, instead of crashing, brings the second announcement on each Android version and phone |
 | Stopped or updating | What happens to messages that arrive while the app is already force stopped, and while it is being updated |
 | Unreadable messages | Does Android ever hand over an SMS the app cannot read, whole or in part |
 | Picture notice, second chance | Is a picture notice broadcast a second time too, and can that save one whose delivery died |

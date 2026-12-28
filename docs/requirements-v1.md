@@ -89,6 +89,7 @@ Also not in version 1 **(Proposed)**: choosing an app icon, a true black theme, 
   - It can still be lost if the app dies both times, crashes in a way it cannot catch, or is force stopped, before the save. SabSorted keeps that gap as short as it can: it saves the message first, before doing any other work that could go wrong.
   - In any doubt it is saved, so it can show twice. An identical message sent in the same second is taken for the same one.
 - **RECV-8** If the app dies **after saving but before the alert**, it notices the saved message the next time it runs. When that will be is not promised. If the app died in the moment between showing an alert and noting that it did, the same alert can show once more, even if it was cleared.
+  - An error of the app between the save and the alert is caught as well, or ends the app at once instead of crashing, so that Android's second announcement can bring the alert without delay (`RECV-7`). **(Proposed)**
   - If the message arrived in the last 24 hours, it alerts once then. Older ones stay unread, without a sound. **(Proposed)** Messages another app saved do not alert where the phone reliably says who saved them; elsewhere, a recent one may alert once. **(Proposed)**
   - More than five missed messages at once give one summary alert, but every message with a code gets its own, as far as Android's limit allows (`ALERT-7`). **(Proposed)**
 - **RECV-9** If the app dies **after the alert but before sorting**, the message is sorted the next time the app runs, with no second alert, except for a code found only then (`ALERT-4`). If the app cannot tell that a recent unread code already sounded, it may sound once more.
@@ -471,7 +472,7 @@ These are targets, to be confirmed in Phase 2, mainly on a phone with 4 GB of me
 | `ROLE-3` | One notification when the role is lost |
 | `ROLE-5` | Who saved a message is trusted only where the phone says it reliably |
 | `RECV-5` | Low storage warning |
-| `RECV-7` | An error before the save is caught and the message kept, or the app ends itself instead of crashing |
+| `RECV-7`, `RECV-8` | An error before the save or before the alert is caught, or the app ends itself instead of crashing |
 | `RECV-8` | Missed alerts: within 24 hours only; a summary above five, codes alone; what the other app saved stays silent only where the phone reliably says so |
 | `RECV-12` | Flash and replace messages saved as ordinary messages |
 | `RECV-13` | A message that cannot be read is kept as it arrived; readable parts are saved with a note |
