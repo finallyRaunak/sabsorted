@@ -28,11 +28,12 @@ class LabSystemReceiver : BroadcastReceiver() {
         val lane = ReceiveLane(context)
         lane.started(StartedBy.SYSTEM)
         val roleChanged = intent.action == Telephony.Sms.Intents.ACTION_DEFAULT_SMS_PACKAGE_CHANGED
-        // Role gained: what arrived while another app was the SMS app never alerts.
-        if (roleChanged && lane.isRoleHeld()) survive { lane.floor.set(System.currentTimeMillis()) }
+        val gained = roleChanged && lane.isRoleHeld()
         lane.later {
+            if (gained) survive { roleGained(floor, store, held, reserve, System.currentTimeMillis()) }
             if (roleChanged) survive { reserve.prepare() }
-            recoverOnce()
+            // A role regained is checked for missed alerts also in a process that has recovered already.
+            if (gained) recover() else recoverOnce()
         }
     }
 }

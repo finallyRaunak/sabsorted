@@ -27,12 +27,14 @@ internal class Row(
     val sms: IncomingSms,
     var seen: Boolean,
     var read: Boolean = false,
+    /** Saved by another app while it was the SMS app. */
+    var anothers: Boolean = false,
 )
 
 /** Android's store. [refusal] stands for its answer to an insert it does not take. */
 internal class FakeStore : SmsStore {
     val rows = mutableListOf<Row>()
-    var refusal: (() -> Long)? = null
+    var refusal: (() -> Long?)? = null
     var lookUpFails = false
 
     override fun arrivedSince(
@@ -64,14 +66,24 @@ internal class FakeStore : SmsStore {
         rows.filter { it.sms.arrivedAt == arrivedAt && !it.read }.forEach { it.seen = false }
     }
 
-    override fun find(sms: IncomingSms): Long =
+    override fun find(
+        sms: IncomingSms,
+        except: Set<Long>,
+    ): Long =
         rows
             .firstOrNull {
-                it.sms.sender == sms.sender && it.sms.body == sms.body && it.sms.arrivedAt == sms.arrivedAt &&
+                it.id !in except && it.sms.sender == sms.sender && it.sms.body == sms.body &&
+                    it.sms.arrivedAt == sms.arrivedAt &&
                     it.sms.sentAt == sms.sentAt && it.sms.subId == sms.subId
             }?.id ?: 0
 
-    override fun unseen(): List<StoredSms> = rows.filter { !it.seen && !it.read }.map { StoredSms(it.id, it.sms) }
+    override fun unseen(): List<StoredSms> =
+        rows.filter { !it.seen && !it.read }.map { StoredSms(it.id, it.sms, it.anothers) }
+
+    override fun savedByUs(): Boolean {
+        check(!lookUpFails) { "no look" }
+        return rows.any { !it.anothers }
+    }
 
     override fun isUnseen(id: Long): Boolean = rows.any { it.id == id && !it.seen && !it.read }
 

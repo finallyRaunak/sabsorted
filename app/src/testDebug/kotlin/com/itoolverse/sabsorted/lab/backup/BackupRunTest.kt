@@ -99,6 +99,16 @@ class BackupRunTest {
         assertEquals(listOf(names[3], names[0]), newestFirst(names) { it })
     }
 
+    @Test
+    fun `the tenth backup of a minute is newer than the ninth, and older than the next minute's`() {
+        val minute = "sabsorted-backup-2026-12-28-0905"
+        val names =
+            listOf("$minute.ssbak") + (2..12).map { "$minute-$it.ssbak" } +
+                "sabsorted-backup-2026-12-28-0906.ssbak"
+
+        assertEquals(names.reversed(), newestFirst(names.shuffled()) { it })
+    }
+
     private val documents = "primary:Documents"
     private val own = "primary:Documents/SabSorted"
     private val name = "sabsorted-backup-2026-12-28-0905.ssbak"

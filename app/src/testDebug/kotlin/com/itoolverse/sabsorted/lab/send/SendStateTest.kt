@@ -37,7 +37,17 @@ class SendStateTest {
         val later = parts(NO_SERVICE, NO_SERVICE, attempt = 2)
 
         assertEquals(SendState.SENT, stateOf(parts(OK, OK) + later, 2))
-        assertEquals(SendState.FAILED, stateOf(parts(OK, null) + later, 2))
+    }
+
+    @Test
+    fun `a failed retry is not failed while an earlier attempt may have gone`() {
+        val later = parts(NO_SERVICE, NO_SERVICE, attempt = 2)
+
+        assertEquals(SendState.UNKNOWN, stateOf(parts(OK, null) + later, 2))
+        assertEquals(SendState.UNKNOWN, stateOf(parts(OK, NO_SERVICE) + later, 2))
+        assertEquals(SendState.UNKNOWN, stateOf(parts(null, null) + later, 2))
+        // The older attempt's results came late, and every part of both was refused.
+        assertEquals(SendState.FAILED, stateOf(parts(NO_SERVICE, NO_SERVICE) + later, 2))
     }
 
     @Test

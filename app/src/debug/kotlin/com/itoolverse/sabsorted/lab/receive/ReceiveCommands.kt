@@ -86,8 +86,8 @@ private class ReceiveCommand(
     }
 }
 
-// The floor is written when the role is gained. Not every Android version says when that was, so
-// the commands that precede an experiment write it if there is none.
+// The floor is written when the role is first gained. Not every Android version says when that was,
+// so the commands that precede an experiment write it if there is none.
 private fun ReceiveLane.ensureFloor() {
     if (isRoleHeld()) floor.ensure(System.currentTimeMillis())
 }

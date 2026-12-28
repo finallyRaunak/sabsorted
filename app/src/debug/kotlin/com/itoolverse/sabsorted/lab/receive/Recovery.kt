@@ -47,9 +47,18 @@ class Recovery(
     fun run() {
         synchronized(running) {
             val role = survive(isRoleHeld) == true
+            // One row answers for one file only. No file goes until all have been tried: after a
+            // death in between there is still a file for every row already found or inserted.
+            val answered = mutableSetOf<Long>()
+            val stored = mutableListOf<Pair<HoldPlace, HeldSms>>()
             listOf(held, reserve).forEach { place ->
-                step { place.complete().forEach { entry -> step { retry(place, entry, role) } } }
+                step {
+                    place.complete().forEach { entry ->
+                        step { if (retry(place, entry, role, answered)) stored += place to entry }
+                    }
+                }
             }
+            stored.forEach { (place, entry) -> step { place.remove(entry) } }
             // Without the role the store holds another app's rows, which are not ours to alert.
             if (role) step(::missedAlerts)
             step(reserve::prepare)
@@ -64,14 +73,15 @@ class Recovery(
         place: HoldPlace,
         listed: HeldSms,
         role: Boolean,
-    ) {
+        answered: MutableSet<Long>,
+    ): Boolean {
         val time = listed.sms.arrivedAt
-        if (!inHand.claim(time)) return
+        if (!inHand.claim(time)) return false
         try {
             // Read again: it may have moved on since it was listed.
-            val entry = place.complete().firstOrNull { it.ref == listed.ref && it.sms.arrivedAt == time } ?: return
-            val alerted = entry.alerted || alertHeld(place, entry)
-            if (role) store(place, entry, alerted)
+            val entry = place.complete().firstOrNull { it.ref == listed.ref && it.sms.arrivedAt == time }
+            val alerted = entry != null && (entry.alerted || alertHeld(place, entry))
+            return entry != null && role && store(place, entry, alerted, answered)
         } finally {
             inHand.release(time)
         }
@@ -93,25 +103,28 @@ class Recovery(
         return true
     }
 
+    /** True once the message has a row of its own, and its file may go. */
     private fun store(
         place: HoldPlace,
         entry: HeldSms,
         alerted: Boolean,
-    ) {
+        answered: MutableSet<Long>,
+    ): Boolean {
         // Only a file marked as tried can already be a row. If the look fails, insert.
-        val row = if (entry.tried) survive { store.find(entry.sms) } ?: 0 else 0
+        val row = if (entry.tried) survive { store.find(entry.sms, answered) } ?: 0 else 0
         if (row > 0) {
+            answered += row
             if (alerted) survive { store.markSeen(row) }
             log.note(LabStep.RECOVERED, row, Recovered.HELD_FOUND)
-            place.remove(entry)
-            return
+            return true
         }
         place.markTried(entry)
         val id = store.tryInsert(flags, entry.sms, alerted)
         if (id > 0) {
+            answered += id
             log.note(LabStep.RECOVERED, id, Recovered.HELD_INSERTED)
-            place.remove(entry)
         }
+        return id > 0
     }
 
     private fun missedAlerts() {
@@ -119,7 +132,10 @@ class Recovery(
         val since = maxOf(floor.ensure(now), now - DAY_MILLIS)
         val claimed = store.unseen().filter { inHand.claim(it.sms.arrivedAt) }
         try {
-            val (due, old) = claimed.filter { store.isUnseen(it.id) }.partition { it.sms.arrivedAt >= since }
+            // Another app's rows were alerted by it.
+            val (theirs, ours) = claimed.filter { store.isUnseen(it.id) }.partition { it.anothers }
+            theirs.forEach { markSeen(it, Recovered.ROW_SEEN_WITHOUT_ALERT) }
+            val (due, old) = ours.partition { it.sms.arrivedAt >= since }
             old.forEach { markSeen(it, Recovered.ROW_SEEN_WITHOUT_ALERT) }
             alert(due)
         } finally {

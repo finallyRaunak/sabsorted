@@ -42,14 +42,29 @@ internal fun backupName(
         .first { !taken(it) }
 }
 
-/** Our backups among [files], newest name first. */
+/** Our backups among [files], newest first: by the time in the name, then by its number. */
 internal fun <T> newestFirst(
     files: List<T>,
     name: (T) -> String,
 ): List<T> =
     files
         .filter { name(it).startsWith(PREFIX) && name(it).endsWith(SUFFIX) }
-        .sortedByDescending { name(it).removeSuffix(SUFFIX) }
+        .sortedWith(
+            compareByDescending<T> { timeIn(name(it)) }.thenByDescending { numberIn(name(it)) },
+        )
+
+private const val TIME_LENGTH = 15 // yyyy-MM-dd-HHmm
+
+private fun timeIn(name: String) = name.removePrefix(PREFIX).take(TIME_LENGTH)
+
+// No number stands for the first of its minute.
+private fun numberIn(name: String) =
+    name
+        .removeSuffix(SUFFIX)
+        .removePrefix(PREFIX)
+        .drop(TIME_LENGTH)
+        .filter(Char::isDigit)
+        .toIntOrNull() ?: 1
 
 /** Forces the bytes to storage before it closes. */
 private class SyncedOutput(
