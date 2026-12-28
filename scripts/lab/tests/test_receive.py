@@ -48,6 +48,8 @@ class Phone:
         self.waiting = []  # Sent while locked.
         self.full = False
         self.probes = 0
+        self.keeping = False  # The loop that keeps the disk full.
+        self.keepers = []  # (messages sent when it started, its script)
         self.idle = False
         self.bucket = "10"
         self.bucket = "10"
@@ -239,6 +241,9 @@ class Phone:
                 lines.append("        android.text=String (%s)" % text)
         return "\n".join(lines) + "\n"
 
+    def clear_log(self, buffers, sleep=None):
+        self.shell("logcat %s -c" % buffers)
+
     def shell(self, command, timeout=60):
         self.shells.append(command)
         if self.faults.get("adb_gone") and self.sent > 1 and "content query" in command:
@@ -357,15 +362,20 @@ class Phone:
     def run_as(self, command):
         if "rm -rf" in command:
             self.records, self.held, self.reserve, self.armed, self.refused = [], [], [], [], set()
-            self.full = False
+            self.full = self.keeping = False
+        elif "nohup" in command:
+            self.keeping = True
+            self.keepers.append((self.sent, command))
         elif "files/lab/filler" in command and "if=/dev/zero" in command:
             self.full = True
         elif "files/lab/probe" in command and "if=/dev/zero" in command:
             self.probes += 1
-            freed = self.faults.get("space_comes_back") and self.probes > 1
+            freed = (self.faults.get("space_comes_back") and self.probes > 1) or (
+                self.faults.get("frees_space") and not self.keeping
+            )
             return "" if self.full and not freed else "WROTE\n"
-        elif "rm -f files/lab/filler" in command:
-            self.full = False
+        elif "rm -f files/lab/keep" in command:
+            self.full = self.keeping = False
         elif "cat files/lab/summary" in command:
             return "\n".join(["1"] + self.summary) + "\n"
         elif "ls " in command:
@@ -778,14 +788,56 @@ class BenchTest(unittest.TestCase):
     # A4
 
     def test_a4b_passes_when_every_message_that_reached_the_app_is_a_row(self):
-        rows = self.run_case("A4:full_at_once")
+        recorded, judged = self.run_case("A4:full_at_once")
 
-        self.assertEqual(["1", "1"], [row[3] for row in rows], rows)
+        self.assertEqual(("1 of 1", "0"), (recorded[2], recorded[3]), recorded)
+        self.assertEqual("1000000, 1000000, 3, 3, 3, 0, 0", recorded[4])
+        self.assertEqual("1", judged[3])
         self.assertFalse(self.phone.full)
 
-    def test_a4b_is_did_not_finish_when_the_disk_did_not_stay_full(self):
-        for row in self.run_case("A4:full_at_once", space_comes_back=True):
-            self.assertUnfinished(row, "did not stay full")
+    def test_a4_keeps_the_disk_full_while_the_messages_are_sent(self):
+        rows = self.run_case("A4:full_at_once", frees_space=True)
+
+        self.assertEqual("1", rows[1][3], rows)
+        # Started after setup's one message and before the first of the run, and ended.
+        self.assertEqual([1], [sent for sent, _ in self.phone.keepers])
+        self.assertFalse(self.phone.keeping)
+
+    def test_the_loop_that_keeps_the_disk_full_ends_by_itself(self):
+        self.run_case("A4:reserve_full")
+
+        script = self.phone.keepers[0][1]
+        self.assertIn("$(date +%s)+" + str(receive.KEEP_SECONDS), script)
+        self.assertIn("-lt $end", script)
+        self.assertIn("[ -e files/lab/keep ]", script)
+        self.assertGreater(receive.KEEP_SECONDS, 75 + 3 + receive.WINDOW)
+
+    def test_the_loop_is_ended_when_the_run_breaks_off(self):
+        self.run_case("A4:full_at_once", adb_drops=True)
+
+        self.assertTrue(self.phone.keepers)
+        self.assertFalse(self.phone.keeping)
+        self.assertFalse(self.phone.full)
+
+    def test_a4b_records_what_it_saw_when_the_disk_did_not_stay_full(self):
+        recorded, judged = self.run_case("A4:full_at_once", space_comes_back=True)
+
+        self.assertEqual("1000000, 1000000, 3, 3, 3, 0, 4", recorded[4])
+        self.assertUnfinished(judged, "did not stay full")
+
+    def test_a4b_a_message_android_refused_is_a_number_and_no_pass(self):
+        recorded, judged = self.run_case("A4:full_at_once", refuses_when_full=True)
+
+        self.assertEqual(("1 of 1", "0"), (recorded[2], recorded[3]), recorded)
+        self.assertEqual("1000000, 1000000, 3, 3, 0, 3, 0", recorded[4])
+        self.assertUnfinished(judged, "no message reached")
+
+    def test_a4b_a_message_that_reached_the_app_and_is_nowhere_is_a_loss(self):
+        recorded, judged = self.run_case("A4:full_at_once", loss=True)
+
+        self.assertEqual("1000000, 1000000, 3, 3, 3, 0, 0", recorded[4])
+        self.assertFailed(judged)
+        self.assertEqual("3", judged[4].split(", ")[-1])
 
     def test_a4b_counts_refused_only_when_the_modem_got_all(self):
         rows = self.run_case("A4:full_at_once", refuses_when_full=True, no_modem_line=True)
@@ -793,12 +845,33 @@ class BenchTest(unittest.TestCase):
         self.assertUnfinished(rows[0], "modem")
 
     def test_a4_reserve_measures_what_reached_the_app(self):
-        row = self.only_row("A4:reserve_full")
+        judged, refused = self.run_case("A4:reserve_full")
 
-        self.assertEqual(("1", "1, 1, 0, 1"), (row[3], row[4]), row)
+        self.assertEqual(("1 of 1", "1", "1, 1, 0, 1"), (judged[2], judged[3], judged[4]), judged)
+        self.assertEqual("0 of 0", refused[2], refused)
+
+    def test_a4_reserve_is_not_judged_when_android_refused_the_message(self):
+        judged, refused = self.run_case("A4:reserve_full", refuses_when_full=True)
+
+        self.assertEqual("0 of 0", judged[2], judged)
+        self.assertIn("had in 0 of 1", judged[0])
+        self.assertIn("Android refused it, the reserve was not needed", refused[0])
+        self.assertEqual(("1 of 1", "0", "1, 0, 0, 0"), (refused[2], refused[3], refused[4]), refused)
+
+    def test_a4_reserve_without_the_modem_line_is_did_not_finish(self):
+        for row in self.run_case("A4:reserve_full", refuses_when_full=True, no_modem_line=True):
+            self.assertUnfinished(row, "never reached the phone")
+
+    def test_a4_reserve_fails_when_the_message_reached_the_app_and_is_nowhere(self):
+        judged, refused = self.run_case("A4:reserve_full", loss=True)
+
+        self.assertFailed(judged)
+        self.assertEqual("0 of 0", refused[2], refused)
 
     def test_a4_reserve_is_did_not_finish_when_the_disk_did_not_stay_full(self):
-        self.assertUnfinished(self.only_row("A4:reserve_full", space_comes_back=True), "did not stay full")
+        judged, _ = self.run_case("A4:reserve_full", space_comes_back=True)
+
+        self.assertUnfinished(judged, "did not stay full")
 
     # A5
 

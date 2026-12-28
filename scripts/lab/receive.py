@@ -47,6 +47,8 @@ PIN = "1111"
 MARGIN_KB = 64 * 1024
 # Kept free on the computer, whose disk the emulator's image takes its space from.
 HOST_KEEP_BYTES = 15 * 10**9
+# The loop that keeps the disk full ends by itself after this long, also when adb no longer answers.
+KEEP_SECONDS = 600
 ALERTS = 60
 CODE_TEXT = "Your OTP is 246810. Made up."
 # The most characters of a plain SMS, and of each part of a longer one.
@@ -75,7 +77,7 @@ A1_GAP = ("A1's before_save and during_refusal are the same steps as A16's: thei
 
 # What the Lab keeps between runs. Removed before each one.
 STATE_FILES = ("events.csv", "armed", "refuse-*", "second", "incoming_hold", "reserve", "alert_floor", "summary",
-               "filler", "probe")
+               "keep", "filler", "probe")
 PERMISSIONS = ("RECEIVE_SMS", "READ_SMS", "SEND_SMS", "RECEIVE_MMS", "RECEIVE_WAP_PUSH", "READ_PHONE_STATE",
                "READ_PHONE_NUMBERS", "READ_CONTACTS")
 
@@ -475,7 +477,7 @@ class Bench:
         self.device.force_stop()
         self.run_as("cd files/lab 2>/dev/null && rm -rf %s; true" % " ".join(STATE_FILES))
         for buffers in ("-b radio -b main -b system", "-b events", "-b crash"):
-            self.shell("logcat %s -c" % buffers)
+            self.device.clear_log(buffers, sleep=self.sleep)
         # Opening it also takes it out of the stopped state, in which nothing is delivered.
         (opener or self.start_lab)()
         self.command("enable")
@@ -665,7 +667,7 @@ class Bench:
                         self.say("%s: run %d, passed 0, %s" % (names[index], number, loss.numbers))
             except NO_ANSWER as error:
                 # Only our own reasons are printed: another error can quote a command.
-                why = str(error) if isinstance(error, Unfinished) else type(error).__name__
+                why = str(error) if isinstance(error, Unfinished) else labkit.why(error)
                 self.say("%s: run %d did not finish: %s" % (names[0], number, why))
             finally:
                 if run.sent:
@@ -697,7 +699,7 @@ class Bench:
             except NO_ANSWER as error:
                 # Something before the first run, such as the trial of a raw message.
                 self.table.rows([title + ": could not start"], runs)
-                why = str(error) if isinstance(error, Unfinished) else type(error).__name__
+                why = str(error) if isinstance(error, Unfinished) else labkit.why(error)
                 self.say("%s: could not start: %s" % (title, why))
 
     # A1, A16: kills
@@ -900,7 +902,8 @@ class Bench:
         return int(line[3])
 
     def fill(self):
-        """Fills /data with one file of the Lab until writes fail. Returns the free KB before and after."""
+        """Fills /data with one file of the Lab until writes fail, and keeps it full until `unfill`.
+        Returns the free KB before and after."""
         before = self.free_kb()
         grow = before * 1024
         if self.host_free() - grow < HOST_KEEP_BYTES:
@@ -908,9 +911,13 @@ class Bench:
                              % ((grow + HOST_KEEP_BYTES) // 10**9 + 1, grow / 10**9))
         self.say("Filling /data: the emulator's image can grow by up to %.1f GB" % (grow / 10**9))
         first = max(0, before - MARGIN_KB) // 1024
+        # The loop below runs while this file is there. It is made while there is room for it.
+        self.run_as(": > files/lab/keep")
         self.run_as("dd if=/dev/zero of=files/lab/filler bs=1048576 count=%d 2>/dev/null; true" % first, timeout=600)
         for block in (65536, 4096):
             self.run_as("dd if=/dev/zero bs=%d >> files/lab/filler 2>/dev/null; true" % block, timeout=600)
+        self.keep_full()
+        self.sleep(2)
         if self.writes_succeed():
             raise Unfinished("the disk did not fill: writes still succeed")
         return before, self.free_kb()
@@ -920,12 +927,27 @@ class Bench:
                              "rm -f files/lab/probe; true")
         return "WROTE" in answer
 
+    def keep_full(self):
+        """Android frees space again by itself: a loop on the device keeps writing it back. It ends
+        when its file is removed or its time is over, and then removes what was written."""
+        loop = ("end=$(($(date +%%s)+%d)); "
+                "while [ $(date +%%s) -lt $end ] && [ -e files/lab/keep ]; do "
+                "dd if=/dev/zero bs=1048576 count=64 >> files/lab/filler 2>/dev/null; "
+                "dd if=/dev/zero bs=4096 count=256 >> files/lab/filler 2>/dev/null; "
+                "sleep 0.2; done; rm -f files/lab/filler files/lab/keep") % KEEP_SECONDS
+        # Without a stream of its own left open, adb returns at once and the loop goes on.
+        self.run_as("nohup sh -c %s >/dev/null 2>&1 </dev/null &" % shlex.quote(loop))
+
     def unfill(self):
-        self.restore("the full disk (run-as %s rm files/lab/filler)" % PKG,
-                     lambda: self.run_as("rm -f files/lab/filler files/lab/probe"))
+        # First the loop, with time to end its last write: a file that is still written keeps its space.
+        self.restore("the full disk (run-as %s rm files/lab/keep files/lab/filler)" % PKG,
+                     lambda: self.run_as("rm -f files/lab/keep; sleep 2; "
+                                         "rm -f files/lab/filler files/lab/probe"))
 
     def a4b(self, title, runs, wait=0):
-        names = [title + ": Android, recorded [free KB, free KB full, sent, reached the app, refused by Android]",
+        names = [title + ": Android, recorded, not judged: passed stays 0 [free KB, free KB full, sent, "
+                         "the modem had, reached the app, refused by Android itself, writes that succeeded "
+                         "while full]",
                  title + ": every message that reached the app ends as one row "
                          "[rows full, held full, alerts full, rows, held, last copy alerts, lost]"]
 
@@ -935,12 +957,14 @@ class Bench:
                 before, full = self.fill()
                 # Android notices low storage only some time later, and refuses from then on.
                 self.sleep(wait)
+                wrote = []
                 for _ in range(3):
+                    wrote.append(self.writes_succeed())
                     self.send(run)
                     self.sleep(1)
                 self.sleep(WINDOW)
                 seen_full = self._full_look(run)
-                stayed_full = not self.writes_succeed()
+                wrote.append(self.writes_succeed())
             finally:
                 self.unfill()
             self.command("recover")
@@ -949,13 +973,14 @@ class Bench:
             if not self.log_proven and reached < 3:
                 raise Unfinished("Android's log cannot tell refused messages from lost ones here")
             lost = max(0, reached - seen.stored - seen.held)
-            # A loss is shown either way.
-            if not stayed_full and not lost:
-                raise Unfinished("the disk did not stay full until the messages were sent")
+            modem = min(3, seen.modem_messages)
             # Refused by Android: only when the phone itself had all three.
-            counted = reached == 3 or seen.modem >= 3
+            counted = reached == 3 or modem == 3
             if counted:
-                record(0, True, before, full, 3, reached, 3 - reached)
+                record(0, False, before, full, 3, modem, reached, max(0, modem - reached), sum(wrote))
+            # A loss is shown either way.
+            if any(wrote) and not lost:
+                raise Unfinished("the disk did not stay full until the messages were sent")
             if not reached:
                 why = "" if counted else ", and the modem did not show all three"
                 raise Unfinished("no message reached the app, so nothing is shown about it" + why)
@@ -964,6 +989,54 @@ class Bench:
             record(1, passed, *seen_full, seen.rows, seen.held, last, lost)
             if not counted:
                 raise Unfinished("the modem did not show all three, so what Android refused is not counted")
+
+        self.attempts(names, runs, once)
+
+    def a4_reserve(self, title, runs):
+        names = [title + " [reached the app, reserve entries, held files, rows]",
+                 title + ": Android refused it, the reserve was not needed, not judged "
+                         "[the modem had, reached the app, rows, writes that succeeded while full]"]
+
+        def once(run, record):
+            record.count_in_title(0)
+            record.count_in_title(1)
+            self.reset(run)
+            # Set before filling: a switch is itself a file.
+            self.command("refuse", store=True, file=True)
+            self.cold()
+            try:
+                self.fill()
+                wrote = [self.writes_succeed()]
+                self.send(run)
+                self.sleep(WINDOW)
+                wrote.append(self.writes_succeed())
+            finally:
+                self.unfill()
+            self.command("held")
+            counts = {e.id: e.value for e in self.device.events() if e.area == "RECEIVE" and e.step == "RESULT"}
+            if set(counts) != {1, 2}:
+                raise Unfinished("the Lab did not say what it holds")
+            seen = self.look(run)
+            at_once = bool(seen.delivered or seen.stored or counts[1] or counts[2] or seen.alerts)
+            self.command("refuse", store=False, file=False)
+            self.command("recover")
+            after = self.watch(run, OPEN_WINDOW)
+            if not (at_once or after.delivered or after.stored or after.held):
+                if not after.modem_messages:
+                    raise Unfinished("the message never reached the phone, so the reserve was not asked")
+                if not self.log_proven:
+                    raise Unfinished("Android's log cannot tell a refused message from a lost one here")
+                record.skip(0)
+                record(1, False, min(1, after.modem_messages), 0, after.rows, sum(wrote))
+                return
+            # A loss is shown either way.
+            if any(wrote) and after.exact:
+                raise Unfinished("the disk did not stay full until the message was sent")
+            if not at_once and after.exact:
+                raise Unfinished("the message reached the app only after the disk was freed")
+            record.skip(1)
+            passed = not any(wrote) and counts[2] == 1 and after.exact
+            record(0, passed, 1, counts[2], counts[1], after.rows)
 
         self.attempts(names, runs, once)
 
@@ -977,39 +1050,6 @@ class Bench:
             except ADB_ERRORS:
                 values.append(-1)
         return values
-
-    def a4_reserve(self, title, runs):
-        names = [title + " [reached the app, reserve entries, held files, rows]"]
-
-        def once(run, record):
-            self.reset(run)
-            # Set before filling: a switch is itself a file.
-            self.command("refuse", store=True, file=True)
-            self.cold()
-            try:
-                self.fill()
-                self.send(run)
-                self.sleep(WINDOW)
-                stayed_full = not self.writes_succeed()
-            finally:
-                self.unfill()
-            self.command("held")
-            counts = {e.id: e.value for e in self.device.events() if e.area == "RECEIVE" and e.step == "RESULT"}
-            if set(counts) != {1, 2}:
-                raise Unfinished("the Lab did not say what it holds")
-            seen = self.look(run)
-            if not (seen.delivered or counts[2] or seen.alerts):
-                raise Unfinished("the message never reached the app, so the reserve was not asked")
-            self.command("refuse", store=False, file=False)
-            self.command("recover")
-            after = self.watch(run, OPEN_WINDOW)
-            if not stayed_full and after.exact:
-                raise Unfinished("the disk did not stay full until the message was sent")
-            reached = max(seen.delivered, int(bool(counts[1] or counts[2] or seen.alerts)))
-            passed = stayed_full and counts[2] == 1 and after.exact
-            record(0, passed, reached, counts[2], counts[1], after.rows)
-
-        self.attempts(names, runs, once)
 
     # A5: the last copy
 
@@ -1856,7 +1896,7 @@ def main(argv=None):
         bench = Bench(device, args.report, runs=args.runs, apk=args.apk, runs_from=args.runs_from,
                       say=lambda line: print(time.strftime("%H:%M:%S"), line, flush=True))
     except ADB_ERRORS as error:
-        print("Refused: %s" % type(error).__name__, file=sys.stderr)
+        print("Refused: %s" % labkit.why(error), file=sys.stderr)
         return 2
     status = 0
     try:
@@ -1870,7 +1910,7 @@ def main(argv=None):
         print("Stopped: %s" % error, file=sys.stderr)
         status = 3
     except NO_ANSWER as error:
-        print("Stopped: %s" % (error if isinstance(error, Unfinished) else type(error).__name__), file=sys.stderr)
+        print("Stopped: %s" % (error if isinstance(error, Unfinished) else labkit.why(error)), file=sys.stderr)
         status = 3
     return status
 
