@@ -164,7 +164,7 @@ def notification_records(dump):
         match = RECORD.match(line)
         if match:
             current = None
-            if match.group(1) == PKG and int(match.group(2)) != labkit.GROUP_HEADER_ID:
+            if match.group(1) == PKG and not labkit.is_group_header(int(match.group(2)), match.group(3)):
                 current = len(records)
                 records.append((int(match.group(2)), match.group(3), None))
             continue

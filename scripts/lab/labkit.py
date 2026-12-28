@@ -26,6 +26,14 @@ READ_OK = "read-ok"
 NO_ROWS = "No result found."
 # The header Android adds above a group of an app's alerts has this id, whatever its tag.
 GROUP_HEADER_ID = 2**31 - 1
+# Android 17 gives it a small id instead, and this tag; it shows from two alerts on.
+GROUP_HEADER_TAG = "Aggregate_"
+
+
+def is_group_header(alert_id, tag):
+    return alert_id == GROUP_HEADER_ID or tag.startswith(GROUP_HEADER_TAG)
+
+
 BOOT_ID = "/proc/sys/kernel/random/boot_id"
 AVD_PREFIX = "SabLab_"
 
@@ -182,7 +190,7 @@ class Device:
             elif listed and line.strip() and len(line) - len(line.lstrip()) <= 2:
                 listed = False  # The next section.
             match = ALERT_LINE.match(line) if listed else None
-            if match and match.group(1) == PACKAGE and int(match.group(2)) != GROUP_HEADER_ID:
+            if match and match.group(1) == PACKAGE and not is_group_header(int(match.group(2)), match.group(3)):
                 key = hashlib.sha256(match.group(3).encode()).hexdigest()[:12]
                 counts[key] = counts.get(key, 0) + 1
         return counts
