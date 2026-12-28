@@ -862,6 +862,8 @@ class Bench:
 
     def unlock(self):
         self.shell("input keyevent 224; wm dismiss-keyguard")
+        # The PIN field needs a moment after a restart; keys before it are lost.
+        self.sleep(3)
         self.shell("input text %s; input keyevent 66" % PIN)
 
     def clear_pin(self):
