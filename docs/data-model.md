@@ -301,7 +301,7 @@ A new message is first put in Android's store. Then the person is alerted. Only 
 
 ### Why the store write comes first
 
-Android does not hand an SMS over a second time if the app dies while receiving it: the delivery is [marked failed and Android drops its own copy](https://android.googlesource.com/platform/frameworks/opt/telephony/+/refs/heads/android17-release/src/java/com/android/internal/telephony/InboundSmsHandler.java). So **`DATA-15`: nothing that can fail runs before the write.** No database of ours, no migration, no settings read, no contact lookup, and an application start that does no work of its own. The one exception is reading a picture notice, which [has to happen first](#downloading-a-picture-message).
+Android does not hand an SMS over a second time if the app dies while receiving it: the delivery is [marked failed and Android drops its own copy](https://android.googlesource.com/platform/frameworks/opt/telephony/+/refs/heads/android17-release/src/java/com/android/internal/telephony/InboundSmsHandler.java). So **`DATA-15`: nothing that can fail runs before the write.** No database of ours, no migration, no settings read, no contact lookup, and an application start that does no work of its own. The one exception is a picture notice: reading it, and looking in Android's store for the same notice, [have to happen first](#downloading-a-picture-message). If the look-up fails, the notice is saved.
 
 The short gap between Android handing over the message and our write finishing **cannot be closed by the app**. A crash or a forced stop in that gap loses the message. It is kept as small as possible, and measured in Phase 2.
 
@@ -309,16 +309,16 @@ The short gap between Android handing over the message and our write finishing *
 
 | Step | What happens | Saved before it | If the app dies here | Next start |
 |------|--------------|-----------------|----------------------|------------|
-| 1 | Join the parts of the message and insert it: inbox, `read`=0, `seen`=0, `date`=now, `date_sent` from the network, SIM, thread | nothing | Lost. This is the gap above | Nothing to find |
+| 1 | Join the parts of the message and insert it: inbox, `read`=0, `seen`=0, `date`=now, `date_sent` from the network, SIM. The thread is left for Android to fill in | nothing | Lost. This is the gap above | Nothing to find |
 | 2 | Read the alert snapshot, run the quick code check, apply the snapshot rules below, post the alert on the channel the quick check picks | the row in Android's store | Message is safe, not alerted | `DATA-18` alerts it |
 | 3 | Set `seen`=1 on the row, also when the alert was held back on purpose. If the phone does not allow the alert, leave it 0 | row and alert | Alert shown, row still `seen`=0 | `DATA-18` posts under the same notification tag. An alert still showing is updated silently; one already dismissed shows once more |
 | 4 | Full sorting, write `message`, extracted values and index | row | Message shows in All, unsorted | The light pass finds it and sorts it |
 
 - Steps 2 to 4 run inside the time a broadcast receiver is allowed, about [10 seconds](https://developer.android.com/develop/background-work/background-tasks/broadcasts). Step 4 is handed to background work, with ids only, when it cannot finish or a database is not ready.
 - **The alert waits for nothing:** not sorting, not a migration, not an import.
-- **The channel** **(Proposed)** comes from what is already in memory, first match wins: a code → codes; ending `-P` with no money movement word (`RULE-27`) → offers; an ordinary phone number → people; a sender code the app's own list files under Money → money, under Orders → orders; anything else, or a list not loaded yet → other. A sender in a `spam_rule`, not trusted and with no code, uses the spam channel. Sorting may later update the alert, without sound.
+- **The channel** **(Proposed)** comes from what is already in memory, first match wins: a code → codes; a sender in a `spam_rule` and not trusted → spam; ending `-P` with no money movement word (`RULE-27`) → offers; an ordinary phone number → people; a sender code the app's own list files under Money → money, under Orders → orders; anything else, or a list not loaded yet → other. Sorting may later update the alert, without sound.
 - If full sorting then places the message in `SPAM`, automatically or by a word rule, the alert already posted is updated without sound to say it moved to Spam. A message with a code is never treated this way.
-- **Notification tag:** `kind`, `provider_id` and the arrival time in milliseconds, so an alert can never be updated or removed for another message that reused the id. Never the fingerprint: apps with notification access [can read tags](https://developer.android.com/reference/android/service/notification/StatusBarNotification), and could try every code against it.
+- **Notification tag:** `kind`, `provider_id` and the arrival time in milliseconds (for picture messages the stored time, which Android keeps in whole seconds), so an alert can never be updated or removed for another message that reused the id. Never the fingerprint: apps with notification access [can read tags](https://developer.android.com/reference/android/service/notification/StatusBarNotification), and could try every code against it.
 
 | Snapshot rule, used on receive and by `DATA-18` | Alert |
 |------|-------|
@@ -390,7 +390,7 @@ Incoming states: `MMS_WAITING`, `MMS_DOWNLOADING`, `MMS_READY`, `MMS_FAILED`, `M
 - **A repeated notice is one notice:** same transaction id, content location and SIM as a notice still in the store, not expired and not yet fetched. It is not inserted or alerted again. If that look-up fails, insert.
 - **A notice that cannot be read** is not thrown away: its raw bytes are kept as a held file under `incoming_hold/`, the app alerts that a picture message could not be read, lists it in All, and tries again after an app update. Other push messages, such as delivery reports, are not shown as messages.
 - Android has [no public decoder](https://android.googlesource.com/platform/packages/services/Mms/+/refs/heads/android17-release/src/com/android/mms/service/DownloadRequest.java) for these notices. The app bundles one: a copy of Android's [own code](https://android.googlesource.com/platform/frameworks/base/+/refs/heads/android17-release/telephony/common/com/google/android/mms/pdu/PduParser.java) (Apache-2.0) **(Proposed)**.
-- **Code check after the fetch:** run the quick code check on the downloaded text. If it has a code (RULE-63), the sender is not blocked and the first alert made no sound, alert once with sound on the codes channel, under the new message's tag.
+- **Code check after the fetch:** run the quick code check on the downloaded text. If it has a code (RULE-63), the sender is not blocked and the first alert made no sound, alert once with sound on the codes channel, under the new message's tag. The notice's own alert is removed when the message's alert is posted, so both never show.
 - **Incomplete** means: a message row (type 132, or 128 when sending) with fewer address rows or parts than its source, or a part whose length differs.
 - A crash between the first row of step 5 and recording its id leaves such a row. It is found by `write_id` and rewritten. The notice is never touched by that clean-up.
 - The fetched file is deleted only after step 6, and lives in app storage, not the cache.
@@ -705,7 +705,7 @@ Restore adds messages that are not already on the phone. It never sends, schedul
 
 - **Running twice adds nothing**, because step 5 compares counts and not a progress marker. This holds for a picture message restored without a left-out part: the phone's copy matches `content_fingerprint`, and its decisions are matched by either fingerprint. A merged decision takes the fingerprint of the row on the phone.
 - Restored messages are only ever inbox, sent or failed, so no app will send them. Their SIM is written as unknown.
-- A restored bin entry counts its days from the day of the restore, so a restore never leads straight to a delete **(Proposed)**.
+- A bin entry on a message this restore added, whether the entry came from the file or was already on this phone, counts its days from the day of the restore, so a restore never leads straight to a delete **(Proposed)**.
 - Decisions are merged field by field, and the phone's value wins. **A cleared field is a value:** if the phone already has a note for a message (with `decided_at` set), chat or sender, its star, bin, archive, correction, spam mark and "Not spam" fields all stay as they are, even when empty. The file's apply only where the phone has no such note, and are written with the file's `decided_at`. A removed rule or list entry on the phone also wins. Spam rules are matched by type and value, never by `id`. If a sender would end up both blocked and trusted, the later choice wins. A recorded `country` the phone lacks comes from the file, and keys are kept as stored in the file. Settings and category order from the file are applied only if the person ticks it **(Proposed)**; if not applied, automatic bin removal is suspended (`DATA-40`).
 - A damaged newest file is reported and the older one offered. Only on the person's say-so are the records that did authenticate restored from a damaged file **(Proposed)**.
 

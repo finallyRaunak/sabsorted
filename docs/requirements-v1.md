@@ -99,7 +99,7 @@ Also not in version 1 **(Proposed)**: choosing an app icon, a true black theme, 
 - **ALERT-3** Spam makes no sound and no pop-up, and a count shows on Spam in More. **(Proposed)**
   - The alert goes out before full sorting. A message that turns out to be automatic spam may therefore have alerted once as an ordinary message. The alert is then updated without sound to say it moved to Spam. It is not withdrawn. The same is true of your own word rules, which are checked during full sorting.
 - **ALERT-4** The alert is posted with what is known at that moment. When sorting finishes, it is updated quietly and never sounds twice.
-  - A quick check picks the channel without waiting, first match wins **(Proposed)**: a code (or a clear code word, `OTP-10`): codes. A sender ending in -P, unless the text says money moved (such as "debited" or "credited"): offers. An ordinary phone number: people. A sender the app's own list knows as a bank: money; as a shop or delivery company: orders. Anything else, or the list not loaded yet: other. A sender covered by your spam rule uses the spam channel, unless the message has a code.
+  - A quick check picks the channel without waiting, first match wins **(Proposed)**: a code (or a clear code word, `OTP-10`): codes. A sender covered by your spam rule: spam. A sender ending in -P, unless the text says money moved (such as "debited" or "credited"): offers. An ordinary phone number: people. A sender the app's own list knows as a bank: money; as a shop or delivery company: orders. Anything else, or the list not loaded yet: other.
   - For spam found later, see `ALERT-3`.
   - If the app cannot read its sender lists and alert settings, it alerts anyway and behaves as if app lock were on (`LOCK-4`).
 - **ALERT-5** If a category's alerts are turned off, its messages still arrive and show unread. A code always uses the codes channel, whatever the sender's category.
@@ -381,7 +381,7 @@ The file format is in the [data model](data-model.md).
   - If the file is broken or too large to be safe, the app says so and does not crash. Any messages already added stay, and the count is shown.
 - **BACKUP-19** "Back up every week" is a switch, on once a passphrase is set. When off, "Back up now" still works.
 - **BACKUP-20** After the first sorting is done, the inbox shows one card, once, offering to set up the weekly backup. Closing it is final; Settings still shows that backup is off. **(Proposed)**
-- **BACKUP-21** If a new backup holds less than half as many messages as the one before, the app removes no old backup and asks: keep the old backups, or go on as usual. Until the person answers, nothing old is deleted. **(Proposed)**
+- **BACKUP-21** If a new backup holds less than half as many messages as the one before, the app removes no old backup and asks, on the Backup page and in one alert: keep the old backups, or go on as usual. Until the person answers, nothing old is deleted. **(Proposed)**
 
 ## LOCK: app lock
 
