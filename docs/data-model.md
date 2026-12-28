@@ -30,12 +30,12 @@ In short: Android keeps the messages, SabSorted keeps notes about them, and when
 
 ### The clock
 
-"Last seen" is kept in `phone_state`. It is updated at each process start, before a purge or a timeout, and on receive only **after** the message is in Android's store. Every update first compares now with the old value, and writes what it finds in the same write as, or before, the new "last seen" **(Proposed)**:
+"Last seen" is kept in `phone_state`. It is updated at each process start, before a purge or a timeout, and on receive. When an incoming message is in hand, including one that started the process, it is updated only **after** that message is in Android's store. Every update first compares now with the old value, and writes what it finds in the same write as, or before, the new "last seen" **(Proposed)**:
 
 | Now, against "last seen" | What happens to automatic bin removal |
 |------|------|
 | More than 7 days later | Suspended (`purge_suspended`) until the person opens the recycle bin or confirms the limit. Removal then waits for the next run |
-| Earlier, or 1 to 7 days later | `jump_seen_at` is set to now. Nothing is removed until a day after it. A further step backwards sets it again. It is cleared once the day has passed |
+| Earlier, or 1 to 7 days later | A hold starts: `jump_seen_at` is set to now, and nothing is removed until a day after it. A further step backwards starts it again; a further step forwards of 1 to 7 days does not. The first removal run at least a day after it goes ahead and clears it |
 | Otherwise | Nothing changes |
 
 So the first start after a jump never removes anything.
@@ -157,7 +157,9 @@ Rows in the decision tables are cleared or marked removed, not deleted, when the
 - `user.db` carries a random `generation_id`, made when the file is created. If it differs from the one in `sync_state`, recompute the category and placement of **every** row, start `applied_change` again, and record the new id when all are done.
 - If `derived.db` is lost or new, run `FIRST_IMPORT` again; the insert rule above applies the decisions.
 
-A committed state must survive a power cut, so `user.db` needs [`synchronous=FULL`](https://www.sqlite.org/pragma.html#pragma_synchronous) on every connection of the pool. Room 3 sets `synchronous` itself on each connection, to `NORMAL` with a write-ahead log and `FULL` otherwise ([source](https://dl.google.com/dl/android/maven2/androidx/room3/room3-runtime-android/3.0.3/room3-runtime-android-3.0.3-sources.jar)). So `user.db` uses the rollback journal (`TRUNCATE` mode) **(Proposed)**; `derived.db` uses a write-ahead log.
+A committed state must survive a power cut, so `user.db` needs [`synchronous=FULL`](https://www.sqlite.org/pragma.html#pragma_synchronous) on every connection of the pool. Room 3 sets `synchronous` itself on each connection, to `NORMAL` with a write-ahead log and `FULL` otherwise ([source](https://dl.google.com/dl/android/maven2/androidx/room3/room3-runtime-android/3.0.3/room3-runtime-android-3.0.3-sources.jar)). So `user.db` uses the rollback journal (`TRUNCATE` mode) **(Proposed)**; `derived.db` uses a write-ahead log. In `TRUNCATE` mode with full sync, SQLite also [syncs the truncated journal at commit](https://sqlite.org/src/raw/src/pager.c?ci=release).
+
+Room then gives `user.db` [one connection](https://dl.google.com/dl/android/maven2/androidx/room3/room3-runtime-android/3.0.3/room3-runtime-android-3.0.3-sources.jar), so the start-up check (`DATA-39`) holds up other work on it until it finishes. The alert path does not open it.
 
 [`secure_delete`](https://www.sqlite.org/pragma.html#pragma_secure_delete) is also set on every connection of both databases, by wrapping the driver so that each connection it opens runs it.
 
@@ -189,15 +191,15 @@ One placement per message, first match wins:
 |-----------|------|
 | `BIN` | `bin_at` set |
 | `BLOCKED` | The sender is on the blocked list |
-| `SPAM` | The message has no code, "Not spam" is not the later choice, and: the person marked it; or the sender is not trusted and a `spam_rule` matches or `rule_spam` is set |
+| `SPAM` | The message has no code, and: the person marked it; or the sender is not trusted and a `spam_rule` matches or `rule_spam` is set. A "Not spam" newer than the mark and every matching rule overrides this |
 | `ARCHIVE` | `archived_at` set |
 | `INBOX` | Otherwise |
 
 - The category is `corrected_category`, else the sender correction, else `rule_category`. Leaving spam returns a message to its category.
-- **"Mark as spam"** marks the chat's messages and adds a sender row to `spam_rule`, which the person can see and remove. Making that rule clears the sender's "Not spam".
+- **"Mark as spam"** marks the chat's messages and adds a sender row to `spam_rule`, which the person can see and remove. It does not clear an earlier "Not spam": one older than the mark or the sender rule is ignored while they stand, and counts again after Undo or once they are removed.
 - **A message with a code is never moved to Spam**, by that mark or by any rule. Only the blocked list moves it.
 - A trusted sender is skipped by every rule. A rule made of words also skips money movements and government senders, as [sorting-rules.md](sorting-rules.md) says.
-- **"Not spam"** clears the mark and removes the person's own sender rule for that sender.
+- **"Not spam"** sets `not_spam_at`, clears the mark and removes the person's own sender rule for that sender. Only a newer "Not spam" replaces `not_spam_at`. A restore keeps the original `not_spam_at`, `marked_spam_at` and rule `created_at`, so the same order holds.
 - Automatic spam never applies while contacts or earlier sent messages cannot be checked.
 - Archiving a chat marks each message now in it, so a new message arrives in the inbox **(Proposed)**.
 
@@ -646,12 +648,12 @@ Restore adds messages that are not already on the phone. It never sends, schedul
 | 2 | Read the whole file once, checking it, and show counts. Messages deleted since the backup will return | nothing | Nothing written | Start again |
 | 3 | After the person agrees: create the operation with the file grant, header hash and wrapped key. Needs the role | nothing | Operation or none | Resume if the same file is still readable, else ask for it |
 | 4 | Count the messages on the phone by fingerprint, after any clean-up from step 6 | the operation | Nothing changed | Count again |
-| 5 | Add the n-th copy of a message in the file only if the phone has fewer than n that match its `fingerprint` **or** its `content_fingerprint`. Written with `seen`=1 | the operation | Some added | Step 4 counts them, so they are not added again |
+| 5 | Records that share a `content_fingerprint` are counted together. Add the n-th of them only if the phone has fewer than n messages matching that `content_fingerprint` or any of their `fingerprint`s. Written with `seen`=1 | the operation | Some added | Step 4 counts them, so they are not added again |
 | 6 | A picture message is written with a transaction id of the restore's own. Record `writing_mms_id` after its first row, then add parts, then clear it | the operation | A half-written message | Delete the incomplete row that carries that transaction id, found by `writing_mms_id` or by the id itself, then add it again |
 | 7 | Merge decisions, matched by `DATA-10`, under the writer lock | the added messages | Some merged | Merging again changes nothing |
 | 8 | Sort the added messages, rewrite the alert snapshot, `DONE` | messages and decisions | Unsorted messages show in All | The light pass sorts them |
 
-- **Running twice adds nothing**, because step 5 compares counts and not a progress marker. This holds for a picture message restored without a left-out part: the phone's copy matches `content_fingerprint`, and its decisions are matched by either fingerprint.
+- **Running twice adds nothing**, because step 5 compares counts and not a progress marker. This holds for a picture message restored without a left-out part: the phone's copy matches `content_fingerprint`, and its decisions are matched by either fingerprint. A merged decision takes the fingerprint of the row on the phone.
 - Restored messages are only ever inbox, sent or failed, so no app will send them. Their SIM is written as unknown.
 - A restored bin entry counts its days from the day of the restore, so a restore never leads straight to a delete **(Proposed)**.
 - Where the phone already has a decision for a message or sender, the phone's wins. Settings and category order from the file are applied only if the person ticks it **(Proposed)**; if not applied, automatic bin removal is suspended (`DATA-40`).
@@ -725,6 +727,7 @@ Only real phones can show these. Some are confirmed again when the code is writt
 
 | Topic | Question |
 |-------|----------|
+| Power cut during a commit | A state committed to `user.db` is still there, and the file opens |
 | Receive gap | How long from hand-over to stored message, cold and warm. Is anything redelivered after a crash, a forced stop or a reboot |
 | Second chance | Does the later `SMS_RECEIVED` broadcast still start the app if it died while receiving. If so, use it to run the missed-alert check |
 | `seen` column | Is it kept as written on each phone maker's store |
