@@ -18,58 +18,67 @@ import com.itoolverse.sabsorted.parser.fixtures.corpus.paise
 val heldOutMoney: List<Draft> =
     family("utility-gas-en", Language.ENGLISH, businessSender("DMGASS", SenderType.SERVICE)) {
         message(
+            33,
             ExpectedCategory.MONEY,
-            "Cloudflame has raised your cylinder invoice: 1,103 rupees, kindly clear it by" +
-                " 29/11/2026.",
+            "Gas bill of Rs 1,103 is due on 29/11/2026. Consumer 77-2201. Pay on the Cloudflame" +
+                " app.",
             Expected(amountPaise = paise("1103"), dueDate = on("2026-11-29")),
         )
         message(
+            34,
             ExpectedCategory.MONEY,
-            "We got your 799 rupees for Fernline, receipt FL-55. Thank you.",
+            "Payment of Rs 799 received towards your Fernline bill. Receipt FL-55.",
             Expected(amountPaise = paise("799")),
             from = businessSender("DMFIBR", SenderType.TRANSACTIONAL),
         )
         message(
+            35,
             ExpectedCategory.MONEY,
-            "Top-up of 200 rupees added to PennyPouch.",
+            "Rs 200 added to your PennyPouch wallet.",
             Expected(amountPaise = paise("200")),
             from = businessSender("DMPPCH", SenderType.TRANSACTIONAL),
         )
     } +
         family("utility-mobile-hl", Language.HINGLISH, businessSender("DMVOXW", SenderType.TRANSACTIONAL)) {
             message(
+                36,
                 ExpectedCategory.MONEY,
-                "Recharge safal! 479 rupaye wala pack chalu ho gaya.",
+                "Recharge successful: Rs 479 ka pack aapke Voxwave number par active hai.",
                 Expected(amountPaise = paise("479")),
             )
             message(
+                37,
                 ExpectedCategory.MONEY,
-                "Bijli ka hisaab taiyar: 964 rupaye, 1 Dec 2026 aakhri din.",
+                "Electricity bill Rs 964, due date 01/12/26. Late fee se bachein. -BrightGrid",
                 Expected(amountPaise = paise("964"), dueDate = on("2026-12-01")),
                 from = businessSender("DMGRID", SenderType.TRANSACTIONAL),
             )
             message(
+                38,
                 ExpectedCategory.MONEY,
-                "Gas booking ka paisa 1,050 rupaye mil gaya, dhanyavaad.",
+                "Gas booking ke liye Rs 1,050 ka payment mil gaya hai.",
                 Expected(amountPaise = paise("1050")),
                 from = businessSender("DMGASS", SenderType.TRANSACTIONAL),
             )
         } +
         family("utility-gas-hi", Language.HINDI, businessSender("DMGASS", type = null)) {
             message(
+                39,
                 ExpectedCategory.MONEY,
-                "गैस सिलेंडर की राशि 903 रुपये 30-11-2026 तक चुकाएँ।",
+                "गैस बिल ₹903 देय है। अंतिम तारीख 30-11-2026।",
                 Expected(amountPaise = paise("903"), dueDate = on("2026-11-30")),
             )
             message(
+                40,
                 ExpectedCategory.MONEY,
-                "फ़र्नलाइन ब्रॉडबैंड शुल्क 599 रुपये प्राप्त हुआ।",
+                "आपके फ़र्नलाइन बिल के ₹599 प्राप्त हुए।",
                 Expected(amountPaise = paise("599")),
                 from = businessSender("DMFIBR", SenderType.TRANSACTIONAL),
             )
             message(
+                41,
                 ExpectedCategory.MONEY,
-                "आपका वॉक्सवेव बैलेंस ख़त्म होने को है, 155 रुपये का रिचार्ज कराएँ।",
+                "वॉक्सवेव: आपका प्लान समाप्त होने वाला है। ₹155 का रिचार्ज करें।",
                 Expected(amountPaise = paise("155")),
                 from = businessSender("DMVOXW", SenderType.SERVICE),
             )

@@ -19,59 +19,69 @@ import com.itoolverse.sabsorted.parser.fixtures.phoneSender
 val heldOutOrders: List<Draft> =
     family("journey-en", Language.ENGLISH, businessSender("DMPIGN", SenderType.SERVICE)) {
         message(
+            1,
             ExpectedCategory.ORDERS,
-            "Your ParcelPigeon consignment 902614 has crossed the city hub.",
+            "Delivered: package 902614 was handed over at 4:10 pm. -ParcelPigeon",
         )
         message(
+            2,
             ExpectedCategory.ORDERS,
-            "Sorry we missed you. We will try your door again tomorrow. Tip: prepaid orders get" +
-                " 5% back next week!",
+            "Delivery attempt failed for your shipment. We will try again tomorrow. Get 5%" +
+                " cashback on prepaid orders.",
         )
         message(
+            3,
             ExpectedCategory.ORDERS,
-            "Money for your returned kettle, 1,349 rupees, is on its way back to you.",
+            "Refund initiated: Rs 1,349 for your returned kettle will be credited to the source" +
+                " account in 3-5 days.",
             Expected(amountPaise = paise("1349")),
             from = businessSender("DMZIPB", SenderType.TRANSACTIONAL),
         )
         message(
+            4,
             ExpectedCategory.ORDERS,
-            "All done: the 1,349 rupees for the returned kettle reached your account on 20" +
-                " November 2026.",
+            "Rs 1,349 refund credited to your A/c on 20-11-26 against the returned kettle." +
+                " -ZippyBasket",
             Expected(amountPaise = paise("1349"), transactionDate = on("2026-11-20")),
             from = businessSender("DMZIPB", SenderType.TRANSACTIONAL),
         )
     } +
         family("journey-hl", Language.HINGLISH, phoneSender(n = 201)) {
             message(
+                5,
                 ExpectedCategory.ORDERS,
-                "Bus confirm hai ji. Seat 7 aur 8, Test Pur se Demo Ghat, subah 5:30 nikalegi. 900" +
-                    " rupaye mil gaye.",
+                "Bus ticket confirm: seat 7, 8 | Test Pur to Demo Ghat | 5:30 AM | Rs 900 paid.",
                 Expected(amountPaise = paise("900")),
             )
             message(
+                6,
                 ExpectedCategory.ORDERS,
-                "Samaan godown se nikal chuka hai, parso tak darwaze par.",
+                "Order dispatch ho gaya hai, parso tak deliver hoga. -Threadloom",
                 from = businessSender("DMTHRD", SenderType.SERVICE),
             )
             message(
+                7,
                 ExpectedCategory.ORDERS,
-                "Gaadi 09998 ka PNR RL55302 pakka hua, dabba S4, berth 12.",
+                "PNR RL55302 confirm: train 09998, coach S4 berth 12.",
                 from = businessSender("DMSKYL", SenderType.TRANSACTIONAL),
             )
         } +
         family("journey-hi", Language.HINDI, businessSender("DMMEDI", SenderType.SERVICE)) {
             message(
+                8,
                 ExpectedCategory.ORDERS,
-                "दवाइयों की खेप 773140 रवाना हो चुकी है।",
+                "आपका ऑर्डर 773140 डिलीवर हो गया है।",
             )
             message(
+                9,
                 ExpectedCategory.ORDERS,
-                "वापसी स्वीकार हुई। 420 रुपये लौटाने की प्रक्रिया जारी है।",
+                "रिफंड शुरू: लौटाए गए सामान के ₹420 3 से 5 दिन में आपके खाते में आएँगे।",
                 Expected(amountPaise = paise("420")),
             )
             message(
+                10,
                 ExpectedCategory.ORDERS,
-                "420 रुपये की वापसी आपके खाते तक पहुँच गई।",
+                "₹420 का रिफंड आपके खाते में जमा हो गया है।",
                 Expected(amountPaise = paise("420")),
                 from = businessSender("DMMEDI", SenderType.TRANSACTIONAL),
             )

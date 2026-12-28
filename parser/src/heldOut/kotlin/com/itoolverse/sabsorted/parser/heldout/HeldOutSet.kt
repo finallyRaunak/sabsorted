@@ -13,6 +13,6 @@ object HeldOutSet {
         numbered(
             "heldout",
             heldOutBanksEnglish + heldOutBanksIndian + heldOutMoney + heldOutOtp + heldOutOrders +
-                heldOutOffers + heldOutPeople + heldOutGeneral,
+                heldOutOffers + heldOutPeople + heldOutGeneral + heldOutUnsaved + heldOutTraps,
         )
 }

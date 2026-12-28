@@ -12,7 +12,7 @@ class PracticeSetTest {
 
     @Test
     fun `every message is well formed and made up`() {
-        assertEquals(emptyList<String>(), contentProblems("practice", messages))
+        assertEquals(emptyList<String>(), contentProblems("practice", messages, MadeUpBrands.list))
     }
 
     @Test
@@ -22,11 +22,11 @@ class PracticeSetTest {
 
     @Test
     fun `every hard case is present`() {
-        assertEquals(emptyList<String>(), missingCases(messages))
+        assertEquals(emptyList<String>(), missingCases(messages, MadeUpBrands.list))
     }
 
     @Test
-    fun `eight banks each have a full family`() {
-        assertEquals(emptyList<String>(), bankProblems(messages, minBanks = 8, perBank = 9))
+    fun `eight banks each send every kind of alert`() {
+        assertEquals(emptyList<String>(), bankProblems(messages, MadeUpBrands.list, minBanks = 8))
     }
 }

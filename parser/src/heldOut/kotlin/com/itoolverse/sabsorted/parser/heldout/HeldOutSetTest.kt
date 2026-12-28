@@ -11,16 +11,15 @@ import com.itoolverse.sabsorted.parser.fixtures.corpus.coverageProblems
 import com.itoolverse.sabsorted.parser.fixtures.corpus.missingCases
 import com.itoolverse.sabsorted.parser.fixtures.corpus.overlapProblems
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
-// Sentences as test names, as in the other test sets.
-@Suppress("FunctionNaming")
 class HeldOutSetTest {
     private val messages = HeldOutSet.all
 
     @Test
     fun `every message is well formed and made up`() {
-        assertEquals(emptyList<String>(), contentProblems("heldout", messages))
+        assertEquals(emptyList<String>(), contentProblems("heldout", messages, heldOutBrands))
     }
 
     @Test
@@ -30,16 +29,27 @@ class HeldOutSetTest {
 
     @Test
     fun `every hard case is present`() {
-        assertEquals(emptyList<String>(), missingCases(messages))
+        assertEquals(emptyList<String>(), missingCases(messages, heldOutBrands))
     }
 
     @Test
-    fun `four further banks each have a full family`() {
-        assertEquals(emptyList<String>(), bankProblems(messages, minBanks = 4, perBank = 9))
+    fun `four further banks each send every kind of alert`() {
+        assertEquals(emptyList<String>(), bankProblems(messages, heldOutBrands, minBanks = 4))
     }
 
     @Test
     fun `no wording is shared with the practice set`() {
-        assertEquals(emptyList<String>(), overlapProblems(PracticeSet.all, messages))
+        assertEquals(emptyList<String>(), overlapProblems(PracticeSet.all, messages, heldOutBrands))
+    }
+
+    @Test
+    fun `wording is the everyday kind`() {
+        val bodies = messages.map { it.sms.body.lowercase() }
+        val words = listOf("debited", "credited", "spent", "withdrawn", "refund", "delivered", "due", "कटे", "रिफंड")
+        val codes = messages.filter { it.expected.codes.isNotEmpty() }
+        val saysOtp = codes.count { Regex("otp|one time password|ओटीपी", RegexOption.IGNORE_CASE) in it.sms.body }
+
+        assertEquals(emptyList<String>(), words.filter { word -> bodies.none { word in it } })
+        assertTrue(2 * saysOtp > codes.size, "$saysOtp of ${codes.size} codes say OTP")
     }
 }

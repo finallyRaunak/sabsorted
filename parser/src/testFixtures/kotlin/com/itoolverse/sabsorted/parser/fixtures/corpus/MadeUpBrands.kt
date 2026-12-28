@@ -4,17 +4,41 @@
 
 package com.itoolverse.sabsorted.parser.fixtures.corpus
 
+class Brand(
+    val code: String,
+    /** The names a message may use for it, in any script. */
+    val names: List<String>,
+)
+
+/** The invented senders and names that a set may use. */
+class BrandList(
+    val banks: List<Brand> = emptyList(),
+    val businesses: List<Brand> = emptyList(),
+    val government: List<Brand> = emptyList(),
+    /** Senders that are not in the official format: digit-only codes and other letters. */
+    val otherSenders: List<String> = emptyList(),
+    /** People and shops that messages name. */
+    val people: List<String> = emptyList(),
+) {
+    val codes: Set<String> = (banks + businesses + government).map { it.code }.toSet()
+
+    val names: List<String> = (banks + businesses + government).flatMap { it.names } + people
+
+    operator fun plus(other: BrandList) =
+        BrandList(
+            banks = banks + other.banks,
+            businesses = businesses + other.businesses,
+            government = government + other.government,
+            otherSenders = otherSenders + other.otherSenders,
+            people = people + other.people,
+        )
+}
+
 /**
- * Every bank, business, office and person in the message sets. All are invented.
+ * The banks, businesses, offices and people of the practice set. All are invented.
  * Sender codes start with `DM` or are plain filler numbers, so that none is a registered one.
  */
 object MadeUpBrands {
-    class Brand(
-        val code: String,
-        /** The names a message may use for it, in any script. */
-        val names: List<String>,
-    )
-
     val banks =
         listOf(
             Brand("DMQUIL", listOf("Quillstone Bank", "Quillstone")),
@@ -25,10 +49,6 @@ object MadeUpBrands {
             Brand("DMTIDE", listOf("Tidewell Bank", "Tidewell")),
             Brand("DMPEBL", listOf("Pebbleford Bank", "Pebbleford")),
             Brand("DMNEEM", listOf("नीमग्रोव बैंक", "नीमग्रोव")),
-            Brand("DMHARB", listOf("Harbourlight Bank", "Harbourlight")),
-            Brand("DMVOAK", listOf("Velvetoak Bank", "Velvetoak")),
-            Brand("DMSUNM", listOf("Sunmeadow Bank", "Sunmeadow")),
-            Brand("DMIRNW", listOf("आयरनविलो बैंक", "आयरनविलो", "Ironwillow")),
         )
 
     val businesses =
@@ -58,10 +78,8 @@ object MadeUpBrands {
             Brand("1000009", emptyList()),
         )
 
-    /** Senders that are not in the official format: digit-only codes and other letters. */
     val otherSenders = listOf("50999", "51888", "DemoShop", "DEMOINFO", "Demo Alerts")
 
-    /** People and shops that messages name. */
     val people =
         listOf(
             "Asha",
@@ -82,9 +100,16 @@ object MadeUpBrands {
             "Nila Travels",
             "Harit Nursery",
             "Demo Fuel Point",
+            "Big Sale Mart Demo",
+            "Deal Corner Demo",
         )
 
-    val codes: Set<String> = (banks + businesses + government).map { it.code }.toSet()
-
-    val names: List<String> = (banks + businesses + government).flatMap { it.names } + people
+    val list =
+        BrandList(
+            banks = banks,
+            businesses = businesses,
+            government = government,
+            otherSenders = otherSenders,
+            people = people,
+        )
 }

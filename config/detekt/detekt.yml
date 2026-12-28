@@ -3,16 +3,19 @@
 # Logging and screen text literals are checked by scripts/ci/check-source-rules.py.
 #
 # detekt's own test exemptions do not know the testFixtures folder. The rules that have them by
-# default are listed here with all three test source sets.
+# default are listed here with all four test source sets.
 naming:
   FunctionNaming:
     ignoreAnnotated: ['Composable']
-    excludes: &testSources ['**/src/test/**', '**/src/androidTest/**', '**/src/testFixtures/**']
+    excludes: &testSources ['**/src/test/**', '**/src/androidTest/**', '**/src/testFixtures/**', '**/src/heldOut/**']
 
 complexity:
   LongMethod:
     ignoreAnnotated: ['Composable']
   TooManyFunctions:
+    excludes: *testSources
+  # A made-up message has one value for each thing it can state.
+  LongParameterList:
     excludes: *testSources
 
 exceptions:
@@ -41,7 +44,12 @@ style:
     excludes: *testSources
   MagicNumber:
     # Colour values are the constants being defined.
-    excludes: ['**/ui/theme/Color.kt', '**/src/test/**', '**/src/androidTest/**', '**/src/testFixtures/**']
+    excludes:
+      - '**/ui/theme/Color.kt'
+      - '**/src/test/**'
+      - '**/src/androidTest/**'
+      - '**/src/testFixtures/**'
+      - '**/src/heldOut/**'
   MaxLineLength:
     # ktlint enforces the same limit on tests and allows long backticked names.
     excludes: *testSources

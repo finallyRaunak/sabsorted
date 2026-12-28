@@ -10,9 +10,9 @@ import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneOffset
 
-/** A labelled message before it has its id. */
-@Suppress("LongParameterList") // The parts of a LabelledSms, before numbering.
+/** A labelled message before it has its full id. */
 class Draft(
+    val number: Int,
     val language: Language,
     val shape: String,
     val category: ExpectedCategory,
@@ -20,6 +20,7 @@ class Draft(
     val body: String,
     val expected: Expected,
     val arrival: LocalDate,
+    val alert: BankAlert?,
 )
 
 /** Messages that share one wording family, language and usual sender. */
@@ -33,16 +34,19 @@ class Family(
     /**
      * Adds a message. It arrives at noon in India on [arrival], which is by default the
      * transaction date, or 10 November 2026 when there is none.
+     * [number] is the last part of the id. It stays with the message when others are added or removed.
      */
     fun message(
+        number: Int,
         category: ExpectedCategory,
         body: String,
         expected: Expected = Expected(),
         from: String = sender,
         arrival: LocalDate? = null,
+        alert: BankAlert? = null,
     ) {
         val day = arrival ?: expected.transactionDate ?: USUAL_ARRIVAL
-        drafts.add(Draft(language, shape, category, from, body, expected, day))
+        drafts.add(Draft(number, language, shape, category, from, body, expected, day, alert))
     }
 }
 
@@ -53,16 +57,14 @@ fun family(
     block: Family.() -> Unit,
 ): List<Draft> = Family(shape, language, sender).apply(block).drafts
 
-/** Gives each draft an id such as `practice-money-001`, counted within its category. */
+/** Gives each draft an id such as `practice-money-001`, from its category and number. */
 fun numbered(
     set: String,
     drafts: List<Draft>,
-): List<LabelledSms> {
-    val counts = mutableMapOf<ExpectedCategory, Int>()
-    return drafts.map { draft ->
-        val number = counts.merge(draft.category, 1, Int::plus)
+): List<LabelledSms> =
+    drafts.map { draft ->
         LabelledSms(
-            id = "$set-${draft.category.name.lowercase()}-${number.toString().padStart(ID_DIGITS, '0')}",
+            id = "$set-${draft.category.name.lowercase()}-${draft.number.toString().padStart(ID_DIGITS, '0')}",
             sms =
                 madeUpSms {
                     sender = draft.sender
@@ -73,9 +75,9 @@ fun numbered(
             shape = draft.shape,
             category = draft.category,
             expected = draft.expected,
+            alert = draft.alert,
         )
     }
-}
 
 /** An amount in rupees, such as `"1250.50"`, as paise. */
 fun paise(rupees: String): Long = BigDecimal(rupees).movePointRight(2).longValueExact()

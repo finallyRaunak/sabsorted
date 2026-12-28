@@ -128,4 +128,19 @@ class MadeUpSmsTest {
     fun `phone sender rejects numbers outside the never-valid range`(n: Int) {
         assertThrows(IllegalArgumentException::class.java) { phoneSender(n) }
     }
+
+    @ParameterizedTest
+    @CsvSource("0, +447700900000", "42, +447700900042", "999, +447700900999")
+    fun `foreign sender stays in the range kept for drama`(
+        n: Int,
+        expected: String,
+    ) {
+        assertEquals(expected, foreignSender(n))
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = [-1, 1_000])
+    fun `foreign sender rejects numbers outside that range`(n: Int) {
+        assertThrows(IllegalArgumentException::class.java) { foreignSender(n) }
+    }
 }

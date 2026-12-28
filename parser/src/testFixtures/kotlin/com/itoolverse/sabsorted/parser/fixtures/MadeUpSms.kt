@@ -90,3 +90,16 @@ fun phoneSender(n: Int): String {
     // Never a valid number: Indian mobiles do not start with 5, and a landline's local part does not start with 0.
     return "+915550" + n.toString().padStart(SUBSCRIBER_DIGITS, '0')
 }
+
+private const val LAST_FOREIGN_SENDER = 999
+private const val DRAMA_DIGITS = 3
+
+/**
+ * The [n]th made-up foreign number, for [n] from 0 to 999. It is in the mobile range that the UK
+ * regulator keeps for drama, so it can never be real.
+ * See [Ofcom's numbers for drama](https://www.ofcom.org.uk/phones-and-broadband/phone-numbers/numbers-for-drama).
+ */
+fun foreignSender(n: Int): String {
+    require(n in 0..LAST_FOREIGN_SENDER) { "Foreign sender index out of range" }
+    return "+447700900" + n.toString().padStart(DRAMA_DIGITS, '0')
+}

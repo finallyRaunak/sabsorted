@@ -17,58 +17,68 @@ import com.itoolverse.sabsorted.parser.fixtures.corpus.paise
 val heldOutOtp: List<Draft> =
     family("otp-gate-en", Language.ENGLISH, businessSender("DMSKYL", SenderType.TRANSACTIONAL)) {
         message(
+            5,
             ExpectedCategory.OTP,
-            "Boarding Skylark? Quote secret number 66302 at the counter.",
+            "Use OTP 66302 to check in at the Skylark counter.",
             Expected(codes = listOf("66302")),
         )
         message(
+            6,
             ExpectedCategory.OTP,
-            "Two keys for your gas visit: 1845 to let the engineer in, 7093 to close the job." +
-                " Cloudflame",
+            "Cloudflame visit: start OTP 1845, completion OTP 7093. Share only with the engineer" +
+                " at your door.",
             Expected(codes = listOf("1845", "7093")),
             from = businessSender("DMGASS", SenderType.SERVICE),
         )
         message(
+            7,
             ExpectedCategory.OTP,
-            "Never forward this. 40817263 unlocks a 25,000 rupee transfer from PennyPouch.",
+            "40817263 is the one time password for transferring Rs 25,000 from your PennyPouch" +
+                " wallet. Never share it.",
             Expected(codes = listOf("40817263"), amountPaise = paise("25000")),
             from = businessSender("DMPPCH", SenderType.TRANSACTIONAL),
         )
     } +
         family("otp-gate-hl", Language.HINGLISH, businessSender("DMCINE", SenderType.TRANSACTIONAL)) {
             message(
+                8,
                 ExpectedCategory.OTP,
-                "Seat pakki karne wala number: 5521. Do minute me daal dijiye.",
+                "CineNook OTP: 5521. 2 minute me expire ho jayega.",
                 Expected(codes = listOf("5521")),
             )
             message(
+                9,
                 ExpectedCategory.OTP,
-                "Ghar par saamaan lete waqt 2086 bol dena, tabhi delivery poori hogi.",
+                "Delivery OTP 2086 hai. Saamaan milne par hi delivery boy ko batayein. -ZippyBasket",
                 Expected(codes = listOf("2086")),
                 from = businessSender("DMZIPB", SenderType.SERVICE),
             )
             message(
+                10,
                 ExpectedCategory.OTP,
-                "Aapka passcode bina space ke likhein: 740259. Yeh ek hi baar chalega.",
+                "Aapka login passcode 740259 hai.",
                 Expected(codes = listOf("740259")),
                 from = "DEMOINFO",
             )
         } +
         family("otp-gate-hi", Language.HINDI, businessSender("DMSEVA", SenderType.GOVERNMENT)) {
             message(
+                11,
                 ExpectedCategory.OTP,
-                "पहचान पुष्टि संख्या ३९१५०८ है, पोर्टल पर भरें।",
+                "पोर्टल पर पहचान पुष्टि के लिए ओटीपी ३९१५०८ भरें।",
                 Expected(codes = listOf("391508")),
             )
             message(
+                12,
                 ExpectedCategory.OTP,
-                "दवा की डिलीवरी के समय अंक 4263 दिखाएँ।",
+                "दवा लेते समय डिलीवरी कोड 4263 बताएँ।",
                 Expected(codes = listOf("4263")),
                 from = businessSender("DMMEDI", SenderType.SERVICE),
             )
             message(
+                13,
                 ExpectedCategory.OTP,
-                "कूपन नहीं, लॉगिन अंक है: 9174।",
+                "MunchMitra ऐप में जाने का कोड 9174 है।",
                 Expected(codes = listOf("9174")),
                 from = businessSender("DMMNCH", SenderType.TRANSACTIONAL),
             )

@@ -11,7 +11,9 @@ import java.time.ZoneOffset
 // messages only by id, so that a failing test never shows what a message says.
 
 private val header = Regex("[A-Za-z]{2}-([A-Za-z0-9]{3,11})(?:-([PSTG]))?")
-private val madeUpPhone = Regex("""\+915550\d{6}(?!\d)""")
+
+// The two ranges that can never be real: see phoneSender and foreignSender.
+private val madeUpPhone = Regex("""\+(?:915550\d{6}|447700900\d{3})(?!\d)""")
 private val shortCode = Regex("""\d{3,8}""")
 private val longDigitRun = Regex("""\p{Nd}{10,}""")
 
@@ -40,6 +42,18 @@ private fun foldDigits(text: String): String =
 
 private fun LabelledSms.kind() = senderKind(sms.sender)
 
+private fun LabelledSms.fromPhone() = kind() == SenderKind.PHONE_NUMBER
+
+private fun LabelledSms.fromAbroad() = fromPhone() && sms.sender.startsWith("+44")
+
+private fun LabelledSms.says(pattern: String) = Regex(pattern, RegexOption.IGNORE_CASE).containsMatchIn(sms.body)
+
+private fun LabelledSms.senderCode() =
+    header
+        .matchEntire(sms.sender)
+        ?.groupValues
+        ?.get(1)
+
 private fun problemsIn(
     messages: List<LabelledSms>,
     what: String,
@@ -57,11 +71,14 @@ private fun <K> repeated(
         .filter { it.size > 1 }
         .map { same -> "$what: ${same.joinToString { it.id }}" }
 
-private fun hasUnknownSender(message: LabelledSms): Boolean {
+private fun hasUnknownSender(
+    message: LabelledSms,
+    brands: BrandList,
+): Boolean {
     val sender = message.sms.sender
     return when (message.kind()) {
-        SenderKind.BUSINESS_HEADER -> header.matchEntire(sender)!!.groupValues[1] !in MadeUpBrands.codes
-        SenderKind.SHORT_CODE, SenderKind.UNRECOGNISED_HEADER -> sender !in MadeUpBrands.otherSenders
+        SenderKind.BUSINESS_HEADER -> message.senderCode() !in brands.codes
+        SenderKind.SHORT_CODE, SenderKind.UNRECOGNISED_HEADER -> sender !in brands.otherSenders
         SenderKind.PHONE_NUMBER, SenderKind.UNKNOWN -> false
     }
 }
@@ -77,6 +94,7 @@ private fun showsContent(message: LabelledSms): Boolean {
 fun contentProblems(
     set: String,
     messages: List<LabelledSms>,
+    brands: BrandList,
 ): List<String> {
     val id = Regex("$set-(${ExpectedCategory.entries.joinToString("|") { it.name.lowercase() }})-\\d{3}")
     return repeated(messages, "same id") { it.id } +
@@ -94,11 +112,18 @@ fun contentProblems(
         problemsIn(messages, "a link does not end in .example") { message ->
             link.findAll(message.sms.body).any { !it.value.endsWith(".example") }
         } +
-        problemsIn(messages, "sender is not a made-up one", ::hasUnknownSender) +
+        problemsIn(messages, "sender is not a made-up one") { hasUnknownSender(it, brands) } +
         problemsIn(messages, "content shows in toString", ::showsContent) +
         // Only an ordinary number may be put in spam, and never a message with a code.
         problemsIn(messages, "may be spam, but must not be") {
-            it.expected.mayBeSpam && (it.kind() != SenderKind.PHONE_NUMBER || it.expected.codes.isNotEmpty())
+            it.expected.mayBeSpam && (!it.fromPhone() || it.expected.codes.isNotEmpty())
+        } +
+        // An advert or a scam from an ordinary number is a message from a person, until it is spam.
+        problemsIn(messages, "may be spam, but is not in People") {
+            it.expected.mayBeSpam && it.category != ExpectedCategory.PEOPLE
+        } +
+        problemsIn(messages, "an offer from a phone number") {
+            it.category == ExpectedCategory.OFFERS && it.fromPhone()
         }
 }
 
@@ -109,7 +134,7 @@ fun coverageProblems(
 ): List<String> {
     val cells =
         ExpectedCategory.entries.flatMap { category ->
-            Language.entries.mapNotNull { language ->
+            (Language.entries - Language.OTHER).mapNotNull { language ->
                 val count = messages.count { it.category == category && it.language == language }
                 "$category in $language has $count, needs $perCell".takeIf { count < perCell }
             }
@@ -125,28 +150,45 @@ fun coverageProblems(
 }
 
 /** Hard cases that a set does not hold. */
-fun missingCases(messages: List<LabelledSms>): List<String> =
-    hardCases.filterNot { (_, holds) -> messages.any(holds) }.map { (name, _) -> "missing: $name" }
+fun missingCases(
+    messages: List<LabelledSms>,
+    brands: BrandList,
+): List<String> {
+    val namesABank: Pair<String, (LabelledSms) -> Boolean> =
+        "scam from a phone number that names a bank" to { message ->
+            message.fromPhone() && message.expected.suspicious && message.expected.mayBeSpam &&
+                brands.banks.any { bank -> bank.names.any { it in message.sms.body } }
+        }
+    return (hardCases + namesABank)
+        .filterNot { (_, holds) -> messages.any(holds) }
+        .map { (name, _) -> "missing: $name" }
+}
 
-/** Banks with too few messages, when [minBanks] banks need [perBank] messages each. */
+/** Fails unless [minBanks] banks send every kind of alert. Names the kinds that a bank lacks. */
 fun bankProblems(
     messages: List<LabelledSms>,
+    brands: BrandList,
     minBanks: Int,
-    perBank: Int,
 ): List<String> {
-    val full =
-        MadeUpBrands.banks.count { bank ->
-            messages.count { header.matchEntire(it.sms.sender)?.groupValues?.get(1) == bank.code } >= perBank
+    val sent =
+        brands.banks.associate { bank ->
+            bank.code to messages.filter { it.senderCode() == bank.code }.mapNotNull { it.alert }.toSet()
         }
-    return listOfNotNull("$full banks have $perBank messages, needs $minBanks".takeIf { full < minBanks })
+    val lacking =
+        sent
+            .filterValues { it.isNotEmpty() && it.size < BankAlert.entries.size }
+            .map { (code, alerts) -> "$code lacks ${(BankAlert.entries - alerts).joinToString()}" }
+    val full = sent.values.count { it.size == BankAlert.entries.size }
+    return lacking + listOfNotNull("$full banks send every alert, needs $minBanks".takeIf { full < minBanks })
 }
 
 /** Wording shared by two sets: a family name, or a body that differs only in digits and names. */
 fun overlapProblems(
     first: List<LabelledSms>,
     second: List<LabelledSms>,
+    brands: BrandList,
 ): List<String> {
-    val names = MadeUpBrands.names.sortedByDescending { it.length }
+    val names = brands.names.sortedByDescending { it.length }
 
     fun skeleton(message: LabelledSms): String {
         val unnamed = names.fold(message.sms.body) { body, name -> body.replace(name, "", ignoreCase = true) }
@@ -172,7 +214,7 @@ private val hardCases: List<Pair<String, (LabelledSms) -> Boolean>> =
                 Regex("""(?<!\d)\d{6}(?!\d)""").containsMatchIn(it.sms.body)
         },
         "Devanagari digits" to { message -> message.sms.body.any { it in '०'..'९' } },
-        "lakh amount" to { (it.expected.amountPaise ?: 0) >= paise("100000") },
+        "lakh amount" to { (it.expected.amountPaise ?: 0) in paise("100000") until paise("10000000") },
         "crore amount" to { (it.expected.amountPaise ?: 0) >= paise("10000000") },
         "payment with no payee" to {
             it.category == ExpectedCategory.MONEY && it.expected.transactionDate != null && it.expected.payee == null
@@ -187,15 +229,11 @@ private val hardCases: List<Pair<String, (LabelledSms) -> Boolean>> =
         "available limit stated" to { "limit" in it.sms.body.lowercase() && it.category == ExpectedCategory.MONEY },
         "government notice" to { ending(it.sms.sender) == "G" && it.category == ExpectedCategory.GENERAL },
         "government notice in a third script" to {
-            ending(it.sms.sender) == "G" &&
+            ending(it.sms.sender) == "G" && it.language == Language.OTHER &&
                 (it.hasIn(Character.UnicodeScript.BENGALI) || it.hasIn(Character.UnicodeScript.TAMIL))
         },
         "ticket from a phone number" to {
             it.kind() == SenderKind.PHONE_NUMBER && it.category == ExpectedCategory.ORDERS
-        },
-        "scam from a phone number that names a bank" to { message ->
-            message.kind() == SenderKind.PHONE_NUMBER && message.expected.suspicious && message.expected.mayBeSpam &&
-                MadeUpBrands.banks.any { bank -> bank.names.any { it in message.sms.body } }
         },
         "genuine bank message with a link" to {
             it.category == ExpectedCategory.MONEY && !it.expected.suspicious &&
@@ -206,8 +244,70 @@ private val hardCases: List<Pair<String, (LabelledSms) -> Boolean>> =
         },
         "empty-looking body" to { message -> message.sms.body.none { it.isLetterOrDigit() } },
         "very long body" to { it.sms.body.length > VERY_LONG },
+        "refund started" to {
+            it.category == ExpectedCategory.ORDERS && it.says("refund|रिफंड") && it.says("initiated|started|शुरू|shuru")
+        },
+        "refund finished" to {
+            it.category == ExpectedCategory.ORDERS && it.says("refund|रिफंड") &&
+                it.says("credited|complete|पूरा|जमा हो|aa gaya|mil gaya")
+        },
+        "promotion inside a service message" to {
+            ending(it.sms.sender) == "S" && it.category != ExpectedCategory.OFFERS &&
+                it.says("% off|% back|cashback|% की छूट|% ki chhoot")
+        },
+        "card spend with no limit stated" to {
+            it.alert == BankAlert.CARD_SPEND && !it.says("limit|lmt|लिमिट|सीमा")
+        },
+        "personal message from a foreign number" to {
+            it.fromAbroad() && it.category == ExpectedCategory.PEOPLE && !it.expected.mayBeSpam
+        },
+        "business message from a foreign number" to {
+            it.fromAbroad() && it.category != ExpectedCategory.PEOPLE
+        },
+        "meeting link from an unsaved number" to { it.ordinary() && ".example" in it.sms.body },
+        "bank details asked for salary" to { it.ordinary() && it.says("bank") && it.says("salary|वेतन|tankhwah") },
+        "prize from an unsaved number that is not a scam" to { it.ordinary() && it.says("prize|इनाम|inaam") },
+        "power cut notice from an unsaved number" to { it.ordinary() && it.says("power|बिजली|bijli") },
+        "price quoted by an unsaved number" to { it.ordinary() && it.expected.amountPaise != null },
+        "Sale or Deal in a shop name" to {
+            it.category == ExpectedCategory.MONEY && it.expected.payee?.contains(Regex("Sale|Deal")) == true
+        },
+        "job offer letter" to {
+            it.category == ExpectedCategory.GENERAL &&
+                it.says(
+                    "offer letter|job offer|offer you",
+                )
+        },
+        "sale deed" to { it.category == ExpectedCategory.GENERAL && it.says("sale deed") },
+        "code at the end of a long description" to { message ->
+            message.sms.body.length > LONG_DESCRIPTION &&
+                message.expected.codes.any {
+                    message.sms.body
+                        .trimEnd('.', '।')
+                        .endsWith(it)
+                }
+        },
+        "code of letters and digits" to { message ->
+            message.expected.codes.any { code -> code.any(Char::isLetter) && code.any(Char::isDigit) }
+        },
+        "is your code" to { it.category == ExpectedCategory.OTP && it.says("\\d is your [^.]*code") },
+        "Your PIN is" to { it.category == ExpectedCategory.OTP && it.says("your pin is") },
+        "Use to verify" to { it.category == ExpectedCategory.OTP && it.says("use \\S+ to verify") },
+        "pickup code" to { it.category == ExpectedCategory.OTP && it.says("pickup code") },
+        "code with a prefix letter" to { it.category == ExpectedCategory.OTP && it.says("\\b[A-Z]-\\d{4,8}") },
+        "plain Hindi code sentence" to {
+            it.category == ExpectedCategory.OTP && it.says("कोड") && !it.says("ओटीपी|सत्यापन")
+        },
+        "block word with last digits and no code" to {
+            it.category == ExpectedCategory.MONEY && it.expected.codes.isEmpty() &&
+                it.says("block") && it.says("otp|ओटीपी")
+        },
     )
+
+/** From a phone number, and nothing about it is spam. */
+private fun LabelledSms.ordinary() = fromPhone() && category == ExpectedCategory.PEOPLE && !expected.mayBeSpam
 
 private const val DECIMAL = 10
 private const val SHORTEST_CONTENT = 4
 private const val VERY_LONG = 600
+private const val LONG_DESCRIPTION = 90
