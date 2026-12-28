@@ -4,7 +4,55 @@ This file lists the licences of third-party work shipped with SabSorted. It is f
 
 ## Libraries
 
-None yet. Each library added to `gradle/libs.versions.toml` is listed here with its licence.
+Exact versions are pinned in `gradle/libs.versions.toml`, or chosen by the libraries pinned there. Each row covers a family of artifacts. Licences are taken from each library's published POM.
+
+### In both variants
+
+| Library | Licence |
+|---------|---------|
+| AndroidX and Jetpack Compose (`androidx.*`), including Material 3, Lifecycle, Room 3 and SQLite | Apache-2.0 |
+| Kotlin standard library and JetBrains annotations (`org.jetbrains.kotlin`, `org.jetbrains:annotations`) | Apache-2.0 |
+| kotlinx.coroutines and kotlinx.serialization (`org.jetbrains.kotlinx`) | Apache-2.0 |
+| Dagger and Hilt (`com.google.dagger`) | Apache-2.0 |
+| Guava ListenableFuture (`com.google.guava`) | Apache-2.0 |
+| FindBugs JSR-305 annotations (`com.google.code.findbugs:jsr305`) | Apache-2.0 |
+| `javax.inject` and `jakarta.inject` | Apache-2.0 |
+| JSpecify (`org.jspecify`) | Apache-2.0 |
+
+### Only in the `play` variant
+
+None of these are in the `foss` variant.
+
+| Library | Licence |
+|---------|---------|
+| Firebase Crashlytics and its Firebase support libraries (`com.google.firebase`) | Apache-2.0 |
+| Google Analytics for Firebase (`firebase-analytics`, `firebase-measurement-connector`) | Android Software Development Kit License |
+| Google Play services (`com.google.android.gms`) | Android Software Development Kit License |
+| Google DataTransport (`com.google.android.datatransport`) | Apache-2.0 |
+| More AndroidX libraries, such as DataStore and Privacy Sandbox Ads | Apache-2.0 |
+| Protocol Buffers inside DataStore (`datastore-preferences-external-protobuf`), copyright Google Inc. | BSD-3-Clause |
+| Okio (`com.squareup.okio`) | Apache-2.0 |
+| Guava, Error Prone annotations and J2ObjC annotations | Apache-2.0 |
+| Checker Framework qualifiers (`org.checkerframework:checker-qual`) | MIT |
+
+The Android Software Development Kit License is not an open-source licence. See [`LICENSE-EXCEPTION.md`](LICENSE-EXCEPTION.md).
+
+Licence texts: [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0), [BSD-3-Clause](https://opensource.org/license/bsd-3-clause), [MIT](https://opensource.org/license/mit), [Android SDK](https://developer.android.com/studio/terms).
+
+### Build and test tools (not shipped)
+
+| Tool | Licence |
+|------|---------|
+| Gradle, Android Gradle Plugin, Kotlin compiler and KSP | Apache-2.0 |
+| Room compiler and Hilt compiler | Apache-2.0 |
+| ktlint and the ktlint Gradle plugin | MIT |
+| detekt | Apache-2.0 |
+| JUnit 4 | EPL-1.0 |
+| JUnit 6 (Jupiter and Platform) | EPL-2.0 |
+| Robolectric | MIT |
+| Roborazzi | Apache-2.0 |
+| Turbine | Apache-2.0 |
+| AndroidX Test, Espresso and Compose UI test | Apache-2.0 |
 
 ## Fonts and icons
 

@@ -1,0 +1,160 @@
+# Building and testing
+
+## What to install
+
+- **Android Studio Rabbit 2 (2026.2.2) or newer**, if you use it. Older versions cannot open the project, because they do not support Android Gradle plugin 9.5. The command line works without it.
+- **A JDK to start Gradle with.** The one bundled with Android Studio works. The build itself runs on JDK 21, set in `gradle/gradle-daemon-jvm.properties`. Gradle downloads it if you do not have it.
+- **Android SDK** with platform 37.2 and build tools. Android Studio installs both.
+- **Git.**
+- For emulator tests, an emulator or a test phone with Android 8 or newer.
+
+Gradle does not need installing. Use the wrapper, `./gradlew`.
+
+## From clone to a running app
+
+```bash
+git clone https://github.com/finallyRaunak/sabsorted.git
+cd sabsorted
+```
+
+Tell Gradle where Java and the SDK are. Change the paths to match your machine. On macOS with Android Studio:
+
+```bash
+export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
+echo "sdk.dir=$HOME/Library/Android/sdk" > local.properties
+```
+
+Setting `ANDROID_HOME` works in place of `local.properties`. Then, with a device or emulator connected:
+
+```bash
+./gradlew :app:installFossDebug
+```
+
+Open SabSorted on the device.
+
+In Android Studio instead: open the folder, wait for the sync to finish, check that **Build Variants** shows `fossDebug` for `:app`, pick a device and press **Run** or **Debug**.
+
+To build the APK without installing it, run `./gradlew :app:assembleFossDebug`. It is written to `app/build/outputs/apk/foss/debug/`.
+
+Always name the variant. `assemble` and `assembleDebug` include `play`, and fail without `app/google-services.json`.
+
+## Variants
+
+- `foss` is the default. It has no Firebase and needs no private file. Contributors need only this one.
+- `play` adds Firebase Crashlytics and Analytics. It builds only when `app/google-services.json` exists. That file is not in the repository and must never be committed.
+
+To build `play` without the real file, write a made-up one, build, and delete it:
+
+```bash
+bash scripts/ci/write-fake-google-services.sh app/google-services.json &&
+  ./gradlew :app:assemblePlayDebug
+```
+
+```bash
+rm app/google-services.json    # only if the script wrote it
+```
+
+The script never overwrites an existing file. What it writes is made up, so an app built with it cannot reach Firebase.
+
+## Tests
+
+Run the tests for the code you changed, not the whole suite. Do not run bare `./gradlew test`, `check`, `build` or `connectedCheck`.
+
+```bash
+./gradlew :parser:test
+./gradlew :app:testFossDebugUnitTest --tests "*.BackupRulesTest"
+./gradlew :app:connectedFossDebugAndroidTest \
+  -Pandroid.testInstrumentationRunnerArguments.class=com.itoolverse.sabsorted.MainActivityTest
+```
+
+The last command needs a device or emulator. If you installed the app there by hand, uninstall it first:
+
+```bash
+adb uninstall com.itoolverse.sabsorted
+```
+
+Otherwise Gradle can report success although the install failed and no test ran.
+
+For made-up messages in tests, use the `madeUpSms { }` builder from `parser/src/testFixtures`.
+
+A unit test class that takes more than 10 seconds is a defect. CI checks this with `scripts/ci/check-test-budget.py`:
+
+```bash
+python3 scripts/ci/check-test-budget.py app/build/test-results/testFossDebugUnitTest
+```
+
+## Screenshots
+
+Screenshot tests are classes whose names end in `ScreenshotTest`. The reference images are in `app/src/test/screenshots/`.
+
+```bash
+./gradlew :app:verifyRoborazziFossDebug    # compare with the reference images
+./gradlew :app:recordRoborazziFossDebug    # write new reference images
+```
+
+Never put a Roborazzi task and a unit test task in the same command. The build stops with an error.
+
+After recording, open the changed images and look at them before committing.
+
+## Lint and code style
+
+```bash
+./gradlew :app:ktlintCheck :app:detekt :app:lintFossDebug
+./gradlew :parser:ktlintCheck :parser:detekt
+python3 scripts/ci/check-source-rules.py
+```
+
+`./gradlew ktlintFormat` fixes most style problems. Settings are in `.editorconfig`, `config/detekt/detekt.yml` and `config/lint/lint.xml`.
+
+New `.kt`, `.kts`, `.sh` and `.py` files need the licence header. Copy it from any existing file. Check with `bash scripts/ci/check-licence-headers.sh`.
+
+`check-source-rules.py` and `check-licence-headers.sh` read tracked files only, so `git add` new files before running them.
+
+## CI
+
+`.github/workflows/ci.yml` runs on every pull request and on pushes to `main`.
+
+| Job | What it does |
+|-----|--------------|
+| `guard` | Checks that no private file is tracked, checks licence headers and source rules (`check-source-rules.py`), and tests the CI scripts. |
+| `changes` | Works out which areas changed (`scripts/ci/changed-areas.sh`), so other jobs can be skipped. |
+| `parser` | Parser tests. |
+| `app-unit` | App unit tests. |
+| `lint` | ktlint, detekt and Android Lint. |
+| `build` | `foss` debug build and device-test APK, permission check (`check-permissions.sh`) and Firebase check (`check-no-firebase.sh`). |
+| `screenshots` | Compares screenshots when UI files changed. |
+| `gate` | The only required check. Passes when every other job passed or was skipped. |
+
+`.github/workflows/nightly.yml` runs the slow checks, which never block a pull request: emulator tests on Android 8, 13 and the newest version, all screenshots, and a minified release build of both variants. A failed nightly run opens an issue.
+
+The permission check can be run locally after a build:
+
+```bash
+bash scripts/ci/check-permissions.sh \
+  app/build/outputs/apk/foss/debug/app-foss-debug.apk config/permissions/foss.txt
+```
+
+If you add a permission on purpose, add it to the list in the same pull request.
+
+## Updating a version
+
+Use the latest stable version. Look it up on Google Maven, Maven Central or the Gradle Plugin Portal. No `+`, alpha, beta or release candidate when a stable release exists. Dependabot also opens pull requests for updates.
+
+| What | Where |
+|------|-------|
+| Libraries and plugins | `gradle/libs.versions.toml` |
+| Gradle | `gradle/wrapper/gradle-wrapper.properties`, using the command below |
+| JDK | `.github/actions/setup-build/action.yml` and, with `./gradlew updateDaemonJvm --jvm-version <version>`, `gradle/gradle-daemon-jvm.properties` |
+| `setup-java` and `setup-gradle` actions | `.github/actions/setup-build/action.yml` |
+| Other GitHub Actions | the workflow files in `.github/workflows/` |
+
+Actions are pinned by commit SHA, with the version in a comment.
+
+```bash
+./gradlew wrapper --gradle-version <version> --gradle-distribution-sha256-sum <sha256>
+```
+
+## Versions held back
+
+- **Kotlin stays on 2.4.x.** Hilt 2.61 cannot read the metadata that Kotlin 2.5 writes, so the build fails. Move up when a Hilt release supports it.
+- **The JDK stays on 21.** The stable detekt release (1.23.x) does not run on the JDK 25 that Android Studio bundles. The app is compiled to Java 17 bytecode.

@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 **SabSorted: SMS Organizer** — a free, open-source (GPL-3.0-or-later) Android app that becomes the default SMS app and sorts messages on the phone: OTPs, bank alerts, bills, offers, spam. India first, English and Hindi. No login, no ads, no server. Package `com.itoolverse.sabsorted`.
 
-**State of the repo: no app code yet.** Gradle, modules and the full CI arrive in Phase 0 of `docs/roadmap.md`.
+**State of the repo: the foundation only.** The Gradle project, the `:app` and `:parser` modules and CI exist. There is no SMS, database or parsing code yet. See `docs/roadmap.md`.
 
 ## Start here
 
@@ -58,13 +58,13 @@ Locally, run the tests for the code you touched: the tests you wrote plus the ex
 - Logic and ViewModel tests are plain JVM with fake repositories. Robolectric is for screenshot tests only. `:parser` has no Android code.
 - A unit test class that takes more than 10 seconds is a defect: fix it or move it to the slow tier.
 
-These commands exist after Phase 0. Lint for touched modules: `./gradlew :<module>:ktlintCheck :<module>:detekt`.
+The test class names above are examples; some are not written yet. Lint for touched modules: `./gradlew :<module>:ktlintCheck :<module>:detekt`.
 
 ## CI and branches
 
 - `main` is protected: no direct push. Work on a branch, open a pull request, and the `gate` check must pass.
 - **Fast tier, every pull request, target under 10 minutes:** private-file guard, parser tests, app JVM tests, lint, `foss` debug build with a permission check. Screenshot tests run only when UI files changed. Jobs run in parallel and skip when their area is untouched.
-- **Slow tier, nightly and before a release, never blocks a pull request:** emulator tests, full screenshot run, minified release build, benchmarks.
+- **Slow tier, nightly and before a release, never blocks a pull request:** emulator tests, full screenshot run, minified release build. Benchmarks are planned, not built yet.
 - `gate` is the only required check. New jobs are added to its `needs` list in `.github/workflows/ci.yml`.
 
 ## Architecture (planned, binding once built)
@@ -81,5 +81,5 @@ These commands exist after Phase 0. Lint for touched modules: `./gradlew :<modul
 - Every interactive Composable gets a `testTag` (`screen_component_role`, snake_case). A `testTag` is not an accessibility label; add both.
 - Store timestamps in UTC; work out "today" from the phone's time zone.
 - Every screen must work in light and dark, English and Hindi, and large text. Hindi runs taller and longer.
-- **Always use the latest stable version** of every library, plugin and tool. Look it up live on Google Maven, Maven Central or the Gradle Plugin Portal when you add it, never from memory. Pin the exact number: libraries and plugins in `gradle/libs.versions.toml`, Gradle in its wrapper, the JDK and GitHub Actions (by commit SHA) in the workflow. No `+` or `latest.release`, no alpha, beta or RC unless no stable release exists. If two latest versions do not work together, use the newest set that does and say so.
+- **Always use the latest stable version** of every library, plugin and tool. Look it up live on Google Maven, Maven Central or the Gradle Plugin Portal when you add it, never from memory. Pin the exact number: libraries and plugins in `gradle/libs.versions.toml`, Gradle in its wrapper, the JDK and GitHub Actions (by commit SHA) in the workflows and `.github/actions/setup-build`. No `+` or `latest.release`, no alpha, beta or RC unless no stable release exists. If two latest versions do not work together, use the newest set that does and say so.
 - New source files carry the GPL-3.0-or-later header. Brand logos are excluded from the GPL (see `THIRD_PARTY_NOTICES.md`). A logo is added only with its source and terms recorded; initials are the fallback and must always work.

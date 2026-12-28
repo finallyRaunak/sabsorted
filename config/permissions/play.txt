@@ -1,0 +1,11 @@
+# Permissions of the play build. The check fails on any difference, in both directions.
+# No advertising ID and no Privacy Sandbox (ACCESS_ADSERVICES_*) permissions.
+
+# Declared by AndroidX for receivers that other apps cannot reach.
+com.itoolverse.sabsorted.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION
+
+# Added by Crashlytics and Analytics.
+android.permission.INTERNET
+android.permission.ACCESS_NETWORK_STATE
+android.permission.WAKE_LOCK
+com.google.android.finsky.permission.BIND_GET_INSTALL_REFERRER_SERVICE

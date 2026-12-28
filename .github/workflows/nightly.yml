@@ -1,0 +1,146 @@
+# The slow checks: nightly, on demand and on a release tag. They never block a pull request.
+name: Nightly
+
+on:
+  schedule:
+    # 20:30 UTC, night in India.
+    - cron: '30 20 * * *'
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    # Fails a piped command when any part of it fails.
+    shell: bash
+
+jobs:
+  emulator:
+    name: emulator (API ${{ matrix.api-level }})
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        # The oldest supported version, Android 13 and the newest stable image.
+        api-level: ['26', '33', '37.2']
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-build
+      # Before the emulator starts, so that it does not sit idle or compete for memory.
+      - name: Build the app and its test APK
+        run: ./gradlew :app:assembleFossDebug :app:assembleFossDebugAndroidTest
+      - name: Let the runner use KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Device tests
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: ${{ matrix.api-level }}
+          target: default
+          arch: x86_64
+          script: ./gradlew :app:connectedFossDebugAndroidTest
+      # The Gradle task also passes when it finds no test at all, or skips them all.
+      - name: Check that device tests ran
+        run: python3 scripts/ci/check-tests-ran.py app/build/outputs/androidTest-results
+      - name: Upload the test reports
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: device-test-reports-api-${{ matrix.api-level }}
+          path: app/build/reports/androidTests
+          retention-days: 7
+
+  screenshots:
+    name: screenshots
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-build
+      - name: Compare all screenshots
+        run: ./gradlew :app:verifyRoborazziFossDebug
+      - name: Upload the differences
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: screenshot-differences
+          path: |
+            app/build/outputs/roborazzi
+            app/build/reports/roborazzi
+          retention-days: 7
+
+  release-build:
+    name: release-build
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-build
+      # foss first: it has to build as from a clean clone, without any Firebase config.
+      - name: Build the minified foss release
+        run: ./gradlew :app:assembleFossRelease
+      - name: Check the foss permissions
+        run: >-
+          bash scripts/ci/check-permissions.sh
+          app/build/outputs/apk/foss/release/app-foss-release-unsigned.apk
+          config/permissions/foss.txt
+      - name: Check that the foss build has no Firebase
+        run: bash scripts/ci/check-no-firebase.sh
+      - name: Write a made-up Firebase config
+        run: bash scripts/ci/write-fake-google-services.sh app/google-services.json
+      - name: Build the minified play release
+        run: ./gradlew :app:assemblePlayRelease
+      - name: Check the play permissions
+        run: >-
+          bash scripts/ci/check-permissions.sh
+          app/build/outputs/apk/play/release/app-play-release-unsigned.apk
+          config/permissions/play.txt
+
+  # Tells us about a failed nightly run, in one issue that stays until it is closed.
+  report:
+    name: report
+    needs: [emulator, screenshots, release-build]
+    # always(): otherwise a failed job would skip this one. A job that times out counts as cancelled.
+    if: >-
+      always() && github.event_name == 'schedule' &&
+      (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled'))
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Open an issue, or comment on the open one
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          NEEDS: ${{ toJSON(needs) }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          LABEL: nightly-failure
+          TITLE: Nightly checks failed
+        run: |
+          failed="$(jq -r '[to_entries[] | select(.value.result == "failure" or .value.result == "cancelled") | .key] | join(", ")' <<< "$NEEDS")"
+          body="$(printf 'Failed or cancelled jobs: %s\nRun: %s' "$failed" "$RUN_URL")"
+          # Creates the label, or leaves it as it is described here.
+          gh label create "$LABEL" --force --color B60205 --description "The nightly checks failed"
+          number="$(gh issue list --state open --label "$LABEL" --limit 1 --json number --jq '.[0].number // empty')"
+          if [ -n "$number" ]; then
+            gh issue comment "$number" --body "$body"
+          else
+            gh issue create --title "$TITLE" --label "$LABEL" --body "$body"
+          fi
