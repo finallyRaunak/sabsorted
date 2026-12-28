@@ -1342,8 +1342,10 @@ class Bench:
             if seen.held != 1:
                 raise Unfinished("the message was not held")
             # Its mark "alerted" is cleared, as a death before the alert leaves it.
+            # Not with dd: Android 8's cannot write into a file without cutting it.
             self.run_as("for f in files/lab/incoming_hold/*.held; do "
-                        "printf '\\000' | dd of=\"$f\" bs=1 count=1 conv=notrunc 2>/dev/null; done; true")
+                        "{ printf '\\000'; tail -c +2 \"$f\"; } > files/lab/unmarked && "
+                        "cat files/lab/unmarked > \"$f\"; done; rm -f files/lab/unmarked; true")
             self.device.force_stop()
             try:
                 self.give_role(other)
