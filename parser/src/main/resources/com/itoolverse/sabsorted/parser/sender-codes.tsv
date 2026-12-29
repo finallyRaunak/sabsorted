@@ -312,8 +312,6 @@ SSKSBI	sbi	-	https://trai.gov.in/node/7411
 SSKSBM	sbi	-	https://trai.gov.in/node/7411
 SSKSBP	sbi	-	https://trai.gov.in/node/7411
 SSKSBT	sbi	-	https://trai.gov.in/node/7411
-TATACD	sbi	-	https://trai.gov.in/node/7411
-TATAMR	sbi	-	https://trai.gov.in/node/7411
 WMBSMS	sbi	-	https://trai.gov.in/node/7411
 # HDFC Bank
 DPCSDX	hdfc	-	https://trai.gov.in/node/7411
@@ -361,7 +359,6 @@ AXISSR	axis	-	https://trai.gov.in/node/7411
 AXSFI	axis	-	https://trai.gov.in/node/7411
 AXSFIN	axis	-	https://trai.gov.in/node/7411
 FCHRGE	axis	-	https://trai.gov.in/node/7411
-SMGPAY	axis	-	https://trai.gov.in/node/7411
 # Kotak Mahindra Bank
 KBANKT	kotak	-	https://trai.gov.in/node/7411
 KOTAKB	kotak	-	https://trai.gov.in/node/7411
@@ -554,7 +551,6 @@ AIRVST	airtel	-	https://trai.gov.in/node/7411
 AIRWEB	airtel	-	https://trai.gov.in/node/7411
 AIRWMS	airtel	-	https://trai.gov.in/node/7411
 AIRWRK	airtel	-	https://trai.gov.in/node/7411
-ALERT	airtel	-	https://trai.gov.in/node/7411
 AMITRA	airtel	-	https://trai.gov.in/node/7411
 APINFO	airtel	-	https://trai.gov.in/node/7411
 ARALIH	airtel	-	https://trai.gov.in/node/7411
@@ -586,9 +582,7 @@ FWORLD	airtel	-	https://trai.gov.in/node/7411
 GMOBIL	airtel	-	https://trai.gov.in/node/7411
 LIVETV	airtel	-	https://trai.gov.in/node/7411
 MYAPPS	airtel	-	https://trai.gov.in/node/7411
-MYDALA	airtel	-	https://trai.gov.in/node/7411
 OMALRT	airtel	-	https://trai.gov.in/node/7411
-SRISRI	airtel	-	https://trai.gov.in/node/7411
 STINFO	airtel	-	https://trai.gov.in/node/7411
 TFAROT	airtel	-	https://trai.gov.in/node/7411
 TIALRT	airtel	-	https://trai.gov.in/node/7411
@@ -826,7 +820,6 @@ HPGASD	hp_gas	-	https://trai.gov.in/node/7411
 HPPAYS	hp_gas	-	https://trai.gov.in/node/7411
 HPSWYM	hp_gas	-	https://trai.gov.in/node/7411
 REFUEL	hp_gas	-	https://trai.gov.in/node/7411
-SWAYAM	hp_gas	-	https://trai.gov.in/node/7411
 # Indane
 INDANE	indane	-	https://trai.gov.in/node/7411
 IOCDBT	indane	-	https://trai.gov.in/node/7411
