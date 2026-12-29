@@ -50,21 +50,28 @@ abstract class SyncSequences(
         val stopAfterFirst = random.nextInt(4) == 0
         FirstImport(world.store, world.derived, world.user, world.writer, world.phone, 2)
             .run { stopAfterFirst && pages++ == 1 }
-        repeat(OPERATIONS) { operation(random) }
-        world.import.run()
+        // What an import that stops here has passed: the ids it saw, and the date it came down to, of each kind.
+        val passed = ImportPassed(world.everyMessage(), world.rows()).takeIf { stopAfterFirst }
+        repeat(OPERATIONS) { operation(random, "seed $seed") }
+        val isImportLeft = passed != null && random.nextBoolean()
+        if (!isImportLeft) world.import.run()
         val end = world.pass.run()
         check(end == PassEnd.CLEAN) { "seed $seed ended $end" }
-        world.assertInStep("seed $seed", stars)
+        world.assertInStep("seed $seed", stars, passed.takeIf { isImportLeft })
+        world.assertNothingLeft("seed $seed")
     }
 
-    private suspend fun operation(random: Random) {
+    private suspend fun operation(
+        random: Random,
+        case: String,
+    ) {
         val some = world.everyMessage().randomOrNull(random)
         if (some != null && random.nextBoolean()) return changed(some, random)
         when (random.nextInt(4)) {
             0 -> add(random)
-            1 -> broken(random)
-            2 -> dies(random)
-            else -> world.pass.run()
+            1 -> world.keepsWhatItHas(case) { broken(random) }
+            2 -> world.keepsWhatItHas(case) { dies(random) }
+            else -> world.keepsWhatItHas(case) { world.pass.run() }
         }
     }
 

@@ -53,6 +53,7 @@ class SyncDeathTest {
                 val end = world.pass.run()
                 check(end == PassEnd.CLEAN) { "step $step ended $end" }
                 world.assertInStep("step $step", setOf(1L, 2L, 3L))
+                world.assertNothingLeft("step $step")
                 step++
             }
             check(step > STEPS_AT_LEAST) { "too few steps: $step" }
