@@ -56,7 +56,7 @@ class ContractTest {
                 wordRule,
                 PersonDecisions(spamRules = listOf(senderRule, wordRule), moves = moves),
                 moves,
-                EarlierResult(true, true, now),
+                EarlierResult(null, true, now),
                 code,
                 codes,
                 money,

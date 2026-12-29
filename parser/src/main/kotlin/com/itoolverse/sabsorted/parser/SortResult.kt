@@ -104,7 +104,12 @@ class SenderDetails(
     val brandName: String?,
 )
 
-/** What fills the `{…}` of the reason sentence. [words] are taken from the message. */
+/**
+ * What fills the `{…}` of the reason sentence. [words] are taken from the message, except that
+ * a word rule gives the person's own entry. They are null for [Reason.OTP_FOUND] when the message has no
+ * word that can be named, and for [Reason.USER_SPAM_RULE] when the rule is a sender rule: the app then
+ * uses a sentence without them.
+ */
 class Evidence(
     val words: String? = null,
     val finding: SpamFinding? = null,

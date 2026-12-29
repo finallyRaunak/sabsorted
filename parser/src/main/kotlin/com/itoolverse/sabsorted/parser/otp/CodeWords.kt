@@ -31,7 +31,7 @@ private val STRONG =
 
 private val WEAK = Phrases("code", "codes", "pin", "password", "कोड", "पिन", "पासवर्ड")
 
-private val USE =
+internal val USE =
     Phrases(
         "use",
         "enter",
