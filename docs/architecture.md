@@ -10,7 +10,7 @@ Three drafts say how the planned parts must behave: [requirements](requirements-
 - The app opens one screen with its name and tagline, in English and Hindi, light and dark.
 - Hilt is wired into the application and its activity.
 - Room, Roborazzi, Robolectric and the code-quality tools are in the build. The product has no database, repository, ViewModel or SMS code yet. Only a debug-only Lab of experiments exists, and release builds leave it out.
-- `:parser` sorts a message: category, codes and how long they are valid, amounts, payee, dates, automatic spam, warnings, the person's own spam rules and the brand of a sender. It is a library with tests; the app does not call it yet.
+- `:parser` sorts a message: category, codes and how long they are valid, amounts, payee, dates, warnings (the "Possible scam" mark among them), the person's own spam rules and the brand of a sender. It is a library with tests; the app does not call it yet.
 - `:parser` also holds test data: a helper to make up messages, a practice set of labelled made-up messages, and a second set held back to measure the rules (see [building](building.md)).
 - Two build variants, `foss` and `play`.
 

@@ -107,10 +107,11 @@ Also not in version 1 **(Proposed)**: choosing an app icon, a true black theme, 
 - **ALERT-1** Each kind of alert is its own notification channel: codes, people, money, orders, offers, other messages, spam, and problems (not sent, backup). The person sets sound and pop-up in the phone's settings, and the app cannot change them afterwards ([channels](https://developer.android.com/develop/ui/views/notifications/channels)).
 - **ALERT-2** Offers are silent by default. A promotion the first quick check cannot recognise may still ring once (see `ALERT-4`).
 - **ALERT-3** Spam makes no sound and no pop-up, and a count shows on Spam in More.
-  - The alert goes out before full sorting. A message that turns out to be automatic spam may therefore have alerted once as an ordinary message. The alert is then updated without sound to say it moved to Spam. It is not withdrawn. The same is true of your own word rules, which are checked during full sorting.
+  - The alert goes out before full sorting. A message that turns out to be a possible scam (`SPAM-1`) has therefore alerted as an ordinary message. The alert is then updated without sound, and its links and buttons follow the mark. It is not spam, so it moves nowhere.
+  - A message caught by your own word rule, which is checked during full sorting, may have alerted once too. That alert is updated without sound to say it moved to Spam. It is not withdrawn.
 - **ALERT-4** The alert is posted with what is known at that moment. When sorting finishes, it is updated quietly and does not sound again. The one exception: if a code is found only then, and the first alert made no sound, it alerts once more on the codes channel.
   - A quick check picks the channel without waiting, first match wins **(Proposed)**: a code (or a clear code word, `OTP-10`): codes. A sender covered by your spam rule: spam. A sender ending in -P, unless the text says money moved (such as "debited" or "credited"): offers. An ordinary phone number: people. A sender the app's own list knows as a bank: money; as a shop or delivery company: orders. Anything else, or the list not loaded yet: other.
-  - For spam found later, see `ALERT-3`.
+  - For a mark or a rule match found later, see `ALERT-3`.
   - If the app cannot read its sender lists and alert settings, it alerts anyway and behaves as if app lock were on (`LOCK-4`).
 - **ALERT-5** If a category's alerts are turned off, its messages still arrive and show unread. A code always uses the codes channel, whatever the sender's category.
   - If the codes channel is off or silent, Settings under OTPs says so and links to the phone's settings.
@@ -139,7 +140,7 @@ Also not in version 1 **(Proposed)**: choosing an app icon, a true black theme, 
   - Only messages in the OTPs category are moved, never one in People. Unread and starred messages are not moved. **(Proposed)** Nor is a message in which no code was read, for example one moved to OTPs by hand. A message you take back out of the bin is not moved again.
 - **OTP-8** "Copy codes while the phone is locked" is off by default. **(Proposed)** When off, "Copy" asks to unlock first. This is about the phone's own lock only; for app lock see `LOCK-4`.
 - **OTP-9** "Lock the OTP list" asks for unlock before the OTPs tab opens. It is off, and can be turned on only when app lock is on.
-- **OTP-10** A code is never put in spam, automatically or by the person's own spam rules or "Mark as spam", and is never held back by a mute. Only blocking the sender stops it.
+- **OTP-10** A code is never marked as a possible scam, never put in spam by the person's own spam rules or "Mark as spam", and never held back by a mute. Only blocking the sender stops it.
   - The same protection covers a message that clearly speaks of a code, such as "OTP for order 4821", even when the app cannot read a code from it. It alerts on the codes channel, without "Copy". A warning such as "never share your OTP" does not count. **(Proposed)**
 - **OTP-11** "Copy button in alerts" is on by default. When off, the alert has no "Copy"; the chat and list still do.
 
@@ -168,7 +169,7 @@ Also not in version 1 **(Proposed)**: choosing an app icon, a true black theme, 
   - Messages with no sender are one chat called "Unknown sender".
 - **CHAT-2** Each sent message shows its state: see `SEND-6`.
 - **CHAT-3** Holding a message offers copy, forward, star, delete, details and "Why is this here?".
-- **CHAT-4** Links open only when tapped. A link marked suspicious is switched off (see [sorting rules](sorting-rules.md)).
+- **CHAT-4** Links open only when tapped. A link marked suspicious, and every link and number in a message marked "Possible scam", is switched off (see [sorting rules](sorting-rules.md)).
   - If no app can open a link, the app says so.
 - **CHAT-5** Chats with people offer a few short quick replies. Tapping one puts it in the box; the person still taps Send. **(Proposed)**
 - **CHAT-6** Whether a chat has a message box depends on the kind of sender.
@@ -295,7 +296,7 @@ Also not in version 1 **(Proposed)**: choosing an app icon, a true black theme, 
 
 ## SENDER: sender check, blocked, trusted and muted
 
-- **SENDER-1** Tapping the sender's name opens the sender check, with one of three results. An ordinary number with no warning has no result, and the check shows only the number. The result comes from the sender's name; the mismatch warning also looks at whether the message says it is from a bank or business. It never checks links or whether the message is true.
+- **SENDER-1** Tapping the sender's name opens the sender check, with one of three results. An ordinary number with no mismatch warning has no result, and the check shows only the number. The result comes from the sender's name; the mismatch warning also looks at whether the message says it is from a bank or business. It never checks links or whether the message is true.
 
   | Result | Meaning |
   |---|---|
@@ -310,7 +311,7 @@ Also not in version 1 **(Proposed)**: choosing an app icon, a true black theme, 
 - **SENDER-6** "Block" keeps the sender's messages, lists them under Blocked, and sends no alert. SabSorted uses its own block list, so nothing is thrown away.
   - If the person unblocks, the kept messages return to the inbox.
   - If the app is not sure which country a number is from, it shows the full number first, so the person can confirm or change the country before blocking.
-- **SENDER-7** "Trust" means the sender is never put in spam automatically. Warnings still show.
+- **SENDER-7** "Trust" means the sender is never caught by a spam rule or marked "Possible scam". Other warnings still show.
 - **SENDER-8** "Mute" keeps a chat in the inbox with no sound. A code from it still alerts.
   - Muting a group chat mutes only that group. A group cannot be blocked as a whole; the app offers to block a member, whose messages in the group then go to Blocked.
 - **SENDER-9** One Settings page lists blocked, trusted and muted senders, with add and remove for each. It also lists senders the person said are not spam, with remove.
@@ -320,11 +321,11 @@ Also not in version 1 **(Proposed)**: choosing an app icon, a true black theme, 
 
 ## SPAM
 
-- **SPAM-1** Automatic spam is on and narrow: only an ordinary phone number that is not a contact, that the person never wrote to and has not trusted, and whose message matches a strong scam or bulk pattern. See [sorting rules](sorting-rules.md).
-  - If contacts or "never wrote to" cannot be checked, for example contacts access is refused or the first import has not finished, there is no automatic spam.
-- **SPAM-2** Never put in spam automatically: a government sender, a trusted sender, a message with a code. Language or script never raises the risk. Also never: a business sender in the official format. "A message with a code" includes one that clearly speaks of a code (`OTP-10`).
-- **SPAM-3** Spam is kept until the person deletes it. **(Proposed)** It is listed under Spam in More, with a count, and search still finds it.
-- **SPAM-4** "Not spam" returns the message to its own category, and it stays out after updates and re-sorting. It also removes a spam rule the person made for that sender, and automatic spam no longer applies to that sender.
+- **SPAM-1** No message is moved to Spam by an automatic pattern. A message that matches a strong scam or bulk pattern stays in the inbox with the mark "Possible scam". Its links and numbers cannot be tapped, one tap moves it to Spam, and "Why is this marked?" says what matched. The mark is narrow: only for an ordinary phone number that is not a contact, that the person never wrote to and has not trusted. See [sorting rules](sorting-rules.md).
+  - If contacts or "never wrote to" cannot be checked, for example contacts access is refused or the first import has not finished, there is no mark.
+- **SPAM-2** Never marked "Possible scam": a government sender, a trusted sender, a message with a code. Language or script never raises the risk. Also never: a business sender in the official format. "A message with a code" includes one that clearly speaks of a code (`OTP-10`).
+- **SPAM-3** Spam, which holds only what the person marked or their rules caught, is kept until the person deletes it. **(Proposed)** It is listed under Spam in More, with a count, and search still finds it.
+- **SPAM-4** "Not spam" returns the message to its own category, and it stays out after updates and re-sorting. It also removes a spam rule the person made for that sender, and takes the "Possible scam" mark away from that sender's messages for good.
   - The person's own word rules still work. If one caught the message, the app says which, and offers to change it or to trust the sender.
   - In a group chat it covers only the chosen messages; no rule for a member changes.
 - **SPAM-5** "Mark as spam" moves the chat's messages to Spam, with "Undo". Later messages from that sender go there too: it adds a sender spam rule that the person can see and remove. "Undo" removes that rule too.

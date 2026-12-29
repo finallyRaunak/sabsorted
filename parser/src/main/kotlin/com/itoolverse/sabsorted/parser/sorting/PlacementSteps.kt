@@ -47,7 +47,7 @@ internal fun ruleHits(
 
 internal class PlacementDecision(
     val placement: Placement,
-    /** Null when steps 1 to 7 did not match, so that the category gives the reason. */
+    /** Null when steps 1 to 5 did not match, so that the category gives the reason. */
     val reason: Reason? = null,
     val evidence: Evidence = Evidence(),
 )
