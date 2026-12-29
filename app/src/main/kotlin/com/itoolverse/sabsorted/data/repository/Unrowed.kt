@@ -10,9 +10,11 @@ import com.itoolverse.sabsorted.data.decisions.DecisionSnapshot
 import com.itoolverse.sabsorted.data.derived.MessageRow
 import com.itoolverse.sabsorted.data.identity.KeyMaker
 import com.itoolverse.sabsorted.data.identity.Prints
+import com.itoolverse.sabsorted.data.model.MessageKind
 import com.itoolverse.sabsorted.data.model.MessageRef
 import com.itoolverse.sabsorted.data.model.MessageStub
 import com.itoolverse.sabsorted.data.model.StoredMessage
+import com.itoolverse.sabsorted.data.store.StoreAnswer
 import com.itoolverse.sabsorted.data.sync.CountryOfSim
 import com.itoolverse.sabsorted.data.user.MessageDecisionRow
 
@@ -26,13 +28,19 @@ private class Candidate(
 )
 
 /**
- * [first] are to be read whole now. [older] holds, by one of [first] that is the newest of its chat, the older
- * ones of that chat: they are read only when that one turns out not to be in the list. [sides] are entries that
- * only settle where a chat is.
+ * The older messages of one chat: they are read only when [newest], which is read before them, turns out not to
+ * be in the list as of [chatKey].
  */
+internal class Behind(
+    val newest: MessageRef,
+    val chatKey: String,
+    val older: List<MessageRef>,
+)
+
+/** [first] are to be read whole now. [sides] are entries that only settle where a chat is. */
 internal class Triage(
     val first: List<MessageRef>,
-    val older: Map<MessageRef, List<MessageRef>>,
+    val behind: List<Behind>,
     val sides: List<ListEntry>,
 )
 
@@ -40,6 +48,9 @@ internal class Triage(
  * A message with no row is what the stand-in makes of it, and of that the keys, the place and the list date
  * need no text. It is made with the note at its ref and without, as a light read cannot tell whose note that
  * is, and the message is left out only when neither way belongs to the list.
+ *
+ * Who a message is from or to is asked of the store each time and never held for a later list: Android writes
+ * the addresses of a picture message after its row, and can give an id to another message, without saying when.
  */
 internal class Unrowed(
     private val sources: ListSources,
@@ -55,7 +66,7 @@ internal class Unrowed(
         val sides = mutableListOf<ListEntry>()
         val showing = mutableListOf<Candidate>()
         if (stubs.isNotEmpty()) {
-            val headers = sources.lights.of(stubs)
+            val headers = headers(stubs)
             val keys = KeyMaker(sources.formatter, sources.ownNumbers())
             val countries = sources.countries.remembering()
             stubs.forEach { stub ->
@@ -69,6 +80,16 @@ internal class Unrowed(
             }
         }
         return grouped(whole, sides, showing)
+    }
+
+    // One that the store does not tell of, and a picture message with no address, is in none of them.
+    private suspend fun headers(stubs: List<MessageStub>): Map<MessageRef, StoredMessage> {
+        val answer = sources.store.readParties(stubs.map { it.ref }) as? StoreAnswer.Rows
+        return answer
+            ?.value
+            .orEmpty()
+            .filter { it.ref.kind == MessageKind.SMS || it.parties.isNotEmpty() }
+            .associateBy { it.ref }
     }
 
     private suspend fun ways(
@@ -111,16 +132,15 @@ internal class Unrowed(
     ): Triage {
         val overruled =
             sides.groupBy { it.chatKey }.mapValues { (_, entries) -> entries.maxOf { it.listDateMs } }
-        val older = mutableMapOf<MessageRef, List<MessageRef>>()
+        val behind = mutableListOf<Behind>()
         showing
             .filter { it.listDateMs >= (overruled[it.chatKey] ?: Long.MIN_VALUE) }
             .groupBy { it.chatKey }
-            .values
-            .forEach { ofChat ->
+            .forEach { (chatKey, ofChat) ->
                 val newestFirst = ofChat.sortedByDescending { it.listDateMs }
                 whole += newestFirst.first().ref
-                older[newestFirst.first().ref] = newestFirst.drop(1).map { it.ref }
+                behind += Behind(newestFirst.first().ref, chatKey, newestFirst.drop(1).map { it.ref })
             }
-        return Triage(whole, older, sides)
+        return Triage(whole, behind, sides)
     }
 }

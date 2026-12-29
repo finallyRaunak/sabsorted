@@ -55,7 +55,6 @@ internal class ListSources(
     val formatter: NumberFormatter,
     val countries: Countries,
     val ownNumbers: suspend () -> OwnNumbers,
-    val lights: LightReads,
 )
 
 /** What the index says of itself. */
@@ -206,13 +205,9 @@ internal class StoreOverlay(
     ): List<ListEntry> {
         val triage = unrowed.triage(bare, known.notes, known.rules.decisions)
         val first = whole(wanted + triage.first, known)
-        val found = first.mapTo(HashSet()) { it.ref }
-        val behind =
-            triage.older
-                .filterKeys { it !in found }
-                .values
-                .flatten()
-        return triage.sides + first + whole(behind, known)
+        val found = first.mapTo(HashSet()) { it.ref to it.chatKey }
+        val older = triage.behind.filterNot { it.newest to it.chatKey in found }.flatMap { it.older }
+        return triage.sides + first + whole(older, known)
     }
 
     private suspend fun whole(

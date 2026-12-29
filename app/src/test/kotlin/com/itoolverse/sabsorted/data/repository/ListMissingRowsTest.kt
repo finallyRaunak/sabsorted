@@ -11,7 +11,9 @@ import com.itoolverse.sabsorted.data.identity.KeyMaker
 import com.itoolverse.sabsorted.data.identity.OwnNumbers
 import com.itoolverse.sabsorted.data.identity.UNKNOWN_CHAT
 import com.itoolverse.sabsorted.data.identity.printsOf
+import com.itoolverse.sabsorted.data.model.MessageKind
 import com.itoolverse.sabsorted.data.model.MessagePlace
+import com.itoolverse.sabsorted.data.model.MessageRef
 import com.itoolverse.sabsorted.data.model.Party
 import com.itoolverse.sabsorted.data.model.PartyRole
 import com.itoolverse.sabsorted.data.model.StoredMessage
@@ -21,7 +23,6 @@ import com.itoolverse.sabsorted.parser.fixtures.phoneSender
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -282,28 +283,65 @@ class ListMissingRowsTest {
         }
 
     @Test
-    fun theLightReadIsKeptWhileChangesAreWatchedAndDroppedWithAChange() =
+    fun aChatStaysListedWhenItsNewestIsGivenToAnotherAfterTheLightRead() =
         runBlocking {
             chatAmongOthers()
+            store.onCall = { if (it == "read") world.reuse(3, sender = 9) }
+
+            assertEquals(listOf(23L, 22L, 21L, 20L, 19L, 3L, 2L), list(MessagePlace.INBOX).first)
+        }
+
+    // Lists of one repository while the store's changes are watched, with [change] made and not yet announced.
+    private fun watched(
+        key: String,
+        change: () -> Unit,
+    ): Pair<List<Long>, List<Long>> =
+        runBlocking {
             val repository = world.repository()
             val watching = launch(start = CoroutineStart.UNDISPATCHED) { repository.changes().collect {} }
 
             suspend fun open() =
                 repository
-                    .chat(world.key(1))
+                    .chat(key)
                     .all(30)
                     .map { it.handle.ref.id }
                     .sorted()
-            open()
-            store.partiesRead = 0
-
-            assertEquals(listOf(1L, 2L, 3L), open())
-            assertEquals(0, store.partiesRead)
-
-            world.reuse(10, sender = 1)
-            yield()
-
-            assertEquals(listOf(1L, 2L, 3L, 10L), open())
+            val before = open()
+            change()
+            val after = open()
             watching.cancel()
+            before to after
         }
+
+    // Android writes the addresses of a picture message after its row, and need not say when.
+    @Test
+    fun anAddressWrittenAfterOneListIsSeenByTheNext() {
+        mms(1, phoneSender(1))
+        val group = listOf(phoneSender(1), phoneSender(2)).map(::keyOf).sorted().joinToString("\n")
+
+        val (before, after) =
+            watched(group) {
+                val whole = listOf(Party(PartyRole.FROM, phoneSender(1)), Party(PartyRole.TO, phoneSender(2)))
+                store.replaceUnannounced(
+                    MessageRef(MessageKind.MMS, 1),
+                    storedMms(id = 1, parties = whole, dateMs = MADE_UP_TIME + 1),
+                )
+            }
+
+        assertEquals(emptyList<Long>() to listOf(1L), before to after)
+    }
+
+    @Test
+    fun anIdGivenToAnotherMessageBeforeItIsAnnouncedIsNotToldByTheOldOne() {
+        chatAmongOthers()
+
+        val (_, after) =
+            watched(world.key(1)) {
+                val another =
+                    storedSms(id = 10, address = phoneSender(1), dateMs = MADE_UP_TIME + 600_000, threadId = 2)
+                store.replaceUnannounced(world.ref(10), another)
+            }
+
+        assertEquals(listOf(1L, 2L, 3L, 10L), after)
+    }
 }

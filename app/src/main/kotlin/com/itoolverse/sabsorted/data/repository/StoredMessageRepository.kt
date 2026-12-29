@@ -53,8 +53,7 @@ class StoredMessageRepository(
 ) : MessageRepository {
     private val heads = StoreHeads(store)
     private val candidates = Candidates(databases, heads)
-    private val lights = LightReads(store)
-    private val sources = ListSources(databases, store, heads, sims, formatter, countries, ownNumbers, lights)
+    private val sources = ListSources(databases, store, heads, sims, formatter, countries, ownNumbers)
 
     override fun chats(
         place: MessagePlace,
@@ -81,10 +80,7 @@ class StoredMessageRepository(
         )
 
     override fun changes(): Flow<Unit> =
-        merge(
-            heads.kept.watching(lights.kept.watching(store.changes())),
-            candidates.unrowed.watching(observed.merge()),
-        ).map { }
+        merge(heads.kept.watching(store.changes()), candidates.unrowed.watching(observed.merge())).map { }
 
     private fun messages(
         spec: ListSpec,

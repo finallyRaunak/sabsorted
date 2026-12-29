@@ -82,6 +82,14 @@ class FakeMessageStore : MessageStore {
         message: StoredMessage,
     ) = put(ref, message.copy(ref = ref))
 
+    /** As [replace], with nothing announced yet. */
+    fun replaceUnannounced(
+        ref: MessageRef,
+        message: StoredMessage,
+    ) {
+        messages[ref] = message.copy(ref = ref)
+    }
+
     override suspend fun newestFirst(
         after: StorePosition,
         limit: Int,
