@@ -213,7 +213,8 @@ class Bench:
             if package != PKG:
                 self.shell("appops set %s WRITE_SMS ignore" % PKG)
         end = time.monotonic() + 15
-        while self.holder() != package:
+        # Taken away, the system may hand the role on to another app.
+        while (self.holder() != package) if package else (self.holder() == PKG):
             if time.monotonic() >= end:
                 raise labkit.LabError("The SMS role did not move")
             self.sleep(0.5)

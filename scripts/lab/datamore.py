@@ -94,7 +94,8 @@ def targets(bench, count):
 
 
 def p7(bench):
-    bench.fill(SEARCH_SIZE // 2)
+    # Large, so that the import is still running when the changes of the last part are made.
+    bench.fill(SEARCH_SIZE)
     bench.fresh()
     bench.start_app_data()
     rows = targets(bench, 3)
@@ -106,6 +107,9 @@ def p7(bench):
     judge_changes(bench, "app closed", took, reused)
 
     newest = prepare(bench, 20)
+    # The app's own screen, which keeps its rows up to date while it is shown.
+    bench.shell("am start -n %s/.MainActivity" % PKG)
+    bench.sleep(2)
     took, reused = change(bench, rows[1], newest, 20)
     judge_changes(bench, "app open", took, reused)
 
@@ -114,7 +118,7 @@ def p7(bench):
     bench.run_as("sh -c 'rm -f databases/derived.db*'")
     bench.open_app()
     bench.send("data-start")
-    bench.sleep(1)
+    bench.device.wait_for(lambda: bench.status().get("rows", 0) > 0, 120, 0.3)
     took, reused = change(bench, rows[2], newest, 30)
     during = bench.status().get("importFinished") == 0
     bench.answer("data-start", 3600)
