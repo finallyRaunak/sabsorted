@@ -27,6 +27,7 @@ fun messageRow(
     exactPrint: String = "exact-$providerId",
     placement: MessagePlace = MessagePlace.INBOX,
     category: Category = Category.GENERAL,
+    dateMs: Long = listDateMs,
 ) = MessageRow(
     rowId = rowId,
     kind = kind,
@@ -37,7 +38,7 @@ fun messageRow(
     chatKey = chatKey,
     senderKey = senderKey,
     keyAssumed = false,
-    dateMs = listDateMs,
+    dateMs = dateMs,
     listDateMs = listDateMs,
     box = MessageBox.INBOX,
     isRead = false,
