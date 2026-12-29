@@ -13,6 +13,7 @@ import com.itoolverse.sabsorted.data.store.PhoneClock
 import com.itoolverse.sabsorted.data.store.StoreAnswer
 import com.itoolverse.sabsorted.data.store.StorePage
 import com.itoolverse.sabsorted.data.user.UserDatabase
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -22,6 +23,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.coroutines.coroutineContext
 
@@ -65,9 +67,10 @@ class FirstImport(
             } catch (failed: Exception) {
                 ImportEnd.FAILED
             } finally {
-                writer.importEnded()
                 // From here on the database says how far it is.
                 now.value = null
+                // Also when cancelled: this can wait for a new message that reads the senders.
+                withContext(NonCancellable) { writer.importEnded() }
             }
         }
 
