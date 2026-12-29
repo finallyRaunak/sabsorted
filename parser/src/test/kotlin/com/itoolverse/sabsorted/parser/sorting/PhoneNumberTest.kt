@@ -32,7 +32,8 @@ private val TEXTS =
         Text(7, PEOPLE, "I have booked the appointment for dad, it is confirmed"),
         Text(8, PEOPLE, "Kal rent due hai yaar, Rs 5000 bhej dena"),
         Text(9, PEOPLE, "मम्मी, बिजली का बिल 900 रुपये बकाया है"),
-        Text(10, PEOPLE, "Our order was cancelled, ordering again tonight"),
+        // `our` is not among the words that mark a friend's order: a shop says it too.
+        Text(10, ORDERS, "Our order was cancelled, ordering again tonight"),
         Text(11, ORDERS, "Sharma Tailors: your order is packed and ready for pickup."),
         Text(12, ORDERS, "Your gas cylinder booking is confirmed. Delivery boy will call."),
         Text(13, ORDERS, "Aapka order raaste mein hai, 10 minute mein pahunchega."),
@@ -68,6 +69,42 @@ class PhoneNumberTest {
         assertEquals(ORDERS, parcel.category)
         val bill = sorted(PHONE, "Dear customer, your electricity bill of Rs 799 is due on 15 Dec")
         assertEquals(MONEY, bill.category)
+    }
+
+    @Test
+    fun `a delivery or an order is a friend's only for a question, a relative or my`() {
+        val notices =
+            listOf(
+                "Dakiya Express: I am at your gate with your parcel. Call +91 55500 00002.",
+                "Your parcel is out for delivery, call me on 9000000000",
+                "Your courier parcel reached Main Gate.",
+                "मैं गेट पर हूँ, आपका पार्सल डिलीवर करना है।",
+                "We have shipped your order.",
+            )
+        assertEquals(List(notices.size) { ORDERS }, notices.map { sorted(PHONE, it).category })
+        val talk =
+            listOf(
+                "My parcel is out for delivery",
+                "Mera order confirm ho gaya",
+                "मेरा पार्सल भेज दिया गया है",
+                "Is your order confirmed?",
+                "Bhaiya, the parcel is out for delivery",
+            )
+        assertEquals(List(talk.size) { PEOPLE }, talk.map { sorted(PHONE, it).category })
+    }
+
+    @Test
+    fun `a bill is a friend's also when the writer says I or me, but never for main`() {
+        val talk =
+            listOf(
+                "I have a phone bill of Rs 500 due on Friday",
+                "The bill of Rs 500 is due, send it to me",
+                "Mujhe bijli bill Rs 500 bharna hai, last date kal hai",
+                "मुझे 500 रुपये का बिल भरना है, आखिरी तारीख कल है",
+            )
+        assertEquals(List(talk.size) { PEOPLE }, talk.map { sorted(PHONE, it).category })
+        val notice = "Main Road Cable: your bill of Rs 350 is due on 5 Dec."
+        assertEquals(MONEY, sorted(PHONE, notice).category)
     }
 
     @Test

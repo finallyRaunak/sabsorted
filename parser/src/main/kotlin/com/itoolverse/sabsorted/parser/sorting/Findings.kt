@@ -25,9 +25,7 @@ import com.itoolverse.sabsorted.parser.money.findMovement
 import com.itoolverse.sabsorted.parser.money.hasMovementWording
 import com.itoolverse.sabsorted.parser.sender.SenderName
 import com.itoolverse.sabsorted.parser.spam.SpamHit
-import com.itoolverse.sabsorted.parser.spam.Stop
 import com.itoolverse.sabsorted.parser.spam.findPattern
-import com.itoolverse.sabsorted.parser.spam.stopsIn
 import com.itoolverse.sabsorted.parser.text.DateHit
 import com.itoolverse.sabsorted.parser.text.Link
 import com.itoolverse.sabsorted.parser.text.Match
@@ -57,12 +55,9 @@ internal class Findings(
     val offer: Match?,
 )
 
-// A question, or a writer who speaks of themselves or to a relative. `we` is not among them: a shop says it too.
-private val TALK = setOf(Stop.QUESTION, Stop.SPEAKER, Stop.FAMILY)
-
 /**
  * Under `-P` a bill, a trip, a delivery and an order count only with what RULE-16 asks for. From a phone
- * number, a bill, a delivery and an order do not count in a friend's talk.
+ * number, a bill, a delivery and an order do not count in a friend's talk (see `isFriendsTalk`).
  */
 @Suppress("LongParameterList") // What the finders take, and the clock.
 internal fun readFindings(
@@ -80,7 +75,9 @@ internal fun readFindings(
     val numbers = limit.step { callBackNumbersIn(text) }
     val movement = limit.step { findMovement(text, kind) }
     val dates = limit.step { datesIn(text, arrival) }
-    val talk = kind == SenderKind.PHONE_NUMBER && limit.step { stopsIn(text) }.any(TALK::contains)
+    val person = kind == SenderKind.PHONE_NUMBER
+    val talk = person && limit.step { isFriendsTalk(text) }
+    val billTalk = person && limit.step { isFriendsBillTalk(text) }
     return Findings(
         text = text,
         sender = sender,
@@ -94,7 +91,7 @@ internal fun readFindings(
         dates = dates,
         bill =
             limit.step { findBill(text, kind, dates) }?.takeIf {
-                !talk && (!promotional || (it.amount != null && it.dueDate != null))
+                !billTalk && (!promotional || (it.amount != null && it.dueDate != null))
             },
         refund = limit.step { findRefund(text, movement, kind) },
         travel = limit.step { findTravel(text, kind) }?.takeIf { referenced },
