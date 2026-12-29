@@ -26,7 +26,7 @@ internal fun findMovement(
     val person = sender == SenderKind.PHONE_NUMBER
     val others = SentByOthers(text)
     val doubts = MovementDoubts(text, sender)
-    val notMoved = balanceAmounts(text) + limitAmounts(text) + zeroAmounts(text)
+    val notMoved = balanceAmounts(text) + heldBalances(text) + limitAmounts(text) + zeroAmounts(text)
     return candidates.filterNot { person && it.bankOnly }.firstNotNullOfOrNull { candidate ->
         val direction = others.direction(candidate)
         val counts = direction != null && !doubts.stops(candidate.word)

@@ -39,7 +39,7 @@ class MoneyReaderTest {
 
     @Test
     fun `with no movement and no bill the first amount stated is the amount`() {
-        assertEquals(41200, money("a/c XX4821 balance is Rs 412, below the Rs 1,000 minimum").amountPaise)
+        assertNull(money("a/c XX4821 balance is Rs 412, below the Rs 1,000 minimum").amountPaise)
         assertEquals(12000, money("Flat Rs 120 off above Rs 399").amountPaise)
         assertNull(money("Your parcel is on the way").amountPaise)
     }

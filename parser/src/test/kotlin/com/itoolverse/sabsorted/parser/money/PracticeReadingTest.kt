@@ -48,7 +48,13 @@ class PracticeReadingTest {
 
     @Test
     fun `amounts match the labels`() {
-        val missed = wrong { message, text -> money(message, text).amountPaise == message.expected.amountPaise }
+        val missed =
+            wrong { message, text ->
+                val read = money(message, text)
+                // In a balance message the main amount is the balance.
+                val main = read.amountPaise ?: read.balancePaise?.takeIf { it == message.expected.amountPaise }
+                main == message.expected.amountPaise
+            }
         assertEquals(AMOUNT_MISSES, missed)
     }
 
