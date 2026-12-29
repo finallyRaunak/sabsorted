@@ -13,6 +13,9 @@ private val SPELT =
         listOf("d", "a", "c") to "dac",
     ).associateBy { it.first.first() }
 
+// A point, or the Hindi sign for a short form.
+private const val POINTS = ".॰"
+
 /** Makes one word of such a short form, so that every finder reads it and its points end no sentence. */
 internal object ShortForms {
     fun join(
@@ -48,5 +51,5 @@ internal object ShortForms {
         lower: String,
         from: Int,
         to: Int,
-    ): Boolean = lower[from] == '.' && (to == from + 1 || (to == from + 2 && lower[from + 1] == ' '))
+    ): Boolean = lower[from] in POINTS && (to == from + 1 || (to == from + 2 && lower[from + 1] == ' '))
 }

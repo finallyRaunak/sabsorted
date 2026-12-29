@@ -46,6 +46,9 @@ class DottedShortFormTest {
             "आपका ओ. टी. पी. 452981 है।",
             "आपका ओ.टी.पी 452981 है।",
             "Aapka O.T.P. 452981 hai.",
+            "आपका ओ॰टी॰पी॰ ४५२९८१ है।",
+            "आपका ओ॰ टी॰ पी॰ 452981 है।",
+            "आपका ओ॰टी॰पी 452981 है।",
             "Your D.A.C. is 452981.",
             "Your one time P.I.N. is 452981.",
         )
@@ -59,6 +62,7 @@ class DottedShortFormTest {
             "Do not share your O. T. P with anyone",
             "अपना ओ.टी.पी. किसी को न बताएं।",
             "Kisi ko O.T.P. na batayein.",
+            "अपना ओ॰टी॰पी॰ किसी को न बताएं।",
         )
 
     @Test
