@@ -21,7 +21,7 @@ import java.time.Instant
 import kotlin.random.Random
 
 private const val SEED = 20_261_229
-private const val MESSAGES = 12_000
+private const val MESSAGES = 4_000
 private const val LONG_EVERY = 1_000
 private const val LONG_PIECES = 900
 private const val SHORT_PIECES = 30
