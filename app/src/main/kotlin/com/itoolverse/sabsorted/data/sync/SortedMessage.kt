@@ -78,3 +78,17 @@ class SortedMessage(
 ) {
     override fun toString() = "SortedMessage(content hidden)"
 }
+
+/**
+ * The facts to write. A row that was not sorted again here, but was by another writer meanwhile, keeps what
+ * that one found.
+ */
+internal fun SortedMessage.factsOver(
+    before: MessageRow?,
+    old: MessageRow?,
+): SortedFacts {
+    val kept = values == null && search == null
+    val sortedSince =
+        old != null && before != null && old.exactPrint == facts.exactPrint && old.sortedAt != before.sortedAt
+    return if (kept && sortedSince) SortedFacts.of(checkNotNull(old), old.wordRuleIds, old.rulesSeq) else facts
+}

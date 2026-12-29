@@ -12,6 +12,7 @@ import com.itoolverse.sabsorted.data.derived.SearchRow
 import com.itoolverse.sabsorted.data.identity.OwnNumbers
 import com.itoolverse.sabsorted.data.identity.Prints
 import com.itoolverse.sabsorted.data.identity.printsOf
+import com.itoolverse.sabsorted.data.model.MessageBox
 import com.itoolverse.sabsorted.data.model.MessageKind
 import com.itoolverse.sabsorted.data.model.MessageRef
 import com.itoolverse.sabsorted.data.model.PartyRole
@@ -40,6 +41,23 @@ fun interface FullSort {
     ): SortResult
 }
 
+/** The parser's trial of one of the person's word rules on a message. */
+fun interface RuleTry {
+    fun tried(
+        rule: WordSpamRule,
+        sender: String?,
+        text: String,
+    ): RuleTrial
+}
+
+/** How one page is sorted. */
+class SortRun(
+    /** How often rows had been marked stale when the page was taken up. */
+    val staleMarks: Long = 0,
+    val isImport: Boolean = false,
+    val countries: CountryOfSim? = null,
+)
+
 /**
  * Sorts messages by the rules alone. The person's word rules are tried, and nothing else of their decisions:
  * that is applied when the row is written. Holds no lock and writes nothing.
@@ -50,16 +68,21 @@ class MessageSorting(
     private val ownNumbers: suspend () -> OwnNumbers,
     private val clock: PhoneClock,
     private val full: FullSort = FullSort { message, facts -> MessageSorter().sort(message, facts) },
+    private val trial: RuleTry = RuleTry { rule, sender, text -> MessageSorter().tryRule(rule, sender, text) },
 ) {
     /** In the order of [messages]. [earlier] holds the rows these messages have now. */
     suspend fun sort(
         messages: List<StoredMessage>,
         decisions: DecisionSnapshot,
         earlier: Map<MessageRef, MessageRow>,
+        run: SortRun = SortRun(),
     ): List<SortedMessage> {
         if (messages.isEmpty()) return emptyList()
         val own = ownNumbers()
-        val lookup = senders.read()
+        noteWritten(messages)
+        val countryOf = run.countries ?: countries.remembering()
+        // Read only for a page that has something to sort.
+        var lookup: SenderLookup? = null
         return messages.map { message ->
             val prints = printsOf(message, own)
             val before =
@@ -67,9 +90,21 @@ class MessageSorting(
             if (before != null && before.ruleVersion == RULE_VERSION) {
                 kept(message, before, decisions)
             } else {
-                anew(message, prints, lookup, own, decisions)
+                val known = lookup ?: senders.read(run.staleMarks, run.isImport).also { lookup = it }
+                anew(message, prints, known, countryOf.ofSim(message.subId), own, decisions)
             }
         }
+    }
+
+    /** The next page reads contacts and written-to numbers anew. */
+    suspend fun forgetSenders() = senders.forget()
+
+    private suspend fun noteWritten(messages: List<StoredMessage>) {
+        val to =
+            messages
+                .filter { !it.box.isIncoming && it.box != MessageBox.DRAFT }
+                .flatMap { message -> message.parties.filter { it.role != PartyRole.FROM }.map { it.address } }
+        if (to.isNotEmpty()) senders.wrote(to)
     }
 
     // Not sorted again; only word rules made since are tried.
@@ -80,23 +115,28 @@ class MessageSorting(
     ): SortedMessage {
         val facts =
             if (before.rulesSeq < decisions.wordRulesSeq) {
-                SortedFacts.of(before, caughtBy(message, decisions), decisions.wordRulesSeq)
+                // A rule that cannot be tried leaves the row as it is.
+                guarded({ asBefore(before) }) {
+                    SortedFacts.of(before, caughtBy(message, decisions), decisions.wordRulesSeq)
+                }
             } else {
-                SortedFacts.of(before, before.wordRuleIds, before.rulesSeq)
+                asBefore(before)
             }
         return SortedMessage(facts, null, null)
     }
+
+    private fun asBefore(row: MessageRow) = SortedFacts.of(row, row.wordRuleIds, row.rulesSeq)
 
     @Suppress("LongParameterList") // All that one message is sorted with.
     private suspend fun anew(
         message: StoredMessage,
         prints: Prints,
         lookup: SenderLookup,
+        country: String?,
         own: OwnNumbers,
         decisions: DecisionSnapshot,
-    ): SortedMessage {
-        val country = countries.ofSim(message.subId)
-        return guarded({ failed(message, prints, decisions) }) {
+    ): SortedMessage =
+        guarded({ failed(message, prints, decisions) }) {
             val result =
                 if (message.box.isIncoming) {
                     val incoming =
@@ -126,7 +166,6 @@ class MessageSorting(
                 )
             SortedMessage(factsOf(message, prints, result, decisions), values, search)
         }
-    }
 
     private fun factsOf(
         message: StoredMessage,
@@ -196,11 +235,10 @@ class MessageSorting(
         decisions: DecisionSnapshot,
     ): String {
         if (!message.box.isIncoming) return ""
-        val sorter = MessageSorter()
         return decisions.wordRules
             .filter { rule ->
                 val words = WordSpamRule(wordsOf(rule.value), Instant.ofEpochMilli(rule.createdAt))
-                sorter.tryRule(words, message.sender, textOf(message)) == RuleTrial.CAUGHT
+                trial.tried(words, message.sender, textOf(message)) == RuleTrial.CAUGHT
             }.joinToString("") { "${it.id}," }
     }
 }

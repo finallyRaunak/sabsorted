@@ -27,7 +27,7 @@ internal class RowSource(
     val facts: SortedFacts,
     /** The row at this id now, whosever it is. */
     val old: MessageRow?,
-    /** The row's rule version when the message was sorted was higher than it is now: it was marked stale. */
+    /** Rows were marked stale since the message was taken up: what was found may be old already. */
     val markedStale: Boolean,
     val note: MessageDecisionRow?,
     val country: String?,

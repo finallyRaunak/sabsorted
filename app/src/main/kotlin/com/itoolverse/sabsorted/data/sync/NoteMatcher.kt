@@ -20,6 +20,7 @@ import com.itoolverse.sabsorted.data.user.UserDao
 
 /** Prints asked of user.db at a time. */
 private const val PRINTS_AT_ONCE = 100
+private const val MILLIS = 1_000L
 
 /** A message of the page, with what tells it apart. */
 internal class Told(
@@ -58,8 +59,29 @@ internal class NotePlan(
     )
 }
 
-/** Thrown when the store does not say: then nothing is changed. */
+/** What the store was asked for the notes of one page. Under the lock only this is read. */
+internal class StoreMemory {
+    val dated = mutableMapOf<Pair<MessageKind, Long>, List<Told>>()
+
+    /** The exact print of the message at an id, null where there is none. */
+    val atIds = mutableMapOf<MessageRef, String?>()
+}
+
+internal sealed interface Planned {
+    class Ready(
+        val plan: NotePlan,
+    ) : Planned
+
+    /** The store did not say: then nothing is changed. */
+    data object Silent : Planned
+
+    /** Something is not in the memory, and the store was not to be asked. */
+    data object Unread : Planned
+}
+
 private class NoAnswer : Exception("store gave no answer")
+
+private class NotRead : Exception("not read yet")
 
 internal class NoteMatcher(
     private val store: MessageStore,
@@ -67,26 +89,31 @@ internal class NoteMatcher(
     private val formatter: NumberFormatter,
 ) {
     /**
-     * Reads only. The messages of [page] must be what the store holds now at their ids. Null when the store
-     * did not answer for something: then nothing is known.
+     * Reads only. The messages of [page] must be what the store holds now at their ids. With [mayAsk] false
+     * the store is not asked, and [memory] has to hold the answers.
      */
     suspend fun plan(
         dao: UserDao,
         page: List<Told>,
-    ): NotePlan? =
+        memory: StoreMemory,
+        mayAsk: Boolean,
+    ): Planned =
         try {
-            Planning(dao, page, ownNumbers()).plan()
+            Planned.Ready(Planning(dao, page, ownNumbers(), memory, mayAsk).plan())
         } catch (ignored: NoAnswer) {
-            null
+            Planned.Silent
+        } catch (ignored: NotRead) {
+            Planned.Unread
         }
 
     private inner class Planning(
         private val dao: UserDao,
         private val page: List<Told>,
         private val own: OwnNumbers,
+        private val memory: StoreMemory,
+        private val mayAsk: Boolean,
     ) {
         private val atPage = page.associateBy { it.message.ref }
-        private val dates = mutableMapOf<Pair<MessageKind, Long>, List<Told>>()
 
         suspend fun plan(): NotePlan {
             val unlink = mutableListOf<MessageDecisionRow>()
@@ -95,7 +122,8 @@ internal class NoteMatcher(
             for ((kind, ofKind) in page.groupBy { it.message.ref.kind }) {
                 dao.notesAt(kind, ofKind.map { it.message.ref.id }).forEach { note ->
                     val there = atPage[MessageRef(kind, checkNotNull(note.providerId))]
-                    if (there?.exactPrint != note.exactPrint) unlink += note
+                    // Prints of another recipe cannot be compared (DATA-9).
+                    if (note.recipe == PRINT_RECIPE && there?.exactPrint != note.exactPrint) unlink += note
                 }
                 val here = ofKind.mapTo(mutableSetOf()) { it.message.ref.id }
                 val alike =
@@ -132,11 +160,13 @@ internal class NoteMatcher(
             kind: MessageKind,
             notes: List<MessageDecisionRow>,
         ): List<MessageDecisionRow> {
-            if (notes.isEmpty()) return emptyList()
-            val stored =
-                answer(store.read(notes.map { MessageRef(kind, checkNotNull(it.providerId)) }))
-                    .associate { it.ref.id to printsOf(it, own).exact }
-            return notes.filter { stored[it.providerId] != it.exactPrint }
+            val refs = notes.map { MessageRef(kind, checkNotNull(it.providerId)) }
+            val unread = refs.filterNot { it in memory.atIds }
+            if (unread.isNotEmpty()) {
+                val stored = ask { store.read(unread) }.associate { it.ref to printsOf(it, own).exact }
+                unread.forEach { memory.atIds[it] = stored[it] }
+            }
+            return notes.filter { memory.atIds[MessageRef(kind, checkNotNull(it.providerId))] != it.exactPrint }
         }
 
         // A bin entry counts again when another message equal to it is here.
@@ -156,9 +186,8 @@ internal class NoteMatcher(
             kind: MessageKind,
             dateMs: Long,
         ): List<Told> =
-            dates.getOrPut(kind to dateMs) {
-                answer(store.readAt(kind, dateMs)).map { told(it) }
-            }
+            memory.dated[kind to dateMs]
+                ?: ask { store.readAt(kind, dateMs) }.map { told(it) }.also { memory.dated[kind to dateMs] = it }
 
         private fun told(message: StoredMessage): Told {
             val prints = printsOf(message, own)
@@ -168,7 +197,9 @@ internal class NoteMatcher(
         // The only message that nothing tells apart from the note's, when there is exactly one.
         private suspend fun compatibleWith(note: MessageDecisionRow): Told? {
             val alike = page.filter { it.message.ref.kind == note.kind && it.fingerprint == note.fingerprint }
-            val dated = alike.map { it.message.dateMs }.distinct() + note.dateMs
+            // Other tools keep whole seconds only, so a copy may be at the start of the note's second.
+            val wholeSecond = note.dateMs - note.dateMs.mod(MILLIS)
+            val dated = (alike.map { it.message.dateMs } + note.dateMs + wholeSecond).distinct()
             val pool =
                 (alike + dated.flatMap { at(note.kind, it) })
                     .filter { it.fingerprint == note.fingerprint }
@@ -176,7 +207,10 @@ internal class NoteMatcher(
             return pool.filter { isCompatible(it.message, note, own, formatter) }.singleOrNull()
         }
 
-        private fun <T> answer(answer: StoreAnswer<T>): T = (answer as? StoreAnswer.Rows)?.value ?: throw NoAnswer()
+        private suspend fun <T> ask(question: suspend () -> StoreAnswer<T>): T {
+            if (!mayAsk) throw NotRead()
+            return (question() as? StoreAnswer.Rows)?.value ?: throw NoAnswer()
+        }
     }
 }
 

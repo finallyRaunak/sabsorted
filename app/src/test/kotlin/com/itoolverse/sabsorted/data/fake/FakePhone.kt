@@ -26,6 +26,9 @@ class FakePhone :
     /** Null when contacts cannot be read. */
     var contacts: List<Contact>? = emptyList()
 
+    var contactReads = 0
+    var countryAsks = 0
+
     /** The country of each SIM, by subscription id. */
     var countries: Map<Int, String> = emptyMap()
 
@@ -39,7 +42,7 @@ class FakePhone :
 
     override fun isReady() = ready
 
-    override suspend fun all() = contacts
+    override suspend fun all() = contacts.also { contactReads++ }
 
     override fun toE164(
         number: String,
@@ -49,7 +52,7 @@ class FakePhone :
         return prefixes[countryIso]?.takeIf { valid }?.plus(number)
     }
 
-    override suspend fun countryOf(subId: Int?) = countries[subId]
+    override suspend fun countryOf(subId: Int?) = countries[subId].also { countryAsks++ }
 
     override suspend fun anyAbroad() = if (simsKnown) countries.values.any { it != "IN" } else null
 

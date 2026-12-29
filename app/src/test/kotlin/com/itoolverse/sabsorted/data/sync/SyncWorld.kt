@@ -27,8 +27,10 @@ import com.itoolverse.sabsorted.data.user.MessageDecisionRow
 import com.itoolverse.sabsorted.data.user.UserDatabase
 import com.itoolverse.sabsorted.parser.IncomingMessage
 import com.itoolverse.sabsorted.parser.MessageSorter
+import com.itoolverse.sabsorted.parser.RuleTrial
 import com.itoolverse.sabsorted.parser.SenderFacts
 import com.itoolverse.sabsorted.parser.SortResult
+import com.itoolverse.sabsorted.parser.WordSpamRule
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
@@ -73,6 +75,13 @@ class SyncWorld(
     var parser: (IncomingMessage, SenderFacts) -> SortResult =
         { message, senderFacts -> MessageSorter().sort(message, senderFacts) }
 
+    /** Stands in for the parser's trial of a word rule where set. */
+    var tries: ((WordSpamRule, String?, String) -> RuleTrial)? = null
+
+    val derivedFile: File get() = folder.root.resolve("derived.db")
+
+    lateinit var senders: SenderFactsReader
+        private set
     lateinit var driver: CrashingDriver
         private set
     lateinit var user: UserDatabase
@@ -149,14 +158,23 @@ class SyncWorld(
         val own: suspend () -> OwnNumbers = { OwnNumbers() }
         decisions = DecisionWriter(user, derived, store, phone, phone, own, phone)
         val countries = Countries(phoneState, phone)
-        val senders = SenderFactsReader(phone, store, phone, own)
+        senders = SenderFactsReader(phone, store, phone, own)
         sorting =
-            MessageSorting(senders, countries, own, phone) { message, senderFacts ->
-                sorted++
-                facts += senderFacts
-                runBlocking { beforeSort(message) }
-                parser(message, senderFacts)
-            }
+            MessageSorting(
+                senders,
+                countries,
+                own,
+                phone,
+                { message, senderFacts ->
+                    sorted++
+                    facts += senderFacts
+                    runBlocking { beforeSort(message) }
+                    parser(message, senderFacts)
+                },
+                { rule, sender, text ->
+                    tries?.invoke(rule, sender, text) ?: MessageSorter().tryRule(rule, sender, text)
+                },
+            )
         writer =
             MessageWriter(
                 user,

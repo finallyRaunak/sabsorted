@@ -209,6 +209,58 @@ class NoteMatcherTest {
         }
 
     @Test
+    fun `a note that only records a country does not move between two equal messages`() =
+        runBlocking<Unit> {
+            val number = phoneSender(1).removePrefix("+91")
+            world.phone.countries = mapOf(1 to "IN")
+            val first = storedSms(id = 4, address = number, subId = 1, dateMs = AT)
+            val second = storedSms(id = 5, address = number, subId = 1, dateMs = AT)
+            write(first, second)
+            val spare = world.addNote(first, providerId = null) { it.copy(country = "IN", decidedAt = null) }
+            val notes = world.allNotes().map { it.id to it.providerId }
+            val changes =
+                world.user
+                    .dao()
+                    .info()
+                    ?.lastChange
+
+            repeat(3) { world.writer.write(listOf(first, second), Origin.REBUILD) }
+
+            assertEquals(notes, world.allNotes().map { it.id to it.providerId })
+            assertEquals(
+                changes,
+                world.user
+                    .dao()
+                    .info()
+                    ?.lastChange,
+            )
+            assertNull(world.noteById(spare).providerId)
+        }
+
+    @Test
+    fun `a copy in the same whole second on no page makes a compatible match unsure`() =
+        runBlocking<Unit> {
+            val id = world.addNote(sms(3), providerId = null) { it.copy(starredAt = 1) }
+            val without = phoneSender(1).removePrefix("+91")
+            val second = AT - AT % 1_000
+            world.store.add(sms(20, address = without, dateMs = second))
+
+            write(sms(7, address = without))
+
+            assertEquals(1L, world.noteById(id).starredAt)
+        }
+
+    @Test
+    fun `a note made by another recipe is left as it is`() =
+        runBlocking<Unit> {
+            val id = world.addNote(sms(3)) { it.copy(recipe = 0, exactPrint = "older", starredAt = 1) }
+
+            write(sms(3))
+
+            assertEquals(3L, world.noteById(id).providerId)
+        }
+
+    @Test
     fun `a note that only records a country makes way for a decision`() =
         runBlocking<Unit> {
             val number = phoneSender(1).removePrefix("+91")

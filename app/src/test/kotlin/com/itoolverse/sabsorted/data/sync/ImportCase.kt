@@ -7,6 +7,7 @@
 package com.itoolverse.sabsorted.data.sync
 
 import com.itoolverse.sabsorted.data.derived.SyncKey
+import com.itoolverse.sabsorted.data.fake.Died
 import com.itoolverse.sabsorted.data.fake.storedSms
 import com.itoolverse.sabsorted.data.model.MessagePlace
 import com.itoolverse.sabsorted.data.model.StoredMessage
@@ -90,6 +91,30 @@ internal class ImportCase(
         world.restart()
         assertEquals("step $step", ImportEnd.FINISHED, world.import.run())
         check("step $step")
+    }
+
+    /**
+     * Ends the run at the [at]th call of the store, by a death or by an answer that it failed, then runs it
+     * again. False when the run made fewer calls.
+     */
+    suspend fun breakAtStoreCall(
+        at: Int,
+        dies: Boolean,
+    ): Boolean {
+        again()
+        var calls = 0
+        world.store.onCall = {
+            if (++calls == at) {
+                if (dies) throw Died() else world.store.failNext = 1
+            }
+        }
+        world.import.run()
+        world.store.onCall = {}
+        world.store.failNext = 0
+        world.restart()
+        assertEquals("store call $at", ImportEnd.FINISHED, world.import.run())
+        check("store call $at")
+        return calls >= at
     }
 
     /** The statements of a run that does not die, in their order. */

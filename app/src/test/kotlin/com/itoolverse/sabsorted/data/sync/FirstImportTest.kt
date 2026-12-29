@@ -6,8 +6,10 @@ package com.itoolverse.sabsorted.data.sync
 
 import androidx.room3.withWriteTransaction
 import com.itoolverse.sabsorted.data.derived.SyncKey
+import com.itoolverse.sabsorted.data.fake.copy
 import com.itoolverse.sabsorted.data.fake.storedSms
 import com.itoolverse.sabsorted.data.model.MessageKind
+import com.itoolverse.sabsorted.data.model.MessagePlace
 import com.itoolverse.sabsorted.data.model.MessageRef
 import com.itoolverse.sabsorted.data.repository.ImportProgress
 import com.itoolverse.sabsorted.data.store.NewSms
@@ -20,6 +22,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -27,14 +30,18 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import java.time.Instant
+import kotlin.concurrent.thread
 
 private const val DEADLINE_MS = 5_000L
+private const val WAIT_MS = 200L
 
 class FirstImportTest {
     @get:Rule
     val world = SyncWorld(pageSize = 3)
 
     private fun message(id: Long) = storedSms(id = id, body = "Made-up line $id.", dateMs = 1_000L * (id + 100))
+
+    private fun changed(id: Long) = storedSms(id = id, body = "Changed.", dateMs = 1_000L * (id + 100))
 
     private fun fill(count: Long) = (1L..count).forEach { world.store.add(message(it)) }
 
@@ -176,8 +183,10 @@ class FirstImportTest {
                         }
 
                         3 -> {
-                            world.store.replace(MessageRef(MessageKind.SMS, 12), message(12))
-                            world.store.replace(MessageRef(MessageKind.SMS, 2), message(2))
+                            // 12 has been read; 2 has not.
+                            listOf(12L, 2L).forEach {
+                                world.store.replace(MessageRef(MessageKind.SMS, it), changed(it))
+                            }
                         }
                     }
                 }
@@ -189,6 +198,31 @@ class FirstImportTest {
             val expected = (1L..12L) - 5L
             assertEquals(expected, ids())
             assertEquals("12", world.derived.dao().state(SyncKey.HIGHEST_SMS_ID))
+            val prints = world.rows().associate { it.providerId to it.exactPrint }
+            assertEquals(world.exactOf(changed(2)), prints[2L])
+            // Read before it changed: the later pass finds that.
+            assertEquals(world.exactOf(message(12)), prints[12L])
+        }
+
+    @Test
+    fun `equal messages and equal dates on both sides of a page border are each read once`() =
+        runBlocking<Unit> {
+            // Pages of 3: 8, 7, 6 | 5, 4, 3 | 2, 1. Ids 6 and 5 are equal; 3 and 2 only share their date.
+            val twin = storedSms(id = 6, body = "Twice.", dateMs = 500_000)
+            mapOf(8L to 900_000L, 7L to 800_000L, 4L to 300_000L, 1L to 50_000L).forEach { (id, date) ->
+                world.store.add(storedSms(id = id, body = "Made-up line $id.", dateMs = date))
+            }
+            world.store.add(twin)
+            world.store.add(twin.copy(ref = sms(5)))
+            world.store.add(storedSms(id = 3, body = "One.", dateMs = 100_500))
+            world.store.add(storedSms(id = 2, body = "Other.", dateMs = 100_500))
+            val id = world.addNote(twin, providerId = null) { it.copy(binAt = 1, identicalCount = 2) }
+
+            assertEquals(ImportEnd.FINISHED, world.import.run())
+
+            assertEquals((1L..8L).toList(), ids())
+            val binned = world.rows().filter { it.placement == MessagePlace.BIN }.map { it.providerId }
+            assertEquals(listOf(checkNotNull(world.noteById(id).providerId)), binned)
         }
 
     @Test
@@ -216,8 +250,9 @@ class FirstImportTest {
             assertEquals((1L..8L) + 20L, ids())
         }
 
+    // No receiver is built yet: what one does first is to save and to check, then to write the row.
     @Test
-    fun `saving and checking a message wait for neither database nor the lock`() =
+    fun `saving and checking a message finish while both databases and the lock are held, its row waits`() =
         runBlocking<Unit> {
             val held = CompletableDeferred<Unit>()
             val go = CompletableDeferred<Unit>()
@@ -234,16 +269,28 @@ class FirstImportTest {
                         }
                     }
                 held.await()
-                withTimeout(DEADLINE_MS) {
-                    async(Dispatchers.IO) {
+                var saved = 0L
+                var protected = false
+                val received =
+                    thread {
                         val sms = NewSms(null, "482915 is your OTP.", 1, null, null)
-                        assertTrue(world.store.insertIncoming(sms) > 0)
+                        saved = world.store.insertIncoming(sms)
                         val check = MessageSorter().quickCheck(null, sms.body, Instant.EPOCH, world.phone.zone())
-                        assertTrue(check.codes.isProtected)
-                    }.await()
-                }
+                        protected = check.codes.isProtected
+                    }
+                received.join(DEADLINE_MS)
+                assertTrue("still waiting", !received.isAlive)
+                assertTrue(saved > 0 && protected)
+                val row =
+                    async(Dispatchers.Default) {
+                        world.writer.write(world.stored(sms(saved)), Origin.NEW)
+                    }
+                assertNull(withTimeoutOrNull(WAIT_MS) { row.join() })
                 go.complete(Unit)
+                assertEquals(WriteResult.WRITTEN, row.await())
                 holder.join()
             }
         }
+
+    private fun sms(id: Long) = MessageRef(MessageKind.SMS, id)
 }

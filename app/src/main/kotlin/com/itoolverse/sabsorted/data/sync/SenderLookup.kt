@@ -31,7 +31,8 @@ class SenderLookup(
         return SenderFacts(
             savedContact = if (contacts == null) Known.UNKNOWN else known(nameOf(sender, country) != null),
             nearContact = contactDigits?.let { known(digits in it) } ?: Known.UNKNOWN,
-            wroteTo = writtenDigits?.let { known(digits in it) } ?: Known.UNKNOWN,
+            // The written-to set takes no null.
+            wroteTo = writtenDigits?.let { known(digits != null && digits in it) } ?: Known.UNKNOWN,
         )
     }
 

@@ -73,11 +73,23 @@ class ArrivalTest {
         runBlocking<Unit> {
             val first = archivedChat()
             world.arrive(later())
+            world.phone.now = later().dateMs + 1
             world.decisions.setArchived(world.rowOf(first.ref).chatKey, true)
 
             world.write(later().ref, origin = Origin.NEW)
 
             assertNotNull(world.noteAt(first.ref)?.archivedAt)
+        }
+
+    @Test
+    fun `a message found late that is older than the archive mark brings nothing back`() =
+        runBlocking<Unit> {
+            val first = archivedChat()
+            val late = storedSms(id = 2, body = "A late made-up line.", dateMs = world.phone.now - 1)
+
+            world.arrive(late)
+
+            assertEquals(true, isArchived(first))
         }
 
     @Test

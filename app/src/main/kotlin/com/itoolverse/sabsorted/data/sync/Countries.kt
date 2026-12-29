@@ -9,6 +9,11 @@ import com.itoolverse.sabsorted.data.settings.PhoneStateUnavailable
 import com.itoolverse.sabsorted.data.store.SimCards
 import kotlinx.coroutines.flow.first
 
+/** The country of a SIM, by its subscription id. */
+fun interface CountryOfSim {
+    suspend fun ofSim(subId: Int?): String?
+}
+
 /** The country set for each SIM, which the person can change, else what the SIM says (DATA-41). */
 class Countries(
     private val settings: PhoneStateRepository,
@@ -23,4 +28,13 @@ class Countries(
         } catch (ignored: PhoneStateUnavailable) {
             emptyMap()
         }
+
+    /** Asks once for each SIM. For one page of messages. */
+    fun remembering(): CountryOfSim {
+        val known = mutableMapOf<Int?, String?>()
+        return CountryOfSim { subId ->
+            if (subId !in known) known[subId] = ofSim(subId)
+            known[subId]
+        }
+    }
 }

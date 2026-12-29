@@ -65,6 +65,7 @@ class FirstImport(
             } catch (failed: Exception) {
                 ImportEnd.FAILED
             } finally {
+                writer.importEnded()
                 // From here on the database says how far it is.
                 now.value = null
             }

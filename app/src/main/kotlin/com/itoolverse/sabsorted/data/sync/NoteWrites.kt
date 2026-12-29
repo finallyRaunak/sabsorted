@@ -42,7 +42,7 @@ internal class NoteWrites(
         val note = note(link.noteId)
         val tooFew = note.binAt != null && (note.identicalCount ?: Int.MAX_VALUE) > link.ids.size
         if (note.providerId != null || tooFew) return
-        val id = link.ids.firstOrNull { !isHeld(it, note.kind, note.exactPrint) } ?: return
+        val id = link.ids.firstOrNull { !isHeld(it, note) } ?: return
         val holder = at(note.kind, id)
         if (holder != null) unlink(holder)
         update(
@@ -56,16 +56,22 @@ internal class NoteWrites(
         )
     }
 
-    // A note of another message, or one that records only a country, gives way.
+    // A note of another message gives way, and so does one that records only a country, but not to another
+    // such note: the two would change places at every write. A note of another recipe cannot be compared, and
+    // stays.
     private suspend fun isHeld(
         id: Long,
-        kind: MessageKind,
-        exactPrint: String,
-    ): Boolean = at(kind, id)?.let { it.exactPrint == exactPrint && it.decidedAt != null } == true
+        note: MessageDecisionRow,
+        exactPrint: String = note.exactPrint,
+    ): Boolean {
+        val holder = at(note.kind, id) ?: return false
+        val stays = holder.exactPrint == exactPrint && (holder.decidedAt != null || note.decidedAt == null)
+        return holder.recipe != PRINT_RECIPE || stays
+    }
 
     private suspend fun follow(follow: NotePlan.Follow) {
         val note = note(follow.noteId)
-        val claimed = isHeld(follow.to.id, note.kind, follow.exactPrint)
+        val claimed = isHeld(follow.to.id, note, follow.exactPrint)
         if (note.providerId != null || claimed || !note.mayLetSomethingFollow()) return
         at(note.kind, follow.to.id)?.let { unlink(it) }
         dao.insertNote(

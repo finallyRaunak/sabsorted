@@ -20,7 +20,7 @@ class ArrivalDeathTest {
     fun `a death at every step of an arrival into an archived chat is made good by writing it again`() =
         runBlocking<Unit> {
             val first = storedSms(id = 1)
-            val later = storedSms(id = 2, body = "A later made-up line.")
+            val later = storedSms(id = 2, body = "A later made-up line.", dateMs = world.phone.now + 1)
             world.arrive(first)
             world.decisions.setArchived(world.rowOf(first.ref).chatKey, true)
             world.catchUp.run()
