@@ -113,5 +113,8 @@ internal val SELLING_TALK =
         "bachayein",
         "बचाएं",
     )
+
+// With the card named by its number, only these still make `using` an advert.
+internal val REWARD_TALK = Phrases("off", "get", "gets", "offer", "offers", "cashback")
 internal val PERCENTAGE = Phrases("%")
 internal val MAKE_A_PURCHASE = Phrases("make a purchase")

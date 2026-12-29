@@ -128,4 +128,34 @@ class BankAdvertTest {
         )
         moves(CREDIT, "Imran ne aapke account me Ravi se le kar Rs 500 bheje")
     }
+
+    @Test
+    fun `for or towards lifts a failure only when the failure word stands directly after it`() {
+        moves(
+            DEBIT,
+            "Rs 590 charged to a/c XX4821 for unsuccessful auto-debit",
+            "Rs 590 debited from a/c XX4821 for failed mandate",
+            "Rs 590 debited from a/c XX4821 towards bounced cheque",
+            "Rs 590 debited from a/c XX4821, charges, mandate declined",
+        )
+        still(
+            "Txn of Rs 500 on card XX4821 for Netflix failed",
+            "Rs 500 debit from a/c XX4821 for SIP was unsuccessful",
+            "Rs 500 debited from a/c XX4821 for SIP was unsuccessful",
+            "Rs 500 paid from a/c XX4821 for your order failed",
+            "Rs 500 debited from a/c XX4821 towards SIP, not processed",
+        )
+    }
+
+    @Test
+    fun `using a numbered card is a movement unless a reward is offered`() {
+        moves(
+            DEBIT,
+            "Using your card XX1010 for Rs 640 at Gift House",
+            "Thank you for using card ending 1010 for Rs 640 at Save More Mart",
+        )
+        val talk = listOf("off", "get", "gets", "offer", "offers", "cashback")
+        still(*talk.map { "Using your card XX4821 for Rs 2000 $it" }.toTypedArray())
+        still("Get 5% off using your card XX4821 for Rs 2000")
+    }
 }

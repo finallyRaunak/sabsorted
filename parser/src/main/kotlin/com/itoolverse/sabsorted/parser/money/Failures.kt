@@ -9,6 +9,7 @@ import com.itoolverse.sabsorted.parser.text.MessageText
 import com.itoolverse.sabsorted.parser.text.Phrases
 
 // A failure word stops the movement in its sentence, unless the money paid for that failure.
+// Where that is in doubt the payment failed: reading a failed one as money moved is the worse fault.
 
 private val FAILURES =
     Phrases(
@@ -25,7 +26,7 @@ private val FAILURES =
         "fail ho",
         "fail {hua}",
     )
-private val CHARGES = Phrases("charge", "charges", "charged", "fee", "penalty", "शुल्क")
+private val CHARGES = setOf("charge", "charges", "charged", "fee", "penalty", "शुल्क")
 private val PAID_FOR = setOf("for", "towards")
 
 // More than one sentence has any use for; a bound, so that a long run is read once.
@@ -35,15 +36,14 @@ internal class Failures(
     private val text: MessageText,
 ) {
     private val failed = bySentence()
-    private val charges = CHARGES.all(text).groupBy { sentence(it.first) }
 
-    // How many `for` and `towards` stand before each word.
-    private val links =
-        text.words.runningFold(0) { count, word -> if (word.text in PAID_FOR) count + 1 else count }
+    // How many charge words stand before each word.
+    private val charges =
+        text.words.runningFold(0) { count, word -> if (word.text in CHARGES) count + 1 else count }
 
     fun stops(movement: Match): Boolean =
         failed[sentence(movement.first)].orEmpty().take(PER_SENTENCE).any { failure ->
-            !isChargedBefore(failure, movement) && !isPaidFor(movement, failure)
+            !isPaidFor(failure) && !isChargeBetween(movement, failure)
         }
 
     private fun sentence(index: Int) = text.words[index].sentence
@@ -59,23 +59,19 @@ internal class Failures(
             .groupBy { sentence(it.first) }
     }
 
-    // `towards charges, mandate not processed`. The movement word `charged` is not such a charge itself.
-    private fun isChargedBefore(
-        failure: Match,
-        movement: Match,
-    ): Boolean =
-        charges[sentence(failure.first)]
-            .orEmpty()
-            .take(PER_SENTENCE)
-            .any { it.first < failure.first && it.first !in movement.first..movement.last }
+    // `charged for unsuccessful auto-debit`, but not `for Netflix failed`.
+    private fun isPaidFor(failure: Match): Boolean {
+        val before = text.words.getOrNull(failure.first - 1)
+        return before != null && before.sentence == sentence(failure.first) && before.text in PAID_FOR
+    }
 
-    // `charged for unsuccessful auto-debit`.
-    private fun isPaidFor(
+    // `towards charges, mandate not processed`. The movement word `charged` stands outside the range.
+    private fun isChargeBetween(
         movement: Match,
         failure: Match,
     ): Boolean {
         val from = minOf(movement.last, failure.last) + 1
         val to = maxOf(movement.first, failure.first)
-        return from < to && links[to] > links[from]
+        return from < to && charges[to] > charges[from]
     }
 }
