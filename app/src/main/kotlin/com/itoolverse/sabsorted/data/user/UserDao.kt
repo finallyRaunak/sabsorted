@@ -29,6 +29,16 @@ abstract class UserDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     abstract suspend fun putInfo(info: DbInfoRow)
 
+    /** The row, made with [generationId] when there is none. */
+    @Transaction
+    open suspend fun ensureInfo(generationId: String): DbInfoRow =
+        info() ?: DbInfoRow(generationId = generationId, lastChange = 0, importedAt = null, derivedLostAt = null)
+            .also { putInfo(it) }
+
+    /** Only when derived.db was filled before: it sets nothing while `imported_at` is empty. */
+    @Query("UPDATE db_info SET derived_lost_at = :at WHERE imported_at IS NOT NULL")
+    abstract suspend fun markDerivedLost(at: Long): Int
+
     @Query("SELECT * FROM message_decision WHERE kind = :kind AND provider_id IN (:ids) ORDER BY id")
     abstract suspend fun notesAt(
         kind: MessageKind,
