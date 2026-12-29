@@ -1,0 +1,93 @@
+// SabSorted: SMS Organizer
+// Copyright (C) 2026 The SabSorted authors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package com.itoolverse.sabsorted.data.settings
+
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+class PhoneStateStoreTest {
+    @get:Rule
+    val temporary = TemporaryFolder()
+
+    private val stores by lazy { TestStores(temporary.root) }
+
+    @After
+    fun close() = stores.close()
+
+    private fun read() = runBlocking { stores.phoneState.state.first() }
+
+    private fun update(change: (PhoneState) -> PhoneState) = runBlocking { stores.phoneState.update(change) }
+
+    @Test
+    fun `everything survives a restart, searches in their order`() {
+        assertTrue(
+            update {
+                PhoneState(
+                    simCountries = mapOf(1 to "IN", 2 to "AE"),
+                    ownNumbers = setOf("+910000000001"),
+                    recentSearches = listOf("zebra", "two\nlines", "apple"),
+                    confirmedBinLimit = BinLimit.DAYS_90,
+                    purgeSuspended = true,
+                    settingsWereReset = true,
+                    userDataSetAsideAt = 11,
+                    lastSeenMs = 12,
+                    appLock = true,
+                    usageConsent = UsageConsent.REFUSED,
+                )
+            },
+        )
+        stores.restart()
+
+        val state = read()
+        assertEquals(mapOf(1 to "IN", 2 to "AE"), state.simCountries)
+        assertEquals(setOf("+910000000001"), state.ownNumbers)
+        assertEquals(listOf("zebra", "two\nlines", "apple"), state.recentSearches)
+        assertEquals(BinLimit.DAYS_90, state.confirmedBinLimit)
+        assertTrue(state.purgeSuspended)
+        assertTrue(state.settingsWereReset)
+        assertEquals(11L, state.userDataSetAsideAt)
+        assertEquals(12L, state.lastSeenMs)
+        assertTrue(state.appLock)
+        assertEquals(UsageConsent.REFUSED, state.usageConsent)
+    }
+
+    @Test
+    fun `cleared values are forgotten`() {
+        update { it.copy(recentSearches = listOf("lamp"), confirmedBinLimit = BinLimit.NEVER, lastSeenMs = 4) }
+        update { it.copy(recentSearches = emptyList(), confirmedBinLimit = null, lastSeenMs = null) }
+        stores.restart()
+
+        assertEquals(emptyList<String>(), read().recentSearches)
+        assertNull(read().confirmedBinLimit)
+        assertNull(read().lastSeenMs)
+    }
+
+    @Test
+    fun `unknown keys and values are kept while other things are written`() {
+        stores.writeRaw(stores.phoneStateFile) {
+            it[stringPreferencesKey("from_later")] = "kept"
+            it[stringPreferencesKey("confirmed_bin_limit")] = "DAYS_365"
+            it[stringSetPreferencesKey("sim_countries")] = setOf("1=IN", "odd")
+        }
+
+        assertNull(read().confirmedBinLimit)
+        assertEquals(mapOf(1 to "IN"), read().simCountries)
+        update { it.copy(lastSeenMs = 1) }
+
+        val raw = stores.readRaw(stores.phoneStateFile)
+        assertEquals("kept", raw["from_later"])
+        assertEquals("DAYS_365", raw["confirmed_bin_limit"])
+        assertEquals(setOf("1=IN", "odd"), raw["sim_countries"])
+    }
+}
