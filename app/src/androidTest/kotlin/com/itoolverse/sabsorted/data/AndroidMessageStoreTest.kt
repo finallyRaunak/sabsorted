@@ -120,12 +120,47 @@ class AndroidMessageStoreTest {
                 assertEquals("repeated at limit $limit", read.size, read.toSet().size)
                 assertTrue("missing at limit $limit", read.toSet().containsAll(made))
             }
-            val whole = store.newestFirst(before(end), 500).rows()
-            assertEquals(500, whole.messages.size)
+            listOf(7, 500).forEach { limit ->
+                var position = before(end)
+                val read = mutableListOf<MessageRef>()
+                do {
+                    val page = store.newestFirst(position, limit).rows()
+                    assertTrue("limit $limit", page.messages.size <= limit)
+                    read += page.messages.filter { it.dateMs >= start }.map { it.ref }
+                    position = page.next
+                } while (!page.isLast && page.messages.lastOrNull()?.let { it.dateMs >= start } == true)
+
+                assertEquals("repeated at limit $limit", read.size, read.toSet().size)
+                assertTrue("missing at limit $limit", read.toSet().containsAll(made))
+            }
 
             val smsIds = made.filter { it.kind == MessageKind.SMS }.map { it.id }
             val byId = store.stubs(MessageKind.SMS, smsIds.min() - 1, 500).rows().map { it.ref.id }
             assertEquals(smsIds.sorted().take(500), byId.filter { it in smsIds })
+        }
+
+    @Test
+    fun aRowWithATextDateAndBytesForTextIsStillListed() =
+        runBlocking {
+            val values =
+                ContentValues().apply {
+                    put("address", phoneSender(5))
+                    put("body", "Made-up.".toByteArray())
+                    put("date", "made-up")
+                    put("type", Telephony.Sms.MESSAGE_TYPE_SENT)
+                }
+            val id = inserted(Telephony.Sms.CONTENT_URI, values)
+            assertTrue("The store refused a row", id > 0)
+
+            try {
+                val page = store.newestFirst(before(1), 500).rows()
+                val row = page.messages.single { it.ref == MessageRef(MessageKind.SMS, id) }
+
+                assertEquals(0L, row.dateMs)
+                assertTrue("text", row.body == "Made-up.")
+            } finally {
+                resolver.delete(Telephony.Sms.CONTENT_URI, "_id=$id AND date='made-up'", null)
+            }
         }
 
     @Test

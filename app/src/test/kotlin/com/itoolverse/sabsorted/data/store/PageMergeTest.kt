@@ -10,6 +10,10 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+private const val SMS_DATE = "CAST(ifnull(date,0) AS INTEGER)"
+private const val MMS_DATE =
+    "max(min(CAST(ifnull(date,0) AS INTEGER),9223372036854775),-9223372036854775)"
+
 private data class Head(
     val kind: MessageKind,
     val dateMs: Long,
@@ -99,26 +103,20 @@ class PageMergeTest {
 
     @Test
     fun aFollowingPageStartsByDateThenId() {
-        assertEquals(
-            "(ifnull(date,0)<5000 OR (ifnull(date,0)=5000 AND _id<7))",
-            afterSelection(MessageKind.SMS, at(5_000, 7)),
-        )
-        assertEquals(
-            "(ifnull(date,0)<5 OR (ifnull(date,0)=5 AND _id<7))",
-            afterSelection(MessageKind.MMS, at(5_000, 7)),
-        )
+        assertEquals("($SMS_DATE<5000 OR ($SMS_DATE=5000 AND _id<7))", afterSelection(MessageKind.SMS, at(5_000, 7)))
+        assertEquals("($MMS_DATE<5 OR ($MMS_DATE=5 AND _id<7))", afterSelection(MessageKind.MMS, at(5_000, 7)))
     }
 
     @Test
     fun aPictureMessagePositionBetweenTwoSecondsTakesTheWholeEarlierSecond() {
-        assertEquals("ifnull(date,0)<=5", afterSelection(MessageKind.MMS, at(5_001, 7)))
-        assertEquals("ifnull(date,0)<=-6", afterSelection(MessageKind.MMS, at(-5_001, 7)))
+        assertEquals("$MMS_DATE<=5", afterSelection(MessageKind.MMS, at(5_001, 7)))
+        assertEquals("$MMS_DATE<=-6", afterSelection(MessageKind.MMS, at(-5_001, 7)))
     }
 
     @Test
     fun oneDateIsAskedForInTheUnitOfItsKind() {
-        assertEquals("ifnull(date,0)=5001", atSelection(MessageKind.SMS, 5_001))
-        assertEquals("ifnull(date,0)=5", atSelection(MessageKind.MMS, 5_000))
+        assertEquals("$SMS_DATE=5001", atSelection(MessageKind.SMS, 5_001))
+        assertEquals("$MMS_DATE=5", atSelection(MessageKind.MMS, 5_000))
         assertNull(atSelection(MessageKind.MMS, 5_001))
     }
 

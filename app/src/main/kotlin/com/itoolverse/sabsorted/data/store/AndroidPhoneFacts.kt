@@ -19,11 +19,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.time.ZoneId
-import java.util.Locale
 import kotlin.coroutines.cancellation.CancellationException
-
-private const val HOME_COUNTRY = "IN"
-private const val COUNTRY_LETTERS = 2
 
 /** The role, contacts, number forms, SIMs and clock of this phone. */
 @Suppress("TooManyFunctions") // One for each thing asked of the phone.
@@ -67,36 +63,28 @@ class AndroidPhoneFacts(
 
     override suspend fun countryOf(subId: Int?): String? =
         withContext(dispatcher) {
-            val sim = subId?.let { id -> activeSims().firstOrNull { it.subscriptionId == id } }
-            sim?.let(::countryOf)
+            val sim = subId?.let { id -> activeSims()?.firstOrNull { it.subscriptionId == id } }
+            orNull { countryCodeOf(sim?.countryIso) }
         }
 
-    override suspend fun anyAbroad(): Boolean =
-        withContext(dispatcher) {
-            activeSims().any { sim -> countryOf(sim).let { it != null && it != HOME_COUNTRY } }
-        }
+    override suspend fun anyAbroad(): Boolean? =
+        withContext(dispatcher) { orNull { anyAbroadOf(activeSims()?.map { it.countryIso }) } }
 
     override fun nowMs(): Long = System.currentTimeMillis()
 
     override fun zone(): ZoneId = ZoneId.systemDefault()
 
-    // Empty when they cannot be asked for, also on a device without telephony, where Android 15 and later throw.
+    // Null when they cannot be asked about, also on a device without telephony, where Android 15 and later throw.
     // Lint does not see the check inside, or that a SecurityException is caught.
     @SuppressLint("MissingPermission")
-    private fun activeSims(): List<SubscriptionInfo> =
+    private fun activeSims(): List<SubscriptionInfo>? =
         orNull {
             if (granted(Manifest.permission.READ_PHONE_STATE)) {
                 context.getSystemService(SubscriptionManager::class.java)?.activeSubscriptionInfoList
             } else {
                 null
             }
-        }.orEmpty()
-
-    private fun countryOf(sim: SubscriptionInfo): String? =
-        sim.countryIso
-            ?.trim()
-            ?.uppercase(Locale.ROOT)
-            ?.takeIf { code -> code.length == COUNTRY_LETTERS && code.all { it in 'A'..'Z' } }
+        }
 
     private fun granted(permission: String) =
         context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED

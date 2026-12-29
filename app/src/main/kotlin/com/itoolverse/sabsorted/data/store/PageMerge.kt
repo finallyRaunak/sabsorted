@@ -8,12 +8,19 @@ package com.itoolverse.sabsorted.data.store
 
 import com.itoolverse.sabsorted.data.model.MessageKind
 
-private const val MILLIS = 1_000L
+internal const val MILLIS = 1_000L
 
-// A row with no date sorts as date 0; without this no following page would ever hold it.
-internal const val DATE_KEY = "ifnull(date,0)"
+// The date as a whole number, whatever the column holds, as Row.number reads it. Without this a date that is
+// missing or is text sorts apart from the numbers, and its row or every row after it is on no page.
+private const val DATE_KEY = "CAST(ifnull(date,0) AS INTEGER)"
 
-internal const val NEWEST_FIRST_ORDER = "$DATE_KEY DESC, _id DESC"
+/** The most seconds a date can have and still be counted in milliseconds. */
+internal const val MAX_DATE_SECONDS = Long.MAX_VALUE / MILLIS
+
+private fun dateKey(kind: MessageKind) =
+    if (kind == MessageKind.SMS) DATE_KEY else "max(min($DATE_KEY,$MAX_DATE_SECONDS),-$MAX_DATE_SECONDS)"
+
+internal fun newestFirstOrder(kind: MessageKind) = "${dateKey(kind)} DESC, _id DESC"
 
 internal class MergedPage<T>(
     val items: List<T>,
@@ -62,11 +69,12 @@ internal fun afterSelection(
     at: StorePosition.At?,
 ): String? {
     if (at == null) return null
+    val key = dateKey(kind)
     val date = storeDate(kind, at.dateMs)
     return if (date == null) {
-        "$DATE_KEY<=${Math.floorDiv(at.dateMs, MILLIS)}"
+        "$key<=${Math.floorDiv(at.dateMs, MILLIS)}"
     } else {
-        "($DATE_KEY<$date OR ($DATE_KEY=$date AND _id<${at.id}))"
+        "($key<$date OR ($key=$date AND _id<${at.id}))"
     }
 }
 
@@ -74,7 +82,7 @@ internal fun afterSelection(
 internal fun atSelection(
     kind: MessageKind,
     dateMs: Long,
-): String? = storeDate(kind, dateMs)?.let { "$DATE_KEY=$it" }
+): String? = storeDate(kind, dateMs)?.let { "${dateKey(kind)}=$it" }
 
 // The picture message table counts whole seconds.
 private fun storeDate(

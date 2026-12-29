@@ -17,7 +17,6 @@ import com.itoolverse.sabsorted.data.model.PictureNotice
 import com.itoolverse.sabsorted.data.model.StoredMessage
 import com.itoolverse.sabsorted.data.model.StoredPart
 
-private const val MILLIS = 1_000L
 private const val NOTIFICATION = 130L
 
 /** Messages only: a send request, a notice and a retrieved message. Other rows are reports about them. */
@@ -44,10 +43,12 @@ private fun mmsBox(box: Long?) =
         else -> MessageBox.UNKNOWN
     }
 
+private fun millisOf(seconds: Long) = seconds.coerceIn(-MAX_DATE_SECONDS, MAX_DATE_SECONDS) * MILLIS
+
 internal fun mmsStub(row: Row) =
     MessageStub(
         MessageRef(MessageKind.MMS, row.id),
-        (row.number("date") ?: 0) * MILLIS,
+        millisOf(row.number("date") ?: 0),
         mmsBox(row.number("msg_box")),
         row.isRead,
     )
@@ -65,7 +66,7 @@ internal fun mmsMessage(
         parties = parties,
         body = parts.filter { mimeType(it.contentType) == TEXT_TYPE }.joinToString("") { it.text.orEmpty() },
         dateMs = stub.dateMs,
-        dateSentMs = row.number("date_sent")?.takeIf { it > 0 }?.times(MILLIS),
+        dateSentMs = row.number("date_sent")?.takeIf { it > 0 }?.let(::millisOf),
         isRead = stub.isRead,
         subId = row.subId,
         threadId = row.number("thread_id"),
@@ -79,6 +80,17 @@ internal fun mmsMessage(
             },
     )
 }
+
+/**
+ * The message of [row], or null when it has gone since [row] was read. One with no address and no part is
+ * asked about again, by [stillThere]: a message deleted in between looks like that.
+ */
+internal fun wholeMmsOf(
+    row: Row,
+    parties: List<Party>,
+    parts: List<StoredPart>,
+    stillThere: () -> Boolean,
+): StoredMessage? = if (parties.isEmpty() && parts.isEmpty() && !stillThere()) null else mmsMessage(row, parties, parts)
 
 /** The addresses with a known role, in the order given, without the placeholder for this phone. */
 @Suppress("MagicNumber") // The address types of a picture message.

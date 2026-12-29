@@ -38,7 +38,8 @@ private const val MMS_WRITTEN = "msg_box IN (2,4,5)"
 /** A row of either table before the rest of the message is read. */
 private class Head<T>(
     val at: StorePosition.At,
-    val load: () -> T,
+    /** Null when the message has gone since. */
+    val load: () -> T?,
 )
 
 /** [MessageStore] over Android's telephony provider. */
@@ -56,7 +57,7 @@ class AndroidMessageStore(
     ): StoreAnswer<StorePage> =
         answer {
             val page = page(after, limit, SMS_COLUMNS, MMS_COLUMNS, ::smsMessage, ::wholeMms)
-            StorePage(page.items.map { it.load() }, page.next, page.isLast)
+            StorePage(page.items.mapNotNull { it.load() }, page.next, page.isLast)
         }
 
     override suspend fun newestStubs(
@@ -65,7 +66,7 @@ class AndroidMessageStore(
     ): StoreAnswer<StubPage> =
         answer {
             val page = page(after, limit, SMS_STUB_COLUMNS, MMS_STUB_COLUMNS, ::smsStub, ::mmsStub)
-            StubPage(page.items.map { it.load() }, page.next, page.isLast)
+            StubPage(page.items.mapNotNull { it.load() }, page.next, page.isLast)
         }
 
     /**
@@ -79,20 +80,21 @@ class AndroidMessageStore(
         smsColumns: Array<String>,
         mmsColumns: Array<String>,
         sms: (Row) -> T,
-        mms: (Row) -> T,
+        mms: (Row) -> T?,
     ): MergedPage<Head<T>> {
         val size = limit.coerceIn(0, MAX_PAGE)
         // One row more than the page, to know whether it is the last.
         val max = size + 1
-        val order = "$NEWEST_FIRST_ORDER LIMIT $max"
+        val smsOrder = "${newestFirstOrder(MessageKind.SMS)} LIMIT $max"
+        val mmsOrder = "${newestFirstOrder(MessageKind.MMS)} LIMIT $max"
         val smsHeads =
-            resolver.rows(SMS_URI, smsColumns, afterSelection(MessageKind.SMS, after.sms), order, max) {
+            resolver.rows(SMS_URI, smsColumns, afterSelection(MessageKind.SMS, after.sms), smsOrder, max) {
                 val message = sms(it)
                 Head(StorePosition.At(it.number("date") ?: 0, it.id)) { message }
             }
         val mmsSelection = mmsWhere(afterSelection(MessageKind.MMS, after.mms))
         val mmsHeads =
-            resolver.rows(MMS_URI, mmsColumns, mmsSelection, order, max) {
+            resolver.rows(MMS_URI, mmsColumns, mmsSelection, mmsOrder, max) {
                 val row = it.copied(mmsColumns)
                 Head(StorePosition.At(mmsStub(row).dateMs, row.id)) { mms(row) }
             }
@@ -225,18 +227,17 @@ class AndroidMessageStore(
             MessageKind.MMS -> {
                 resolver
                     .rows(MMS_URI, MMS_COLUMNS, mmsWhere(selection), null) { it.copied(MMS_COLUMNS) }
-                    .map(::wholeMms)
+                    .mapNotNull(::wholeMms)
             }
         }
 
-    private fun wholeMms(row: Row): StoredMessage {
+    private fun wholeMms(row: Row): StoredMessage? {
         val parts =
             resolver.rows("content://mms/${row.id}/part".toUri(), PART_COLUMNS, null, "seq, _id", read = ::partRow)
-        return mmsMessage(
-            row,
-            parties(row.id),
-            storedParts(parts) { resolver.openInputStream("content://mms/part/$it".toUri()) },
-        )
+        val stored = storedParts(parts) { resolver.openInputStream("content://mms/part/$it".toUri()) }
+        return wholeMmsOf(row, parties(row.id), stored) {
+            resolver.rowCount(MMS_URI, mmsWhere("_id=${row.id}")) > 0
+        }
     }
 
     private fun parties(messageId: Long) =

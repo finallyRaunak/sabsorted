@@ -294,4 +294,17 @@ class RowReadingTest {
         assertTrue("text", part.text == "")
         assertNull(part.sha256)
     }
+
+    @Test
+    fun aPictureMessageThatGoesWhileItIsReadIsLeftOut() {
+        assertNull(wholeMmsOf(mmsRow(), emptyList(), emptyList()) { false })
+        assertEquals(9L, wholeMmsOf(mmsRow(), emptyList(), emptyList()) { true }?.ref?.id)
+        val parties = listOf(Party(PartyRole.FROM, ADDRESS))
+        assertEquals(9L, wholeMmsOf(mmsRow(), parties, emptyList()) { error("not asked") }?.ref?.id)
+    }
+
+    @Test
+    fun aDateTooLargeForMillisecondsStaysInRange() {
+        assertEquals(9_223_372_036_854_775_000L, mmsStub(mmsRow("date" to Long.MAX_VALUE)).dateMs)
+    }
 }
