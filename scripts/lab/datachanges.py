@@ -12,7 +12,7 @@ import shlex
 import time
 
 import labkit
-from databench import app_brings_up_to_date, snapshot
+from databench import FOLDER, app_brings_up_to_date, snapshot
 from datamarks import brought_up_to_date
 from datamarks_runs import (
     judge_no_decision_moved,
@@ -32,6 +32,7 @@ THERE = "+915550090%03d"
 CHANGE_SECONDS = 120
 IMPORT_SECONDS = 3600
 CLEAN_SECONDS = 60
+HOLD_SECONDS = 30
 # The end of the removed message's word. A full-text index leaves out of a word what it shares with the one
 # before it, here its first two letters, so only the end can be looked for.
 WORD_END = "movedword"
@@ -127,16 +128,17 @@ def changed_by_another_app(bench):
         took, reused = change(bench, rows[1], newest, 20)
         judge_changes(bench, "app open", took, reused, CHANGE_SECONDS)
 
-    # Twice as much again, so that the import still runs when the last change is made on a fast emulator.
-    bench.fill(2 * SEARCH_SIZE)
     newest = prepare(bench, 30)
     bench.device.force_stop()
     bench.run_as("sh -c 'rm -f databases/derived.db*'")
     bench.open_app()
     bench.device.wait_for(lambda: bench.status().get("rows", 0) > 0, 120, 0.3)
+    # The import is held back while the changes are made, or it may end first on a fast emulator.
+    bench.run_as("rm -f %s/held" % FOLDER)
+    bench.send("data-hold", seconds=HOLD_SECONDS)
+    bench.device.wait_for(lambda: bench.ask_app("ls " + FOLDER).split().count("held"), 120, 0.1)
     took, reused = change(bench, rows[2], newest, 30)
-    during = bench.status().get("importFinished") == 0
-    if during:
+    if bench.answer("data-hold", HOLD_SECONDS + 120).get("importFinished") == 0:
         judge_changes(bench, "during an import", took, reused, IMPORT_SECONDS)
     else:
         bench.verdict.not_shown("during an import", "the import had ended before the changes were made")
