@@ -23,6 +23,7 @@ import com.itoolverse.sabsorted.data.user.DbInfoRow
 import com.itoolverse.sabsorted.data.user.MessageDecisionRow
 
 private const val PAGE = 500
+private const val FEW_WITHOUT_ROW = 50
 
 /** Every count that must be 0 for all to fit. */
 internal val FAULTS =
@@ -175,7 +176,8 @@ internal class DataCheck(
         messages: List<RawMessage>,
         places: Map<MessageRef, MessagePlace>,
     ): List<String> {
-        val read = lists.read()
+        // A chat's screen reads every message without a row, once for each chat.
+        val read = lists.read(everyChat = numbers.getValue("messagesWithoutRow") <= FEW_WITHOUT_ROW)
         add("listUnread", read.failed)
         add("chatsInTwoLists", read.chatsInTwoLists)
         val found = HashMap<MessageRef, MutableList<MessagePlace>>()

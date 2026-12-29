@@ -9,6 +9,7 @@ package com.itoolverse.sabsorted.lab.data
 import com.itoolverse.sabsorted.data.model.MessagePlace
 import com.itoolverse.sabsorted.data.model.MessageRef
 import com.itoolverse.sabsorted.data.repository.Candidates
+import com.itoolverse.sabsorted.data.repository.ListEntry
 import com.itoolverse.sabsorted.data.repository.ListReading
 import com.itoolverse.sabsorted.data.repository.ListSources
 import com.itoolverse.sabsorted.data.repository.ListSpec
@@ -32,7 +33,8 @@ internal class ListsRead(
 )
 
 internal fun interface ListReader {
-    suspend fun read(): ListsRead
+    /** With [everyChat] the showing messages are read chat by chat, else all at once. */
+    suspend fun read(everyChat: Boolean): ListsRead
 }
 
 /** All pages of [pager]. */
@@ -49,9 +51,11 @@ internal suspend fun <T> everything(
 }
 
 /**
- * Inbox and Archive: the chats of both lists, then every message of each such chat. Spam, Blocked and the bin
- * show one message for each chat, so their messages are gone through with the walk the repository itself
- * uses, and count only where their chat is in that list.
+ * The chats of every list are asked of the repository. Spam, Blocked and the bin show one message for each
+ * chat, so their messages are gone through with the walk the repository itself uses, and count only where
+ * their chat is in that list. The messages of Inbox and Archive are asked of each chat, as its screen does.
+ * A chat's screen reads every message that has no row, so with many of those missing that would not end:
+ * then these two are walked too.
  */
 internal class AppLists(
     private val repository: MessageRepository,
@@ -59,29 +63,37 @@ internal class AppLists(
 ) : ListReader {
     private var failed = 0
 
-    override suspend fun read(): ListsRead =
+    override suspend fun read(everyChat: Boolean): ListsRead =
         coroutineScope {
             // While changes are watched the lists keep what they read of the store, as under a screen.
             val watching = launch { repository.changes().collect {} }
             try {
-                readAll()
+                readAll(everyChat)
             } finally {
                 watching.cancel()
             }
         }
 
-    private suspend fun readAll(): ListsRead {
+    private suspend fun readAll(everyChat: Boolean): ListsRead {
         failed = 0
         val places = MessagePlace.entries.associateWith { mutableListOf<MessageRef>() }
         val inbox = chatsOf(MessagePlace.INBOX).map { it.chatKey }
         val archive = chatsOf(MessagePlace.ARCHIVE).map { it.chatKey }
-        (inbox + archive).distinct().forEach { chatKey ->
-            listed { everything(repository.chat(chatKey)) }.forEach { places.getValue(it.place) += it.handle.ref }
+        val showing = (inbox + archive).toSet()
+        if (everyChat) {
+            showing.forEach { chatKey ->
+                listed { everything(repository.chat(chatKey)) }.forEach { places.getValue(it.place) += it.handle.ref }
+            }
+        } else {
+            listed { walk(MessagePlace.INBOX) }.forEach {
+                if (it.chatKey in showing) places.getValue(it.place) += it.ref
+            }
         }
         listOf(MessagePlace.SPAM, MessagePlace.BLOCKED, MessagePlace.BIN).forEach { place ->
             val shownChats = chatsOf(place).mapTo(HashSet()) { it.chatKey }
-            listed { walk(place) }.forEach { (ref, chatKey) ->
-                if (chatKey in shownChats) places.getValue(place) += ref
+            // The walk of the inbox and archive gives both, that of another place its own alone.
+            listed { walk(place) }.forEach {
+                if (it.chatKey in shownChats) places.getValue(place) += it.ref
             }
         }
         return ListsRead(places, inbox.intersect(archive.toSet()).size, failed)
@@ -97,7 +109,7 @@ internal class AppLists(
             emptyList()
         }
 
-    private suspend fun walk(place: MessagePlace): List<Pair<MessageRef, String>> {
+    private suspend fun walk(place: MessagePlace): List<ListEntry> {
         val spec = ListSpec.chats(place, null)
         val candidates = Candidates(sources.databases, sources.heads)
         val source =
@@ -106,11 +118,11 @@ internal class AppLists(
             }
         val overlay = StoreOverlay(sources, spec)
         val walk = ListWalk(overlay, sources.databases, source, ListReading())
-        val found = mutableListOf<Pair<MessageRef, String>>()
+        val found = mutableListOf<ListEntry>()
         overlay.begin()
         while (true) {
             val entry = walk.next(mayRead = true) ?: break
-            found += entry.ref to entry.chatKey
+            found += entry
         }
         return found
     }

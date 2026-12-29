@@ -32,6 +32,7 @@ internal class DataWriter(
     private val resolver = this.context.contentResolver
     private val filled = File(dataDirectory(this.context), "filled.txt")
     private val pictures by lazy { PictureInserter(this.context) }
+    private val threads = HashMap<String, Long>()
 
     private fun isAllowed() = isLabEmulator() && LabRole(context).isHeld()
 
@@ -85,6 +86,13 @@ internal class DataWriter(
             put("type", if (message.incoming) SMS_INBOX else SMS_SENT)
             put("read", 1)
             put("seen", 1)
+            // Given, so that the provider does not look the thread up for every row.
+            put(
+                "thread_id",
+                threads.getOrPut(message.address) {
+                    Telephony.Threads.getOrCreateThreadId(context, setOf(message.address))
+                },
+            )
         }
 
     /** Removes the message at [ref], only if it was put in here. */

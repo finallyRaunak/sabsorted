@@ -59,6 +59,17 @@ class DataCheckTest {
         assertFound("messagesWithoutRow") { world.change(sms(8), "provider_id = 800") }
 
     @Test
+    fun `with many rows missing the lists are still read and hold every message`() =
+        runBlocking {
+            (100L..160L).forEach { syncWorld.store.add(storedSms(it, body = "Made-up late note $it.", dateMs = it)) }
+
+            val result = world.check()
+
+            assertEquals(setOf("messagesWithoutRow"), result.faulty())
+            assertEquals(61L, result.numbers["messagesWithoutRow"])
+        }
+
+    @Test
     fun `a row without a message is found`() = assertFound("rowsWithoutMessage") { syncWorld.store.remove(sms(8)) }
 
     @Test
@@ -134,7 +145,8 @@ class DataCheckTest {
     fun `a store that stops answering is not taken as fitting`() =
         assertFound("unread") { syncWorld.store.ready = false }
 
-    private fun tampered(change: (ListsRead) -> ListsRead) = ListReader { change(world.lists().read()) }
+    private fun tampered(change: (ListsRead) -> ListsRead) =
+        ListReader { everyChat -> change(world.lists().read(everyChat)) }
 
     private fun assertListFault(
         fault: String,
