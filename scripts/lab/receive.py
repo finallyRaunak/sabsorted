@@ -1450,7 +1450,7 @@ class Bench:
         if self.device.api >= 31:
             self.shell("cmd alarm set-time %d" % (seconds * 1000))
         else:
-            self.shell("su 0 date @%d >/dev/null" % seconds)
+            self.shell("su 0 date -u @%d >/dev/null" % seconds)
 
     def a13(self, title, runs, shift):
         names = [title + " [rows, alerts, ms to the alert, hours the row's time moved]",

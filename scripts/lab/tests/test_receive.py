@@ -338,7 +338,7 @@ class Phone:
             self.unlock()
         if command == "date +%s":
             return "%d\n" % self.clock
-        if command.startswith("su 0 date @") and not self.faults.get("clock_stuck"):
+        if command.startswith("su 0 date -u @") and not self.faults.get("clock_stuck"):
             self.clock = int(command.split("@")[1].split()[0])
         if command == "settings get global auto_time":
             return "1\n"

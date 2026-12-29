@@ -20,8 +20,10 @@ import labkit  # noqa: E402
 
 FOLDER = "ls -1 /sdcard/Documents/SabSorted"
 JOBS_26 = "  JOB #u0a81/7: 3f1 com.itoolverse.sabsorted/androidx.work.impl.background.systemjob.SystemJobService\n"
+JOBS_36 = "  JOB @androidx.work.systemjobscheduler@u0a190/0: 8c1 com.itoolverse.sabsorted/androidx.work.impl.X\n"
 JOBS_37 = (
-    "  JOB @androidx.work.systemjobscheduler@u0a190/0: 8c1 com.itoolverse.sabsorted/androidx.work.impl.X\n"
+    "  JOB androidx.work.systemjobscheduler:u0a190/0: cff0f37 "
+    "#Worker#@androidx.work.systemjobscheduler@com.itoolverse.sabsorted/androidx.work.impl.X\n"
     "  JOB #u0a12/3: 111 com.other/.Service\n"
 )
 
@@ -121,6 +123,7 @@ class Case(unittest.TestCase):
 class ParsingTest(unittest.TestCase):
     def test_job_ids_on_old_and_new_android(self):
         self.assertEqual([(None, 7)], backup.job_ids(JOBS_26))
+        self.assertEqual([("androidx.work.systemjobscheduler", 0)], backup.job_ids(JOBS_36))
         self.assertEqual([("androidx.work.systemjobscheduler", 0)], backup.job_ids(JOBS_37 + JOBS_37))
 
     def test_the_button_of_the_system_picker(self):
@@ -195,7 +198,7 @@ class ParsingTest(unittest.TestCase):
 
 
 class UnattendedTest(Case):
-    def lab(self, verifies=True, ends_with="am kill", adj=900, worker=51):
+    def lab(self, verifies=True, ends_with="kill -9", adj=900, worker=51, api=37):
         """The process 50 ends at the command `ends_with`; the work then runs as `worker`."""
         alive = [True]
 
@@ -217,7 +220,7 @@ class UnattendedTest(Case):
             return ""
 
         adjustments = iter([0, 0])
-        return Lab(script={
+        return Lab(api=api, script={
             "--es cmd backup_schedule": schedule,
             "pidof": lambda *a: "50\n" if alive[0] else "",
             "oom_score_adj": lambda *a: "%d\n" % next(adjustments, adj),
@@ -238,10 +241,12 @@ class UnattendedTest(Case):
         self.c1(lab, runs=2)
 
         order = [lab.first(part) for part in (
-            "--es cmd enable", "--es cmd backup_schedule", "KEYCODE_HOME", "am kill", "KEYCODE_SLEEP",
+            "--es cmd enable", "--es cmd backup_schedule", "KEYCODE_HOME", "kill -9", "KEYCODE_SLEEP",
             "cmd jobscheduler run",
         )]
         self.assertEqual(sorted(order), order)
+        # Android 17 records it as a stop by the user, and the forced run is then dropped.
+        self.assertFalse(any("am kill" in line for line in lab.lines()))
         self.assertIn(
             "cmd jobscheduler run -f -n androidx.work.systemjobscheduler com.itoolverse.sabsorted 0",
             " ".join(lab.lines()),
@@ -249,8 +254,16 @@ class UnattendedTest(Case):
         self.assertIn("KEYCODE_WAKEUP", lab.lines()[-1])
         self.assertIn("| 2 of 2 | 2 |", self.rows()[0])
 
+    def test_am_kill_is_enough_before_android_12(self):
+        lab = self.lab(ends_with="am kill", api=30)
+
+        self.c1(lab)
+
+        self.assertFalse(any("kill -9" in line for line in lab.lines()))
+        self.assertIn("| 1 of 1 | 1 |", self.rows()[0])
+
     def test_where_am_kill_does_nothing_the_app_kills_itself_once_it_is_cached(self):
-        lab = self.lab(ends_with="kill -9")
+        lab = self.lab(api=26)
 
         self.c1(lab)
 

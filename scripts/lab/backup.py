@@ -34,7 +34,10 @@ FOLDER = "/sdcard/Documents/SabSorted"
 UI_DUMP = "/sdcard/lab_ui.xml"
 NAME = re.compile(r"sabsorted-backup-[^/]*\.ssbak")
 ACTIVITY = PACKAGE + "/.lab.backup.LabRestoreActivity"
-JOB = re.compile(r"JOB #?(?:@([^@\s]+)@)?u\d+a\d+/(\d+):.*?\s" + re.escape(PACKAGE) + "/")
+# The namespace is written "@name@" before the user up to Android 16, and "name:" on Android 17.
+JOB = re.compile(
+    r"JOB #?(?:@?([^@\s:]+)[@:])?u\d+a\d+/(\d+):.*?[\s@]" + re.escape(PACKAGE) + "/"
+)
 PICKER_PACKAGES = ("com.android.documentsui", "com.google.android.documentsui")
 PICKER_BUTTONS = ("use this folder", "allow", "select")
 # oom_score_adj: from here up the app is the previous one or cached, which `am kill` may end.
@@ -138,7 +141,9 @@ def end_process(device, pause):
     """Home, then ends the process the way Android does when it wants the memory. Returns its id.
 
     `am kill` first. Where that does nothing, as for a process that is not yet cached on Android 8,
-    the app's own user sends SIGKILL. Never a force stop, which would cancel the queued job.
+    the app's own user sends SIGKILL. From Android 12 on only SIGKILL: Android 17 records `am kill` as
+    a stop by the user, and WorkManager then queues the work again and drops the forced run.
+    Never a force stop, which would cancel the queued job.
     """
     before = pid_of(device)
     if not before.isdigit():
@@ -150,7 +155,7 @@ def end_process(device, pause):
         adj = adj_of(device, before)
         if adj is not None and adj >= BEHIND_HOME:
             break
-    for _ in range(5):
+    for _ in range(5 if device.api < 31 else 0):
         device.shell("am kill " + PACKAGE)
         pause(1)
         if pid_of(device) != before:
