@@ -44,7 +44,7 @@ class DatesTest {
             "january february march april may june july august september october november december".split(" ")
         for ((index, month) in months.withIndex()) {
             for (name in listOf(month, month.take(3))) {
-                assertEquals(index + 1, hits("3 $name").single().date.monthValue, name)
+                assertEquals(index + 1, hits("3-$name").single().date.monthValue, name)
             }
         }
         assertEquals(9, hits("3 Sept").single().date.monthValue)
@@ -136,6 +136,29 @@ class DatesTest {
             assertEquals(LocalDate.of(2026, 12, 27), hit.date, body)
             assertEquals(2, hit.words.count(), body)
         }
+    }
+
+    @Test
+    fun `a year after a comma is taken`() {
+        check(LocalDate.of(2025, 12, 27), "27 Dec, 2025", "Dec 27, 2025")
+        check(LocalDate.of(2027, 1, 2), "2 Jan, 2027")
+        check(LocalDate.of(2026, 12, 27), "27 Dec, 10 items")
+    }
+
+    @Test
+    fun `may and mar are months only where a date is plainly meant`() {
+        check(
+            LocalDate.of(2027, 5, 5),
+            "may 5 2027",
+            "on may 5",
+            "by may 5",
+            "before may 5",
+            "till may 5",
+            "until may 5",
+        )
+        check(LocalDate.of(2027, 5, 5), "from may 5", "date: may 5", "on 5 may", "5 may 2027", "5-may", "due 5 May")
+        check(LocalDate.of(2027, 3, 10), "on mar 10", "10 MAR")
+        none("you may 5 times", "May 5", "2 may be", "10 mar jao", "mar 10")
     }
 
     @Test

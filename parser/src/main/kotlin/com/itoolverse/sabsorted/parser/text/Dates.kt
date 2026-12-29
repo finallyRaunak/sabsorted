@@ -75,8 +75,27 @@ private val MONTHS: Map<String, Int> =
 private val ORDINALS = listOf("st", "nd", "rd", "th")
 private val DAY_MONTH_GAPS = setOf("", " ", "-", "/")
 private val YEAR_GAPS = setOf("-", "/", "'")
+
+// After a space or a comma, only four figures are a year.
+private val LONG_YEAR_GAPS = setOf(" ", ", ")
+
+// Month names that are also everyday words.
+private val EVERYDAY_WORDS = setOf("may", "mar")
+private val DATE_LEADS = "on by before till until from date".split(" ").toSet()
 private const val LONG_YEAR = 4
 private const val GLUED_ORDINAL = 2
+
+private object EverydayMonths {
+    // An everyday word needs a year, or a word such as `on` before the date.
+    fun isPlainlyDate(
+        text: MessageText,
+        date: WrittenDate,
+        name: Int,
+    ): Boolean =
+        text.words[name].text !in EVERYDAY_WORDS ||
+            date.year != null ||
+            text.words.getOrNull(date.words.first - 1)?.text in DATE_LEADS
+}
 
 /** The dates of a message, in the order of the text. */
 internal fun datesIn(
@@ -151,7 +170,11 @@ private fun dayThenMonth(
     val day = dayIn(text.words[index])
     val month = text.words.getOrNull(index + 1)?.let { MONTHS[it.text] }
     if (day == null || month == null || text.between(index, index + 1) !in DAY_MONTH_GAPS) return null
-    return withYear(text, WrittenDate(index..index + 1, day, month, null), YEAR_GAPS)
+    val date = withYear(text, WrittenDate(index..index + 1, day, month, null))
+    val name = text.words[index + 1]
+    // `5 May` and `5-may` are dates; `2 may be` and `10 mar jao` are not.
+    val written = name.cased != name.text || text.between(index, index + 1) in YEAR_GAPS
+    return date.takeIf { written || EverydayMonths.isPlainlyDate(text, it, index + 1) }
 }
 
 // `Dec 27`, `December 27, 2026`.
@@ -164,7 +187,8 @@ private fun monthThenDay(
     if (month == null || day == null) return null
     val apart = text.between(index, index + 1) !in DAY_MONTH_GAPS || text.startsClock(index + 1)
     val dayOnly = WrittenDate(index..index + 1, day, month, null)
-    return if (apart) null else withYear(text, dayOnly, YEAR_GAPS + ", ")
+    val date = if (apart) null else withYear(text, dayOnly)
+    return date?.takeIf { EverydayMonths.isPlainlyDate(text, it, index) }
 }
 
 // `27` or `27th`.
@@ -173,18 +197,17 @@ private fun dayIn(word: Word): Int? {
     return dayOf(figures)?.takeIf { word.amount == null }
 }
 
-// A year after a space must have four figures: `27 Dec 45` says nothing about a year.
+// A year after a space or a comma must have four figures: `27 Dec 45` says nothing about a year.
 private fun withYear(
     text: MessageText,
     date: WrittenDate,
-    gaps: Set<String>,
 ): WrittenDate {
     val next = date.words.last + 1
     val word = text.words.getOrNull(next)?.takeIf { it.isNumber() && !text.startsClock(next) }
     val year =
         word?.let {
             val gap = text.between(next - 1, next)
-            val allowed = gap in gaps || (gap == " " && it.text.length == LONG_YEAR)
+            val allowed = gap in YEAR_GAPS || (gap in LONG_YEAR_GAPS && it.text.length == LONG_YEAR)
             if (allowed) yearOf(it.text) else null
         }
     return if (year == null) date else WrittenDate(date.words.first..next, date.day, date.month, year)

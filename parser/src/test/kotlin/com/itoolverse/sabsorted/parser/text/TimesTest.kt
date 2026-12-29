@@ -75,4 +75,14 @@ class TimesTest {
             "1:23:4567",
         )
     }
+
+    @Test
+    fun `am and pm may be written with points`() {
+        check(19, 0, "at 7 p.m. today", "7p.m.", "7 P.M.")
+        check(7, 0, "7 a.m.")
+        check(19, 30, "7:30 p.m.", "7.30 p.m.")
+        val text = MessageText.of("by 7 p.m. today")
+        assertEquals(listOf(1..3), timesIn(text).map { it.words })
+        none("7 p m", "7 p. m.", "plot 7 a")
+    }
 }

@@ -68,6 +68,27 @@ class CallBackNumbersTest {
     }
 
     @Test
+    fun `two short codes, or a code and a year or helpline, are not one number`() {
+        none("Codes 4829 157390", "482915 4829", "OTP 482915 2026", "482915 1930", "Code 482915 - 2026")
+    }
+
+    @Test
+    fun `a long group joins across a space only in a number that reads as a phone number`() {
+        assertEquals(listOf("91 555000 0001"), numbers("+91 555000 0001"))
+        assertEquals(listOf("022 55500001"), numbers("on 022 55500001"))
+        assertEquals(listOf("91 55500001"), numbers("91 55500001"))
+        assertEquals(listOf("1800 5550199"), numbers("1800 5550199"))
+        assertEquals(listOf("55500 00001"), numbers("55500 00001"))
+        assertEquals(listOf("555 000 0001"), numbers("555 000 0001"))
+        val words = listOf("call", "dial", "contact", "helpline", "phone", "mobile", "whatsapp", "कॉल", "फोन", "फ़ोन")
+        for (word in words) {
+            assertEquals(listOf("5550 000001"), numbers("$word 5550 000001"), word)
+            assertEquals(listOf("5550 000001"), numbers("$word us now 5550 000001"), word)
+        }
+        none("call us right now 5550 000001", "5550 000001")
+    }
+
+    @Test
     fun `a long run of digits is read in little time`() {
         val start = System.nanoTime()
         numbers("7".repeat(100_000))

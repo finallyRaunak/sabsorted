@@ -66,6 +66,39 @@ private class Clock(
     val suffix: String,
 )
 
+private object Markers {
+    // Null when [glued], what is written onto the number, is no marker.
+    fun markerAt(
+        text: MessageText,
+        at: Int,
+        glued: String,
+    ): Marker? {
+        if (glued.isNotEmpty()) {
+            val dotted = dotted(text, glued, at)
+            return dotted ?: Marker(glued, at).takeIf { glued in MERIDIEMS }
+        }
+        val next = text.words.getOrNull(at + 1)?.text
+        val apart = next == null || text.between(at, at + 1) !in setOf("", " ")
+        val spaced =
+            when {
+                apart -> null
+                next in MERIDIEMS || next in OCLOCK -> Marker(next.orEmpty(), at + 1)
+                else -> dotted(text, next.orEmpty(), at + 1)
+            }
+        return spaced ?: Marker("", at)
+    }
+
+    // `p.m.`: [letter] ends the word at [at], and `m` follows its point.
+    private fun dotted(
+        text: MessageText,
+        letter: String,
+        at: Int,
+    ): Marker? {
+        val follows = text.words.getOrNull(at + 1)?.text == "m" && text.between(at, at + 1) == "."
+        return if (follows && (letter == "a" || letter == "p")) Marker(letter + "m", at + 1) else null
+    }
+}
+
 /** The times of a message, in the order of the text. */
 internal fun timesIn(text: MessageText): List<TimeHit> {
     val found = ArrayList<TimeHit>()
@@ -83,24 +116,24 @@ private fun timeOf(
     first: Int,
     clock: Clock,
 ): TimeHit? {
-    val next = text.words.getOrNull(clock.last + 1)?.text
-    val marked =
-        clock.suffix.isEmpty() &&
-            (next in MERIDIEMS || next in OCLOCK) &&
-            text.between(clock.last, clock.last + 1) in setOf("", " ")
-    val suffix = if (marked) next.orEmpty() else clock.suffix
-    val last = if (marked) clock.last + 1 else clock.last
     val partAt = dayPartBefore(text, first)
     val part = partAt?.let { DayParts.of(text.words[it].text) }
-    return hourOf(clock, suffix, part)?.let { TimeHit((partAt ?: first)..last, LocalTime.of(it, clock.minute ?: 0)) }
+    val words = (partAt ?: first)..clock.last
+    return hourOf(clock, part)?.let { TimeHit(words, LocalTime.of(it, clock.minute ?: 0)) }
 }
+
+/** `am`, `pm` or `बजे` after a number, and the last word of it; [word] is empty when there is none. */
+private class Marker(
+    val word: String,
+    val last: Int,
+)
 
 private fun hourOf(
     clock: Clock,
-    suffix: String,
     part: DayParts.Part?,
-): Int? =
-    when {
+): Int? {
+    val suffix = clock.suffix
+    return when {
         suffix in MERIDIEMS -> DayParts.twelveHour(clock.hour, suffix == "pm")
 
         part != null && (suffix in OCLOCK || clock.minute != null) -> DayParts.hourIn(clock.hour, part)
@@ -110,6 +143,7 @@ private fun hourOf(
 
         else -> clock.hour.takeIf { clock.minute != null && it <= LAST_HOUR }
     }
+}
 
 // `7`, `7pm`, `7.30` and `7:30`, the last perhaps with seconds.
 private fun clockAt(
@@ -137,18 +171,11 @@ private fun plainClock(
     val hour = parts[0].takeIf { it.length in 1..2 }?.toIntOrNull()
     val minute = parts.getOrNull(1)?.let(::minuteOf)
     val wellFormed = parts.size == 1 || (parts.size == 2 && minute != null)
+    val marker = Markers.markerAt(text, index, suffix)
     // A time with a point needs `am`, `pm` or `बजे`; on its own `7.30` is a number.
-    val bare = parts.size > 1 && suffix.isEmpty() && !followedByMarker(text, index)
-    val valid = wellFormed && !bare && (suffix.isEmpty() || suffix in MERIDIEMS)
-    return if (hour != null && valid) Clock(index, hour, minute, suffix) else null
-}
-
-private fun followedByMarker(
-    text: MessageText,
-    index: Int,
-): Boolean {
-    val next = text.words.getOrNull(index + 1)?.text
-    return next in MERIDIEMS || next in OCLOCK
+    val bare = parts.size > 1 && marker?.word.isNullOrEmpty()
+    val valid = hour != null && wellFormed && marker != null && !bare
+    return if (valid) Clock(marker!!.last, hour!!, minute, marker.word) else null
 }
 
 private fun colonClock(
@@ -166,8 +193,9 @@ private fun colonClock(
         if (minuteOf(text.words[last + 1].text) == null || joinedByColon(text, last + 1)) return null
         last++
     }
-    val valid = hour != null && minute != null && (suffix.isEmpty() || suffix in MERIDIEMS)
-    return if (valid) Clock(last, hour!!, minute, suffix) else null
+    val marker = Markers.markerAt(text, last, suffix)
+    val valid = hour != null && minute != null && marker != null
+    return if (valid) Clock(marker!!.last, hour!!, minute, marker.word) else null
 }
 
 private fun minuteOf(figures: String): Int? =

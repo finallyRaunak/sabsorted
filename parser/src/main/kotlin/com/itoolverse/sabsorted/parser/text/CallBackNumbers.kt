@@ -11,6 +11,14 @@ private const val TOLL_FREE_DIGITS = 8
 private val TOLL_FREE = listOf("1800", "1860")
 private const val RUN_GAP = " -+"
 
+// Groups of these lengths may as well be codes, so a space alone does not join them.
+private const val SHORTEST_CODE_LIKE = 6
+private val CODE_LENGTHS = SHORTEST_CODE_LIKE until PHONE_DIGITS
+private const val COUNTRY_CODE = "91"
+private const val CALL_WORD_REACH = 3
+private val CALL_WORDS =
+    "call dial contact helpline phone mobile whatsapp कॉल फोन".split(" ").map(TextFolding::fold).toSet()
+
 /** The word ranges of the call-back numbers of RULE-9. */
 internal fun callBackNumbersIn(text: MessageText): List<IntRange> {
     val digits = digitWords(text)
@@ -23,7 +31,8 @@ internal fun callBackNumbersIn(text: MessageText): List<IntRange> {
         }
         var last = first
         var length = text.words[first].text.length
-        while (last + 1 < digits.size && digits[last + 1] && continues(text, last)) {
+        val phoneLike = startsLikeAPhoneNumber(text, first)
+        while (last + 1 < digits.size && digits[last + 1] && continues(text, last, phoneLike)) {
             last++
             length += text.words[last].text.length
         }
@@ -45,10 +54,23 @@ private fun digitWords(text: MessageText): BooleanArray {
     return digits
 }
 
+// A `+`, a leading 0, a toll-free start or a word such as `call` shortly before.
+private fun startsLikeAPhoneNumber(
+    text: MessageText,
+    first: Int,
+): Boolean {
+    val start = text.words[first].text
+    var before = text.words[first].start - 1
+    while (before >= 0 && text.cased[before] == ' ') before--
+    val written = start.startsWith('0') || text.cased.getOrNull(before) == '+' || TOLL_FREE.any(start::startsWith)
+    return written || (maxOf(first - CALL_WORD_REACH, 0) until first).any { text.words[it].text in CALL_WORDS }
+}
+
 // Whether the word after [left] belongs to the same number.
 private fun continues(
     text: MessageText,
     left: Int,
+    phoneLike: Boolean,
 ): Boolean {
     val gap = text.between(left, left + 1)
     val before = text.words[left].text
@@ -56,7 +78,9 @@ private fun continues(
     // A `+`, a toll-free start or a group that is a whole number each begin a number of their own.
     val whole = before.length >= PHONE_DIGITS || after.length >= PHONE_DIGITS
     val startsAnother = '+' in gap || after in TOLL_FREE || whole
-    return !startsAnother && gap.all { it in RUN_GAP }
+    val maybeCode = ' ' in gap && (before.length in CODE_LENGTHS || after.length in CODE_LENGTHS)
+    val apart = startsAnother || (maybeCode && !phoneLike && before != COUNTRY_CODE)
+    return !apart && gap.all { it in RUN_GAP }
 }
 
 /** A word of digits only that is not an amount. */
