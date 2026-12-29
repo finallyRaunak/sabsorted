@@ -11,6 +11,7 @@ import android.content.Context
 import androidx.room3.useReaderConnection
 import com.itoolverse.sabsorted.data.derived.SyncKey
 import com.itoolverse.sabsorted.data.model.MessageKind
+import com.itoolverse.sabsorted.data.sync.positionFrom
 import com.itoolverse.sabsorted.data.user.MessageDecisionRow
 import com.itoolverse.sabsorted.data.user.SenderList
 import com.itoolverse.sabsorted.data.user.SenderRuleRow
@@ -32,7 +33,10 @@ internal suspend fun stateOf(data: DataEntryPoint): Map<String, Long> {
         state["rows"] = dao.count().toLong()
         state["importFinished"] = if (dao.state(SyncKey.IMPORT_FINISHED) == null) 0 else 1
         state["importTotal"] = dao.state(SyncKey.IMPORT_TOTAL)?.toLongOrNull() ?: -1
-        state["hasPosition"] = if (dao.state(SyncKey.IMPORT_POSITION) == null) 0 else 1
+        val position = dao.state(SyncKey.IMPORT_POSITION)
+        state["hasPosition"] = if (position == null) 0 else 1
+        // The time of the oldest SMS read so far: the import goes from new to old.
+        state["positionMs"] = positionFrom(position).sms?.dateMs ?: -1
         state["applied"] = dao.state(SyncKey.APPLIED_CHANGE)?.toLongOrNull() ?: 0
         derived.useReaderConnection { connection ->
             connection.usePrepared(
