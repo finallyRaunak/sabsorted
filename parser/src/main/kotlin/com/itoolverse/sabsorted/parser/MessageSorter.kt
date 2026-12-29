@@ -38,6 +38,8 @@ enum class RuleTrial { CAUGHT, NOT_MATCHED, STOPPED_BY_CODE, STOPPED_BY_MONEY, S
 // One for all sorters, so that any full sort makes the list ready for later quick checks.
 private val bundledList = lazy { BrandDirectory.bundled }
 
+private val INDIA by lazy { ZoneId.of("Asia/Kolkata") }
+
 // Loading classes, word lists and patterns takes far longer than sorting a message, and happens once.
 private val processWarmUp = Once(::sortMadeUpMessage)
 
@@ -135,7 +137,9 @@ class MessageSorter internal constructor(
             // RULE-51: a message that was showing never gets an automatic spam result.
             val spam = automatic?.reason.takeIf { earlier?.place != EarlierPlace.SHOWN }
             val decided = Decided(byRules, shown, placement, spam)
-            fullResult(found, decided, warnings, arrival, limit)
+            // The phone may be in a zone where the day is not yet the one the sender in India writes.
+            val today = maxOf(arrival, message.receivedAt.atZone(INDIA).toLocalDate())
+            fullResult(found, decided, warnings, arrival, today, limit)
         }
     }
 

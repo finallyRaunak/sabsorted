@@ -422,7 +422,7 @@ Limit: a part payment is not understood. `Your EMI of Rs 5,000: Rs 2,000 receive
 **RULE-36. Dates.** Day comes first (`02/01/26` is 2 January). Month names are read in English and Hindi. A date without a year takes the year that puts it closest to arrival. "Today", `आज` and `aaj` mean the day of arrival. `tomorrow` means the day after arrival. `कल` and `kal` mean tomorrow next to due or delivery words and yesterday next to a movement word; otherwise no date.
 
 - Due date: the date nearest a due word, in the same sentence first. A date on which something was already paid, or a bill was made, is not it.
-- Transaction date: a date in the text that belongs to the movement and is not in the future. Without one, or with two that differ, the arrival time, marked as such. The arrival time is always kept.
+- Transaction date: a date in the text that belongs to the movement and is not in the future: not after the later of the phone's date and India's date at arrival. Without one, or with two that differ, the arrival time, marked as such. The arrival time is always kept.
 - Expected delivery: a date or time in a sentence about delivery. The day you ordered or booked is not it. Never invented.
 - When two dates are possible for a payment or a delivery, none is given (Proposed).
 
