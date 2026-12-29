@@ -101,7 +101,10 @@ class MessageSorterTest {
         val blocked = PersonDecisions(blocked = true)
         assertEquals(Placement.BLOCKED, failing.sort(message(PHONE, CODE), STRANGER, blocked).placement)
         val scam = "Your account is blocked. https://kyc-desk.example/form"
-        assertEquals(Placement.INBOX, failing.sort(message(PHONE, scam), STRANGER).placement)
+        val failed = failing.sort(message(PHONE, scam), STRANGER)
+        assertEquals(Placement.INBOX, failed.placement)
+        assertNull(failed.possibleScam)
+        assertTrue(failed.warnings.isEmpty())
     }
 
     @Test
@@ -144,7 +147,7 @@ class MessageSorterTest {
         assertEquals("Nila Bank", debit.sender.brandName)
         assertTrue(debit.warnings.isEmpty())
         val fake = sorted(PHONE, "Dear customer, your account is frozen: https://kyc-desk.example")
-        assertEquals(setOf(Warning.SUSPICIOUS_LINK, Warning.SENDER_MISMATCH), fake.warnings)
+        assertEquals(Warning.entries.toSet(), fake.warnings)
         assertEquals(SenderCheck.MISMATCH, fake.sender.check)
         assertNull(sorted(PHONE, "Hello.").sender.check)
         assertNull(sorted(PHONE, "Hello.").money.amountPaise)

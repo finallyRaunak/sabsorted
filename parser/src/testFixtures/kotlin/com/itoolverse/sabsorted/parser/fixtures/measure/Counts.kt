@@ -15,6 +15,7 @@ internal enum class Mistake(
     val title: String,
 ) {
     REAL_IN_SPAM("real-in-spam", "Real messages put in Spam"),
+    REAL_MARKED("real-marked", "Real messages marked as possible scam"),
     CODE_MISSED("code-missed", "Codes missed"),
     QUICK_CODE_MISSED("quick-code-missed", "Codes missed by the quick check"),
     WRONG_CODE("wrong-code", "Wrong codes offered"),
@@ -33,7 +34,7 @@ internal enum class Mistake(
     DUE_MISSED("due-missed", "Due date not read"),
     CODE_TIME_WRONG("code-time-wrong", "Wrong code lifetime read"),
     CODE_TIME_MISSED("code-time-missed", "Code lifetime not read"),
-    SPAM_MISSED("spam-missed", "Spam left in the inbox"),
+    SPAM_NOT_MARKED("spam-not-marked", "Spam not marked"),
     WARNING_WRONG("warning-wrong", "Warnings where none is expected"),
     WARNING_OTHER_KIND("warning-kind", "Warnings of a kind not expected"),
     WARNING_MISSED("warning-missed", "Expected warnings not shown"),

@@ -2,38 +2,16 @@
 // Copyright (C) 2026 The SabSorted authors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// When the words of a message may put it in Spam on their own (RULE-40).
+// When the words of a message may mark it as a possible scam (RULE-40).
 
 package com.itoolverse.sabsorted.parser.spam
 
 import com.itoolverse.sabsorted.parser.Known
-import com.itoolverse.sabsorted.parser.Reason
 import com.itoolverse.sabsorted.parser.SenderFacts
 import com.itoolverse.sabsorted.parser.SenderKind
 import com.itoolverse.sabsorted.parser.SpamFinding
 import com.itoolverse.sabsorted.parser.text.Link
 import com.itoolverse.sabsorted.parser.text.MessageText
-
-/** An automatic pattern that the words match. It says nothing about who the sender is. */
-internal class SpamHit(
-    val finding: SpamFinding,
-) {
-    val reason: Reason
-        get() =
-            when (finding) {
-                SpamFinding.ACCOUNT_THREAT,
-                SpamFinding.POWER_CUT,
-                SpamFinding.PRIZE,
-                SpamFinding.EASY_MONEY,
-                SpamFinding.APP_FILE,
-                -> Reason.SPAM_SCAM_PATTERN
-
-                SpamFinding.BETTING,
-                SpamFinding.LOANS_OR_CARDS,
-                SpamFinding.PROPERTY,
-                -> Reason.SPAM_BULK_NUMBER
-            }
-}
 
 /** What the patterns look at besides the sender. */
 internal class PatternInput(
@@ -58,23 +36,23 @@ internal fun findPattern(
     text: MessageText,
     links: List<Link>,
     hasCallBackNumber: Boolean,
-): SpamHit? {
+): SpamFinding? {
     val input = PatternInput(text, links, hasCallBackNumber)
     val stops = stopsIn(text)
     return (SCAM_PATTERNS + BULK_PATTERNS)
         .firstOrNull { pattern -> pattern.stops.none(stops::contains) && pattern.matches(input) }
-        ?.let { SpamHit(it.finding) }
+        ?.finding
 }
 
 /**
  * Conditions 1 to 5 of RULE-40; a matching pattern is the sixth. Anything not known gives false.
- * [senderNotSpam] is a "Not spam" for one of the sender's messages.
+ * [notSpam] is a "Not spam" for this message or for one of the sender's.
  */
-internal fun mayBeAutomaticSpam(
+internal fun mayBeMarked(
     kind: SenderKind,
     facts: SenderFacts,
     trusted: Boolean,
-    senderNotSpam: Boolean,
+    notSpam: Boolean,
     codeProtected: Boolean,
 ): Boolean =
     kind == SenderKind.PHONE_NUMBER &&
@@ -82,5 +60,5 @@ internal fun mayBeAutomaticSpam(
         facts.nearContact == Known.NO &&
         facts.wroteTo == Known.NO &&
         !trusted &&
-        !senderNotSpam &&
+        !notSpam &&
         !codeProtected

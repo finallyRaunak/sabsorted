@@ -15,14 +15,14 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 
 /** What the sentence of one reason needs from the result, besides what the app already knows. */
-private enum class Needs { NOTHING, WORDS, WORDS_AND_BILL, FINDING }
+private enum class Needs { NOTHING, WORDS, WORDS_AND_BILL }
 
 private class Sample(
     val needs: Needs,
     val result: () -> SortResult,
 )
 
-private const val SCAM = "Your account will be blocked today. Update here: https://kyc-desk.example/form"
+private val GARDEN_RULE = listOf(WordSpamRule(listOf("garden"), ARRIVAL))
 
 private fun moved(moves: Moves) = sorted(SERVICE, "Hello.", decisions = PersonDecisions(moves = moves))
 
@@ -33,17 +33,19 @@ private val SAMPLES: Map<Reason, Sample> =
         Reason.USER_MARKED_SPAM to
             Sample(Needs.NOTHING) { sorted(PHONE, "Hi", decisions = PersonDecisions(markedSpamAt = ARRIVAL)) },
         Reason.USER_NOT_SPAM to
-            Sample(Needs.NOTHING) { sorted(PHONE, SCAM, decisions = PersonDecisions(senderNotSpam = true)) },
+            Sample(Needs.NOTHING) {
+                val cleared = PersonDecisions(notSpamAt = ARRIVAL, spamRules = GARDEN_RULE)
+                sorted(PHONE, "Garden sale.", decisions = cleared)
+            },
         Reason.USER_TRUSTED_SENDER to
-            Sample(Needs.NOTHING) { sorted(PHONE, SCAM, decisions = PersonDecisions(trusted = true)) },
+            Sample(Needs.NOTHING) {
+                val trusted = PersonDecisions(trusted = true, spamRules = GARDEN_RULE)
+                sorted(PHONE, "Garden sale.", decisions = trusted)
+            },
         Reason.USER_SPAM_RULE to
             Sample(Needs.WORDS) {
-                val rule = WordSpamRule(listOf("garden"), ARRIVAL)
-                sorted(PHONE, "Garden sale.", decisions = PersonDecisions(spamRules = listOf(rule)))
+                sorted(PHONE, "Garden sale.", decisions = PersonDecisions(spamRules = GARDEN_RULE))
             },
-        Reason.SPAM_SCAM_PATTERN to Sample(Needs.FINDING) { sorted(PHONE, SCAM) },
-        Reason.SPAM_BULK_NUMBER to
-            Sample(Needs.FINDING) { sorted(PHONE, "Instant loan, apply now: https://loan.example") },
         Reason.USER_MOVED_MESSAGE to Sample(Needs.NOTHING) { moved(Moves(message = Category.MONEY)) },
         Reason.USER_MOVED_SENDER to Sample(Needs.NOTHING) { moved(Moves(sender = Category.MONEY)) },
         Reason.SORTING_FAILED to
@@ -80,7 +82,6 @@ class EvidenceTest {
                         Needs.NOTHING -> true
                         Needs.WORDS -> !evidence.words.isNullOrBlank()
                         Needs.WORDS_AND_BILL -> !evidence.words.isNullOrBlank() && evidence.bill != null
-                        Needs.FINDING -> evidence.finding != null
                     }
                 result.reason == reason && filled
             }

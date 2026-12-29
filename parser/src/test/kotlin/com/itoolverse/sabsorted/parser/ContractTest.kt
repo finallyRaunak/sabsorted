@@ -20,7 +20,6 @@ class ContractTest {
         val mark = "zqmarker"
         val now = Instant.EPOCH
         val day = LocalDate.of(2026, 1, 1)
-        val zone = ZoneId.of("Asia/Kolkata")
         val senderRule = SenderSpamRule(mark, now)
         val wordRule = WordSpamRule(listOf(mark), now)
         val moves = Moves(Category.MONEY, Category.OTP)
@@ -30,8 +29,8 @@ class ContractTest {
         val delivery = DeliveryDetails(day, LocalTime.NOON, true)
         val dates = DateDetails(day, true, day, delivery)
         val sender = SenderDetails(SenderKind.UNKNOWN, MessageType.NONE, SenderCheck.MISMATCH, mark, mark)
-        val evidence = Evidence(mark, SpamFinding.PRIZE, BillKind.BILL)
-        val outcome = RuleOutcome(Category.GENERAL, Reason.NOTHING_MATCHED, null)
+        val evidence = Evidence(mark, BillKind.BILL)
+        val outcome = RuleOutcome(Category.GENERAL, Reason.NOTHING_MATCHED)
         val result =
             SortResult(
                 Category.GENERAL,
@@ -45,12 +44,13 @@ class ContractTest {
                 dates,
                 sender,
                 outcome,
+                SpamFinding.PRIZE,
                 1,
             )
         val text = MessageText.of("$mark Rs 5")
         val values =
             listOf(
-                IncomingMessage(mark, mark, now, zone),
+                IncomingMessage(mark, mark, now, ZoneId.of("UTC")),
                 SenderFacts(Known.YES),
                 senderRule,
                 wordRule,
@@ -80,11 +80,11 @@ class ContractTest {
     fun `the reasons are the codes of the rules in their order`() {
         val names =
             "USER_BLOCKED_SENDER USER_MARKED_SPAM USER_NOT_SPAM USER_TRUSTED_SENDER USER_SPAM_RULE " +
-                "SPAM_SCAM_PATTERN SPAM_BULK_NUMBER USER_MOVED_MESSAGE USER_MOVED_SENDER SORTING_FAILED " +
-                "SAVED_CONTACT OTP_FOUND REFUND_UPDATE MONEY_MOVED BILL_DUE TRAVEL_UPDATE DELIVERY_UPDATE " +
+                "USER_MOVED_MESSAGE USER_MOVED_SENDER SORTING_FAILED SAVED_CONTACT " +
+                "OTP_FOUND REFUND_UPDATE MONEY_MOVED BILL_DUE TRAVEL_UPDATE DELIVERY_UPDATE " +
                 "ORDER_UPDATE ENDING_GOVERNMENT ENDING_PROMOTIONAL OFFER_WORDS SENDER_IN_LIST PERSON_NUMBER " +
                 "NOTHING_MATCHED"
         assertEquals(names.split(" "), Reason.entries.map { it.name })
-        assertEquals(24, Reason.entries.size)
+        assertEquals(22, Reason.entries.size)
     }
 }

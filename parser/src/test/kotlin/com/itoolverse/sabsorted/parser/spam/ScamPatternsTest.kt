@@ -4,7 +4,7 @@
 
 package com.itoolverse.sabsorted.parser.spam
 
-import com.itoolverse.sabsorted.parser.Reason
+import com.itoolverse.sabsorted.parser.PatternKind
 import com.itoolverse.sabsorted.parser.SpamFinding
 import com.itoolverse.sabsorted.parser.fixtures.phoneSender
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -139,9 +139,9 @@ class ScamPatternsTest {
     }
 
     @Test
-    fun `each scam finding is stored with the scam reason`() {
+    fun `each scam finding is of the scam kind`() {
         SpamFinding.entries.take(SCAM_PATTERNS.size).forEach {
-            assertEquals(Reason.SPAM_SCAM_PATTERN, SpamHit(it).reason, it.name)
+            assertEquals(PatternKind.SCAM, it.kind, it.name)
         }
     }
 
