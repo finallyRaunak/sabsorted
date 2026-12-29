@@ -23,7 +23,7 @@ private const val MILLIS = 1_000L
 private const val SHORTENED_DIGITS = 10
 private const val NUMBER_MARKS = " +-()"
 private const val TEXT_TYPE = "text/plain"
-private const val LAYOUT_TYPE = "application/smil"
+internal const val LAYOUT_TYPE = "application/smil"
 
 // The index is unique, and the rest keeps the prints steady if a reader ever gives one twice.
 private val PART_ORDER =
@@ -66,7 +66,7 @@ private fun fingerprintOf(message: StoredMessage): String {
     return print.done()
 }
 
-private fun exactPrintOf(
+internal fun exactPrintOf(
     message: StoredMessage,
     ownNumbers: OwnNumbers,
 ): String {
@@ -150,7 +150,7 @@ private fun attachments(message: StoredMessage): List<StoredPart> =
         .filterNot { mimeType(it) == TEXT_TYPE || mimeType(it) == LAYOUT_TYPE }
         .sortedWith(compareBy({ it.sha256 }, { it.contentType }, { it.byteLength }))
 
-private fun mimeType(part: StoredPart) =
+internal fun mimeType(part: StoredPart) =
     part.contentType
         .substringBefore(';')
         .trim()

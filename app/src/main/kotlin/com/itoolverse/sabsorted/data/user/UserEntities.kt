@@ -47,6 +47,12 @@ data class MessageDecisionRow(
     @ColumnInfo(name = "unmatched_since") val unmatchedSince: Long? = null,
     @ColumnInfo(name = "change_seq") val changeSeq: Long,
 ) {
+    /** Whether it records more than a country: something the person chose, or that was kept for them. */
+    val holdsDecision: Boolean
+        get() =
+            listOf(starredAt, archivedAt, binAt, correctedCategory, notSpamAt, markedSpamAt, decidedAt, keptAt)
+                .any { it != null }
+
     // A print could be tried against every possible code, so it is not shown.
     override fun toString() = "MessageDecisionRow($id)"
 }

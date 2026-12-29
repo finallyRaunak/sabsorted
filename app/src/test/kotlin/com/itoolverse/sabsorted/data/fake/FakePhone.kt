@@ -27,6 +27,9 @@ class FakePhone :
     var contacts: List<Contact>? = emptyList()
 
     var contactReads = 0
+
+    /** How many of the next reads of the contacts throw. */
+    var contactFailures = 0
     var countryAsks = 0
 
     /** The country of each SIM, by subscription id. */
@@ -42,7 +45,11 @@ class FakePhone :
 
     override fun isReady() = ready
 
-    override suspend fun all() = contacts.also { contactReads++ }
+    override suspend fun all(): List<Contact>? {
+        contactReads++
+        check(contactFailures-- <= 0) { "made-up failure" }
+        return contacts
+    }
 
     override fun toE164(
         number: String,

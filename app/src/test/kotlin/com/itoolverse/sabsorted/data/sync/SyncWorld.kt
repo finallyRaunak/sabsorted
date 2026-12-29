@@ -100,6 +100,14 @@ class SyncWorld(
         private set
     lateinit var import: FirstImport
         private set
+    lateinit var contacts: ContactChanges
+        private set
+    lateinit var arrivals: Arrivals
+        private set
+    lateinit var pass: LightPass
+        private set
+    lateinit var sync: MessageSync
+        private set
 
     override fun before() {
         folder.create()
@@ -110,6 +118,16 @@ class SyncWorld(
     override fun after() {
         close()
         folder.delete()
+    }
+
+    /** An empty store and new databases. */
+    fun reset() {
+        close()
+        files().forEach { it.delete() }
+        store.clear()
+        store.onCall = {}
+        open()
+        runBlocking { seed() }
     }
 
     fun restart() {
@@ -191,6 +209,10 @@ class SyncWorld(
                 phone,
             )
         import = FirstImport(store, derived, user, writer, phone, pageSize)
+        contacts = ContactChanges(phone, derived, lock, phone, own)
+        arrivals = Arrivals(store, writer, derived, lock, contacts, phone)
+        pass = LightPass(store, user, derived, writer, arrivals, lock, catchUp, phone, own, phone)
+        sync = MessageSync(pass, contacts, arrivals, store)
     }
 
     private fun close() {
