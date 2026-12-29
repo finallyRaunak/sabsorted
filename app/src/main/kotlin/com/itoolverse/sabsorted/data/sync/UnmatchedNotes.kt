@@ -4,8 +4,10 @@
 
 package com.itoolverse.sabsorted.data.sync
 
+import com.itoolverse.sabsorted.data.db.DatabaseAccess
+import com.itoolverse.sabsorted.data.db.requireDerived
+import com.itoolverse.sabsorted.data.db.requireUser
 import com.itoolverse.sabsorted.data.decisions.PAGE
-import com.itoolverse.sabsorted.data.derived.DerivedDatabase
 import com.itoolverse.sabsorted.data.identity.OwnNumbers
 import com.itoolverse.sabsorted.data.identity.PRINT_RECIPE
 import com.itoolverse.sabsorted.data.identity.printsOf
@@ -15,7 +17,6 @@ import com.itoolverse.sabsorted.data.model.StoredMessage
 import com.itoolverse.sabsorted.data.store.MessageStore
 import com.itoolverse.sabsorted.data.store.NumberFormatter
 import com.itoolverse.sabsorted.data.store.StoreAnswer
-import com.itoolverse.sabsorted.data.user.UserDatabase
 
 private const val PRINTS_AT_ONCE = 100
 
@@ -26,8 +27,7 @@ private const val PRINTS_AT_ONCE = 100
 @Suppress("LongParameterList") // What it reads, writes and asks.
 internal class UnmatchedNotes(
     private val store: MessageStore,
-    private val user: UserDatabase,
-    private val derived: DerivedDatabase,
+    private val databases: DatabaseAccess,
     private val writer: MessageWriter,
     formatter: NumberFormatter,
     private val ownNumbers: suspend () -> OwnNumbers,
@@ -38,7 +38,7 @@ internal class UnmatchedNotes(
         var after = 0L
         var end = PassEnd.CLEAN
         do {
-            val notes = user.dao().unmatchedNotes(after, PAGE)
+            val notes = databases.requireUser { it.dao().unmatchedNotes(after, PAGE) }
             for ((kind, ofKind) in notes.filter { it.recipe == PRINT_RECIPE }.groupBy { it.kind }) {
                 if (end != PassEnd.NO_ACCESS) end = end and tryOn(kind, ofKind.map { it.fingerprint }.distinct())
             }
@@ -55,7 +55,8 @@ internal class UnmatchedNotes(
             prints
                 .chunked(PRINTS_AT_ONCE)
                 .flatMap { some ->
-                    derived.dao().rowsWithFingerprint(kind, some).map { MessageRef(kind, it.providerId) }
+                    val rows = databases.requireDerived { it.dao().rowsWithFingerprint(kind, some) }
+                    rows.map { MessageRef(kind, it.providerId) }
                 }
         var end = PassEnd.CLEAN
         for (page in refs.chunked(PAGE)) {
@@ -83,8 +84,8 @@ internal class UnmatchedNotes(
                 val prints = printsOf(message, own)
                 Told(message, prints.exact, prints.fingerprint)
             }
-        val planned = matcher.plan(user.dao(), told, StoreMemory(), mayAsk = true) as? Planned.Ready
+        val planned = matcher.plan(databases, told, StoreMemory(), mayAsk = true) as? Planned.Ready
         // Nothing is written here: only what a write would do is told.
-        return planned?.let { NoteWrites(user.dao(), 0, 0).takers(it.plan).toSet() }
+        return planned?.let { ready -> databases.requireUser { NoteWrites(it.dao(), 0, 0).takers(ready.plan).toSet() } }
     }
 }

@@ -4,10 +4,14 @@
 
 package com.itoolverse.sabsorted.data.sync
 
+import com.itoolverse.sabsorted.data.db.DatabaseAccess
+import com.itoolverse.sabsorted.data.db.SameDatabases
+import com.itoolverse.sabsorted.data.db.requireDerived
+import com.itoolverse.sabsorted.data.db.requireUser
+import com.itoolverse.sabsorted.data.db.requireUserThere
 import com.itoolverse.sabsorted.data.decisions.CatchUp
 import com.itoolverse.sabsorted.data.decisions.PAGE
 import com.itoolverse.sabsorted.data.decisions.WriterLock
-import com.itoolverse.sabsorted.data.derived.DerivedDatabase
 import com.itoolverse.sabsorted.data.identity.OwnNumbers
 import com.itoolverse.sabsorted.data.model.MessageKind
 import com.itoolverse.sabsorted.data.model.MessageRef
@@ -16,7 +20,6 @@ import com.itoolverse.sabsorted.data.store.MessageStore
 import com.itoolverse.sabsorted.data.store.NumberFormatter
 import com.itoolverse.sabsorted.data.store.PhoneClock
 import com.itoolverse.sabsorted.data.store.StoreAnswer
-import com.itoolverse.sabsorted.data.user.UserDatabase
 import kotlinx.coroutines.ensureActive
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.coroutines.coroutineContext
@@ -32,43 +35,48 @@ enum class PassEnd { CLEAN, NO_ACCESS, FAILED }
 @Suppress("LongParameterList") // What it reads, writes and asks.
 class LightPass(
     private val store: MessageStore,
-    private val user: UserDatabase,
-    private val derived: DerivedDatabase,
+    private val databases: DatabaseAccess,
     private val writer: MessageWriter,
     private val arrivals: Arrivals,
-    lock: WriterLock,
-    catchUp: CatchUp,
-    formatter: NumberFormatter,
-    ownNumbers: suspend () -> OwnNumbers,
-    clock: PhoneClock,
+    private val lock: WriterLock,
+    private val catchUp: CatchUp,
+    private val formatter: NumberFormatter,
+    private val ownNumbers: suspend () -> OwnNumbers,
+    private val clock: PhoneClock,
 ) {
-    private val looking = PassWindows(store, user, derived, ownNumbers)
-    private val settling = Settling(store, user, derived, lock, catchUp, clock)
-    private val waiting = UnmatchedNotes(store, user, derived, writer, formatter, ownNumbers)
-
     /** Throws only when cancelled. */
-    suspend fun run(): PassEnd = guarded { pass() }
+    suspend fun run(): PassEnd = guarded { pass(SameDatabases(databases)) }
 
     // A part that fails is left for the next pass, and the rest is gone through. Only lost access stops all.
-    private suspend fun pass(): PassEnd {
+    private suspend fun pass(files: DatabaseAccess): PassEnd {
         // Without its information row user.db cannot be written, and then no message row is.
-        if (user.dao().info() == null) return PassEnd.FAILED
+        if (files.requireUser { it.dao().info() } == null) return PassEnd.FAILED
+        val looking = PassWindows(store, files, ownNumbers)
+        val settling = Settling(store, files, lock, catchUp, clock)
+        val waiting = UnmatchedNotes(store, files, writer, formatter, ownNumbers)
         var end = guarded { arrivals.retryPending() }
-        val reach = ImportReach.read(derived)
+        val reach = files.requireDerived { ImportReach.read(it) }
         for (kind in MessageKind.entries) {
             var after: Long? = Long.MIN_VALUE
             while (end != PassEnd.NO_ACCESS && after != null && after < Long.MAX_VALUE) {
                 coroutineContext.ensureActive()
                 val looked = looking.next(kind, after, reach)
-                end = end and looked.end and guarded { bringInStep(looked.findings) }
+                end = end and looked.end and guarded { bringInStep(looked.findings, settling) }
                 after = looked.upTo
             }
         }
-        return if (end == PassEnd.NO_ACCESS) end else end and waiting.tryAgain()
+        if (end != PassEnd.NO_ACCESS) end = end and waiting.tryAgain()
+        // Lost or replaced while the pass ran, also where no step had to look: not all was looked at.
+        files.requireUserThere()
+        files.requireDerived { }
+        return end
     }
 
     // What is gone or changed first, so that a note that moved is free before its new place is written.
-    private suspend fun bringInStep(found: Findings): PassEnd {
+    private suspend fun bringInStep(
+        found: Findings,
+        settling: Settling,
+    ): PassEnd {
         val changed = mutableListOf<MessageRef>()
         var end = PassEnd.CLEAN
         for (page in found.doubted.chunked(SETTLED_AT_ONCE)) {

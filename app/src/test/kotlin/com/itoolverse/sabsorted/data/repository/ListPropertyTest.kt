@@ -10,6 +10,7 @@ import com.itoolverse.sabsorted.data.derived.DerivedDatabase
 import com.itoolverse.sabsorted.data.fake.FakeMessageStore
 import com.itoolverse.sabsorted.data.fake.FakePhone
 import com.itoolverse.sabsorted.data.fake.MADE_UP_TIME
+import com.itoolverse.sabsorted.data.fake.OpenDatabases
 import com.itoolverse.sabsorted.data.fake.messageRow
 import com.itoolverse.sabsorted.data.fake.storedSms
 import com.itoolverse.sabsorted.data.identity.OwnNumbers
@@ -136,17 +137,9 @@ class ListPropertyTest {
         }
     }
 
-    private val databasesOf = { world: World ->
-        object : ListDatabases {
-            override suspend fun <T> derived(work: suspend (DerivedDatabase) -> T): T? = work(world.derived)
-
-            override suspend fun <T> user(work: suspend (UserDatabase) -> T): T? = work(world.user)
-        }
-    }
-
     private fun repository(world: World) =
         StoredMessageRepository(
-            databases = databasesOf(world),
+            databases = OpenDatabases({ world.user }, { world.derived }),
             store = world.store,
             sims = phone,
             formatter = phone,

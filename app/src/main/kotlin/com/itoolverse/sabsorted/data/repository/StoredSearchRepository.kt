@@ -4,6 +4,7 @@
 
 package com.itoolverse.sabsorted.data.repository
 
+import com.itoolverse.sabsorted.data.db.DatabaseAccess
 import com.itoolverse.sabsorted.data.derived.AnyOf
 import com.itoolverse.sabsorted.data.derived.DerivedDatabase
 import com.itoolverse.sabsorted.data.derived.HitFilter
@@ -58,12 +59,9 @@ class IndexHits(
  * one now or has been binned is left out, and the page is filled further.
  */
 class StoredSearchRepository(
-    /** Null when derived.db is not available. */
-    private val derived: suspend (suspend (DerivedDatabase) -> IndexHits) -> IndexHits?,
+    private val databases: DatabaseAccess,
     private val store: MessageStore,
     private val clock: PhoneClock,
-    /** The person's notes at these ids, none when user.db is not available. */
-    private val notes: suspend (MessageKind, List<Long>) -> List<MessageDecisionRow>,
     private val ownNumbers: suspend () -> OwnNumbers,
 ) : SearchRepository {
     override suspend fun search(
@@ -79,7 +77,7 @@ class StoredSearchRepository(
         var isComplete = true
         var mayBeMore: Boolean
         do {
-            val hits = derived { read(it, query, filter, position, wanted) }
+            val hits = databases.derived { read(it, query, filter, position, wanted) }
             if (hits == null) {
                 // What was not looked at is never passed off as not there.
                 isComplete = false
@@ -116,6 +114,12 @@ class StoredSearchRepository(
         val wanted = hitFilter(query, filter, after, zone, oldest..newest)
         return IndexHits(dao.hits(wanted, limit), isComplete)
     }
+
+    /** The person's notes at these ids, none when user.db is not available. */
+    private suspend fun notes(
+        kind: MessageKind,
+        ids: List<Long>,
+    ): List<MessageDecisionRow> = databases.user { it.dao().notesAt(kind, ids) }.orEmpty()
 
     /** By row number, those of [rows] that can be shown. */
     private suspend fun shown(rows: List<MessageRow>): Map<Long, ShownMessage> {

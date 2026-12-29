@@ -4,6 +4,7 @@
 
 package com.itoolverse.sabsorted.data.repository
 
+import com.itoolverse.sabsorted.data.derived.SyncKey
 import com.itoolverse.sabsorted.data.fake.MADE_UP_TIME
 import com.itoolverse.sabsorted.data.fake.storedSms
 import com.itoolverse.sabsorted.data.model.MessageBox
@@ -98,6 +99,8 @@ class StoredMessageRepositoryTest {
     @Test
     fun withOnlyTheIndexHiddenPlacesStillHold() {
         setUp()
+        // Every message was read in, so the rows alone can say what is hidden.
+        runBlocking { sync.derived.dao().putState(SyncKey.IMPORT_FINISHED, "1") }
         world.userThere = false
 
         assertDecisionsHold()

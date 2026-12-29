@@ -51,7 +51,7 @@ class DatabaseKeeper(
     driver: SQLiteDriver = GuardedDriver(BundledSQLiteDriver()),
     files: SafeFiles = SafeFiles(),
     io: CoroutineDispatcher = Dispatchers.IO,
-) {
+) : DatabaseAccess {
     private val decisions =
         DecisionsFile(
             file = File(folder, "user.db"),
@@ -70,9 +70,9 @@ class DatabaseKeeper(
         KeptDatabase(io, decisions::open, decisions::setAsideDamaged, changes, refusing = decisions::settingAside)
     private val derivedDatabase = KeptDatabase(io, derivedFile::open, { derivedFile.damaged() }, changes)
 
-    suspend fun <T> derived(work: suspend (DerivedDatabase) -> T): T? = derivedDatabase.use(work)
+    override suspend fun <T> derived(work: suspend (DerivedDatabase) -> T): T? = derivedDatabase.use(work)
 
-    suspend fun <T> user(work: suspend (UserDatabase) -> T): T? = userDatabase.use(work)
+    override suspend fun <T> user(work: suspend (UserDatabase) -> T): T? = userDatabase.use(work)
 
     /**
      * The values of [query] for as long as this is collected, from each database in turn, and null while there
@@ -81,10 +81,10 @@ class DatabaseKeeper(
      * for successful work alone. A failure of the query for full storage or a read error gives null in the same
      * way; other errors of the query end the flow. Null is not an empty result: a screen says it cannot be read.
      */
-    fun <T> observeDerived(query: (DerivedDatabase) -> Flow<T>): Flow<T?> = derivedDatabase.observe(query)
+    override fun <T> observeDerived(query: (DerivedDatabase) -> Flow<T>): Flow<T?> = derivedDatabase.observe(query)
 
     /** [observeDerived], on user.db. */
-    fun <T> observeUser(query: (UserDatabase) -> Flow<T>): Flow<T?> = userDatabase.observe(query)
+    override fun <T> observeUser(query: (UserDatabase) -> Flow<T>): Flow<T?> = userDatabase.observe(query)
 
     /** For the end of a test, or of the process. Call it with no work running and nothing collected. */
     fun close() {

@@ -14,6 +14,7 @@ import com.itoolverse.sabsorted.data.derived.MessageRow
 import com.itoolverse.sabsorted.data.fake.CrashingDriver
 import com.itoolverse.sabsorted.data.fake.FakeMessageStore
 import com.itoolverse.sabsorted.data.fake.FakePhone
+import com.itoolverse.sabsorted.data.fake.OpenDatabases
 import com.itoolverse.sabsorted.data.identity.OwnNumbers
 import com.itoolverse.sabsorted.data.identity.printsOf
 import com.itoolverse.sabsorted.data.model.MessageRef
@@ -87,6 +88,8 @@ class SyncWorld(
     lateinit var user: UserDatabase
         private set
     lateinit var derived: DerivedDatabase
+        private set
+    lateinit var databases: OpenDatabases
         private set
     lateinit var lock: WriterLock
         private set
@@ -172,9 +175,10 @@ class SyncWorld(
         user = openUser(folder.root.resolve("user.db").path, driver)
         derived = openDerived(folder.root.resolve("derived.db").path, driver)
         lock = WriterLock()
-        catchUp = CatchUp(user, derived, lock, phone, phone)
+        databases = OpenDatabases({ user }, { derived })
+        catchUp = CatchUp(databases, lock, phone, phone)
         val own: suspend () -> OwnNumbers = { OwnNumbers() }
-        decisions = DecisionWriter(user, derived, store, phone, phone, own, phone)
+        decisions = DecisionWriter(databases, store, Countries(phoneState, phone), phone, own, phone)
         val countries = Countries(phoneState, phone)
         senders = SenderFactsReader(phone, store, phone, own)
         sorting =
@@ -195,8 +199,7 @@ class SyncWorld(
             )
         writer =
             MessageWriter(
-                user,
-                derived,
+                databases,
                 store,
                 phone,
                 lock,
@@ -208,10 +211,10 @@ class SyncWorld(
                 own,
                 phone,
             )
-        import = FirstImport(store, derived, user, writer, phone, pageSize)
-        contacts = ContactChanges(phone, derived, lock, phone, own)
-        arrivals = Arrivals(store, writer, derived, lock, contacts, phone)
-        pass = LightPass(store, user, derived, writer, arrivals, lock, catchUp, phone, own, phone)
+        import = FirstImport(store, databases, writer, phone, pageSize)
+        contacts = ContactChanges(phone, databases, lock, phone, own)
+        arrivals = Arrivals(store, writer, databases, lock, contacts, phone)
+        pass = LightPass(store, databases, writer, arrivals, lock, catchUp, phone, own, phone)
         sync = MessageSync(pass, contacts, arrivals, store)
     }
 

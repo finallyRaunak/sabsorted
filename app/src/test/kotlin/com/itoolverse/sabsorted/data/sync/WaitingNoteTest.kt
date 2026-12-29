@@ -7,7 +7,6 @@
 package com.itoolverse.sabsorted.data.sync
 
 import androidx.room3.useWriterConnection
-import com.itoolverse.sabsorted.data.derived.DerivedDatabase
 import com.itoolverse.sabsorted.data.fake.filePart
 import com.itoolverse.sabsorted.data.fake.storedMms
 import com.itoolverse.sabsorted.data.identity.OwnNumbers
@@ -169,13 +168,7 @@ class WaitingNoteTest {
             }
             world.store.replace(READ.ref, UNREAD)
             val search =
-                StoredSearchRepository(
-                    derived = { work -> work(world.derived as DerivedDatabase) },
-                    store = world.store,
-                    clock = world.phone,
-                    notes = { kind, ids -> world.user.dao().notesAt(kind, ids) },
-                    ownNumbers = { OwnNumbers() },
-                )
+                StoredSearchRepository(world.databases, world.store, world.phone) { OwnNumbers() }
             val found = search.search("caption", SearchFilter(), null, 10).messages
             assertEquals(listOf(world.exactOf(UNREAD)), found.map { it.handle.exactPrint })
 

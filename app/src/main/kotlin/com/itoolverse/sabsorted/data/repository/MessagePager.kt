@@ -4,6 +4,7 @@
 
 package com.itoolverse.sabsorted.data.repository
 
+import com.itoolverse.sabsorted.data.db.DatabaseAccess
 import com.itoolverse.sabsorted.data.model.MessageKind
 import com.itoolverse.sabsorted.data.model.MessageRef
 import com.itoolverse.sabsorted.data.model.MessageStub
@@ -27,7 +28,7 @@ internal val LIST_ORDER: Comparator<ListEntry> =
  */
 internal class ListWalk(
     private val overlay: StoreOverlay,
-    private val databases: ListDatabases,
+    private val databases: DatabaseAccess,
     private val source: StubSource,
     private val reading: ListReading,
 ) {

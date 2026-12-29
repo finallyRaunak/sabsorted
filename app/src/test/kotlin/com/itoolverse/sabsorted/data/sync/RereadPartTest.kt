@@ -7,7 +7,6 @@
 package com.itoolverse.sabsorted.data.sync
 
 import androidx.room3.useWriterConnection
-import com.itoolverse.sabsorted.data.derived.DerivedDatabase
 import com.itoolverse.sabsorted.data.fake.MADE_UP_TIME
 import com.itoolverse.sabsorted.data.fake.filePart
 import com.itoolverse.sabsorted.data.fake.storedMms
@@ -52,13 +51,7 @@ class RereadPartTest {
     private val lists by lazy { ListWorld(world) }
 
     private val search by lazy {
-        StoredSearchRepository(
-            derived = { work -> work(world.derived as DerivedDatabase) },
-            store = world.store,
-            clock = world.phone,
-            notes = { kind, ids -> world.user.dao().notesAt(kind, ids) },
-            ownNumbers = { OwnNumbers() },
-        )
+        StoredSearchRepository(world.databases, world.store, world.phone) { OwnNumbers() }
     }
 
     private suspend fun noted(

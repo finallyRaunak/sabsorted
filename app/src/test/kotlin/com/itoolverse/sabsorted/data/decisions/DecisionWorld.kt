@@ -12,6 +12,7 @@ import com.itoolverse.sabsorted.data.derived.SyncKey
 import com.itoolverse.sabsorted.data.fake.CrashingDriver
 import com.itoolverse.sabsorted.data.fake.FakeMessageStore
 import com.itoolverse.sabsorted.data.fake.FakePhone
+import com.itoolverse.sabsorted.data.fake.OpenDatabases
 import com.itoolverse.sabsorted.data.identity.KeyMaker
 import com.itoolverse.sabsorted.data.identity.OwnNumbers
 import com.itoolverse.sabsorted.data.identity.printsOf
@@ -23,6 +24,8 @@ import com.itoolverse.sabsorted.data.repository.MessageHandle
 import com.itoolverse.sabsorted.data.repository.StoredDecisionRepository
 import com.itoolverse.sabsorted.data.store.SimCards
 import com.itoolverse.sabsorted.data.store.StoreAnswer
+import com.itoolverse.sabsorted.data.sync.Countries
+import com.itoolverse.sabsorted.data.sync.FakePhoneState
 import com.itoolverse.sabsorted.data.user.DbInfoRow
 import com.itoolverse.sabsorted.data.user.MessageDecisionRow
 import com.itoolverse.sabsorted.data.user.UserDatabase
@@ -104,9 +107,10 @@ class DecisionWorld : ExternalResource() {
                 }
             }
         lock = WriterLock()
-        catchUp = CatchUp(user, derived, lock, sims, phone)
-        writer = DecisionWriter(user, derived, store, sims, phone, { ownNumbers }, phone)
-        repo = StoredDecisionRepository(user, writer, catchUp) { wordRulesAdded++ }
+        val databases = OpenDatabases({ user }, { derived })
+        catchUp = CatchUp(databases, lock, sims, phone)
+        writer = DecisionWriter(databases, store, Countries(FakePhoneState(), sims), phone, { ownNumbers }, phone)
+        repo = StoredDecisionRepository(databases, writer, catchUp) { wordRulesAdded++ }
     }
 
     private fun close() {

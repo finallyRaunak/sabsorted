@@ -7,6 +7,10 @@
 package com.itoolverse.sabsorted.data.sync
 
 import androidx.room3.withWriteTransaction
+import com.itoolverse.sabsorted.data.db.DatabaseAccess
+import com.itoolverse.sabsorted.data.db.requireDerived
+import com.itoolverse.sabsorted.data.db.requireUser
+import com.itoolverse.sabsorted.data.db.requireUserThere
 import com.itoolverse.sabsorted.data.decisions.CatchUp
 import com.itoolverse.sabsorted.data.decisions.WriterLock
 import com.itoolverse.sabsorted.data.derived.DerivedDatabase
@@ -19,7 +23,6 @@ import com.itoolverse.sabsorted.data.model.isIncoming
 import com.itoolverse.sabsorted.data.store.MessageStore
 import com.itoolverse.sabsorted.data.store.PhoneClock
 import com.itoolverse.sabsorted.data.store.StoreAnswer
-import com.itoolverse.sabsorted.data.user.UserDatabase
 
 /** Messages looked at in one hold of the lock, so that a new message never waits long. */
 internal const val SETTLED_AT_ONCE = 100
@@ -33,8 +36,7 @@ internal class Settled(
 /** Asks for the light columns only: nothing is read whole under the lock. */
 internal class Settling(
     private val store: MessageStore,
-    private val user: UserDatabase,
-    private val derived: DerivedDatabase,
+    private val databases: DatabaseAccess,
     private val lock: WriterLock,
     private val catchUp: CatchUp,
     private val clock: PhoneClock,
@@ -48,30 +50,38 @@ internal class Settling(
             val gone = refs.filterNot { it in stored }
             val unlinked = unlink(gone)
             val changed = writeRows(refs, stored)
-            if (unlinked) catchUp.runLocked()
-            Settled(PassEnd.CLEAN, changed)
+            val isPlaced = !unlinked || catchUp.runLocked()
+            Settled(if (isPlaced) PassEnd.CLEAN else PassEnd.FAILED, changed)
         }
 
     // T1 on user.db. True when a note was written.
     private suspend fun unlink(gone: List<MessageRef>): Boolean {
         if (gone.isEmpty()) return false
-        return user.withWriteTransaction {
-            val notes = user.dao().notesAt(gone.first().kind, gone.map { it.id })
-            if (notes.isNotEmpty()) {
-                val info = checkNotNull(user.dao().info()) { "user.db has no information row" }
-                val seq = info.lastChange + 1
-                val now = clock.nowMs()
-                notes.forEach { note ->
-                    user.dao().updateNote(note.copy(providerId = null, unmatchedSince = now, changeSeq = seq))
+        return databases.requireUser { user ->
+            user.withWriteTransaction {
+                val notes = user.dao().notesAt(gone.first().kind, gone.map { it.id })
+                if (notes.isNotEmpty()) {
+                    val info = checkNotNull(user.dao().info()) { "user.db has no information row" }
+                    val seq = info.lastChange + 1
+                    val now = clock.nowMs()
+                    notes.forEach { note ->
+                        user.dao().updateNote(note.copy(providerId = null, unmatchedSince = now, changeSeq = seq))
+                    }
+                    user.dao().putInfo(info.copy(lastChange = seq))
                 }
-                user.dao().putInfo(info.copy(lastChange = seq))
+                notes.isNotEmpty()
             }
-            notes.isNotEmpty()
         }
     }
 
     // T2 on derived.db: removals with their values and words, and the state of what is the same message.
     private suspend fun writeRows(
+        refs: List<MessageRef>,
+        stored: Map<MessageRef, MessageStub>,
+    ): List<MessageRef> = databases.requireDerived { write(it, refs, stored) }
+
+    private suspend fun write(
+        derived: DerivedDatabase,
         refs: List<MessageRef>,
         stored: Map<MessageRef, MessageStub>,
     ): List<MessageRef> {
@@ -89,6 +99,8 @@ internal class Settling(
                 states += row.rowId to stub
             }
         }
+        // No row goes while the note that waits for its message cannot be written.
+        if (removed.isNotEmpty()) databases.requireUserThere()
         if (removed.isNotEmpty() || states.isNotEmpty()) {
             derived.withWriteTransaction {
                 if (removed.isNotEmpty()) {

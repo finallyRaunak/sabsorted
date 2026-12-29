@@ -10,12 +10,15 @@ import com.itoolverse.sabsorted.data.model.MessageBox
 import com.itoolverse.sabsorted.data.model.MessagePlace
 import com.itoolverse.sabsorted.data.model.MessageRef
 import com.itoolverse.sabsorted.data.repository.DecisionOutcome
+import com.itoolverse.sabsorted.data.repository.SpamRule
 import com.itoolverse.sabsorted.data.user.SenderList
 import com.itoolverse.sabsorted.data.user.SpamRuleType
 import com.itoolverse.sabsorted.parser.SpamFinding
 import com.itoolverse.sabsorted.parser.Warning
 import com.itoolverse.sabsorted.parser.fixtures.foreignSender
 import com.itoolverse.sabsorted.parser.fixtures.phoneSender
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -294,11 +297,11 @@ class RuleActsTest {
             repo.addWordRule(listOf("made"))
             val removed =
                 repo.removeSpamRule(
-                    world.user
-                        .dao()
+                    repo
                         .spamRules()
-                        .single()
-                        .id,
+                        .filterNotNull()
+                        .first()
+                        .single(),
                 )
 
             repo.undo(checkNotNull(removed.undo))
@@ -311,7 +314,9 @@ class RuleActsTest {
                     .removedAt,
             )
             assertEquals(2, world.wordRulesAdded)
-            assertNull(repo.removeSpamRule(999).undo)
+            val absent = repo.removeSpamRule(SpamRule(999, null, listOf("made"), 0))
+            assertEquals(DecisionOutcome.MESSAGE_CHANGED, absent.outcome)
+            assertNull(absent.undo)
         }
 
     @Test
@@ -347,7 +352,7 @@ class RuleActsTest {
             repo.setOnList("sender-a", SenderList.BLOCKED, true)
 
             repo.spamRules().test {
-                val rule = awaitItem().single()
+                val rule = checkNotNull(awaitItem()).single()
                 assertNull(rule.senderKey)
                 assertTrue(rule.words == listOf("made", "up"))
                 cancelAndIgnoreRemainingEvents()

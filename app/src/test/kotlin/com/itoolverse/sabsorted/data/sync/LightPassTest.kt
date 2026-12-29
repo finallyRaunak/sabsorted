@@ -258,7 +258,7 @@ class LightPassTest {
             (1L..6L).forEach { world.store.add(sms(it)) }
             var pages = 0
             val import =
-                FirstImport(world.store, world.derived, world.user, world.writer, world.phone, pageSize = 2)
+                FirstImport(world.store, world.databases, world.writer, world.phone, pageSize = 2)
             import.run { pages++ == 1 }
             assertEquals(listOf(5L, 6L), ids())
             world.store.remove(ref(5))

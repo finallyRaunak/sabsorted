@@ -4,9 +4,10 @@
 
 package com.itoolverse.sabsorted.data.sync
 
+import com.itoolverse.sabsorted.data.db.DatabaseAccess
+import com.itoolverse.sabsorted.data.db.requireDerived
 import com.itoolverse.sabsorted.data.decisions.PAGE
 import com.itoolverse.sabsorted.data.decisions.WriterLock
-import com.itoolverse.sabsorted.data.derived.DerivedDatabase
 import com.itoolverse.sabsorted.data.model.MessageRef
 import com.itoolverse.sabsorted.data.model.StoredMessage
 import com.itoolverse.sabsorted.data.model.isIncoming
@@ -23,7 +24,7 @@ private const val DAY_MS = 24 * 60 * 60 * 1_000L
 class Arrivals(
     private val store: MessageStore,
     private val writer: MessageWriter,
-    private val derived: DerivedDatabase,
+    private val databases: DatabaseAccess,
     private val lock: WriterLock,
     private val contacts: ContactChanges,
     private val clock: PhoneClock,
@@ -72,7 +73,7 @@ class Arrivals(
                     abs(message.dateMs - sent) <= DAY_MS &&
                     abs(now - message.dateMs) <= DAY_MS
             }
-        if (isRight) lock.withLock { derived.dao().healListDates(now + DAY_MS) }
+        if (isRight) lock.withLock { databases.requireDerived { it.dao().healListDates(now + DAY_MS) } }
     }
 }
 

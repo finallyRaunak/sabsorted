@@ -48,6 +48,23 @@ class ListFailureTest {
     }
 
     @Test
+    fun aHiddenPlaceIsNotShownShortWhileTheDecisionsAndPartOfTheIndexAreMissing() {
+        runBlocking {
+            world.index(world.message(1, sender = 1))
+            val second = world.message(2, sender = 2)
+            world.index(second)
+            world.bin(second)
+            world.message(3, sender = 3)
+        }
+        world.userThere = false
+
+        assertUnavailable(world.repository().chats(MessagePlace.BIN))
+
+        runBlocking { sync.derived.dao().putState(SyncKey.IMPORT_FINISHED, "1") }
+        assertEquals(listOf(2L), runBlocking { world.chats(MessagePlace.BIN) })
+    }
+
+    @Test
     fun aCategoryTabWithoutTheIndexIsNeverShownAsEmpty() {
         runBlocking { world.index(world.message(1)) }
         world.derivedThere = false

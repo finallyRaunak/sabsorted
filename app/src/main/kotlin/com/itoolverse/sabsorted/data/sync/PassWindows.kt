@@ -6,8 +6,10 @@
 
 package com.itoolverse.sabsorted.data.sync
 
+import com.itoolverse.sabsorted.data.db.DatabaseAccess
+import com.itoolverse.sabsorted.data.db.requireDerived
+import com.itoolverse.sabsorted.data.db.requireUser
 import com.itoolverse.sabsorted.data.decisions.PAGE
-import com.itoolverse.sabsorted.data.derived.DerivedDatabase
 import com.itoolverse.sabsorted.data.derived.MessageRow
 import com.itoolverse.sabsorted.data.identity.OwnNumbers
 import com.itoolverse.sabsorted.data.identity.PRINT_RECIPE
@@ -24,7 +26,6 @@ import com.itoolverse.sabsorted.data.model.isIncoming
 import com.itoolverse.sabsorted.data.store.MessageStore
 import com.itoolverse.sabsorted.data.store.StoreAnswer
 import com.itoolverse.sabsorted.data.user.MessageDecisionRow
-import com.itoolverse.sabsorted.data.user.UserDatabase
 
 /** Ids only. */
 internal class Findings(
@@ -47,8 +48,7 @@ internal class Looked(
 /** Walks the store, the rows and the notes of one kind side by side, by id. */
 internal class PassWindows(
     private val store: MessageStore,
-    private val user: UserDatabase,
-    private val derived: DerivedDatabase,
+    private val databases: DatabaseAccess,
     private val ownNumbers: suspend () -> OwnNumbers,
 ) {
     suspend fun next(
@@ -58,8 +58,8 @@ internal class PassWindows(
     ): Looked {
         val answer = store.stubs(kind, after, PAGE)
         if (answer !is StoreAnswer.Rows) return Looked(endOf(answer), upTo = null)
-        val rows = derived.dao().rowsAfterId(kind, after, PAGE)
-        val notes = user.dao().linkedNotes(kind, after, PAGE)
+        val rows = databases.requireDerived { it.dao().rowsAfterId(kind, after, PAGE) }
+        val notes = databases.requireUser { it.dao().linkedNotes(kind, after, PAGE) }
         // As far as all three were read in full. Notes and rows that go on past a short answer are next.
         val lastStub =
             answer.value

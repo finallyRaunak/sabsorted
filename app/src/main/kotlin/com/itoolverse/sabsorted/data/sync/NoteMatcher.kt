@@ -6,6 +6,8 @@
 
 package com.itoolverse.sabsorted.data.sync
 
+import com.itoolverse.sabsorted.data.db.DatabaseAccess
+import com.itoolverse.sabsorted.data.db.requireUser
 import com.itoolverse.sabsorted.data.identity.OwnNumbers
 import com.itoolverse.sabsorted.data.identity.PRINT_RECIPE
 import com.itoolverse.sabsorted.data.identity.isPrintOf
@@ -97,13 +99,13 @@ internal class NoteMatcher(
      * the store is not asked, and [memory] has to hold the answers.
      */
     suspend fun plan(
-        dao: UserDao,
+        databases: DatabaseAccess,
         page: List<Told>,
         memory: StoreMemory,
         mayAsk: Boolean,
     ): Planned =
         try {
-            Planned.Ready(Planning(dao, page, ownNumbers(), memory, mayAsk).plan())
+            Planned.Ready(Planning(databases, page, ownNumbers(), memory, mayAsk).plan())
         } catch (ignored: NoAnswer) {
             Planned.Silent
         } catch (ignored: NotRead) {
@@ -111,7 +113,7 @@ internal class NoteMatcher(
         }
 
     private inner class Planning(
-        private val dao: UserDao,
+        private val databases: DatabaseAccess,
         private val page: List<Told>,
         private val own: OwnNumbers,
         private val memory: StoreMemory,
@@ -128,8 +130,8 @@ internal class NoteMatcher(
             for ((kind, ofKind) in page.groupBy { it.message.ref.kind }) {
                 // Prints of another recipe cannot be compared (DATA-9).
                 val (staying, moved) =
-                    dao
-                        .notesAt(kind, ofKind.map { it.message.ref.id })
+                    databases
+                        .question { notesAt(kind, ofKind.map { it.message.ref.id }) }
                         .filter { it.recipe == PRINT_RECIPE }
                         .map { it to atPage[MessageRef(kind, checkNotNull(it.providerId))] }
                         .partition { (note, there) -> mayStay(note, there) }
@@ -144,7 +146,7 @@ internal class NoteMatcher(
                         .map { it.fingerprint }
                         .distinct()
                         .chunked(PRINTS_AT_ONCE)
-                        .flatMap { dao.notesByFingerprint(it) }
+                        .flatMap { databases.question { notesByFingerprint(it) } }
                         .filter { it.kind == kind && it.recipe == PRINT_RECIPE }
                 loose += alike.filter { it.providerId == null }
                 val elsewhere = alike.filter { note -> note.providerId.let { it != null && it !in here } }
@@ -176,8 +178,8 @@ internal class NoteMatcher(
 
         // Whether the note at the id of [there] is of that message and records what the person decided.
         private suspend fun holdsDecision(there: Told) =
-            dao
-                .notesAt(there.message.ref.kind, listOf(there.message.ref.id))
+            databases
+                .question { notesAt(there.message.ref.kind, listOf(there.message.ref.id)) }
                 .any { it.recipe == PRINT_RECIPE && it.holdsDecision && mayStay(it, there) }
 
         // Those whose message is not at their id any more.
@@ -254,3 +256,6 @@ private fun mayPoint(
     note: MessageDecisionRow,
     equal: Int,
 ): Boolean = note.binAt == null || note.identicalCount.let { it != null && equal >= it }
+
+// Held no longer than for the one question, as the store is asked in between.
+private suspend fun <T> DatabaseAccess.question(asked: suspend UserDao.() -> T): T = requireUser { it.dao().asked() }

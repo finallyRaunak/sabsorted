@@ -48,7 +48,7 @@ abstract class SyncSequences(
         // Some sequences run beside an import that has read only its first page.
         var pages = 0
         val stopAfterFirst = random.nextInt(4) == 0
-        FirstImport(world.store, world.derived, world.user, world.writer, world.phone, 2)
+        FirstImport(world.store, world.databases, world.writer, world.phone, 2)
             .run { stopAfterFirst && pages++ == 1 }
         // What an import that stops here has passed: the ids it saw, and the date it came down to, of each kind.
         val passed = ImportPassed(world.everyMessage(), world.rows()).takeIf { stopAfterFirst }
