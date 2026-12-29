@@ -40,7 +40,7 @@ WORD_END = "movedword"
 
 def sms(bench, verb, row=None, **values):
     """A change made as another app. `row` is an id of the store."""
-    words = ["content", verb, "--uri", "content://sms" + ("/%d" % row if row else "/inbox")]
+    words = [*bench.content.split(), verb, "--uri", "content://sms" + ("/%d" % row if row else "/inbox")]
     for name, value in values.items():
         kind = "s" if isinstance(value, str) else "i" if -(2**31) <= value < 2**31 else "l"
         words += ["--bind", "%s:%s:%s" % (name, kind, value)]

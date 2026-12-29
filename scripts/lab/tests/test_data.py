@@ -69,6 +69,19 @@ class ReadTest(unittest.TestCase):
                 bench(output)[0].highest("sms")
 
 
+class ContentTest(unittest.TestCase):
+    def test_a_shell_that_is_refused_goes_as_root(self):
+        for answer, rooted, words in (("No result found.", True, "content"), ("Permission Denial", True, "su 0 content")):
+            tried, _ = bench(answer)
+            tried.rooted = rooted
+            tried.find_content()
+            self.assertEqual(words, tried.content)
+        tried, _ = bench("Permission Denial")
+        tried.rooted = False
+        with self.assertRaises(labkit.LabError):
+            tried.find_content()
+
+
 class ClockTest(unittest.TestCase):
     def test_a_clock_near_1970_is_set_where_there_is_root(self):
         tried, device = bench("5\n", "", "1000\n")

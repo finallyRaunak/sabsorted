@@ -17,11 +17,14 @@ CLOCK_SLACK = 60
 
 
 class OnDevice:
+    # How the `content` tool is run; `set_up` finds out whether the shell is let into the store.
+    content = "content"
+
     # The store, as another app.
 
     def query(self, uri, projection, where=None):
         """The lines of the rows. A query that failed raises: it is not an empty store."""
-        command = "content query --uri %s --projection %s" % (uri, projection)
+        command = "%s query --uri %s --projection %s" % (self.content, uri, projection)
         out = self.ask(command + (" --where '%s'" % where if where else ""), 600)
         lines = [line for line in out.splitlines() if line.strip()]
         if lines == [labkit.NO_ROWS]:
@@ -93,12 +96,21 @@ class OnDevice:
         there is root, and a force stop, which ends it with SIGKILL too, where there is none."""
         return "su 0 kill -9 $x" if self.rooted else "am force-stop " + PKG
 
+    def find_content(self):
+        """Android 8 does not let the shell read messages; root is let in."""
+        probe = "content query --uri content://sms --projection _id --where '_id=0'"
+        refused = "Permission Denial" in self.ask(probe + " 2>&1")
+        if refused and not self.rooted:
+            raise labkit.LabError("The shell may not read the store, and there is no root")
+        self.content = "su 0 content" if refused else "content"
+
     def set_up(self, apk=APK):
         """Installs the debug build when there is one, takes the role and notes how the device was."""
         self.api = int(self.ask("getprop ro.build.version.sdk").strip())
         self.rooted = self.can_root()
         self.verdict.numbers("kills made by", "kill -9 as root" if self.rooted else "am force-stop (no root)")
         self.set_clock()
+        self.find_content()
         if Path(apk).exists():
             self.device._adb("install", "-r", "-g", str(apk), timeout=600)
         self.before["holder"] = self.holder()
@@ -123,7 +135,7 @@ class OnDevice:
         self.shell("appops set com.android.shell WRITE_SMS allow")
         left = 0
         for kind in ("sms", "mms"):
-            self.shell("content delete --uri content://%s --where '_id>%d'" % (kind, self.before[kind]), 600)
+            self.shell("%s delete --uri content://%s --where '_id>%d'" % (self.content, kind, self.before[kind]), 600)
             left += len(self.rows_above(kind, self.before[kind]))
         self.verdict.numbers("left in the store above the start", left)
         self.fresh()

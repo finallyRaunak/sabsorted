@@ -81,7 +81,7 @@ def put_big_text(bench):
 
 
 def remove_big_text(bench):
-    bench.shell("content delete --uri content://sms --where 'length(body)>=3000000'", 600)
+    bench.shell(bench.content + " delete --uri content://sms --where 'length(body)>=3000000'", 600)
 
 
 def open_chats(bench, lone, label):
