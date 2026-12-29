@@ -5,6 +5,7 @@
 package com.itoolverse.sabsorted.parser.sorting
 
 import com.itoolverse.sabsorted.parser.Category
+import com.itoolverse.sabsorted.parser.EarlierPlace
 import com.itoolverse.sabsorted.parser.EarlierResult
 import com.itoolverse.sabsorted.parser.PersonDecisions
 import com.itoolverse.sabsorted.parser.Placement
@@ -143,7 +144,7 @@ class PlacementStepsTest {
 
     @Test
     fun `sorting again never moves a shown message into spam`() {
-        val shown = EarlierResult(inSpam = false, codeProtected = false, sortedAt = LATE)
+        val shown = EarlierResult(place = EarlierPlace.SHOWN, codeProtected = false, sortedAt = LATE)
         val pattern = decided(SCAM, PersonDecisions(), shown)
         assertEquals(Placement.INBOX, pattern.placement)
         assertEquals(null, pattern.byRules.spam)
@@ -156,9 +157,9 @@ class PlacementStepsTest {
 
     @Test
     fun `sorting again may keep spam in spam, and a protected message stays protected`() {
-        val spam = EarlierResult(inSpam = true, codeProtected = false, sortedAt = LATE)
+        val spam = EarlierResult(place = EarlierPlace.SPAM, codeProtected = false, sortedAt = LATE)
         assertEquals(Placement.SPAM, decided(SCAM, PersonDecisions(), spam).placement)
-        val protectedBefore = EarlierResult(inSpam = true, codeProtected = true, sortedAt = LATE)
+        val protectedBefore = EarlierResult(place = EarlierPlace.SPAM, codeProtected = true, sortedAt = LATE)
         val result = decided(SCAM, rules(words(EARLY)), protectedBefore)
         assertEquals(Placement.INBOX, result.placement)
         assertTrue(result.codes.isProtected)
@@ -166,7 +167,7 @@ class PlacementStepsTest {
 
     @Test
     fun `after sorting again trust and not spam still give the reason for what they held back`() {
-        val shown = EarlierResult(inSpam = false, codeProtected = false, sortedAt = LATE)
+        val shown = EarlierResult(place = EarlierPlace.SHOWN, codeProtected = false, sortedAt = LATE)
         val trusted = PersonDecisions(trusted = true)
         check(decided(SCAM, trusted, shown), Placement.INBOX, Reason.USER_TRUSTED_SENDER)
         val trustedRule = PersonDecisions(trusted = true, spamRules = listOf(words(EARLY)))
@@ -177,7 +178,7 @@ class PlacementStepsTest {
         check(decided(decisions = rules(words(EARLY)), earlier = shown), Placement.INBOX, Reason.PERSON_NUMBER)
     }
 
-    private val acted = EarlierResult(inSpam = null, codeProtected = false, sortedAt = LATE)
+    private val acted = EarlierResult(place = EarlierPlace.JUST_ACTED, codeProtected = false, sortedAt = LATE)
 
     @Test
     fun `after the person's own act an older rule counts again`() {
@@ -201,7 +202,7 @@ class PlacementStepsTest {
 
     @Test
     fun `after the person's own act a protected message stays protected`() {
-        val before = EarlierResult(inSpam = null, codeProtected = true, sortedAt = LATE)
+        val before = EarlierResult(place = EarlierPlace.JUST_ACTED, codeProtected = true, sortedAt = LATE)
         val result = decided(decisions = rules(words(EARLY)), earlier = before)
         assertEquals(Placement.INBOX, result.placement)
         assertTrue(result.codes.isProtected)

@@ -19,6 +19,8 @@ internal class Bill(
     val dueWord: Match,
     val amount: Int?,
     val dueDate: LocalDate?,
+    /** Paid, or nothing is owed: not due, though its amounts are still read as a bill's. */
+    val asksNothing: Boolean,
 )
 
 private const val OFFER_REACH = 4
@@ -46,7 +48,8 @@ internal fun findBill(
     val date = dueDate(text, dates, dueWords)
     val dueWord = asked?.second ?: date?.due ?: dueWords.first()
     val billWord = billWords.minBy { wordsBetween(it.word, dueWord) }
-    val bill = Bill(kindOf(text, billWord), billWord.word, dueWord, owed, date?.date)
+    val settled = asksNothing(text, dueWords, asked?.first, billAmounts(text))
+    val bill = Bill(kindOf(text, billWord), billWord.word, dueWord, owed, date?.date, settled)
     return bill.takeUnless { isAdvertised(text, date, dueWord, owed) }
 }
 

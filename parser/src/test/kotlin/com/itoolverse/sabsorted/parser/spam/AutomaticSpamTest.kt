@@ -33,7 +33,7 @@ class AutomaticSpamTest {
     private val facts =
         Known.entries.flatMap { saved ->
             Known.entries.flatMap { near ->
-                Known.entries.map { wrote -> SenderFacts(saved, null, near, wrote) }
+                Known.entries.map { wrote -> SenderFacts(saved, near, wrote) }
             }
         }
 

@@ -10,12 +10,19 @@ import com.itoolverse.sabsorted.parser.SenderKind
 import com.itoolverse.sabsorted.parser.text.Match
 import com.itoolverse.sabsorted.parser.text.MessageText
 
-/** [word] is the movement word, [amount] the index of the amount word nearest to it that is not a balance or limit. */
+/**
+ * [word] is the movement word, [amount] the index of the amount word nearest to it that is not a balance or
+ * limit. A [requested] one is only asked for: a code approves it, and nothing has moved yet.
+ */
 internal class Movement(
     val direction: MoneyDirection,
     val word: Match,
     val amount: Int,
-)
+    val requested: Boolean = false,
+) {
+    /** Null when nothing moved yet. */
+    val moved: MoneyDirection? get() = direction.takeUnless { requested }
+}
 
 internal fun findMovement(
     text: MessageText,
@@ -26,13 +33,20 @@ internal fun findMovement(
     val person = sender == SenderKind.PHONE_NUMBER
     val others = SentByOthers(text)
     val doubts = MovementDoubts(text, sender)
-    val notMoved = balanceAmounts(text) + limitAmounts(text) + zeroAmounts(text)
-    return candidates.filterNot { person && it.bankOnly }.firstNotNullOfOrNull { candidate ->
-        val direction = others.direction(candidate)
-        val counts = direction != null && !doubts.stops(candidate.word)
-        val amount = if (counts) nearestAmount(text, candidate, notMoved) else null
-        amount?.let { Movement(direction!!, candidate.word, it) }
-    }
+    val notMoved = balanceAmounts(text) + heldBalances(text) + limitAmounts(text) + zeroAmounts(text)
+    val asked by lazy { CodeRequests(text) }
+    var request: Movement? = null
+    // Money that did move, told anywhere in the message, goes before what is only asked for.
+    val moved =
+        candidates.filterNot { person && it.bankOnly }.firstNotNullOfOrNull { candidate ->
+            val direction = others.direction(candidate)
+            val counts = direction != null && !doubts.stops(candidate.word)
+            val amount = if (counts) nearestAmount(text, candidate, notMoved) else null
+            val found = amount?.let { Movement(direction!!, candidate.word, it, asked.isAsked(candidate.word)) }
+            if (found?.requested == true && request == null) request = found
+            found?.takeUnless { it.requested }
+        }
+    return moved ?: request
 }
 
 /** An amount of 0 is never what a message or a bill is about. */

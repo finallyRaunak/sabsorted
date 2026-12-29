@@ -81,7 +81,17 @@ internal object WordSplitter {
         var end = at
         while (end < text.length && text[end] == '*') end++
         val masked = end - at > 1 && end < text.length && text[end].isDigit()
-        return if (masked) end - at else 0
+        return if (masked && !closedByStars(text, end)) end - at else 0
+    }
+
+    // `**338812**` is a number set off by stars, with nothing masked.
+    private fun closedByStars(
+        text: String,
+        from: Int,
+    ): Boolean {
+        var end = from
+        while (end < text.length && text[end].isDigit()) end++
+        return text.startsWith("**", end)
     }
 
     private fun joins(

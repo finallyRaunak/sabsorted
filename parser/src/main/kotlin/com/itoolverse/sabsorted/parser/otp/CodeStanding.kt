@@ -17,15 +17,23 @@ private val LEADING = words("use enter is")
 private val FOLLOWING = words("is for to as valid do never don't kisi किसी isse इसे")
 
 // `enter` follows the number in Hindi and Hinglish.
+// `OTP No: 4821`, `code is: 4821`.
+private val LABEL_TAILS = words("no number is hai है")
+
 private val ENTER_AFTER = Phrases("डाल~", "दर्ज", "daal~", "dal~")
 
 internal fun MessageText.beginsSentence(code: Candidate): Boolean =
     code.first == 0 || words[code.first - 1].sentence != words[code.first].sentence
 
 // Alone in its sentence or line, at its start before `is` or `for`, or after `use`, `is` or a colon.
-internal fun MessageText.standsAlone(code: Candidate): Boolean {
+// With [byProof], for a message with a strong word, a label of proof or words of use may stand before the colon.
+internal fun MessageText.standsAlone(
+    code: Candidate,
+    codeWords: List<CodeWord>,
+    byProof: Boolean = false,
+): Boolean {
     val next = words.getOrNull(code.last + 1)?.takeIf { it.sentence == words[code.first].sentence }
-    val colon = code.first > 0 && ':' in between(code.first - 1, code.first)
+    val colon = code.first > 0 && (afterOwnColon(code, codeWords) || (byProof && afterStatingLabel(code)))
     val placed =
         if (beginsSentence(code)) {
             next == null || next.text in FOLLOWING
@@ -33,6 +41,19 @@ internal fun MessageText.standsAlone(code: Candidate): Boolean {
             words[code.first - 1].text in LEADING
         }
     return placed || colon || ENTER_AFTER.at(this, code.last + 1) != null
+}
+
+// `Terminal: 612233` is what its label says. A colon counts after a code word, or with nothing before it
+// on the line of the number.
+private fun MessageText.afterOwnColon(
+    code: Candidate,
+    codeWords: List<CodeWord>,
+): Boolean {
+    val gap = between(code.first - 1, code.first)
+    if (':' !in gap) return false
+    var label = code.first - 1
+    if (words[label].text in LABEL_TAILS) label--
+    return '\n' in gap || codeWords.any { it.match.last == label }
 }
 
 /** The words between the candidate and the code word. */

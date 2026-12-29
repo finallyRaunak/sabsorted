@@ -30,7 +30,7 @@ internal class Candidate(
 private const val SHORTEST_CODE = 4
 private const val SHORTEST_LETTER_CODE = 5
 private const val LONGEST_CODE = 8
-private val DIGIT_LENGTHS = SHORTEST_CODE..LONGEST_CODE
+internal val DIGIT_LENGTHS = SHORTEST_CODE..LONGEST_CODE
 private val HALF_LENGTHS = SHORTEST_CODE - 1..SHORTEST_CODE
 private val LETTER_LENGTHS = SHORTEST_LETTER_CODE..LONGEST_CODE
 private const val MIN_DIGITS_AMONG_LETTERS = 2
@@ -49,14 +49,14 @@ internal fun codeCandidates(text: MessageText): List<Candidate> {
     val found = ArrayList<Candidate>()
     var at = 0
     while (at < text.words.size) {
-        val candidate = halves(text, at) ?: prefixed(text, at) ?: single(text, at)
+        val candidate = pairsOfFigures(text, at) ?: halves(text, at) ?: prefixed(text, at) ?: single(text, at)
         if (candidate != null) found.add(candidate)
         at = candidate?.let { it.last + 1 } ?: (at + 1)
     }
     return found
 }
 
-private fun Word.isDigits(): Boolean = amount == null && text.all { it in '0'..'9' }
+internal fun Word.isDigits(): Boolean = amount == null && text.all { it in '0'..'9' }
 
 // Whether the words at [left] and after it are numbers written as one group.
 private fun grouped(
@@ -135,7 +135,7 @@ private fun single(
         }
 
         else -> {
-            Candidate(at, at, word.cased, Shape.LETTERS).takeIf { isLetterCode(word.cased) }
+            joinedToIs(text, at) ?: Candidate(at, at, word.cased, Shape.LETTERS).takeIf { isLetterCode(word.cased) }
         }
     }
 }

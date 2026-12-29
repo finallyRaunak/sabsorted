@@ -69,13 +69,21 @@ internal class CodeChoice(
 
     // 6. In another sentence, with a strong word, where it stands like a code.
     private fun inAnotherSentence(numbers: List<Candidate>): Candidate? =
-        nearest(numbers.filter { !isUnfit(it) && text.standsAlone(it) }, strong) { _, _ -> true }
+        nearest(numbers.filter { !isUnfit(it) && text.standsAlone(it, words.all, byProof = true) }, strong) { _, _ ->
+            true
+        }
 
-    // `Do not share this OTP. 482915`: nothing but warnings, and one number they can mean.
+    // `Do not share this OTP. 482915`: nothing but warnings, and one number they can mean. They mean it
+    // when a warning speaks of this code, or a label of proof stands before it.
     private fun warnedOfThis(numbers: List<Candidate>): Candidate? {
-        val only = numbers.singleOrNull()?.takeIf { words.warnsOfThisCode && !isPromotion(text) } ?: return null
+        val only =
+            numbers
+                .singleOrNull()
+                ?.takeIf { words.meansStated(text.afterStatingLabel(it)) && !isPromotion(text) }
+                ?: return null
         val account = !text.beginsSentence(only) && weak.speaksOfAccount(only)
-        val fits = only.shape.plain && !isUnfit(only) && !account && text.standsAlone(only)
+        val standing = text.standsAlone(only, words.all, byProof = true)
+        val fits = only.shape.plain && !isUnfit(only) && !account && standing
         return only.takeIf { fits && exclusions.bareReference(it) == null }
     }
 

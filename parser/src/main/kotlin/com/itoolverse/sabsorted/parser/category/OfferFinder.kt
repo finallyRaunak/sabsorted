@@ -4,6 +4,8 @@
 
 package com.itoolverse.sabsorted.parser.category
 
+import com.itoolverse.sabsorted.parser.money.FAILURE_WORDS
+import com.itoolverse.sabsorted.parser.money.TURNED_BACK_WORDS
 import com.itoolverse.sabsorted.parser.money.isAccountNumber
 import com.itoolverse.sabsorted.parser.text.Match
 import com.itoolverse.sabsorted.parser.text.MessageText
@@ -82,47 +84,6 @@ private const val COUNT_AT = 2
 private const val PERIOD_AT = 3
 
 // A payment that failed, or a loan paid out, is news of the reader's money and never an offer.
-private val FAILURES =
-    Phrases(
-        "failed",
-        "fail",
-        "declined",
-        "bounced",
-        "rejected",
-        "unsuccessful",
-        "returned unpaid",
-        "not successful",
-        "could not be processed",
-        "could not be placed",
-        "was not done",
-        "नहीं हो सका",
-        "नहीं हो सकी",
-        "nahi ho saka",
-        "nahi ho saki",
-        "nahin ho saka",
-        "nahin ho paya",
-        "nahin ho payi",
-        "nahin hua",
-        "not processed",
-        "could not be completed",
-        "failure",
-        "did not go through",
-        "didn't go through",
-        "dishonoured",
-        "dishonored",
-        "nahi ho paya",
-        "nahi ho payi",
-        "nahi ho paye",
-        "नहीं हो पाया",
-        "नहीं हो पाई",
-        "नहीं हो पाए",
-        "nahi hua",
-        "नहीं हुआ",
-        "असफल",
-        "विफल",
-        "अस्वीकार",
-        "फेल",
-    )
 private val PAYMENTS =
     Phrases(
         "payment",
@@ -166,7 +127,7 @@ internal fun offerWording(text: MessageText): Match? =
         ?: withSignal(text)
 
 private fun isAboutMoneyOwned(text: MessageText): Boolean {
-    val failed = FAILURES.isIn(text) && PAYMENTS.isIn(text)
+    val failed = (FAILURE_WORDS.isIn(text) || TURNED_BACK_WORDS.isIn(text)) && PAYMENTS.isIn(text)
     return failed || (PAID_OUT.isIn(text) && text.words.indices.any { isAccountNumber(text.words, it) })
 }
 

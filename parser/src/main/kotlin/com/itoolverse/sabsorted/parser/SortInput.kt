@@ -19,11 +19,13 @@ class IncomingMessage(
 
 enum class Known { YES, NO, UNKNOWN }
 
-/** [nearContact] and [wroteTo] use the wider last-10-digits check of RULE-40. */
+/**
+ * [nearContact] and [wroteTo] use the wider last-10-digits check of RULE-40. Left out, [nearContact] is not
+ * known unless the contact is saved: an exact match that found nothing says nothing about the wider one.
+ */
 class SenderFacts(
     val savedContact: Known = Known.UNKNOWN,
-    val contactName: String? = null,
-    val nearContact: Known = savedContact,
+    val nearContact: Known = if (savedContact == Known.YES) Known.YES else Known.UNKNOWN,
     val wroteTo: Known = Known.UNKNOWN,
 )
 
@@ -58,17 +60,31 @@ class Moves(
     val sender: Category? = null,
 )
 
+/** Where an already sorted message was, or why it is sorted again. */
+enum class EarlierPlace {
+    /** Shown, before a rule update, a contact change or a restore. No pattern and no older rule hides it. */
+    SHOWN,
+
+    /** In Spam, before one of the same. */
+    SPAM,
+
+    /**
+     * The person has just done something themselves: their rules and marks count again, and no automatic
+     * pattern runs. The result therefore says nothing about automatic spam: `byRules.spam` is null and
+     * `placement` does not count a pattern.
+     */
+    JUST_ACTED,
+}
+
 /**
- * What an earlier run said, for sorting again (RULE-51).
+ * What an earlier run said, for sorting again (RULE-51). [codeProtected] holds in every case.
  *
- * [inSpam] is where the message was before a rule update, a contact change or a restore. It is null when
- * the person has just done something themselves: their older rules and marks then count again, and no
- * automatic pattern runs. [codeProtected] holds in every case.
- *
- * [EarlierResult.inSpam]: the app keeps its stored automatic-spam result when the person did something else.
+ * The app stores the `placement` and `byRules.spam` of a result. After [EarlierPlace.JUST_ACTED] it keeps
+ * its stored `byRules.spam`, and a message that is in Spam by that stays there unless what the person did
+ * moves it, as `Not spam` does.
  */
 class EarlierResult(
-    val inSpam: Boolean?,
+    val place: EarlierPlace,
     val codeProtected: Boolean,
     val sortedAt: Instant,
 )

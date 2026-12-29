@@ -7,6 +7,7 @@ package com.itoolverse.sabsorted.parser.money
 import com.itoolverse.sabsorted.parser.MoneyDirection
 import com.itoolverse.sabsorted.parser.text.MessageText
 import com.itoolverse.sabsorted.parser.text.Phrases
+import com.itoolverse.sabsorted.parser.text.TextFolding
 import com.itoolverse.sabsorted.parser.text.callBackNumbersIn
 import com.itoolverse.sabsorted.parser.text.datesIn
 import com.itoolverse.sabsorted.parser.text.linksIn
@@ -16,6 +17,9 @@ import java.time.LocalDate
 
 private val DEBIT_BEFORE = setOf("to", "at", "towards")
 private val CREDIT_BEFORE = setOf("from")
+
+private val WITHDRAWN = listOf("withdraw", "wdl", "nikal", "nikl", TextFolding.fold("निकाल"), TextFolding.fold("निकल"))
+private val MACHINES = setOf("atm", TextFolding.fold("एटीएम"))
 
 // Without a movement, only a payment that is spoken of names its payee.
 private val PAYMENT_TALK = Phrases("payment", "txn", "transaction", "purchase", "भुगतान")
@@ -39,7 +43,8 @@ internal fun readPayee(
     movement: Movement?,
     amount: Int?,
 ): String? {
-    if (amount == null) return null
+    // Cash from a machine is paid to nobody: what follows `at` is where the machine stands.
+    if (amount == null || (movement != null && isCashFromMachine(text, movement))) return null
     val names = NameReader(text, movement)
     val found =
         if (movement == null) {
@@ -49,6 +54,15 @@ internal fun readPayee(
         }
     // Two different names leave no way to tell which was paid.
     return found.distinctBy { it.lowercase() }.singleOrNull()?.let { names.written[it] ?: it }
+}
+
+private fun isCashFromMachine(
+    text: MessageText,
+    movement: Movement,
+): Boolean {
+    val word = text.words[movement.word.first]
+    val drawn = WITHDRAWN.any(word.text::startsWith)
+    return drawn && text.words.any { it.sentence == word.sentence && it.text in MACHINES }
 }
 
 // Without a movement, only the word directly after the amount of a payment that is spoken of.

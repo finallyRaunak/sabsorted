@@ -128,7 +128,9 @@ private class Judged(
     private fun values() {
         val money = result.money
         val dates = result.dates
-        value(Mistake.AMOUNT_WRONG, Mistake.AMOUNT_MISSED, expected.amountPaise, money.amountPaise)
+        // In a balance message the main amount is the balance, which is read as the balance only.
+        val main = money.amountPaise ?: money.balancePaise?.takeIf { it == expected.amountPaise }
+        value(Mistake.AMOUNT_WRONG, Mistake.AMOUNT_MISSED, expected.amountPaise, main)
         value(Mistake.PAYEE_WRONG, Mistake.PAYEE_MISSED, expected.payee?.lowercase(), money.payee?.lowercase())
         // A date that was only taken from the arrival is not one the message states.
         val stated = dates.transactionDate.takeIf { dates.transactionDateStated }

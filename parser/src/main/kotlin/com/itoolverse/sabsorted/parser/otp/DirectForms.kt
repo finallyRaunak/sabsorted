@@ -28,6 +28,10 @@ private val DELIVERY_KINDS = words("pickup delivery collection डिलीव�
 private val YOUR = words("your")
 private val AAPKA = words("आपका aapka apka")
 private val HAI_WORDS = words("hai है")
+private val OF_HINDI = words("ka का")
+private val JOURNEYS = words("ride trip")
+private val TO_COLLECT = Phrases("is the code to collect", "is your code to collect")
+private const val NOUN_IN_COLLECT = 3
 internal val VERIFY_VERBS = Phrases("verify", "log in", "login", "sign in", "confirm", "continue")
 internal val ACT_VERBS =
     Phrases(
@@ -83,7 +87,10 @@ private fun MessageText.nounBefore(code: Candidate): Int {
 // Also `PIN for your visitor is N`.
 private fun MessageText.plainNounBefore(code: Candidate): Int {
     val noun = nounBefore(code)
-    if (at(noun, code) in PLAIN_NOUNS || at(code.first - 1, code) !in LINK_WORDS) return noun
+    // `PIN for your ride: N`, where the colon stands for `is`.
+    val before = at(code.first - 1, code)
+    val colon = before in JOURNEYS && ':' in between(code.first - 1, code.first)
+    if (at(noun, code) in PLAIN_NOUNS || (before !in LINK_WORDS && !colon)) return noun
     val named = (noun - 1 downTo noun - BEFORE_NOUN).firstOrNull { at(it + 1, code) == "for" }
     return named ?: noun
 }
@@ -94,8 +101,9 @@ private fun MessageText.leadsPlain(
 ): Boolean {
     val lead = at(noun - 1, code)
     val checkIn = lead == "in" && at(noun - 2, code) == "check"
+    val gatePass = lead == "pass" && at(noun - 2, code) == "gate"
     val afterColon = lead != null && ':' in between(noun - 1, noun)
-    return lead == null || afterColon || lead in PLAIN_LEADS || checkIn
+    return lead == null || afterColon || lead in PLAIN_LEADS || checkIn || gatePass
 }
 
 private fun MessageText.leads(
@@ -116,6 +124,20 @@ private fun MessageText.aapkaCodeHai(code: Candidate): Int? {
     return (code.last + 2..code.last + 2 + BEFORE_NOUN).firstOrNull {
         owned && isNoun(it, code) && at(it + 1, code) in HAI_WORDS
     }
+}
+
+// `आपका … कोड है: N`.
+private fun MessageText.aapkaCodeIs(code: Candidate): Int? {
+    val noun = code.first - 2
+    val stated = at(code.first - 1, code) in HAI_WORDS && at(noun, code) in CODE_WORD && isNoun(noun, code)
+    val owned = stated && (noun - 1 downTo noun - BEFORE_NOUN).any { at(it, code) in AAPKA }
+    return noun.takeIf { owned }
+}
+
+// `N is the code to collect your report`.
+private fun MessageText.codeToCollect(code: Candidate): Int? {
+    val formed = at(code.last + 1, code) != null && TO_COLLECT.at(this, code.last + 1) != null
+    return (code.last + NOUN_IN_COLLECT).takeIf { formed }
 }
 
 /** What [DirectForms.nounOf] says of a form that has no code word, as `use 4821 to verify`. */
@@ -142,7 +164,9 @@ internal class DirectForms(
             ?: kindOfCode(code)
             ?: isKindOfCode(code)
             ?: plainCode(code)
+            ?: text.codeToCollect(code)
             ?: text.aapkaCodeHai(code)
+            ?: text.aapkaCodeIs(code)
             ?: NO_NOUN.takeIf { enterToVerify(code) }
 
     // `N is your … code`.
@@ -198,7 +222,9 @@ internal class DirectForms(
         val noun = text.nounBefore(code)
         val kind = text.at(noun - 1, code)
         val pickUp = kind == "up" && text.at(noun - 2, code) == "pick"
-        return noun.takeIf { text.isNoun(it, code) && (kind in DELIVERY_KINDS || pickUp) }
+        // `delivery ka code`.
+        val owned = kind in OF_HINDI && text.at(noun - 2, code) in DELIVERY_KINDS
+        return noun.takeIf { text.isNoun(it, code) && (kind in DELIVERY_KINDS || pickUp || owned) }
     }
 
     // `code N`, `PIN: N` and `code is N`, at the start of a sentence or after a few words.

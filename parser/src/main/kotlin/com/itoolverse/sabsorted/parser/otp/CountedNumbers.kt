@@ -17,7 +17,7 @@ private fun words(list: String): Set<String> = list.split(' ').map(TextFolding::
 private val DESCRIBING = Phrases("otp based", "ओटीपी बेस्ड", "ओटीपी से लॉगिन", "code of conduct")
 
 // What leads to a count: `live for 25000 merchants`, `अब 5000 शाखाओं में`.
-private val LEADS_TO_COUNT = words("for at by over now than across अब conduct")
+private val LEADS_TO_COUNT = words("for at by over now than across join joins joined with अब conduct")
 private val COUNTED = words("merchants branches members customers users log शाखाओं सदस्य लोग")
 
 private val AFTER_LOG = words("in into on karein karne kare करें")

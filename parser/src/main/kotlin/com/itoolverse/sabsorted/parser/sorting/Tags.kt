@@ -17,8 +17,8 @@ internal fun tagsFor(
     listOfNotNull(
         Tag.CODE.takeIf { found.codes.codes.isNotEmpty() },
         Tag.REFUND.takeIf { found.refund != null },
-        Tag.DEBIT.takeIf { found.movement?.direction == MoneyDirection.DEBIT },
-        Tag.CREDIT.takeIf { found.movement?.direction == MoneyDirection.CREDIT },
+        Tag.DEBIT.takeIf { found.movement?.moved == MoneyDirection.DEBIT },
+        Tag.CREDIT.takeIf { found.movement?.moved == MoneyDirection.CREDIT },
         Tag.DUE.takeIf { found.bill != null },
         Tag.DELIVERY.takeIf { found.delivery != null },
         Tag.TRAVEL.takeIf { found.travel != null },

@@ -4,6 +4,7 @@
 
 package com.itoolverse.sabsorted.parser.money
 
+import com.itoolverse.sabsorted.parser.fixtures.phoneSender
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
@@ -53,7 +54,7 @@ class PayeeReaderTest {
         unknown(
             "Rs 500 spent on card XX4821 at . YOUR AVAILABLE LIMIT IS Rs 900",
             "Rs 500 spent on card XX4821 at Your available limit is Rs 900",
-            "Rs 500 debited from a/c XX4821 to 9876543210",
+            "Rs 500 debited from a/c XX4821 to ${phoneSender(n = 22).takeLast(10)}",
             "Rs 500 debited from a/c XX4821 to 50999",
             "Rs 500 debited from a/c XX4821 to http://shop.example",
             "Rs 500 debited from a/c XX4821 to shop.example",

@@ -229,12 +229,12 @@ class HostileInputTest {
     @Test
     fun `no public type shows the text of a message or what was read from it`() {
         val body = "Rs 739158.00 debited from a/c XX7352 to $MARKER Stores. Your OTP is 482915. $MARKER"
-        val facts = SenderFacts(savedContact = Known.NO, contactName = MARKER)
+        val facts = SenderFacts(savedContact = Known.NO)
         val rule = WordSpamRule(listOf(MARKER), Instant.EPOCH)
         val senderRule = SenderSpamRule(MARKER, Instant.EPOCH)
         val moves = Moves(Category.MONEY, Category.OFFERS)
         val decisions = PersonDecisions(spamRules = listOf(rule, senderRule), moves = moves)
-        val earlier = EarlierResult(false, true, ARRIVAL)
+        val earlier = EarlierResult(EarlierPlace.SHOWN, true, ARRIVAL)
         val input = message(MARKER, body)
         val result = sorter.sort(input, facts, decisions, earlier = earlier)
         assertTrue(result.money.payee?.contains(MARKER) == true, "the marker was not read")

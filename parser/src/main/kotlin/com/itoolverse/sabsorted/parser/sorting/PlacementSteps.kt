@@ -6,6 +6,7 @@
 
 package com.itoolverse.sabsorted.parser.sorting
 
+import com.itoolverse.sabsorted.parser.EarlierPlace
 import com.itoolverse.sabsorted.parser.EarlierResult
 import com.itoolverse.sabsorted.parser.Evidence
 import com.itoolverse.sabsorted.parser.PersonDecisions
@@ -85,7 +86,7 @@ internal fun placementFor(
     earlier: EarlierResult?,
 ): PlacementDecision {
     val all = decide(decisions, codeProtected, rules, pattern)
-    if (earlier?.inSpam != false) return all
+    if (earlier?.place != EarlierPlace.SHOWN) return all
     val newer = rules.filterNot { it.createdAt < earlier.sortedAt }
     val held = all.reason == Reason.USER_TRUSTED_SENDER || all.reason == Reason.USER_NOT_SPAM
     return if (held) all else decide(decisions, codeProtected, newer, pattern = null)

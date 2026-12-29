@@ -25,7 +25,7 @@ A test-only `:benchmark` module is planned for the performance work.
 
 ## How a message is sorted
 
-`MessageSorter` is the way in. It does no work on files, network or the clock beyond a time limit, and never throws.
+`MessageSorter` is the way in. It does no work on the network, and reads the clock only for a time limit. Its only files are the bundled lists, which are read from the library's own files once, at the first sort or warm-up. A message that cannot be sorted, by an exception or a stack that runs out, is still given a result.
 
 - `quickCheck` finds codes and picks the alert channel. It runs before anything else and does not load the brand list.
 - `sort` reads the text once into words (`text`), asks small finders one question each (`sender`, `otp`, `money`, `category`, `spam`, `brand`), and then goes through the steps of [RULE-15](sorting-rules.md#4-order-of-decisions) in order (`sorting`). It stops itself after two seconds; the message is then shown in the inbox, unsorted, with its codes.

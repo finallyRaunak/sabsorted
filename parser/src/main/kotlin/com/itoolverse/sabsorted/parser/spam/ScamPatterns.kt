@@ -225,7 +225,7 @@ private fun isPrize(input: PatternInput): Boolean {
     val named = input.hasLink && CLAIM.isIn(text) && WINNING_AT_A_LINK.isIn(text)
     val won = named || WINNING.isIn(text) || (DRAWS.isIn(text) && WON.isIn(text))
     val large = text.words.any { word -> word.amount?.let { it.paise >= PRIZE_PAISE } == true }
-    return won && large && !SOMEBODY.isIn(text) && (input.hasLink || CLAIM.isIn(text))
+    return won && large && !SOMEBODY.isIn(text) && input.hasLinkOrNumber && (input.hasLink || CLAIM.isIn(text))
 }
 
 // SCAM-4

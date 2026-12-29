@@ -51,12 +51,12 @@ class ContractTest {
         val values =
             listOf(
                 IncomingMessage(mark, mark, now, zone),
-                SenderFacts(Known.YES, mark),
+                SenderFacts(Known.YES),
                 senderRule,
                 wordRule,
                 PersonDecisions(spamRules = listOf(senderRule, wordRule), moves = moves),
                 moves,
-                EarlierResult(null, true, now),
+                EarlierResult(EarlierPlace.JUST_ACTED, true, now),
                 code,
                 codes,
                 money,
@@ -74,11 +74,6 @@ class ContractTest {
         for ((index, value) in values.withIndex()) {
             assertFalse(value.toString().contains(mark), "value $index shows its content")
         }
-    }
-
-    @Test
-    fun `sender facts fall back to the saved contact answer`() {
-        assertEquals(Known.NO, SenderFacts(savedContact = Known.NO).nearContact)
     }
 
     @Test

@@ -15,7 +15,7 @@ import com.itoolverse.sabsorted.parser.text.callBackNumbersIn
 import com.itoolverse.sabsorted.parser.text.linksIn
 import org.junit.jupiter.api.Assertions.assertEquals
 
-internal val STRANGER = SenderFacts(savedContact = Known.NO, wroteTo = Known.NO)
+internal val STRANGER = SenderFacts(savedContact = Known.NO, nearContact = Known.NO, wroteTo = Known.NO)
 
 internal fun patternOf(body: String): SpamFinding? {
     val text = MessageText.of(body)

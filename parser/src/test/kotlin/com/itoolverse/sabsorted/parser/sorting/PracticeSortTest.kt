@@ -50,7 +50,8 @@ class PracticeSortTest {
                 Contact.NOT_SAVED -> Known.NO
                 Contact.UNKNOWN -> Known.UNKNOWN
             }
-        return SenderFacts(savedContact = saved, wroteTo = if (message.wroteTo) Known.YES else Known.NO)
+        val wroteTo = if (message.wroteTo) Known.YES else Known.NO
+        return SenderFacts(savedContact = saved, nearContact = saved, wroteTo = wroteTo)
     }
 
     private fun ids(wrong: (LabelledSms, SortResult) -> Boolean) =

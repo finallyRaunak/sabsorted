@@ -50,19 +50,14 @@ private val LIMIT_LABELS =
 // A cash limit is the limit only when no other is stated.
 private val CASH_LIMIT = Phrases("available for cash")
 
-// `available limit on your card XX4821 is`.
-private val OF_A_CARD = setOf("on", "for")
-private val CARD_WORDS = setOf("your", "credit", "card", "no", "ending", "a/c")
-private const val CARD_PHRASE = 5
+// What may stand directly between a label and its amount: `balance is Rs 5`.
+private val DIRECT_LINKS = setOf("is", "of", "hai", "है", "राशि", "rashi")
 
 // The fewest digits that name an account by its end.
 private const val LAST_DIGITS = 3
 
 private val NUMBERED_NAMES = setOf("card", "a/c", "account", "acct", "ac", "कार्ड", "खाता", "अकाउंट", "khata")
 private val NUMBER_WORDS = setOf("no", "number")
-
-// What may stand between a label and its amount: `balance is Rs 5`.
-private val LINKS = setOf("is", "of", "hai", "है", "राशि", "rashi")
 
 /** The sentences with an account word, or a masked or last-digits number. */
 internal fun accountSentences(text: MessageText): Set<Int> {
@@ -106,37 +101,29 @@ private fun isNumberAfterName(
     return name in NUMBERED_NAMES
 }
 
-/** The indices of amounts that a balance or limit label stands directly before. */
-internal fun balanceAmounts(text: MessageText): Set<Int> = labelled(text, BALANCE_LABELS) { _, at -> at }
-
-// The word after `on card XX4821`, or [at] when no card is named there.
-private fun pastCard(
-    words: List<Word>,
-    at: Int,
-): Int {
-    if (words.getOrNull(at)?.text !in OF_A_CARD) return at
-    return (at + 1..at + CARD_PHRASE).firstOrNull {
-        val word = words.getOrNull(it)?.text.orEmpty()
-        word !in CARD_WORDS && !(word.any(Char::isDigit) && words.getOrNull(it)?.amount == null)
-    } ?: at
+/** The figures that a balance label stands before, with little between: what a bill never asks for. */
+internal fun balanceAmounts(text: MessageText): Set<Int> {
+    val direct = BALANCE_LABELS.all(text).map { it.last + 1 }
+    return direct
+        .mapNotNull { after ->
+            val at = if (text.words.getOrNull(after)?.text in DIRECT_LINKS) after + 1 else after
+            at.takeIf { text.words.getOrNull(it)?.amount != null }
+        }.toSet()
 }
+
+/** Every figure a balance label names, however far it reaches. */
+internal fun namedBalances(text: MessageText): List<Labelled> =
+    reached(text, BALANCE_LABELS) + saidBefore(text, BALANCE_LABELS)
+
+/** What is never the amount: a balance that is not owed. */
+internal fun heldBalances(text: MessageText): Set<Int> =
+    namedBalances(text)
+        .filterNot { isStillOwed(text, it) }
+        .map { it.amount }
+        .toSet()
 
 internal fun limitAmounts(text: MessageText): Set<Int> = statedLimits(text) + cashLimits(text)
 
-internal fun statedLimits(text: MessageText): Set<Int> = labelled(text, LIMIT_LABELS, ::pastCard)
+internal fun statedLimits(text: MessageText): Set<Int> = reached(text, LIMIT_LABELS).map { it.amount }.toSet()
 
-internal fun cashLimits(text: MessageText): Set<Int> = labelled(text, CASH_LIMIT) { _, at -> at }
-
-private fun labelled(
-    text: MessageText,
-    labels: Phrases,
-    skip: (List<Word>, Int) -> Int,
-): Set<Int> {
-    val found = HashSet<Int>()
-    for (label in labels.all(text)) {
-        var at = skip(text.words, label.last + 1)
-        if (text.words.getOrNull(at)?.text in LINKS) at++
-        if (text.words.getOrNull(at)?.amount != null) found.add(at)
-    }
-    return found
-}
+internal fun cashLimits(text: MessageText): Set<Int> = reached(text, CASH_LIMIT).map { it.amount }.toSet()

@@ -66,7 +66,8 @@ class MessageSorter internal constructor(
     /**
      * Loads the brand list and sorts a made-up message once in the process, so that the first real
      * message is not slowed by it. Call it off the receive path. [sort] calls it if nobody has;
-     * [quickCheck] neither calls it nor waits for it. It may be called from any thread and never throws.
+     * [quickCheck] neither calls it nor waits for it. It may be called from any thread. An exception or a
+     * stack that runs out is not passed on; other errors, such as a class that fails to load, are.
      */
     fun warmUp() {
         neverThrowing({}) {
@@ -87,10 +88,11 @@ class MessageSorter internal constructor(
     }
 
     /**
-     * Never throws: a message that cannot be sorted is shown in the inbox (RULE-54).
+     * A message that cannot be sorted, by an exception or a stack that runs out, is shown in the inbox
+     * (RULE-54). Other errors are passed on.
      *
-     * [earlier] is what a run before said (RULE-51). After something the person did, pass it with
-     * [EarlierResult.inSpam] null.
+     * [earlier] is what a run before said (RULE-51). [quick] is used only when it was made from this
+     * message.
      */
     fun sort(
         message: IncomingMessage,
@@ -100,7 +102,8 @@ class MessageSorter internal constructor(
         earlier: EarlierResult? = null,
     ): SortResult {
         warmUp()
-        var codes = quick?.takeUnless { it.failed }?.codes?.let { keptProtected(it, earlier) }
+        val own = quick?.takeUnless { it.failed || !it.isOf(message) }
+        var codes = own?.codes?.let { keptProtected(it, earlier) }
         return neverThrowing({ failed(message, decisions, codes, earlier) }) {
             val list = brands.value
             val limit = TimeLimit(nanoTime)
@@ -113,7 +116,7 @@ class MessageSorter internal constructor(
 
             // Steps 1 to 7.
             // No pattern runs when sorting again for something the person did.
-            val acted = earlier != null && earlier.inSpam == null
+            val acted = earlier?.place == EarlierPlace.JUST_ACTED
             val automatic =
                 found.pattern?.takeIf {
                     !acted && mayBeAutomaticSpam(sender.kind, facts, false, false, known.isProtected)
@@ -130,13 +133,19 @@ class MessageSorter internal constructor(
             val warningInput = WarningInput(sender.kind, facts, found.movement, found.pattern, found.namesBrand)
             val warnings = limit.step { findWarnings(text, found.links, warningInput) }
             // RULE-51: a message that was showing never gets an automatic spam result.
-            val spam = automatic?.reason.takeIf { earlier?.inSpam != false }
+            val spam = automatic?.reason.takeIf { earlier?.place != EarlierPlace.SHOWN }
             val decided = Decided(byRules, shown, placement, spam)
             fullResult(found, decided, warnings, arrival, limit)
         }
     }
 
     fun tryRule(
+        rule: SpamRule,
+        sender: String?,
+        body: String,
+    ): RuleTrial = neverThrowing({ RuleTrial.NOT_MATCHED }) { tried(rule, sender, body) }
+
+    private fun tried(
         rule: SpamRule,
         sender: String?,
         body: String,

@@ -7,20 +7,8 @@ package com.itoolverse.sabsorted.parser.money
 import com.itoolverse.sabsorted.parser.text.Match
 import com.itoolverse.sabsorted.parser.text.MessageText
 import com.itoolverse.sabsorted.parser.text.Phrases
-import com.itoolverse.sabsorted.parser.text.wordsBetween
 
 // Which amount a bill asks for.
-
-private const val MINIMUM_REACH = 2
-
-// The word before the label, in `outstanding balance Rs 5` and `outstanding balance is Rs 5`.
-private const val BEFORE_LABEL = 2
-private const val BEFORE_LINKED_LABEL = 3
-
-private val MINIMUM = setOf("minimum", "min", "न्यूनतम")
-
-// `outstanding balance` is what is owed, not what the account holds.
-private val OWING = setOf("outstanding", "due", "बकाया")
 
 // Labels of another figure, before the amount and after it.
 private val OTHER_BEFORE =
@@ -44,7 +32,7 @@ private val OTHER_BEFORE =
         "कैशबैक",
     )
 private val OTHER_AFTER = Phrases("late fee", "cashback", "कैशबैक", "लेट फीस", "tak", "तक")
-private val LABEL_LINKS = setOf("of", "is", "a", "flat", "hai", "है")
+internal val LABEL_LINKS = setOf("of", "is", "a", "flat", "hai", "है")
 
 // `security deposit` names money held, where a bare `deposit` asks for payment.
 private val DEPOSIT_KINDS =
@@ -198,34 +186,3 @@ private fun isLabelledAfter(
     val next = OTHER_AFTER.at(text, amount + 1) ?: return false
     return text.words[next.first].sentence == text.words[amount].sentence && text.between(amount, amount + 1).isBlank()
 }
-
-// The amount nearest a due word, a minimum only when there is no other.
-internal fun billAmount(
-    text: MessageText,
-    dueWords: List<Match>,
-): Pair<Int, Match>? {
-    val notOwed =
-        neverBillAmounts(text) +
-            limitAmounts(text) +
-            balanceAmounts(text).filterNot { isOwedBalance(text, it) }
-    val amounts = text.words.indices.filter { text.words[it].amount != null && it !in notOwed }
-    val whole = amounts.filterNot { isMinimum(text, it) }.ifEmpty { amounts }
-    val dueAt = dueWords.sortedBy { it.first }
-    return whole
-        .map { index -> index to nearest(dueAt, index) }
-        .minByOrNull { (index, due) -> wordsBetween(Match(index, index), due) }
-}
-
-private fun isOwedBalance(
-    text: MessageText,
-    amount: Int,
-): Boolean =
-    listOf(amount - BEFORE_LABEL, amount - BEFORE_LINKED_LABEL).any {
-        val word = text.words.getOrNull(it)
-        word != null && word.sentence == text.words[amount].sentence && word.text in OWING
-    }
-
-private fun isMinimum(
-    text: MessageText,
-    amount: Int,
-): Boolean = (amount - MINIMUM_REACH until amount).any { text.words.getOrNull(it)?.text in MINIMUM }

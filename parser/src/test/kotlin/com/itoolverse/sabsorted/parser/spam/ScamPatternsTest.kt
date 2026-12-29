@@ -76,13 +76,13 @@ class ScamPatternsTest {
     fun `a prize with an amount and a claim or link is found`() =
         matches(
             SpamFinding.PRIZE,
-            "You have won Rs 25,00,000 in the lottery. Claim today.",
-            "Lucky draw winner! Rs 1,000 for you, claim it.",
+            "You have won Rs 25,00,000 in the lottery. Claim today: call ${phoneSender(n = 41)}",
+            "Lucky draw winner! Rs 1,000 for you, claim it: call ${phoneSender(n = 42)}",
             "Lucky draw: you are selected for Rs 5,000 https://draw.example/g",
-            "आपने जीता ₹50,000 का इनाम। क्लेम करें",
-            "Aapne jeeti Rs 10,000 ki lottery, claim karo",
+            "आपने जीता ₹50,000 का इनाम। क्लेम करें https://draw.example/g",
+            "Aapne jeeti Rs 10,000 ki lottery, claim karo ${phoneSender(n = 43)}",
             "लॉटरी के विजेता, आपने जीता ₹1,000 https://draw.example/g",
-            "You are the winner of Rs 50,000. Claim now.",
+            "You are the winner of Rs 50,000. Claim now. https://draw.example/g",
         )
 
     @Test

@@ -4,6 +4,7 @@
 
 package com.itoolverse.sabsorted.parser.otp
 
+import com.itoolverse.sabsorted.parser.fixtures.phoneSender
 import org.junit.jupiter.api.Test
 
 /** Made-up messages in the most ordinary wordings of banks, wallets, shops, rides and deliveries. */
@@ -22,7 +23,7 @@ class CodeEverydayTest {
             "ZippyBasket: 5521 is your OTP for order #771203." to "5521",
             "Your OTP for order 771203 is 5521. Share it only at delivery." to "5521",
             "KartKing delivery OTP: 8820. Order value: 1450" to "8820",
-            "Your order is out for delivery. OTP 3310. Agent: Ravi 9876501234" to "3310",
+            "Your order is out for delivery. OTP 3310. Agent: Ravi ${phoneSender(n = 21).takeLast(10)}" to "3310",
             "Your ride OTP is 6071. Cab no KA 01 AB 4421" to "6071",
             "Demo Cabs: share OTP 6071 to start your trip 902211" to "6071",
             "Trip 902211 confirmed, OTP 6071, fare Rs 245" to "6071",

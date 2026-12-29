@@ -7,6 +7,8 @@
 
 package com.itoolverse.sabsorted.parser.money
 
+import com.itoolverse.sabsorted.parser.fixtures.phoneSender
+
 private const val DEBIT = "Rs 500 debited from a/c XX4821"
 private const val CREDIT = "Rs 500 credited to a/c XX4821"
 private const val CARD = "Rs 500 spent on card XX4821"
@@ -113,10 +115,10 @@ internal val PAYEE_NAMED: List<Wording> =
             "Total Avbl Bal",
             "Mob 45",
             "Info 45",
-            "Mob 9000000000",
-            "Mobile 9000000000",
-            "Ph 9000000000",
-            "Mob No 9000000000",
+            "Mob ${phoneSender(n = 23).takeLast(10)}",
+            "Mobile ${phoneSender(n = 23).takeLast(10)}",
+            "Ph ${phoneSender(n = 23).takeLast(10)}",
+            "Mob No ${phoneSender(n = 23).takeLast(10)}",
             "Available Credit Limit Rs 5",
             "Mob Bkg",
             "Mobile Banking",

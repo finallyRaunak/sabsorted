@@ -7,7 +7,6 @@ package com.itoolverse.sabsorted.parser.money
 import com.itoolverse.sabsorted.parser.MoneyDetails
 import com.itoolverse.sabsorted.parser.MoneyDirection
 import com.itoolverse.sabsorted.parser.text.MessageText
-import com.itoolverse.sabsorted.parser.text.Phrases
 import com.itoolverse.sabsorted.parser.text.Word
 
 // A balance with one of these before its label is asked for, owed or counts something else.
@@ -28,7 +27,8 @@ private val NOT_HELD =
         "बकाया",
     )
 private const val NOT_HELD_REACH = 3
-private val BALANCE_WORDS = Phrases("balance", "bal", "बैलेंस", "शेष")
+private val MINIMUMS = setOf("minimum", "min", "न्यूनतम")
+private const val MINIMUM_REACH = 2
 
 private val ACCOUNT_NAMES =
     setOf("card", "a/c", "account", "acct", "ac", "कार्ड") +
@@ -57,8 +57,6 @@ internal fun readMoney(
 
             bill?.amount != null -> bill.amount
 
-            bill == null && zeroAmounts(text).isEmpty() -> firstAmount(text)
-
             bill == null -> otherAmount(text)
 
             zeroAmounts(text).isEmpty() -> otherAmount(text, neverBillAmounts(text))
@@ -68,7 +66,7 @@ internal fun readMoney(
         }
     return MoneyDetails(
         amountPaise = paise(chosen),
-        direction = movement?.direction,
+        direction = movement?.moved,
         payee = readPayee(text, movement, chosen),
         accountDigits = accountDigits(text, movement?.direction),
         balancePaise = paise(balance(text)),
@@ -76,14 +74,14 @@ internal fun readMoney(
     )
 }
 
-private fun firstAmount(text: MessageText): Int? = text.words.indices.firstOrNull { text.words[it].amount != null }
-
-// When 0 is written or a bill states no amount: one that is not 0, a balance or a limit.
+// Without a movement or a bill's own amount: one that is not 0, a balance or a limit.
 private fun otherAmount(
     text: MessageText,
     never: Set<Int> = emptySet(),
 ): Int? {
-    val notIt = zeroAmounts(text) + balanceAmounts(text) + limitAmounts(text) + never
+    val balances = heldBalances(text)
+    val minimums = if (balances.isEmpty()) emptySet() else minimumAmounts(text)
+    val notIt = zeroAmounts(text) + balances + limitAmounts(text) + raisedLimits(text) + never + minimums
     return text.words.indices.firstOrNull { text.words[it].amount != null && it !in notIt }
 }
 
@@ -97,14 +95,19 @@ private fun receivedAmount(text: MessageText): Int? {
 }
 
 // The first labelled balance that is what the account holds.
-private fun balance(text: MessageText): Int? {
-    val labelled = balanceAmounts(text)
-    val labels = BALANCE_WORDS.all(text).map { it.first }
-    return labelled.sorted().firstOrNull { amount ->
-        val label = labels.lastOrNull { it < amount } ?: amount
-        !isAsked(text, label) && !isNegative(text, amount)
-    }
-}
+private fun balance(text: MessageText): Int? =
+    namedBalances(text)
+        .sortedBy { it.amount }
+        .firstOrNull { !isStillOwed(text, it) && !isAsked(text, it.label) && !isNegative(text, it.amount) }
+        ?.amount
+
+// `below the Rs 1,000 minimum`: beside a balance, a figure the account should hold is not the amount.
+private fun minimumAmounts(text: MessageText): Set<Int> =
+    text.words.indices
+        .filter { at ->
+            val near = (at - MINIMUM_REACH..at - 1) + (at + 1)
+            near.any { text.words.getOrNull(it)?.text in MINIMUMS }
+        }.toSet()
 
 // The words just before the label, up to any amount, which ends what was said before it.
 private fun isAsked(

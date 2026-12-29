@@ -10,6 +10,7 @@ import com.itoolverse.sabsorted.parser.Category.ORDERS
 import com.itoolverse.sabsorted.parser.Category.PEOPLE
 import com.itoolverse.sabsorted.parser.Placement
 import com.itoolverse.sabsorted.parser.Tag
+import com.itoolverse.sabsorted.parser.fixtures.phoneSender
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Test
@@ -88,11 +89,11 @@ class PhoneNumberTest {
                 "Dear parent, tuition fee of Rs 2000 for your child is due on 10 Dec",
                 "Newspaper bill Rs 240 due. Please pay me at the shop",
                 "Water can bill Rs 180 due hai. Thank you bhai",
-                "Your broadband bill of Rs 799 is due on 15 Dec. Questions? Call 9000000000",
+                "Your broadband bill of Rs 799 is due on 15 Dec. Questions? Call ${phoneSender(n = 23).takeLast(10)}",
                 "Dear Sir, your bill of Rs 500 is due. Please send me the receipt",
                 "Customer, your bill of Rs 500 is due, you can send me a query",
                 "Demo Studio: your fee of Rs 500 is due, send me a message to renew",
-                "Your bill of Rs 500 is due, send me the payment or contact 9000000000",
+                "Your bill of Rs 500 is due, send me the payment or contact ${phoneSender(n = 23).takeLast(10)}",
             )
         val results = notices.map { sorted(PHONE, it) }
         assertEquals(List(notices.size) { MONEY }, results.map { it.category })
