@@ -58,7 +58,7 @@ class Moves(
     val sender: Category? = null,
 )
 
-/** What an earlier run said (RULE-51). */
+/** What an earlier run said, for sorting again after a rule update, a contact change or a restore (RULE-51). */
 class EarlierResult(
     val inSpam: Boolean,
     val codeProtected: Boolean,

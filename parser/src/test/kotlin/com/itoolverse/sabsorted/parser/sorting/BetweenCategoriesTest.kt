@@ -81,9 +81,7 @@ class BetweenCategoriesTest {
                 val where = result.category.takeUnless { found -> found == it.expected }
                 where?.let { found -> "${it.id}:$found" }
             }
-        // 13: RULE-28 reads a friend's "rent is due" with an amount as a bill.
-        // 34: RULE-31 reads "parcel reached" from a person as a delivery. Both stay in the inbox.
-        assertEquals(listOf("13:MONEY", "34:ORDERS"), wrong)
+        assertEquals(emptyList<String>(), wrong)
     }
 
     @Test

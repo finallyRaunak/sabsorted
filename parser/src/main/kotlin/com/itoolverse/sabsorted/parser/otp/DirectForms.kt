@@ -28,8 +28,8 @@ private val DELIVERY_KINDS = words("pickup delivery collection डिलीव�
 private val YOUR = words("your")
 private val AAPKA = words("आपका aapka apka")
 private val HAI_WORDS = words("hai है")
-private val VERIFY_VERBS = Phrases("verify", "log in", "login", "sign in", "confirm", "continue")
-private val ACT_VERBS =
+internal val VERIFY_VERBS = Phrases("verify", "log in", "login", "sign in", "confirm", "continue")
+internal val ACT_VERBS =
     Phrases(
         "start",
         "begin",
@@ -46,7 +46,7 @@ private val ACT_VERBS =
         "proceed",
         "pay",
     )
-private val VERIFY_HINDI = Phrases("सत्यापन के लिए")
+internal val VERIFY_HINDI = Phrases("सत्यापन के लिए")
 private val VERIFY_HINGLISH = Phrases("verify karne ke liye", "login karne ke liye")
 private val ENTER_HINDI = Phrases("दर्ज {karein}")
 private val ENTER_HINGLISH = Phrases("daal~", "dal~")

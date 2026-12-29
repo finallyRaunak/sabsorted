@@ -12,6 +12,7 @@ import com.itoolverse.sabsorted.parser.otp.findCodes
 import com.itoolverse.sabsorted.parser.sender.SenderName
 import com.itoolverse.sabsorted.parser.sender.readSender
 import com.itoolverse.sabsorted.parser.sorting.Decided
+import com.itoolverse.sabsorted.parser.sorting.Once
 import com.itoolverse.sabsorted.parser.sorting.SORTING_FAILED
 import com.itoolverse.sabsorted.parser.sorting.TimeLimit
 import com.itoolverse.sabsorted.parser.sorting.categoryByRules
@@ -37,14 +38,42 @@ enum class RuleTrial { CAUGHT, NOT_MATCHED, STOPPED_BY_CODE, STOPPED_BY_MONEY, S
 // One for all sorters, so that any full sort makes the list ready for later quick checks.
 private val bundledList = lazy { BrandDirectory.bundled }
 
-class MessageSorter private constructor(
+// Loading classes, word lists and patterns takes far longer than sorting a message, and happens once.
+private val processWarmUp = Once(::sortMadeUpMessage)
+
+private const val MADE_UP =
+    "482915 is your OTP to pay Rs 500.00. Rs 500.00 debited from a/c XX0000. Power bill due on 5 Jan. " +
+        "Order 00000 is out for delivery: https://warm.example or call 1800 000 0000."
+
+private fun sortMadeUpMessage() {
+    val sorter = MessageSorter(bundledList, { 0L }, Once {})
+    val message = IncomingMessage("+915550000000", MADE_UP, Instant.EPOCH, ZoneOffset.UTC)
+    val quick = sorter.quickCheck(message.sender, message.body, message.receivedAt, message.zone)
+    sorter.sort(message, quick = quick)
+}
+
+class MessageSorter internal constructor(
     private val brands: Lazy<BrandDirectory>,
     private val nanoTime: () -> Long,
+    private val warming: Once,
 ) {
     /** Uses the bundled list, which is loaded by the first [sort]. */
-    constructor(nanoTime: () -> Long = System::nanoTime) : this(bundledList, nanoTime)
+    constructor(nanoTime: () -> Long = System::nanoTime) : this(bundledList, nanoTime, processWarmUp)
 
-    constructor(brands: BrandDirectory, nanoTime: () -> Long = System::nanoTime) : this(lazyOf(brands), nanoTime)
+    constructor(brands: BrandDirectory, nanoTime: () -> Long = System::nanoTime) :
+        this(lazyOf(brands), nanoTime, processWarmUp)
+
+    /**
+     * Loads the brand list and sorts a made-up message once in the process, so that the first real
+     * message is not slowed by it. Call it off the receive path. [sort] calls it if nobody has;
+     * [quickCheck] neither calls it nor waits for it. It may be called from any thread and never throws.
+     */
+    fun warmUp() {
+        neverThrowing({}) {
+            brands.value
+            warming.run()
+        }
+    }
 
     fun quickCheck(
         sender: String?,
@@ -57,7 +86,13 @@ class MessageSorter private constructor(
         return checkQuickly(sender, body, receivedAt, zone, coveredBySenderRule, loaded)
     }
 
-    /** Never throws: a message that cannot be sorted is shown in the inbox (RULE-54). */
+    /**
+     * Never throws: a message that cannot be sorted is shown in the inbox (RULE-54).
+     *
+     * [earlier] is for sorting again after a rule update, a contact change or a restore (RULE-51). After
+     * something the person did, leave it out, or, to keep a message protected as a code, pass it with
+     * [EarlierResult.inSpam] true so that nothing holds the new placement back.
+     */
     fun sort(
         message: IncomingMessage,
         facts: SenderFacts = SenderFacts(),
@@ -65,9 +100,9 @@ class MessageSorter private constructor(
         quick: QuickCheck? = null,
         earlier: EarlierResult? = null,
     ): SortResult {
+        warmUp()
         var codes = quick?.takeUnless { it.failed }?.codes?.let { keptProtected(it, earlier) }
         return neverThrowing({ failed(message, decisions, codes, earlier) }) {
-            // Loading the list happens once and is not part of this message's time.
             val list = brands.value
             val limit = TimeLimit(nanoTime)
             val arrival = message.receivedAt.atZone(message.zone).toLocalDate()
@@ -79,14 +114,11 @@ class MessageSorter private constructor(
 
             // Steps 1 to 7.
             val automatic =
-                found.pattern?.takeIf {
-                    earlier?.inSpam != false &&
-                        mayBeAutomaticSpam(sender.kind, facts, false, false, known.isProtected)
-                }
+                found.pattern?.takeIf { mayBeAutomaticSpam(sender.kind, facts, false, false, known.isProtected) }
             val guards =
                 RuleGuards(known.isProtected, found.movement != null, sender.type == MessageType.GOVERNMENT)
-            val rules = limit.step { ruleHits(decisions.spamRules, message.sender, text, guards, earlier) }
-            val placement = placementFor(decisions, known.isProtected, rules, automatic)
+            val rules = limit.step { ruleHits(decisions.spamRules, message.sender, text, guards) }
+            val placement = placementFor(decisions, known.isProtected, rules, automatic, earlier)
 
             // Steps 8 to 24.
             val byRules = categoryByRules(found, facts)
@@ -94,7 +126,9 @@ class MessageSorter private constructor(
 
             val warningInput = WarningInput(sender.kind, facts, found.movement, found.pattern, found.namesBrand)
             val warnings = limit.step { findWarnings(text, found.links, warningInput) }
-            val decided = Decided(byRules, shown, placement, automatic?.reason)
+            // RULE-51: a message that was showing never gets an automatic spam result.
+            val spam = automatic?.reason.takeIf { earlier?.inSpam != false }
+            val decided = Decided(byRules, shown, placement, spam)
             fullResult(found, decided, warnings, arrival, limit)
         }
     }
@@ -136,12 +170,12 @@ class MessageSorter private constructor(
         val sender: SenderName = readSender(message.sender)
         val senderRules = decisions.spamRules.filterIsInstance<SenderSpamRule>()
         val guards = RuleGuards(protected, moneyMoved = false, government = false)
-        val rules = ruleHits(senderRules, message.sender, MessageText.of(""), guards, earlier)
+        val rules = ruleHits(senderRules, message.sender, MessageText.of(""), guards)
         return failedResult(
             sender,
             codes ?: CodeResult(emptyList(), earlier?.codeProtected == true, null),
             movedCategory(decisions.moves) ?: SORTING_FAILED,
-            placementFor(decisions, protected, rules, pattern = null),
+            placementFor(decisions, protected, rules, pattern = null, earlier),
         )
     }
 

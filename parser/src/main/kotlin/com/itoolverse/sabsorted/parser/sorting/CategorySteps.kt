@@ -15,10 +15,8 @@ import com.itoolverse.sabsorted.parser.Moves
 import com.itoolverse.sabsorted.parser.Reason
 import com.itoolverse.sabsorted.parser.SenderFacts
 import com.itoolverse.sabsorted.parser.SenderKind
-import com.itoolverse.sabsorted.parser.otp.CodeWords
 import com.itoolverse.sabsorted.parser.text.Match
 import com.itoolverse.sabsorted.parser.text.MessageText
-import com.itoolverse.sabsorted.parser.text.wordsBetween
 
 internal class CategoryDecision(
     val category: Category,
@@ -132,20 +130,7 @@ private fun said(
     reason: Reason,
 ) = CategoryDecision(category, reason, Evidence(quote(text, words)))
 
-private fun quote(
+internal fun quote(
     text: MessageText,
     words: Match,
 ): String = text.cased.substring(text.words[words.first].start, text.words[words.last].end)
-
-/** The code word nearest the first code, or the first of the message when the code is written apart. */
-private fun codeWords(found: Findings): String? {
-    val text = found.text
-    val value =
-        found.codes.codes
-            .first()
-            .value
-    val at = text.words.indexOfFirst { value in it.cased }
-    val words = CodeWords(text).all.sortedBy { it.warned }
-    val nearest = if (at < 0) words.firstOrNull() else words.minByOrNull { wordsBetween(it.match, Match(at, at)) }
-    return nearest?.let { quote(text, it.match) }
-}

@@ -31,20 +31,16 @@ internal fun ruleHits(
     sender: String?,
     text: MessageText,
     guards: RuleGuards,
-    earlier: EarlierResult?,
 ): List<RuleHit> =
-    rules
-        // RULE-51: a message that was showing is not moved by a rule it was already sorted with.
-        .filterNot { earlier != null && !earlier.inSpam && it.createdAt < earlier.sortedAt }
-        .mapNotNull { rule ->
-            if (rule is WordSpamRule) {
-                rule.words
-                    .firstOrNull { matchesRule(WordSpamRule(listOf(it), rule.createdAt), sender, text, guards) }
-                    ?.let { RuleHit(rule.createdAt, it) }
-            } else {
-                RuleHit(rule.createdAt, null).takeIf { matchesRule(rule, sender, text, guards) }
-            }
+    rules.mapNotNull { rule ->
+        if (rule is WordSpamRule) {
+            rule.words
+                .firstOrNull { matchesRule(WordSpamRule(listOf(it), rule.createdAt), sender, text, guards) }
+                ?.let { RuleHit(rule.createdAt, it) }
+        } else {
+            RuleHit(rule.createdAt, null).takeIf { matchesRule(rule, sender, text, guards) }
         }
+    }
 
 internal class PlacementDecision(
     val placement: Placement,
@@ -73,8 +69,26 @@ private class Weighed(
             (!others && (rules.isNotEmpty() || pattern != null))
 }
 
-/** [pattern] is set only when the sender and the message allow automatic spam (RULE-40). */
+/**
+ * [pattern] is set only when the sender and the message allow automatic spam (RULE-40). A message that was
+ * showing is not moved by a pattern or an older rule (RULE-51), but where trust or `Not spam` holds one
+ * of those back, that is still the reason.
+ */
 internal fun placementFor(
+    decisions: PersonDecisions,
+    codeProtected: Boolean,
+    rules: List<RuleHit>,
+    pattern: SpamHit?,
+    earlier: EarlierResult?,
+): PlacementDecision {
+    val all = decide(decisions, codeProtected, rules, pattern)
+    if (earlier == null || earlier.inSpam) return all
+    val newer = rules.filterNot { it.createdAt < earlier.sortedAt }
+    val held = all.reason == Reason.USER_TRUSTED_SENDER || all.reason == Reason.USER_NOT_SPAM
+    return if (held) all else decide(decisions, codeProtected, newer, pattern = null)
+}
+
+private fun decide(
     decisions: PersonDecisions,
     codeProtected: Boolean,
     rules: List<RuleHit>,

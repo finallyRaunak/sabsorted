@@ -5,7 +5,7 @@
 package com.itoolverse.sabsorted.parser.sorting
 
 // RULE-54.
-private const val LIMIT_NANOS = 200_000_000L
+private const val LIMIT_NANOS = 2_000_000_000L
 
 /** Holds no message text, like everything thrown while sorting. */
 internal class OutOfTime : RuntimeException()
@@ -21,4 +21,7 @@ internal class TimeLimit(
         if (nanoTime() - start > LIMIT_NANOS) throw OutOfTime()
         return found
     }
+
+    /** For the last finder: a result that is already complete is not thrown away for being late. */
+    fun <T> last(find: () -> T): T = find()
 }

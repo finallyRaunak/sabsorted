@@ -31,7 +31,7 @@ class MessageSorterTest {
     /** A clock that says the given time has passed from its [after]th reading on. */
     private fun jumping(
         after: Int,
-        millis: Long = 201,
+        millis: Long = 2001,
     ): () -> Long {
         var reads = 0
         return { if (reads++ < after) 0L else millis * MILLI }
@@ -78,8 +78,8 @@ class MessageSorterTest {
     }
 
     @Test
-    fun `200 ms is in time and more is not`() {
-        val inTime = MessageSorter(LIST, jumping(1, millis = 200)).sort(message(SERVICE, CODE))
+    fun `2 seconds is in time and more is not`() {
+        val inTime = MessageSorter(LIST, jumping(1, millis = 2000)).sort(message(SERVICE, CODE))
         assertEquals(Reason.OTP_FOUND, inTime.reason)
         assertFailed(MessageSorter(LIST, jumping(1)).sort(message(SERVICE, CODE)))
     }

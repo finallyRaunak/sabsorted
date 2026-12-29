@@ -48,7 +48,7 @@ internal fun fullResult(
     val placement = decided.placement
     val money = limit.step { readMoney(found.text, found.movement, found.bill) }
     val dates =
-        limit.step {
+        limit.last {
             readDates(found.text, found.dates, found.movement, found.bill, found.delivery != null, arrival)
         }
     return SortResult(

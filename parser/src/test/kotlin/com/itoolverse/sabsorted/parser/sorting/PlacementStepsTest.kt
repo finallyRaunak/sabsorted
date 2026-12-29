@@ -165,6 +165,19 @@ class PlacementStepsTest {
     }
 
     @Test
+    fun `after sorting again trust and not spam still give the reason for what they held back`() {
+        val shown = EarlierResult(inSpam = false, codeProtected = false, sortedAt = LATE)
+        val trusted = PersonDecisions(trusted = true)
+        check(decided(SCAM, trusted, shown), Placement.INBOX, Reason.USER_TRUSTED_SENDER)
+        val trustedRule = PersonDecisions(trusted = true, spamRules = listOf(words(EARLY)))
+        check(decided(decisions = trustedRule, earlier = shown), Placement.INBOX, Reason.USER_TRUSTED_SENDER)
+        check(decided(SCAM, PersonDecisions(senderNotSpam = true), shown), Placement.INBOX, Reason.USER_NOT_SPAM)
+        val cleared = PersonDecisions(notSpamAt = LATE, spamRules = listOf(words(EARLY)))
+        check(decided(decisions = cleared, earlier = shown), Placement.INBOX, Reason.USER_NOT_SPAM)
+        check(decided(decisions = rules(words(EARLY)), earlier = shown), Placement.INBOX, Reason.PERSON_NUMBER)
+    }
+
+    @Test
     fun `what the rules alone say keeps the pattern that a decision overrides`() {
         val result = decided(SCAM, PersonDecisions(trusted = true))
         assertEquals(Reason.SPAM_SCAM_PATTERN, result.byRules.spam)
