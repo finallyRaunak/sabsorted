@@ -32,10 +32,26 @@ private const val PAGE_SIZE = 100
  */
 internal class ListsRead(
     val places: Map<MessagePlace, List<MessageRef>>,
+    /** Also those that one list gave twice. */
     val chatsInTwoLists: Int,
     val failed: Int,
     val unsorted: Set<MessageRef> = emptySet(),
 )
+
+/** How often one of [chats] comes again. */
+internal fun listedTwice(chats: List<String>): Int = chats.size - chats.toSet().size
+
+/** What either walk gave, and twice what one walk gave twice. */
+internal fun <T, K> joined(
+    first: List<T>,
+    second: List<T>,
+    key: (T) -> K,
+): List<T> {
+    val times = first.groupingBy(key).eachCount()
+    val again = mutableMapOf<K, Int>()
+    // Of the second walk only what goes beyond the first.
+    return first + second.filter { one -> again.merge(key(one), 1, Int::plus)!! > (times[key(one)] ?: 0) }
+}
 
 internal fun interface ListReader {
     /** With [everyChat] the showing messages are read chat by chat, else all at once. */
@@ -84,6 +100,7 @@ internal class AppLists(
         val places = MessagePlace.entries.associateWith { mutableListOf<MessageRef>() }
         val inbox = chatsOf(MessagePlace.INBOX).map { it.chatKey }
         val archive = chatsOf(MessagePlace.ARCHIVE).map { it.chatKey }
+        var chatsTwice = listedTwice(inbox + archive)
         val showing = (inbox + archive).toSet()
         val unsorted = mutableSetOf<MessageRef>()
         showingMessages(showing, everyChat).forEach { (place, ref, isUnsorted) ->
@@ -91,14 +108,16 @@ internal class AppLists(
             if (isUnsorted) unsorted += ref
         }
         listOf(MessagePlace.SPAM, MessagePlace.BLOCKED, MessagePlace.BIN).forEach { place ->
-            val shownChats = chatsOf(place).mapTo(HashSet()) { it.chatKey }
+            val listedChats = chatsOf(place).map { it.chatKey }
+            chatsTwice += listedTwice(listedChats)
+            val shownChats = listedChats.toSet()
             // The walk of the inbox and archive gives both, that of another place its own alone.
             listed { walk(place) }.forEach {
                 if (it.chatKey in shownChats) places.getValue(place) += it.ref
                 if (it.isUnsorted()) unsorted += it.ref
             }
         }
-        return ListsRead(places, inbox.intersect(archive.toSet()).size, failed, unsorted)
+        return ListsRead(places, chatsTwice, failed, unsorted)
     }
 
     // Those of the inbox and archive: where each is listed and whether it is given as not yet sorted.
@@ -134,7 +153,7 @@ internal class AppLists(
     // when the chat is opened, and here by a second walk that reads every message.
     private suspend fun walk(place: MessagePlace): List<ListEntry> {
         val spec = ListSpec.chats(place, null)
-        return (walk(spec) + walk(everyMessageOf(spec))).distinctBy { it.ref }
+        return joined(walk(spec), walk(everyMessageOf(spec))) { it.ref }
     }
 
     private suspend fun walk(spec: ListSpec): List<ListEntry> {
