@@ -40,10 +40,10 @@ internal class UnmatchedNotes(
         do {
             val notes = user.dao().unmatchedNotes(after, PAGE)
             for ((kind, ofKind) in notes.filter { it.recipe == PRINT_RECIPE }.groupBy { it.kind }) {
-                if (end == PassEnd.CLEAN) end = tryOn(kind, ofKind.map { it.fingerprint }.distinct())
+                if (end != PassEnd.NO_ACCESS) end = end and tryOn(kind, ofKind.map { it.fingerprint }.distinct())
             }
             after = notes.lastOrNull()?.id ?: after
-        } while (notes.size == PAGE && end == PassEnd.CLEAN)
+        } while (notes.size == PAGE && end != PassEnd.NO_ACCESS)
         return end
     }
 
@@ -54,11 +54,12 @@ internal class UnmatchedNotes(
         val refs =
             prints
                 .chunked(PRINTS_AT_ONCE)
-                .flatMap { derived.dao().rowsWithFingerprint(kind, it) }
-                .map { MessageRef(kind, it.providerId) }
+                .flatMap { some ->
+                    derived.dao().rowsWithFingerprint(kind, some).map { MessageRef(kind, it.providerId) }
+                }
         var end = PassEnd.CLEAN
         for (page in refs.chunked(PAGE)) {
-            if (end == PassEnd.CLEAN) end = tryPage(page)
+            if (end != PassEnd.NO_ACCESS) end = end and tryPage(page)
         }
         return end
     }

@@ -83,5 +83,13 @@ internal fun endOf(result: WriteResult) =
         WriteResult.FAILED -> PassEnd.FAILED
     }
 
+/** How two steps of a pass ended together. */
+internal infix fun PassEnd.and(other: PassEnd) =
+    when {
+        this == PassEnd.NO_ACCESS || other == PassEnd.NO_ACCESS -> PassEnd.NO_ACCESS
+        this == PassEnd.FAILED || other == PassEnd.FAILED -> PassEnd.FAILED
+        else -> PassEnd.CLEAN
+    }
+
 /** For an answer that gave no rows. */
 internal fun endOf(answer: StoreAnswer<*>) = if (answer == StoreAnswer.NoAccess) PassEnd.NO_ACCESS else PassEnd.FAILED

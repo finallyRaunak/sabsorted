@@ -11,6 +11,7 @@ import com.itoolverse.sabsorted.data.derived.DerivedDatabase
 import com.itoolverse.sabsorted.data.derived.MessageRow
 import com.itoolverse.sabsorted.data.identity.OwnNumbers
 import com.itoolverse.sabsorted.data.identity.PRINT_RECIPE
+import com.itoolverse.sabsorted.data.identity.isPrintOf
 import com.itoolverse.sabsorted.data.identity.printsOf
 import com.itoolverse.sabsorted.data.model.MessageBox
 import com.itoolverse.sabsorted.data.model.MessageKind
@@ -26,25 +27,21 @@ import com.itoolverse.sabsorted.data.user.UserDatabase
 
 /** Ids only. */
 internal class Findings(
-    /** Seem gone, changed or in another state: the store is asked again under the lock. */
-    val doubted: List<MessageRef>,
-    /** Have no row, and no import will give them one. */
-    val arrived: List<MessageRef>,
-    /** Are to be written again: not sorted, or with a note of another message. */
-    val again: List<MessageRef>,
+    /** Seem gone, of another date or in another state: the store is asked again under the lock. */
+    val doubted: List<MessageRef> = emptyList(),
+    /** Are new: without a row that no import will give them, or other messages than their rows say. */
+    val arrived: List<MessageRef> = emptyList(),
+    /** Are to be written again: not sorted, or with a row or note of another print. */
+    val again: List<MessageRef> = emptyList(),
 )
 
-internal sealed interface Looked {
-    class Window(
-        val findings: Findings,
-        /** The next window starts after this id. */
-        val upTo: Long,
-    ) : Looked
-
-    class Ended(
-        val end: PassEnd,
-    ) : Looked
-}
+internal class Looked(
+    /** Not [PassEnd.CLEAN] when the window could not be read, and then there are no findings. */
+    val end: PassEnd,
+    /** The next window starts after this id. Null when the store did not say how far this one goes. */
+    val upTo: Long?,
+    val findings: Findings = Findings(),
+)
 
 /** A part whose bytes were not read. It says nothing about which message this is. */
 internal fun StoredMessage.isPartUnread(): Boolean = parts.any { it.text == null && it.sha256 == null }
@@ -62,7 +59,7 @@ internal class PassWindows(
         reach: ImportReach,
     ): Looked {
         val answer = store.stubs(kind, after, PAGE)
-        if (answer !is StoreAnswer.Rows) return Looked.Ended(endOf(answer))
+        if (answer !is StoreAnswer.Rows) return Looked(endOf(answer), upTo = null)
         val rows = derived.dao().rowsAfterId(kind, after, PAGE)
         val notes = user.dao().linkedNotes(kind, after, PAGE)
         // As far as all three were read in full. Notes and rows that go on past a short answer are next.
@@ -114,7 +111,7 @@ internal class PassWindows(
                     doubted += stub.ref
                 }
 
-                row.placement != MessagePlace.INBOX || id in window.notes -> {
+                row.placement != MessagePlace.INBOX || window.notes[id]?.holdsDecision == true -> {
                     whole += stub.ref
                 }
 
@@ -126,22 +123,13 @@ internal class PassWindows(
         }
         if (whole.isNotEmpty()) {
             val answer = store.read(whole)
-            if (answer !is StoreAnswer.Rows) return Looked.Ended(endOf(answer))
-            compare(answer.value, window, doubted, again)
+            if (answer !is StoreAnswer.Rows) return Looked(endOf(answer), upTo)
+            compare(answer.value, window, doubted, arrived, again)
             val answered = answer.value.mapTo(mutableSetOf()) { it.ref }
             doubted += whole.filterNot { it in answered }
         }
-        return Looked.Window(Findings(doubted, arrived, again), upTo)
+        return Looked(PassEnd.CLEAN, upTo, Findings(doubted, arrived, again))
     }
-
-    // A message of another date is another one. So is one that was sent and is received, and a draft that is
-    // one no longer counts as newly written.
-    private fun isAnother(
-        row: MessageRow,
-        stub: MessageStub,
-    ) = row.dateMs != stub.dateMs ||
-        row.box.isIncoming != stub.box.isIncoming ||
-        (row.box == MessageBox.DRAFT && stub.box != MessageBox.DRAFT)
 
     // A note of another recipe cannot be compared (DATA-9).
     private fun isStray(
@@ -154,6 +142,7 @@ internal class PassWindows(
         messages: List<StoredMessage>,
         window: Three,
         doubted: MutableList<MessageRef>,
+        arrived: MutableList<MessageRef>,
         again: MutableList<MessageRef>,
     ) {
         val own = ownNumbers()
@@ -162,11 +151,14 @@ internal class PassWindows(
             val note = window.notes[message.ref.id]
             val print = printsOf(message, own).exact
             val isStateOld = row.box != message.box || row.isRead != message.isRead
-            val isOther = print != row.exactPrint && !message.isPartUnread()
-            if (isStateOld || isOther) doubted += message.ref
-            // Of a message that was read in full, and is the one its row is of.
-            val isSure = !isOther && !message.isPartUnread()
-            if (isSure && (isStray(note, print) || row.ruleCategory == null)) again += message.ref
+            val isOther = !isPrintOf(row.exactPrint, message, own) && !message.isPartUnread()
+            if (isStateOld) doubted += message.ref
+            if (isOther) {
+                arrived += message.ref
+            } else if (!message.isPartUnread()) {
+                val isBehind = print != row.exactPrint || row.ruleCategory == null
+                if (isBehind || isStray(note, print)) again += message.ref
+            }
         }
     }
 }

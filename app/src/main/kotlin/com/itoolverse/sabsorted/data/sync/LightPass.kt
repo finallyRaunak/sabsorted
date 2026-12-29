@@ -43,60 +43,43 @@ class LightPass(
     clock: PhoneClock,
 ) {
     private val looking = PassWindows(store, user, derived, ownNumbers)
-    private val settling = Settling(store, user, derived, lock, catchUp, ownNumbers, clock)
+    private val settling = Settling(store, user, derived, lock, catchUp, clock)
     private val waiting = UnmatchedNotes(store, user, derived, writer, formatter, ownNumbers)
 
     /** Throws only when cancelled. */
-    @Suppress("TooGenericExceptionCaught", "SwallowedException") // What was thrown may quote a message.
-    suspend fun run(): PassEnd =
-        try {
-            pass()
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (failed: Exception) {
-            PassEnd.FAILED
-        }
+    suspend fun run(): PassEnd = guarded { pass() }
 
+    // A part that fails is left for the next pass, and the rest is gone through. Only lost access stops all.
     private suspend fun pass(): PassEnd {
         // Without its information row user.db cannot be written, and then no message row is.
         if (user.dao().info() == null) return PassEnd.FAILED
-        var end = arrivals.retryPending()
+        var end = guarded { arrivals.retryPending() }
         val reach = ImportReach.read(derived)
         for (kind in MessageKind.entries) {
-            var after = Long.MIN_VALUE
-            while (end == PassEnd.CLEAN && after < Long.MAX_VALUE) {
+            var after: Long? = Long.MIN_VALUE
+            while (end != PassEnd.NO_ACCESS && after != null && after < Long.MAX_VALUE) {
                 coroutineContext.ensureActive()
-                when (val window = looking.next(kind, after, reach)) {
-                    is Looked.Ended -> {
-                        end = window.end
-                    }
-
-                    is Looked.Window -> {
-                        end = bringInStep(window.findings)
-                        after = window.upTo
-                    }
-                }
+                val looked = looking.next(kind, after, reach)
+                end = end and looked.end and guarded { bringInStep(looked.findings) }
+                after = looked.upTo
             }
         }
-        return if (end == PassEnd.CLEAN) waiting.tryAgain() else end
+        return if (end == PassEnd.NO_ACCESS) end else end and waiting.tryAgain()
     }
 
     // What is gone or changed first, so that a note that moved is free before its new place is written.
     private suspend fun bringInStep(found: Findings): PassEnd {
-        val changed = mutableListOf<StoredMessage>()
+        val changed = mutableListOf<MessageRef>()
         var end = PassEnd.CLEAN
         for (page in found.doubted.chunked(SETTLED_AT_ONCE)) {
-            val settled = settling.settle(page)
-            changed += settled.changed
-            end = settled.end
-            if (end != PassEnd.CLEAN) return end
+            if (end != PassEnd.NO_ACCESS) {
+                val settled = settling.settle(page)
+                changed += settled.changed
+                end = end and settled.end
+            }
         }
-        for (page in changed.chunked(PAGE)) {
-            if (end == PassEnd.CLEAN) end = endOf(arrivals.write(page))
-        }
-        if (end == PassEnd.CLEAN) end = read(found.arrived) { arrivals.write(it) }
-        if (end == PassEnd.CLEAN) end = read(found.again) { writer.write(it, Origin.REBUILD) }
-        return end
+        end = end and read(changed + found.arrived) { arrivals.write(it) }
+        return end and read(found.again) { writer.write(it, Origin.REBUILD) }
     }
 
     private suspend fun read(
@@ -105,13 +88,27 @@ class LightPass(
     ): PassEnd {
         var end = PassEnd.CLEAN
         for (page in refs.chunked(PAGE)) {
-            if (end != PassEnd.CLEAN) break
-            end =
-                when (val answer = store.read(page)) {
-                    is StoreAnswer.Rows -> if (answer.value.isEmpty()) end else endOf(write(answer.value))
-                    else -> endOf(answer)
-                }
+            if (end != PassEnd.NO_ACCESS) end = end and readPage(page, write)
         }
         return end
     }
+
+    private suspend fun readPage(
+        refs: List<MessageRef>,
+        write: suspend (List<StoredMessage>) -> WriteResult,
+    ): PassEnd {
+        val answer = store.read(refs)
+        if (answer !is StoreAnswer.Rows) return endOf(answer)
+        return if (answer.value.isEmpty()) PassEnd.CLEAN else endOf(write(answer.value))
+    }
+
+    @Suppress("TooGenericExceptionCaught", "SwallowedException") // What was thrown may quote a message.
+    private suspend fun guarded(work: suspend () -> PassEnd): PassEnd =
+        try {
+            work()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failed: Exception) {
+            PassEnd.FAILED
+        }
 }

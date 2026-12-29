@@ -10,6 +10,7 @@ import com.itoolverse.sabsorted.data.derived.DerivedDatabase
 import com.itoolverse.sabsorted.data.derived.MessageRow
 import com.itoolverse.sabsorted.data.identity.KeyMaker
 import com.itoolverse.sabsorted.data.identity.OwnNumbers
+import com.itoolverse.sabsorted.data.identity.isPrintOf
 import com.itoolverse.sabsorted.data.identity.printsOf
 import com.itoolverse.sabsorted.data.model.MessageRef
 import com.itoolverse.sabsorted.data.model.MessageStub
@@ -71,7 +72,8 @@ internal class SeenMessages(
         val seen = mutableListOf<Seen>()
         for (page in prints.keys.chunked(PAGE)) {
             val messages = store.read(page).rows() ?: return null
-            seen += describe(messages).filter { it.exactPrint == prints[it.ref] }
+            val own = ownNumbers()
+            seen += describe(messages.filter { isPrintOf(prints.getValue(it.ref), it, own) })
         }
         return seen
     }
@@ -130,8 +132,10 @@ internal class SeenMessages(
         return seen
             .groupBy { it.ref.kind to it.dateMs }
             .flatMap { (at, ofDate) ->
-                val prints = store.readAt(at.first, at.second).rows()?.map { printsOf(it, own).exact }
-                ofDate.map { one -> one.ref to prints?.count { it == one.exactPrint }?.takeIf { it > 0 } }
+                val stored = store.readAt(at.first, at.second).rows()
+                ofDate.map { one ->
+                    one.ref to stored?.count { isPrintOf(one.exactPrint, it, own) }?.takeIf { it > 0 }
+                }
             }.toMap()
     }
 
@@ -148,8 +152,8 @@ internal class SeenMessages(
         val countries = mutableMapOf<Int?, String?>()
         return messages.map { message ->
             val prints = printsOf(message, own)
-            val row = rows[message.ref]?.takeIf { it.exactPrint == prints.exact }
-            val note = noteAt[message.ref]?.takeIf { it.exactPrint == prints.exact }
+            val row = rows[message.ref]?.takeIf { isPrintOf(it.exactPrint, message, own) }
+            val note = noteAt[message.ref]?.takeIf { isPrintOf(it.exactPrint, message, own) }
             val simCountry = countries.getOrPut(message.subId) { sims.countryOf(message.subId) }
             val country = note?.country ?: simCountry
             val incoming = message.box.isIncoming
@@ -164,8 +168,9 @@ internal class SeenMessages(
                 message.parties.firstOrNull { it.role != PartyRole.FROM && !own.isOwn(it.address) }?.address
             Seen(
                 ref = message.ref,
-                exactPrint = prints.exact,
-                fingerprint = prints.fingerprint,
+                // The prints of the note there is, so that the act lands on it.
+                exactPrint = note?.exactPrint ?: prints.exact,
+                fingerprint = note?.fingerprint ?: prints.fingerprint,
                 dateMs = message.dateMs,
                 incoming = incoming,
                 chatKey = row?.chatKey ?: keys.chatKey(message, country),

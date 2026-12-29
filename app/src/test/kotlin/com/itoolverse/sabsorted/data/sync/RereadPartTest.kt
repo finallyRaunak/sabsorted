@@ -1,0 +1,218 @@
+// SabSorted: SMS Organizer
+// Copyright (C) 2026 The SabSorted authors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+// A part of a picture message that could not be read when it was noted, or cannot be read now.
+
+package com.itoolverse.sabsorted.data.sync
+
+import androidx.room3.useWriterConnection
+import com.itoolverse.sabsorted.data.derived.DerivedDatabase
+import com.itoolverse.sabsorted.data.fake.MADE_UP_TIME
+import com.itoolverse.sabsorted.data.fake.filePart
+import com.itoolverse.sabsorted.data.fake.storedMms
+import com.itoolverse.sabsorted.data.fake.textPart
+import com.itoolverse.sabsorted.data.identity.OwnNumbers
+import com.itoolverse.sabsorted.data.identity.printsOf
+import com.itoolverse.sabsorted.data.model.MessagePlace
+import com.itoolverse.sabsorted.data.model.Party
+import com.itoolverse.sabsorted.data.model.PartyRole
+import com.itoolverse.sabsorted.data.model.StoredMessage
+import com.itoolverse.sabsorted.data.repository.DecisionOutcome
+import com.itoolverse.sabsorted.data.repository.ListWorld
+import com.itoolverse.sabsorted.data.repository.SearchFilter
+import com.itoolverse.sabsorted.data.repository.StoredSearchRepository
+import com.itoolverse.sabsorted.data.user.MessageDecisionRow
+import com.itoolverse.sabsorted.parser.Category
+import com.itoolverse.sabsorted.parser.fixtures.phoneSender
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Rule
+import org.junit.Test
+
+private fun picture(
+    hash: String?,
+    sender: Int = 1,
+    dateMs: Long = MADE_UP_TIME,
+) = storedMms(
+    id = 1,
+    parties = listOf(Party(PartyRole.FROM, phoneSender(sender))),
+    dateMs = dateMs,
+    parts = listOf(textPart(0, "Made-up caption."), filePart(1, hash, byteLength = if (hash == null) 0 else 100)),
+)
+
+private val UNREAD = picture(null)
+private val READ = picture("made-up-hash")
+
+class RereadPartTest {
+    @get:Rule
+    val world = SyncWorld()
+
+    private val lists by lazy { ListWorld(world) }
+
+    private val search by lazy {
+        StoredSearchRepository(
+            derived = { work -> work(world.derived as DerivedDatabase) },
+            store = world.store,
+            clock = world.phone,
+            notes = { kind, ids -> world.user.dao().notesAt(kind, ids) },
+            ownNumbers = { OwnNumbers() },
+        )
+    }
+
+    private suspend fun noted(
+        message: StoredMessage,
+        act: suspend SyncWorld.(StoredMessage) -> Unit,
+    ): MessageDecisionRow {
+        world.store.add(message)
+        world.import.run()
+        world.act(message)
+        world.catchUp.run()
+        return checkNotNull(world.noteAt(message.ref))
+    }
+
+    private suspend fun SyncWorld.bin(message: StoredMessage) =
+        check(decisions.moveToBin(listOf(handle(message))).outcome == DecisionOutcome.DONE)
+
+    private suspend fun SyncWorld.star(message: StoredMessage) =
+        check(decisions.setStarred(handle(message), true).outcome == DecisionOutcome.DONE)
+
+    private suspend fun SyncWorld.archive(message: StoredMessage) =
+        check(decisions.setArchived(rowOf(message.ref).chatKey, true).outcome == DecisionOutcome.DONE)
+
+    private suspend fun SyncWorld.correct(message: StoredMessage) =
+        check(decisions.moveTo(handle(message), Category.OFFERS, false).outcome == DecisionOutcome.DONE)
+
+    private suspend fun found() = search.search("caption", SearchFilter(), null, 10).messages.size
+
+    // The note has the new prints and is otherwise as it was.
+    private suspend fun assertFollowed(
+        before: MessageDecisionRow,
+        message: StoredMessage,
+    ) {
+        val prints = printsOf(message, OwnNumbers())
+        val after = world.noteById(before.id)
+        assertEquals(
+            before.copy(exactPrint = prints.exact, fingerprint = prints.fingerprint, changeSeq = after.changeSeq),
+            after,
+        )
+        assertEquals(1, world.allNotes().size)
+    }
+
+    private suspend fun assertBinned(moment: String) {
+        assertEquals(moment, emptyList<Long>(), lists.chats(MessagePlace.INBOX))
+        assertEquals(moment, listOf(1L), lists.chats(MessagePlace.BIN))
+        assertEquals(moment, 0, found())
+    }
+
+    // Both ways: what was noted, and what is there at the next look.
+    private fun bothWays(work: suspend (first: StoredMessage, then: StoredMessage) -> Unit) =
+        runBlocking<Unit> {
+            work(UNREAD, READ)
+            world.reset()
+            work(READ, UNREAD)
+        }
+
+    @Test
+    fun `a star, an archive, a bin entry and a correction stay linked in both directions`() =
+        runBlocking<Unit> {
+            val acts: List<suspend SyncWorld.(StoredMessage) -> Unit> =
+                listOf({ star(it) }, { archive(it) }, { bin(it) }, { correct(it) })
+            var first = true
+            for (act in acts) {
+                for ((then, now) in listOf(UNREAD to READ, READ to UNREAD)) {
+                    if (!first) world.reset()
+                    first = false
+                    val note = noted(then, act)
+                    val placed = world.rowOf(then.ref)
+                    world.store.replace(then.ref, now)
+
+                    assertEquals(PassEnd.CLEAN, world.pass.run())
+                    world.writer.write(listOf(now), Origin.NEW)
+
+                    assertEquals(1L, world.noteById(note.id).providerId)
+                    // Back, or for the first time, in full: it applies.
+                    world.store.replace(then.ref, READ)
+                    world.pass.run()
+                    assertFollowed(note, READ)
+                    val row = world.rowOf(then.ref)
+                    assertEquals(placed.placement to placed.category, row.placement to row.category)
+                    world.assertNothingLeft("after")
+                }
+            }
+        }
+
+    @Test
+    fun `a bin entry made before a part could be read is at no moment back in the inbox`() =
+        runBlocking<Unit> {
+            val note = noted(UNREAD) { bin(it) }
+            world.store.replace(READ.ref, READ)
+
+            assertBinned("before the pass")
+            // As after a death between the two databases: the note has the new prints, the row the old ones.
+            val prints = printsOf(READ, OwnNumbers())
+            world.user.dao().updateNote(note.copy(exactPrint = prints.exact, fingerprint = prints.fingerprint))
+            assertBinned("note ahead of the row")
+            world.catchUp.recomputeAll()
+            assertBinned("placed from the old row")
+            world.pass.run()
+            assertBinned("after the pass")
+            assertEquals(MessagePlace.BIN, world.rowOf(READ.ref).placement)
+        }
+
+    @Test
+    fun `the star shows and an act on either reading lands on the same note`() =
+        runBlocking<Unit> {
+            val note = noted(UNREAD) { star(it) }
+            world.store.replace(READ.ref, READ)
+            assertEquals(listOf(1L), lists.starred())
+
+            world.star(READ)
+            world.bin(UNREAD)
+
+            assertEquals(1, world.allNotes().size)
+            assertEquals(1L, world.noteById(note.id).providerId)
+            assertEquals(1, world.noteById(note.id).identicalCount)
+            world.catchUp.run()
+            assertBinned("decided before the pass")
+        }
+
+    @Test
+    fun `what a row holds goes on when its message is read in full`() =
+        runBlocking<Unit> {
+            noted(UNREAD) { star(it) }
+            world.derived.useWriterConnection { connection ->
+                connection.usePrepared("UPDATE message SET code_protected = 1, code_alerted = 1") { it.step() }
+            }
+            world.store.replace(READ.ref, READ)
+
+            world.pass.run()
+
+            val row = world.rowOf(READ.ref)
+            assertEquals(world.exactOf(READ), row.exactPrint)
+            assertEquals(true to true, row.codeProtected to row.codeAlerted)
+        }
+
+    @Test
+    fun `another message at the id does not get the note, readable or not`() =
+        bothWays { then, _ ->
+            val others = listOf(picture(null, sender = 2), picture("made-up-hash", sender = 2))
+            val later = listOf(picture(null, dateMs = MADE_UP_TIME + 1_000))
+            (others + later).forEachIndexed { index, other ->
+                world.reset()
+                val note = noted(then) { bin(it) }
+                world.store.replace(then.ref, other)
+
+                world.pass.run()
+                world.writer.write(listOf(other), Origin.NEW)
+
+                assertEquals("other $index", MessagePlace.INBOX, world.rowOf(then.ref).placement)
+                assertEquals("other $index", listOf(1L), lists.chats(MessagePlace.INBOX))
+                assertEquals("other $index", note.exactPrint, world.noteById(note.id).exactPrint)
+                // Where nothing but the unread part could tell, the note waits at its id and applies to nothing.
+                val cannotTell = index == 0
+                if (!cannotTell) assertNull("other $index", world.noteById(note.id).providerId)
+            }
+        }
+}

@@ -31,6 +31,8 @@ internal class RowSource(
     val markedStale: Boolean,
     val note: MessageDecisionRow?,
     val country: String?,
+    /** [old] is the row of this message, read with fewer of its parts: what it holds goes on. */
+    val isOfOld: Boolean = false,
 )
 
 internal fun rowFor(
@@ -41,7 +43,8 @@ internal fun rowFor(
 ): MessageRow {
     val facts = source.facts
     // The row of this very message, sorted before.
-    val before = source.old?.takeIf { it.exactPrint == facts.exactPrint && it.ruleCategory != null }
+    val before =
+        source.old?.takeIf { (source.isOfOld || it.exactPrint == facts.exactPrint) && it.ruleCategory != null }
     val senderKey = if (message.box.isIncoming) keys.senderKey(message.sender, source.country) else null
     val unplaced =
         unplaced(
@@ -85,7 +88,7 @@ private fun unplaced(
     wordRuleIds: String,
 ): MessageRow {
     val facts = source.facts
-    val same = source.old?.takeIf { it.exactPrint == facts.exactPrint }
+    val same = source.old?.takeIf { source.isOfOld || it.exactPrint == facts.exactPrint }
     return MessageRow(
         rowId = source.old?.rowId ?: 0,
         kind = message.ref.kind,

@@ -10,7 +10,7 @@ import com.itoolverse.sabsorted.data.derived.HitFilter
 import com.itoolverse.sabsorted.data.derived.MessageRow
 import com.itoolverse.sabsorted.data.derived.SyncKey
 import com.itoolverse.sabsorted.data.identity.OwnNumbers
-import com.itoolverse.sabsorted.data.identity.printsOf
+import com.itoolverse.sabsorted.data.identity.isPrintOf
 import com.itoolverse.sabsorted.data.model.MessageKind
 import com.itoolverse.sabsorted.data.model.MessageRef
 import com.itoolverse.sabsorted.data.model.StoredMessage
@@ -129,8 +129,8 @@ class StoredSearchRepository(
         return rows
             .mapNotNull { row ->
                 val ref = MessageRef(row.kind, row.providerId)
-                val message = messages[ref]?.takeIf { printsOf(it, own).exact == row.exactPrint }
-                val note = noted[ref]?.takeIf { it.exactPrint == row.exactPrint }
+                val message = messages[ref]?.takeIf { isPrintOf(row.exactPrint, it, own) }
+                val note = noted[ref]?.takeIf { message != null && isPrintOf(it.exactPrint, message, own) }
                 if (message == null || note?.binAt != null) {
                     null
                 } else {

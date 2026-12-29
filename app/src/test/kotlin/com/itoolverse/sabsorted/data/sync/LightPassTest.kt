@@ -98,7 +98,7 @@ class LightPassTest {
             imported(1, 2)
             val note = world.addNote(sms(2)) { it.copy(starredAt = 5) }
             world.store.remove(ref(2))
-            for (method in listOf("stubs", "read")) {
+            for (method in listOf("stubs", "stubsAt")) {
                 for (lost in listOf(false, true)) {
                     world.store.onCall = {
                         if (it == method && lost) world.store.ready = false
@@ -122,7 +122,7 @@ class LightPassTest {
             imported(1, 2)
             world.store.remove(ref(2))
             var reads = 0
-            world.store.onCall = { if (it == "read" && ++reads == 1) world.store.ready = false }
+            world.store.onCall = { if (it == "stubsAt" && ++reads == 1) world.store.ready = false }
 
             assertEquals(PassEnd.NO_ACCESS, world.pass.run())
 

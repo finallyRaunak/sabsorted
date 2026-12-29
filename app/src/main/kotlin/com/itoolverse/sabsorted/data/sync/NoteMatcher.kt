@@ -8,6 +8,7 @@ package com.itoolverse.sabsorted.data.sync
 
 import com.itoolverse.sabsorted.data.identity.OwnNumbers
 import com.itoolverse.sabsorted.data.identity.PRINT_RECIPE
+import com.itoolverse.sabsorted.data.identity.isPrintOf
 import com.itoolverse.sabsorted.data.identity.printsOf
 import com.itoolverse.sabsorted.data.model.MessageKind
 import com.itoolverse.sabsorted.data.model.MessageRef
@@ -63,8 +64,8 @@ internal class NotePlan(
 internal class StoreMemory {
     val dated = mutableMapOf<Pair<MessageKind, Long>, List<Told>>()
 
-    /** The exact print of the message at an id, null where there is none. */
-    val atIds = mutableMapOf<MessageRef, String?>()
+    /** The message at an id, null where there is none. */
+    val atIds = mutableMapOf<MessageRef, Told?>()
 }
 
 internal sealed interface Planned {
@@ -123,7 +124,7 @@ internal class NoteMatcher(
                 dao.notesAt(kind, ofKind.map { it.message.ref.id }).forEach { note ->
                     val there = atPage[MessageRef(kind, checkNotNull(note.providerId))]
                     // Prints of another recipe cannot be compared (DATA-9).
-                    if (note.recipe == PRINT_RECIPE && there?.exactPrint != note.exactPrint) unlink += note
+                    if (note.recipe == PRINT_RECIPE && !mayStay(note, there)) unlink += note
                 }
                 val here = ofKind.mapTo(mutableSetOf()) { it.message.ref.id }
                 val alike =
@@ -142,7 +143,7 @@ internal class NoteMatcher(
             val links = mutableListOf<NotePlan.Link>()
             val follows = mutableListOf<NotePlan.Follow>()
             (loose + unlink).distinctBy { it.id }.sortedBy { it.id }.forEach { note ->
-                val equal = at(note.kind, note.dateMs).filter { it.exactPrint == note.exactPrint }
+                val equal = at(note.kind, note.dateMs).filter { it.isOf(note) }
                 if (equal.isEmpty()) {
                     compatibleWith(note)?.let {
                         val to = it.message
@@ -163,11 +164,21 @@ internal class NoteMatcher(
             val refs = notes.map { MessageRef(kind, checkNotNull(it.providerId)) }
             val unread = refs.filterNot { it in memory.atIds }
             if (unread.isNotEmpty()) {
-                val stored = ask { store.read(unread) }.associate { it.ref to printsOf(it, own).exact }
+                val stored = ask { store.read(unread) }.associate { it.ref to told(it) }
                 unread.forEach { memory.atIds[it] = stored[it] }
             }
-            return notes.filter { memory.atIds[MessageRef(kind, checkNotNull(it.providerId))] != it.exactPrint }
+            return notes.filterNot { mayStay(it, memory.atIds[MessageRef(kind, checkNotNull(it.providerId))]) }
         }
+
+        private fun Told.isOf(note: MessageDecisionRow) = isPrintOf(note.exactPrint, message, own)
+
+        // A message with a part that cannot be read now, of the note's date, may be the note's own: a read that
+        // failed unlinks nothing. The note is not applied to it, as its print differs.
+        private fun mayStay(
+            note: MessageDecisionRow,
+            there: Told?,
+        ) = there != null &&
+            (there.isOf(note) || (there.message.isPartUnread() && there.message.dateMs == note.dateMs))
 
         // A bin entry counts again when another message equal to it is here.
         private suspend fun countsFor(
@@ -179,7 +190,7 @@ internal class NoteMatcher(
                     note.binAt != null &&
                         ofKind.any { it.exactPrint == note.exactPrint && it.message.ref.id != note.providerId }
                 }.map { note ->
-                    NotePlan.Count(note.id, at(note.kind, note.dateMs).count { it.exactPrint == note.exactPrint })
+                    NotePlan.Count(note.id, at(note.kind, note.dateMs).count { it.isOf(note) })
                 }
 
         private suspend fun at(

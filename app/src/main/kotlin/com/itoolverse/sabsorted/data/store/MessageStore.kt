@@ -94,6 +94,9 @@ interface MessageStore {
         limit: Int,
     ): StoreAnswer<List<MessageStub>>
 
+    /** The light columns of those of [refs] that exist, in no set order. */
+    suspend fun stubsAt(refs: Collection<MessageRef>): StoreAnswer<List<MessageStub>>
+
     /** Those of [refs] that exist, in no set order. */
     suspend fun read(refs: Collection<MessageRef>): StoreAnswer<List<StoredMessage>>
 

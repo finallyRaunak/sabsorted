@@ -7,7 +7,9 @@
 
 package com.itoolverse.sabsorted.data.sync
 
+import com.itoolverse.sabsorted.data.identity.OwnNumbers
 import com.itoolverse.sabsorted.data.identity.PRINT_RECIPE
+import com.itoolverse.sabsorted.data.identity.isPrintOf
 import com.itoolverse.sabsorted.data.model.MessageKind
 import com.itoolverse.sabsorted.data.model.MessageRef
 import com.itoolverse.sabsorted.data.user.MessageDecisionRow
@@ -113,6 +115,26 @@ internal class NoteWrites(
         update(
             note.copy(starredAt = null, correctedCategory = null, country = null, notSpamAt = null, keptAt = null),
         )
+    }
+
+    /**
+     * A note made while a part of its message could not be read takes the prints of the message as it is read
+     * now, and nothing else of it changes. Gives the note of the message as it is after that.
+     */
+    suspend fun reprint(
+        one: Told,
+        note: MessageDecisionRow?,
+        own: OwnNumbers,
+    ): MessageDecisionRow? {
+        val isBehind =
+            note != null &&
+                note.recipe == PRINT_RECIPE &&
+                note.exactPrint != one.exactPrint &&
+                isPrintOf(note.exactPrint, one.message, own)
+        if (!isBehind) return note
+        val after = note.copy(exactPrint = one.exactPrint, fingerprint = one.fingerprint)
+        update(after)
+        return after
     }
 
     /** The SIM's country is written once, so that a later change of the setting leaves this key (DATA-41). */
