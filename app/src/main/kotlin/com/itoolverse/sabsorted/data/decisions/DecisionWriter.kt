@@ -207,21 +207,28 @@ class DecisionWriter(
     }
 
     /**
-     * For a message that has just arrived in the chat: no message of it stays archived (BIN-1). Returns false
-     * when the store did not answer, and then the caller tries again.
+     * For a message that has just arrived in the chat: no message of it stays archived (BIN-1). One that is
+     * not newer than the chat's archive mark, as [arrivedMs] tells, was only found late and changes nothing.
+     * Returns false when the store did not answer, and then the caller tries again.
      */
-    suspend fun unarchive(chatKey: String): Boolean {
+    suspend fun unarchive(
+        chatKey: String,
+        arrivedMs: Long = Long.MAX_VALUE,
+    ): Boolean {
         val ids = mutableListOf<Long>()
+        var archivedAt = 0L
         var complete = true
         var after = 0L
         do {
             val notes = user.dao().archivedNotes(after, PAGE)
             val found = messages.ofChat(notes, chatKey)
             ids += found.ids
+            val ofChat = found.ids.toSet()
+            notes.forEach { if (it.id in ofChat) archivedAt = maxOf(archivedAt, it.archivedAt ?: 0) }
             complete = complete && found.complete
             after = notes.lastOrNull()?.id ?: after
         } while (notes.size == PAGE)
-        if (ids.isNotEmpty()) {
+        if (ids.isNotEmpty() && arrivedMs > archivedAt) {
             commit {
                 val now = clock.nowMs()
                 ids.forEach { set(NoteSlot(it, ARCHIVED, now), null) }
