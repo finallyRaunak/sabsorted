@@ -63,6 +63,8 @@ class AskedPaymentTest {
             "Payment for Rs 500 using card XX3456 was successful.",
             "Your transaction of Rs 500 using card XX3456 was verified with OTP.",
             "Rs 500 transfer ho gaya from a/c XX3456. Confirm with OTP if asked.",
+            "Rs 500 debited from a/c XX3456. Do not share your OTP.",
+            "Rs 500 withdrawn using card XX3456 at ATM. Never share your PIN.",
         )
         assertRead(
             "445566 50000 DEBIT 2026-11-10 null [DEBIT]",

@@ -55,6 +55,13 @@ class FutureDateTest {
         assertDated("2026-12-29", "Rs 500 debited from A/c XX2112 on 29 Dec.")
         assertDated("2026-12-28", "Rs 500 debited from A/c XX2112 on 28 Dec.")
         assertDated("2026-12-29", "Your payment of Rs 500 was received on 29 Dec.")
+        assertDated(
+            "2026-12-29",
+            "Rs 500 spent on card XX4821 on 29-12-26.",
+            "Rs 500 credited to A/c XX2112 today.",
+            "खाते XX2112 में 29 दिसंबर को Rs 500 जमा हुआ।",
+        )
+        assertDated("2026-12-29?", "Rs 500 debited from A/c XX2112.")
     }
 
     @Test

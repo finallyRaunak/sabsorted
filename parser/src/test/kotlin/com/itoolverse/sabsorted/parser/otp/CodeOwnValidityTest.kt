@@ -55,5 +55,8 @@ class CodeOwnValidityTest {
             "Your OTP is 352781. Valid for 10 minutes." to "352781:10",
             "OTP 352781 valid for 10 minutes. Offer valid for 30 minutes." to "352781:10",
             "Your OTP is 352781. It is valid for 2 hours 30 minutes." to "352781:150",
+            "352781 is your OTP. Do not share it." to "352781:-",
+            "Valid for 10 minutes. Your OTP is 352781." to "352781:10",
+            "आपका ओटीपी 352781 है। 10 मिनट के लिए मान्य।" to "352781:10",
         )
 }
