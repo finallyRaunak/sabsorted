@@ -116,11 +116,7 @@ def size_of(bench, path):
     return int(bench.ask_app("stat -c %%s %s" % path).strip())
 
 
-def root_page(bench, path, table):
-    return int(bench.ask_app("sqlite3 %s \"select rootpage from sqlite_master where name='%s'\"" % (path, table)))
-
-
-def damage(bench, path, how, table):
+def damage(bench, path, how, root):
     """With the app stopped. The noise is the device's own random bytes."""
     if how == "deleted":
         bench.run_as("sh -c 'rm -f %s %s-wal %s-shm %s-journal'" % (path, path, path, path))
@@ -128,16 +124,19 @@ def damage(bench, path, how, table):
         bench.run_as("dd if=/dev/urandom of=%s bs=1 count=100 conv=notrunc" % path)
     elif how == "a middle page overwritten":
         # The first page of the main table: not the header's, and one that reading the table must meet.
-        page = root_page(bench, path, table) - 1
+        page = root - 1
         bench.run_as("dd if=/dev/urandom of=%s bs=4096 seek=%d count=1 conv=notrunc" % (path, page))
     else:
         bench.run_as("truncate -s %d %s" % (size_of(bench, path) // 2, path))
 
 
 def stop_clean(bench):
-    if bench.run("data-checkpoint").get("busy") != 0:
+    """Returns the first page of each database's main table."""
+    done = bench.run("data-checkpoint")
+    if done.get("busy") != 0:
         raise labkit.LabError("The databases could not be checkpointed")
     bench.device.force_stop()
+    return {"derived": done["messageRoot"], "user": done["decisionRoot"]}
 
 
 def derived_damaged(bench):
@@ -147,8 +146,8 @@ def derived_damaged(bench):
         before = snapshot(bench, "before: " + how)
         v.mark(how + ": fits before the damage", fits(before[0]))
         lost_at = bench.status()["derivedLostAt"]
-        stop_clean(bench)
-        damage(bench, "databases/derived.db", how, "message")
+        roots = stop_clean(bench)
+        damage(bench, "databases/derived.db", how, roots["derived"])
         bench.open_app()
         took = app_brings_up_to_date(bench, how, REBUILD_SECONDS)
         if bench.status()["derivedLostAt"] == lost_at:
@@ -181,9 +180,9 @@ def decisions_damaged(bench):
         if number:
             decide(bench, bench.seed + number)
         time_before = bench.status()["userDataSetAsideAt"]
-        stop_clean(bench)
+        roots = stop_clean(bench)
         folders = aside_folders(bench)
-        damage(bench, "databases/user.db", how, "message_decision")
+        damage(bench, "databases/user.db", how, roots["user"])
         broken = sums(bench, "databases/user.db")
         bench.open_app()
         took = app_brings_up_to_date(bench, how, REBUILD_SECONDS)

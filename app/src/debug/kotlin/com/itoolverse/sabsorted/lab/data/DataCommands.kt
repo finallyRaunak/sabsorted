@@ -11,7 +11,6 @@ import android.content.Context
 import android.os.Bundle
 import android.os.SystemClock
 import androidx.room3.useWriterConnection
-import androidx.sqlite.SQLiteStatement
 import com.itoolverse.sabsorted.data.derived.SyncKey
 import com.itoolverse.sabsorted.data.model.MessageRef
 import com.itoolverse.sabsorted.data.repository.DecisionOutcome
@@ -143,25 +142,6 @@ private suspend fun DataCall.staleAll(): Map<String, Any> {
     return mapOf("marked" to changed)
 }
 
-// So that the files on disk hold everything before the script damages them.
-private suspend fun DataCall.checkpoint(): Map<String, Any> {
-    val busy = mutableListOf<Long>()
-    data.lock().withLock {
-        data.databases().user { user ->
-            user.useWriterConnection { it.usePrepared("PRAGMA wal_checkpoint(TRUNCATE)") { s -> busy += s.first() } }
-        }
-        data.databases().derived { derived ->
-            derived.useWriterConnection { it.usePrepared("PRAGMA wal_checkpoint(TRUNCATE)") { s -> busy += s.first() } }
-        }
-    }
-    return mapOf("busy" to busy.sum(), "databases" to busy.size)
-}
-
-private fun SQLiteStatement.first(): Long {
-    step()
-    return getLong(0)
-}
-
 private suspend fun DataCall.status(): Map<String, Any?> {
     val state = data.phoneState().state.first()
     return stateOf(data) +
@@ -211,7 +191,8 @@ internal val dataCommands: List<LabCommand> =
         command("data-clean-index") {
             mapOf("clean" to data.lock().withLock { IndexCleaner(data.databases()).run() })
         },
-        command("data-checkpoint") { checkpoint() },
+        command("data-checkpoint") { checkpoint(data) },
+        command("data-word") { mapOf("nodes" to indexNodesWith(data, checkNotNull(args.getString("end")))) },
         command("data-status") { status() },
         command("data-quick") {
             quickCompare(data.databases(), AndroidRawStore(context.contentResolver), RULE_VERSION)

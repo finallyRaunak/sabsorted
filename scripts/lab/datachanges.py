@@ -163,16 +163,6 @@ def word_in_files(bench):
     return {line.split()[0]: int(line.split()[1]) for line in out.splitlines() if len(line.split()) == 2}
 
 
-def word_in_index(bench):
-    """The nodes of the full-text index itself that hold the word's end, apart from its copy of the text."""
-    found = "instr(%%s, x'%s') > 0" % WORD_END.encode().hex()
-    sql = (
-        "select (select count(*) from search_index_segdir where %s)"
-        " + (select count(*) from search_index_segments where %s)" % (found % "root", found % "block")
-    )
-    return int(bench.ask_app('sqlite3 databases/derived.db "%s"' % sql).strip())
-
-
 def search(bench):
     v = bench.verdict
     bench.fill(SEARCH_SIZE)
@@ -190,7 +180,8 @@ def search(bench):
     v.numbers("plan of the word query", lists["plan"])
     judge_search(v, lists)
     bench.device.force_stop()
-    before, in_index = word_in_files(bench), word_in_index(bench)
+    before = word_in_files(bench)
+    in_index = bench.run("data-word", end=WORD_END)["nodes"]
     v.numbers("before the removal: the word's end in the files, nodes of the index with it", [before, in_index])
     seen = judge_word_before(v, before, in_index, found)
     bench.open_app()
