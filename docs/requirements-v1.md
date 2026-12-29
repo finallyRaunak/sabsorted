@@ -321,7 +321,7 @@ Also not in version 1 **(Proposed)**: choosing an app icon, a true black theme, 
 
 ## SPAM
 
-- **SPAM-1** No message is moved to Spam by an automatic pattern. A message that matches a strong scam or bulk pattern stays in the inbox with the mark "Possible scam". Its links and numbers cannot be tapped, one tap moves it to Spam, and "Why is this marked?" says what matched. The mark is narrow: only for an ordinary phone number that is not a contact, that the person never wrote to and has not trusted. See [sorting rules](sorting-rules.md).
+- **SPAM-1** No message is moved to Spam by an automatic pattern. A message that matches a strong scam or bulk pattern stays in the inbox with the mark "Possible scam". Its links and numbers cannot be tapped, one tap on "Mark as spam" (`SPAM-5`) moves it to Spam, and "Why is this marked?" says what matched. The mark is narrow: only for an ordinary phone number that is not a contact, that the person never wrote to and has not trusted. See [sorting rules](sorting-rules.md).
   - If contacts or "never wrote to" cannot be checked, for example contacts access is refused or the first import has not finished, there is no mark.
 - **SPAM-2** Never marked "Possible scam": a government sender, a trusted sender, a message with a code. Language or script never raises the risk. Also never: a business sender in the official format. "A message with a code" includes one that clearly speaks of a code (`OTP-10`).
 - **SPAM-3** Spam, which holds only what the person marked or their rules caught, is kept until the person deletes it. **(Proposed)** It is listed under Spam in More, with a count, and search still finds it.
