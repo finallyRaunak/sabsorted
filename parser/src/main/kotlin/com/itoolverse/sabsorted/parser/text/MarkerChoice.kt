@@ -46,6 +46,7 @@ internal class MarkerChoice(
         return when {
             after == null || marker.start == numberEnd -> true
             text.substring(marker.end, spans[after.first].start).let { it == "" || it == "." } -> false
+            isCountOrPhone(after.first, after.second) -> true
             isIdentifier(index) -> false
             else -> takenOnLooks(written(index), after, name)
         }
@@ -59,7 +60,7 @@ internal class MarkerChoice(
         val beforeLooks = looksLikeMoney(before)
         return when {
             beforeLooks != looksLikeMoney(written(after.first)) -> beforeLooks
-            isNoMoney(after.first, after.second) -> true
+            isCode(after.first) -> true
             else -> marker in SPELLED_MARKERS
         }
     }
@@ -103,21 +104,19 @@ internal class MarkerChoice(
         return starred || masked || name in IDENTIFIERS || (numbered && name == "bill")
     }
 
-    // A count, a time, a date, a phone number or a code.
-    private fun isNoMoney(
+    // A count, a time, a date or a phone number, whatever stands before the marker.
+    private fun isCountOrPhone(
         index: Int,
         number: NumberToken,
     ): Boolean {
-        val word = word(index)
         val end = spans[index].start + number.end
         var at = end
         while (at < text.length && text[at] == ' ') at++
         val counted = number.tail.isEmpty() && (word(index + 1) in UNITS || text.getOrNull(at) == '%')
-        return counted || joinedToDigits(text, end) || isPhoneOrCode(index, word, end)
+        return counted || joinedToDigits(text, end) || isPhone(word(index), end)
     }
 
-    private fun isPhoneOrCode(
-        index: Int,
+    private fun isPhone(
         word: String,
         end: Int,
     ): Boolean {
@@ -126,8 +125,12 @@ internal class MarkerChoice(
             PHONE_STARTS.any(word::startsWith) &&
                 text.getOrNull(end).let { it == ' ' || it == '-' } &&
                 text.getOrNull(end + 1)?.isDigit() == true
-        val code = word.length in CODE_DIGITS && sentences[index] in codeSentences
-        return word.length >= PHONE_DIGITS || helpline || code
+        return word.length >= PHONE_DIGITS || helpline
+    }
+
+    private fun isCode(index: Int): Boolean {
+        val word = word(index)
+        return word.length in CODE_DIGITS && word.all { it.isDigit() } && sentences[index] in codeSentences
     }
 
     private companion object {

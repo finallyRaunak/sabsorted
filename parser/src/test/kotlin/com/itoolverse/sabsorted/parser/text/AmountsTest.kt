@@ -151,6 +151,15 @@ class AmountsTest {
     }
 
     @Test
+    fun `a count, a time or a phone number after the marker wins over a name before`() {
+        reads(50_000, "spend on card 500 rs 2 din", "2")
+        reads(50_000, "spend on card 500 rs 915550000001", "915550000001")
+        reads(50_000, "card 500 rs 1800 123 4567", "1800")
+        reads(50_000, "Order 4821 rupees 500 refunded", "4821")
+        reads(50_000, "OTP for payment of 500 Rs. 482913 hai", "482913")
+    }
+
+    @Test
     fun `a marker before a new sentence stays with the number before it`() {
         reads(50_000, "Txn of 500 INR. 2 left", "2")
     }
