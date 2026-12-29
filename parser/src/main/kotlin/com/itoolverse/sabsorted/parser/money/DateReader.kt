@@ -52,12 +52,15 @@ internal fun readDates(
 ): DateDetails {
     val stated =
         when {
+            // Nothing has moved yet, so no day is that of a movement.
+            movement?.requested == true -> null
+
             movement != null -> movedOn(text, dates, movement, bill, arrival)
             bill == null -> paidOn(text, dates, arrival)
             else -> null
         }
     return DateDetails(
-        transactionDate = stated ?: arrival.takeIf { movement != null },
+        transactionDate = stated ?: arrival.takeIf { movement?.requested == false },
         transactionDateStated = stated != null,
         dueDate = bill?.dueDate,
         delivery = if (isDelivery) readDelivery(text, dates, arrival) else null,
@@ -146,9 +149,11 @@ private fun paidOn(
 ): LocalDate? {
     val paid = MONEY_DONE.all(text).map { text.words[it.first].sentence }.toSet()
     val coming = STILL_TO_COME.all(text).map { text.words[it.first].sentence }.toSet()
+    val asked by lazy { CodeRequests(text).sentences }
     return dates
         .filter { it.relative == null && wordAt(text, it.words.first - 1) in AFTER_ON }
         .filter { text.words[it.words.first].sentence in paid - coming }
+        .filter { text.words[it.words.first].sentence !in asked }
         .filter { !isOtherDay(text, it) && isPast(it.date, arrival) }
         .map { it.date }
         .distinct()
