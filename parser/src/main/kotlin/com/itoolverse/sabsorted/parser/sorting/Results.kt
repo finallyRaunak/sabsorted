@@ -41,8 +41,8 @@ internal fun fullResult(
     found: Findings,
     decided: Decided,
     warnings: Set<Warning>,
-    arrival: LocalDate,
-    today: LocalDate,
+    // From the day of arrival to the latest day that can be today.
+    days: ClosedRange<LocalDate>,
     limit: TimeLimit,
 ): SortResult {
     val shown = decided.shown
@@ -50,7 +50,8 @@ internal fun fullResult(
     val money = limit.step { readMoney(found.text, found.movement, found.billRead) }
     val dates =
         limit.last {
-            readDates(found.text, found.dates, found.movement, found.bill, found.delivery != null, arrival, today)
+            val delivered = found.delivery != null
+            readDates(found.text, found.dates, found.movement, found.bill, delivered, days.start, days.endInclusive)
         }
     return SortResult(
         category = shown.category,

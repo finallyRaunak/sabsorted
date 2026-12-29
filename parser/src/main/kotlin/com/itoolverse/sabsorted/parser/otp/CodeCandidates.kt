@@ -48,7 +48,8 @@ internal fun codeCandidates(text: MessageText): List<Candidate> {
     val groups = CodeGroups(text)
     var at = 0
     while (at < text.words.size) {
-        val candidate = pairsOfFigures(text, at) ?: halves(text, groups, at) ?: prefixed(text, groups, at) ?: single(text, groups, at)
+        val paired = pairsOfFigures(text, at) ?: halves(text, groups, at)
+        val candidate = paired ?: prefixed(text, groups, at) ?: single(text, groups, at)
         if (candidate != null) found.add(candidate)
         at = candidate?.let { it.last + 1 } ?: (at + 1)
     }

@@ -30,7 +30,8 @@ internal class AmountJoiner private constructor(
         return out
     }
 
-    private fun word(index: Int): String = spans.getOrNull(index)?.let { it.word ?: text.substring(it.start, it.end) }.orEmpty()
+    private fun word(index: Int): String =
+        spans.getOrNull(index)?.let { it.word ?: text.substring(it.start, it.end) }.orEmpty()
 
     private fun readAmount(index: Int): Boolean {
         val number = NumberToken.of(word(index))

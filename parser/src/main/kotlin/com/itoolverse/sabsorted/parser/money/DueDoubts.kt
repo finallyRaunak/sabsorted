@@ -41,8 +41,8 @@ private fun isDeniedDue(
     due: Match,
 ): Boolean {
     val denying = due.last + 1
-    val word = text.words.getOrNull(denying) ?: return false
-    if (text.words[due.first].text !in DUE_DENIED_AFTER || word.text !in DENYING) return false
+    val word = text.words.getOrNull(denying)
+    if (word == null || text.words[due.first].text !in DUE_DENIED_AFTER || word.text !in DENYING) return false
     val next = text.words.getOrNull(denying + 1)
     val ends = next == null || next.sentence != word.sentence || next.text in SAID_OF_IT
     return ends && text.between(due.last, denying).isBlank()

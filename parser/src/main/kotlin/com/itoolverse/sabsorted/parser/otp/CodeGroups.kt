@@ -10,10 +10,13 @@ import com.itoolverse.sabsorted.parser.text.TextFolding
 // Which numbers that stand beside each other are written as one (RULE-19). A part of a longer number
 // is never offered.
 
-private val HALF_LENGTHS = 3..4
+private const val SHORTEST_HALF = 3
+private const val LONGEST_HALF = 4
+private val HALF_LENGTHS = SHORTEST_HALF..LONGEST_HALF
 private val HYPHENS = "-‐‑–".map(Char::toString).toSet()
 
-private val DIGIT_WORDS = setOf("digit", "digits", "ank", "anko", "ankon", "अंक", "अंकों").map(TextFolding::fold).toSet()
+private val DIGIT_WORDS =
+    listOf("digit", "digits", "ank", "anko", "ankon", "अंक", "अंकों").map(TextFolding::fold).toSet()
 
 // `last 4 digits` names a card or an account, not the code.
 private val OF_SOMETHING_ELSE =
@@ -32,8 +35,7 @@ private val MONTHS =
 internal class CodeGroups(
     private val text: MessageText,
 ) {
-    /** How long the message says its code is, as in `8-digit`. */
-    private val stated: Set<Int> = statedLengths()
+    private val stated = statedLengths(text)
 
     /** Whether the numbers at [left] and after it are one number, so that neither is a code alone. */
     fun grouped(left: Int): Boolean = digitsAt(left) && text.between(left, left + 1) in HYPHENS && !staysApart(left)
@@ -78,9 +80,12 @@ internal class CodeGroups(
         if (first.length != second.length || !isYearLike(second)) return false
         return when {
             first.length in stated -> true
+
             sum(left) in stated -> false
+
             // `2025-2026` is a span of years, unless it is stated as the code.
             text.between(left, left + 1) in HYPHENS -> isYearLike(first) && !isStatedAt(left)
+
             else -> namedAfter(left + 1)
         }
     }
@@ -103,15 +108,22 @@ internal class CodeGroups(
         if (!digitsAt(left) || !text.between(left, left + 1).let { it == " " || it in HYPHENS }) return false
         return text.words[left].text.length == length && text.words[left + 1].text.length == length
     }
-
-    private fun statedLengths(): Set<Int> =
-        text.words.indices
-            .mapNotNullTo(HashSet()) { at ->
-                val word = text.words[at].text
-                val figure = word.takeWhile { it in '0'..'9' }
-                val unit = word.substring(figure.length).ifEmpty { text.words.getOrNull(at + 1)?.text.orEmpty() }
-                val length = figure.takeIf { it.length == 1 }?.toInt()
-                val own = text.words.getOrNull(at - 1)?.text !in OF_SOMETHING_ELSE
-                length?.takeIf { it in DIGIT_LENGTHS && unit in DIGIT_WORDS && own }
-            }
 }
+
+// The lengths a message states for a code, as in `8-digit`.
+private fun statedLengths(text: MessageText): Set<Int> =
+    text.words.indices
+        .mapNotNullTo(HashSet()) { at ->
+            val word = text.words[at].text
+            val figure = word.takeWhile { it in '0'..'9' }
+            val unit =
+                word.substring(figure.length).ifEmpty {
+                    text.words
+                        .getOrNull(at + 1)
+                        ?.text
+                        .orEmpty()
+                }
+            val length = figure.takeIf { it.length == 1 }?.toInt()
+            val own = text.words.getOrNull(at - 1)?.text !in OF_SOMETHING_ELSE
+            length?.takeIf { it in DIGIT_LENGTHS && unit in DIGIT_WORDS && own }
+        }

@@ -139,7 +139,7 @@ class MessageSorter internal constructor(
             val decided = Decided(byRules, shown, placement, spam)
             // The phone may be in a zone where the day is not yet the one the sender in India writes.
             val today = maxOf(arrival, message.receivedAt.atZone(INDIA).toLocalDate())
-            fullResult(found, decided, warnings, arrival, today, limit)
+            fullResult(found, decided, warnings, arrival..today, limit)
         }
     }
 

@@ -80,6 +80,7 @@ private fun endsRange(
             ?.removeSuffix("rd")
             ?.removeSuffix("th")
             ?.toIntOrNull() in 1..LAST_DAY
+
     // A whole date may open the range too: `28 Dec - 31 Dec`, `28 Dec to 31 Dec`.
     fun isDated(at: Int) = dates.any { it.words.last == at }
     val dashed = (isDay(before) || isDated(before)) && text.between(before, before + 1).trim() in DASHES

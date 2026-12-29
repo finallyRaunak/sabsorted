@@ -80,11 +80,11 @@ internal class NumberToken(
         private fun wellGrouped(whole: String): Boolean {
             val groups = whole.split(',')
             if (groups.size == 1) return whole.isNotEmpty()
-            if (groups.last().length != LAST_GROUP) return false
             val first = groups.first().length
             val middle = groups.subList(1, groups.size - 1)
             val international = first in 1..LAST_GROUP && middle.all { it.length == LAST_GROUP }
-            return international || (first in 1..INDIAN_GROUP && middle.all { it.length == INDIAN_GROUP })
+            val indian = first in 1..INDIAN_GROUP && middle.all { it.length == INDIAN_GROUP }
+            return groups.last().length == LAST_GROUP && (international || indian)
         }
     }
 }
