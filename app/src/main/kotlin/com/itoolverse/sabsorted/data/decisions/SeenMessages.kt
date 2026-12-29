@@ -20,9 +20,9 @@ import com.itoolverse.sabsorted.data.repository.MessageHandle
 import com.itoolverse.sabsorted.data.store.MessageStore
 import com.itoolverse.sabsorted.data.store.NumberFormatter
 import com.itoolverse.sabsorted.data.store.PhoneClock
-import com.itoolverse.sabsorted.data.store.SimCards
 import com.itoolverse.sabsorted.data.store.StoreAnswer
 import com.itoolverse.sabsorted.data.store.StorePosition
+import com.itoolverse.sabsorted.data.sync.Countries
 import com.itoolverse.sabsorted.data.user.MessageDecisionRow
 import com.itoolverse.sabsorted.parser.MessageSorter
 import java.time.Instant
@@ -44,7 +44,8 @@ internal class Seen(
     /** The country of its SIM, to record on a new note. */
     val country: String?,
     val codeProtected: Boolean,
-    val wordRuleIds: List<Long>,
+    /** The word rules its row says catch it. Null when no row of it was read, which says nothing of them. */
+    val wordRuleIds: List<Long>?,
 )
 
 /** Numbers of notes. [complete] is false when the store did not say for some of them. */
@@ -61,7 +62,7 @@ internal class ChatNotes(
 internal class SeenMessages(
     private val databases: DatabaseAccess,
     private val store: MessageStore,
-    private val sims: SimCards,
+    private val countries: Countries,
     private val formatter: NumberFormatter,
     private val ownNumbers: suspend () -> OwnNumbers,
     private val clock: PhoneClock,
@@ -148,12 +149,13 @@ internal class SeenMessages(
                 }
             } ?: return null
         val noteAt = notes.associateBy { MessageRef(it.kind, checkNotNull(it.providerId)) }
-        val countries = mutableMapOf<Int?, String?>()
+        // As the rows and lists take it, so that a key made before there is a row is the key of the row.
+        val countryOf = countries.remembering()
         return messages.map { message ->
             val prints = printsOf(message, own)
             val row = rows[message.ref]?.takeIf { it.exactPrint == prints.exact }
             val note = noteAt[message.ref]?.takeIf { it.exactPrint == prints.exact }
-            val simCountry = countries.getOrPut(message.subId) { sims.countryOf(message.subId) }
+            val simCountry = countryOf.ofSim(message.subId)
             val country = note?.country ?: simCountry
             val incoming = message.box.isIncoming
             val senderKey =
@@ -176,7 +178,7 @@ internal class SeenMessages(
                 peerKey = if (incoming) senderKey else keys.senderKey(recipient, country)?.value,
                 country = simCountry,
                 codeProtected = row?.codeProtected == true || (row?.ruleCategory == null && mayHoldCode(message)),
-                wordRuleIds = row?.let(::wordRuleIds).orEmpty(),
+                wordRuleIds = row?.let(::wordRuleIds),
             )
         }
     }

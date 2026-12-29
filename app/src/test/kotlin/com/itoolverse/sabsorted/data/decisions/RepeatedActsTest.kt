@@ -7,6 +7,8 @@ package com.itoolverse.sabsorted.data.decisions
 import com.itoolverse.sabsorted.data.fake.storedSms
 import com.itoolverse.sabsorted.data.repository.Undo
 import com.itoolverse.sabsorted.parser.Category
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -68,11 +70,12 @@ class RepeatedActsTest {
             ready()
             repo.addWordRule(listOf("quartz"))
             val rule =
-                world.user
-                    .dao()
+                repo
                     .spamRules()
+                    .filterNotNull()
+                    .first()
                     .single()
-            val removed: Undo = checkNotNull(repo.removeSpamRule(rule.id).undo)
+            val removed: Undo = checkNotNull(repo.removeSpamRule(rule).undo)
 
             assertTrue(world.writer.undo(removed))
 

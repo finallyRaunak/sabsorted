@@ -24,6 +24,8 @@ import com.itoolverse.sabsorted.data.repository.MessageHandle
 import com.itoolverse.sabsorted.data.repository.StoredDecisionRepository
 import com.itoolverse.sabsorted.data.store.SimCards
 import com.itoolverse.sabsorted.data.store.StoreAnswer
+import com.itoolverse.sabsorted.data.sync.Countries
+import com.itoolverse.sabsorted.data.sync.FakePhoneState
 import com.itoolverse.sabsorted.data.user.DbInfoRow
 import com.itoolverse.sabsorted.data.user.MessageDecisionRow
 import com.itoolverse.sabsorted.data.user.UserDatabase
@@ -107,7 +109,7 @@ class DecisionWorld : ExternalResource() {
         lock = WriterLock()
         val databases = OpenDatabases({ user }, { derived })
         catchUp = CatchUp(databases, lock, sims, phone)
-        writer = DecisionWriter(databases, store, sims, phone, { ownNumbers }, phone)
+        writer = DecisionWriter(databases, store, Countries(FakePhoneState(), sims), phone, { ownNumbers }, phone)
         repo = StoredDecisionRepository(databases, writer, catchUp) { wordRulesAdded++ }
     }
 

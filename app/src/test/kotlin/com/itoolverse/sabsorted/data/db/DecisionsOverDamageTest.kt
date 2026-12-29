@@ -24,12 +24,14 @@ class DecisionsOverDamageTest {
             if (atLast) {
                 // A run with nothing wrong tells how many statements the act asks of derived.db.
                 world.restore(saved)
+                case.arrange(inbox)
                 val dry = case.prepare(inbox)
                 val before = world.faults.stepsOf(DERIVED)
                 dry()
                 later = world.faults.stepsOf(DERIVED) - before
             }
             world.restore(saved)
+            case.arrange(inbox)
             val act = case.prepare(inbox)
             world.faults.damage(DERIVED, later)
             assertEquals(case.name, DecisionOutcome.DONE, act())

@@ -158,7 +158,7 @@ class SyncWorld(
         val databases = OpenDatabases({ user }, { derived })
         catchUp = CatchUp(databases, lock, phone, phone)
         val own: suspend () -> OwnNumbers = { OwnNumbers() }
-        decisions = DecisionWriter(databases, store, phone, phone, own, phone)
+        decisions = DecisionWriter(databases, store, Countries(phoneState, phone), phone, own, phone)
         val countries = Countries(phoneState, phone)
         senders = SenderFactsReader(phone, store, phone, own)
         sorting =

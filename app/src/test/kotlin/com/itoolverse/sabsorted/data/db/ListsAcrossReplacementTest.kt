@@ -9,12 +9,17 @@ import com.itoolverse.sabsorted.data.model.MessagePlace
 import com.itoolverse.sabsorted.data.repository.DecisionOutcome
 import com.itoolverse.sabsorted.data.sync.ImportEnd
 import com.itoolverse.sabsorted.data.sync.Origin
+import com.itoolverse.sabsorted.data.user.SenderList
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
 
@@ -71,7 +76,7 @@ class ListsAcrossReplacementTest {
     @Test
     fun theRuleListsGoOnAfterUserDbWasReplaced() =
         runBlocking {
-            world.repo.spamRules().test {
+            world.repo.spamRules().filterNotNull().test {
                 assertEquals(0, awaitItem().size)
                 world.repo.addWordRule(listOf("quartz"))
                 assertEquals(1, awaitItem().size)
@@ -83,5 +88,37 @@ class ListsAcrossReplacementTest {
                 assertEquals(listOf("marble"), awaitItem().single().words)
                 cancelAndIgnoreRemainingEvents()
             }
+        }
+
+    @Test
+    fun theListsSayThatTheyCannotBeReadAndAreNotEmptyThen() =
+        runBlocking {
+            world.restart()
+            world.faults.hold(USER)
+
+            withTimeout(QUIET_MS * 10) {
+                assertNull(world.repo.spamRules().first())
+                assertNull(world.repo.listed(SenderList.BLOCKED).first())
+            }
+        }
+
+    @Test
+    fun aRuleShownFromAReplacedUserDbRemovesNoOtherRule() =
+        runBlocking {
+            world.repo.addWordRule(listOf("quartz"))
+            val shown =
+                world.repo
+                    .spamRules()
+                    .filterNotNull()
+                    .first()
+                    .single()
+            world.replace(USER)
+            world.repo.addWordRule(listOf("marble"))
+
+            val removed = world.repo.removeSpamRule(shown)
+
+            assertEquals(DecisionOutcome.MESSAGE_CHANGED, removed.outcome)
+            val rules = checkNotNull(world.keeper.user { it.dao().spamRules() })
+            assertNull(rules.single().removedAt)
         }
 }

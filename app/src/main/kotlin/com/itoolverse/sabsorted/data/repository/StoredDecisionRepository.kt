@@ -7,12 +7,10 @@ package com.itoolverse.sabsorted.data.repository
 import com.itoolverse.sabsorted.data.db.DatabaseAccess
 import com.itoolverse.sabsorted.data.decisions.CatchUp
 import com.itoolverse.sabsorted.data.decisions.DecisionWriter
-import com.itoolverse.sabsorted.data.decisions.wordsOf
+import com.itoolverse.sabsorted.data.decisions.shown
 import com.itoolverse.sabsorted.data.user.SenderList
-import com.itoolverse.sabsorted.data.user.SpamRuleType
 import com.itoolverse.sabsorted.parser.Category
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -73,7 +71,7 @@ class StoredDecisionRepository(
         return decided
     }
 
-    override suspend fun removeSpamRule(id: Long) = act { writer.removeSpamRule(id) }
+    override suspend fun removeSpamRule(rule: SpamRule) = act { writer.removeSpamRule(rule) }
 
     override suspend fun undo(undo: Undo): DecisionOutcome {
         var wordRuleLive = false
@@ -86,18 +84,10 @@ class StoredDecisionRepository(
         return outcome
     }
 
-    // While user.db cannot be read nothing is said: an empty list would say that there is none.
-    override fun spamRules(): Flow<List<SpamRule>> =
-        databases.observeUser { it.dao().observeSpamRules() }.filterNotNull().map { rows ->
-            rows.map {
-                val bySender = it.ruleType == SpamRuleType.SENDER
-                val words = if (bySender) emptyList() else wordsOf(it.value)
-                SpamRule(it.id, it.value.takeIf { bySender }, words, it.createdAt)
-            }
-        }
+    override fun spamRules(): Flow<List<SpamRule>?> =
+        databases.observeUser { it.dao().observeSpamRules() }.map { rows -> rows?.map { it.shown() } }
 
-    override fun listed(list: SenderList): Flow<List<String>> =
-        databases.observeUser { it.dao().observeList(list) }.filterNotNull()
+    override fun listed(list: SenderList): Flow<List<String>?> = databases.observeUser { it.dao().observeList(list) }
 
     // No failure is passed on: its message could quote what was being written.
     @Suppress("TooGenericExceptionCaught", "SwallowedException")

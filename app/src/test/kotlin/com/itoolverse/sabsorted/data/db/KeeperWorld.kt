@@ -11,6 +11,7 @@ import com.itoolverse.sabsorted.data.derived.MessageRow
 import com.itoolverse.sabsorted.data.fake.FakeMessageStore
 import com.itoolverse.sabsorted.data.fake.FakePhone
 import com.itoolverse.sabsorted.data.fake.MADE_UP_TIME
+import com.itoolverse.sabsorted.data.fake.OpenDatabases
 import com.itoolverse.sabsorted.data.fake.storedSms
 import com.itoolverse.sabsorted.data.identity.KeyMaker
 import com.itoolverse.sabsorted.data.identity.OwnNumbers
@@ -31,7 +32,9 @@ import com.itoolverse.sabsorted.data.sync.FakePhoneState
 import com.itoolverse.sabsorted.data.sync.FirstImport
 import com.itoolverse.sabsorted.data.sync.MessageSorting
 import com.itoolverse.sabsorted.data.sync.MessageWriter
+import com.itoolverse.sabsorted.data.sync.Origin
 import com.itoolverse.sabsorted.data.sync.SenderFactsReader
+import com.itoolverse.sabsorted.data.sync.WriteResult
 import com.itoolverse.sabsorted.data.user.MessageDecisionRow
 import com.itoolverse.sabsorted.parser.MessageSorter
 import com.itoolverse.sabsorted.parser.fixtures.phoneSender
@@ -64,7 +67,7 @@ class KeeperWorld(
         object : SmsAccess {
             override fun isReady() = phone.isReady().also { onAccess() }
         }
-    private val settings = FakePhoneState()
+    val settings = FakePhoneState()
 
     /** Runs when a catch-up asks about the SIMs, before it places any row. */
     var onSimsAsked: suspend () -> Unit = {}
@@ -127,9 +130,9 @@ class KeeperWorld(
         val own: suspend () -> OwnNumbers = { OwnNumbers() }
         lock = WriterLock()
         catchUp = CatchUp(keeper, lock, sims, phone)
-        decisions = DecisionWriter(keeper, store, phone, phone, own, phone)
-        repo = StoredDecisionRepository(keeper, decisions, catchUp) {}
         val countries = Countries(settings, phone)
+        decisions = DecisionWriter(keeper, store, countries, phone, own, phone)
+        repo = StoredDecisionRepository(keeper, decisions, catchUp) {}
         val sorting =
             MessageSorting(
                 SenderFactsReader(phone, store, phone, own),
@@ -155,6 +158,19 @@ class KeeperWorld(
                 own,
                 importProgress = flowOf(ImportProgress.NotStarted),
             )
+    }
+
+    /** From here on a decision is saved and nothing else: no catch-up follows it. Until the next process. */
+    fun stopCatchUp() {
+        val none = OpenDatabases({ error("not there") }, { error("not there") })
+        none.userThere = false
+        repo = StoredDecisionRepository(keeper, decisions, CatchUp(none, lock, sims, phone)) {}
+    }
+
+    /** The rows of these messages are written anew, so that word rules added since are tried. */
+    suspend fun sortAgain(vararg ids: Long) {
+        val messages = ids.map { checkNotNull(lateMessage(it)) }
+        check(writer.write(messages, Origin.REBUILD) == WriteResult.WRITTEN)
     }
 
     /** A new process on the files as they are. */

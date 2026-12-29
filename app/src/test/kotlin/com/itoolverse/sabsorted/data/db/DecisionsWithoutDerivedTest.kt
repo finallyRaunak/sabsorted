@@ -23,6 +23,7 @@ class DecisionsWithoutDerivedTest {
         val saved = world.save()
         DECISION_CASES.forEach { case ->
             world.restore(saved)
+            case.arrange(inbox)
             takeAway()
             val act = case.prepare(inbox)
             assertEquals(case.name, DecisionOutcome.DONE, act())

@@ -6,17 +6,19 @@ package com.itoolverse.sabsorted.data.decisions
 
 import androidx.room3.withWriteTransaction
 import com.itoolverse.sabsorted.data.db.DatabaseAccess
+import com.itoolverse.sabsorted.data.db.DatabaseUnavailable
 import com.itoolverse.sabsorted.data.db.requireUser
 import com.itoolverse.sabsorted.data.identity.OwnNumbers
 import com.itoolverse.sabsorted.data.identity.isGroupChat
 import com.itoolverse.sabsorted.data.repository.Decided
 import com.itoolverse.sabsorted.data.repository.DecisionOutcome
 import com.itoolverse.sabsorted.data.repository.MessageHandle
+import com.itoolverse.sabsorted.data.repository.SpamRule
 import com.itoolverse.sabsorted.data.repository.Undo
 import com.itoolverse.sabsorted.data.store.MessageStore
 import com.itoolverse.sabsorted.data.store.NumberFormatter
 import com.itoolverse.sabsorted.data.store.PhoneClock
-import com.itoolverse.sabsorted.data.store.SimCards
+import com.itoolverse.sabsorted.data.sync.Countries
 import com.itoolverse.sabsorted.data.user.MessageDecisionRow
 import com.itoolverse.sabsorted.data.user.SenderList
 import com.itoolverse.sabsorted.data.user.SpamRuleType
@@ -42,12 +44,12 @@ internal fun wordsOf(value: String): List<String> = value.split(WORD_SEPARATOR)
 class DecisionWriter(
     private val databases: DatabaseAccess,
     store: MessageStore,
-    sims: SimCards,
+    countries: Countries,
     formatter: NumberFormatter,
     ownNumbers: suspend () -> OwnNumbers,
     private val clock: PhoneClock,
 ) {
-    private val messages = SeenMessages(databases, store, sims, formatter, ownNumbers, clock)
+    private val messages = SeenMessages(databases, store, countries, formatter, ownNumbers, clock)
 
     // The change that last set each thing, so that Undo leaves a later act alone even where it wrote the same.
     private val lastSet = ConcurrentHashMap<String, Long>()
@@ -178,16 +180,17 @@ class DecisionWriter(
         }
     }
 
-    suspend fun removeSpamRule(id: Long): Decided =
-        commit {
-            val rule = dao.spamRules().firstOrNull { it.id == id }
-            val now = clock.nowMs()
-            if (rule != null) remove(SpamSlot(rule.ruleType, rule.value, now), now)
-        }
+    suspend fun removeSpamRule(shown: SpamRule): Decided {
+        var isThere = false
+        val decided = commit { isThere = removeRule(shown, clock.nowMs()) }
+        return if (isThere) decided else Decided(DecisionOutcome.MESSAGE_CHANGED)
+    }
 
     /**
      * Returns true when a word rule came into force, which sorting has to hear of; asked again for the same act,
-     * the same. An act on a user.db that has been replaced since is not taken back.
+     * the same.
+     *
+     * @throws DatabaseUnavailable for an act on a user.db that has been replaced since: nothing is changed.
      */
     suspend fun undo(undo: Undo): Boolean {
         val act = undo as ActUndo
@@ -206,7 +209,7 @@ class DecisionWriter(
                 }
             }
         }
-        if (!isOfThisFile) return false
+        if (!isOfThisFile) throw DatabaseUnavailable()
         if (wordRuleLive) act.broughtWordRuleBack = true
         return act.broughtWordRuleBack
     }

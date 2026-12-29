@@ -101,13 +101,13 @@ interface MessageRepository {
 enum class DecisionOutcome {
     DONE,
 
-    /** The message is no longer there, or is another one now. Nothing was changed. */
+    /** The message or rule that was shown is no longer there, or is another one now. Nothing was changed. */
     MESSAGE_CHANGED,
 
     /** A message or chat without a sender cannot have a rule. */
     NO_SENDER,
 
-    /** user.db cannot be written now. Nothing was changed. */
+    /** user.db cannot be written now, or was replaced since. Nothing was changed. */
     UNAVAILABLE,
 }
 
@@ -181,16 +181,17 @@ interface DecisionRepository {
 
     suspend fun addWordRule(words: List<String>): Decided
 
-    suspend fun removeSpamRule(id: Long): Decided
+    /** Removes the rule that was shown; [DecisionOutcome.MESSAGE_CHANGED] when there is no such rule now. */
+    suspend fun removeSpamRule(rule: SpamRule): Decided
 
     /** Takes [undo]'s act back, except where something newer was decided since. */
     suspend fun undo(undo: Undo): DecisionOutcome
 
-    /** The person's own spam rules now, newest first. */
-    fun spamRules(): Flow<List<SpamRule>>
+    /** The person's own spam rules now, newest first. Null while they cannot be read, which is not "none". */
+    fun spamRules(): Flow<List<SpamRule>?>
 
-    /** The keys on [list] now. */
-    fun listed(list: SenderList): Flow<List<String>>
+    /** The keys on [list] now. Null as in [spamRules]. */
+    fun listed(list: SenderList): Flow<List<String>?>
 }
 
 /** [complete] is false while old messages are still being read in. */

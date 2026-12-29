@@ -8,6 +8,7 @@ package com.itoolverse.sabsorted.data.decisions
 
 import com.itoolverse.sabsorted.data.identity.PRINT_RECIPE
 import com.itoolverse.sabsorted.data.identity.isGroupChat
+import com.itoolverse.sabsorted.data.repository.SpamRule
 import com.itoolverse.sabsorted.data.user.MessageDecisionRow
 import com.itoolverse.sabsorted.data.user.SenderList
 import com.itoolverse.sabsorted.data.user.SpamRuleRow
@@ -121,8 +122,14 @@ internal suspend fun Change.notSpam(
 ) {
     val caughtBy =
         dao.spamRules().filter {
-            val ofSender = it.ruleType == SpamRuleType.SENDER && it.value == seen.senderKey
-            it.removedAt == null && (ofSender || it.id in seen.wordRuleIds)
+            val catches =
+                when (it.ruleType) {
+                    SpamRuleType.SENDER -> it.value == seen.senderKey
+
+                    // Without a row every word rule may, so that the choice made now stands above it.
+                    SpamRuleType.WORDS -> seen.wordRuleIds?.contains(it.id) != false
+                }
+            it.removedAt == null && catches
         }
     val newestRule = caughtBy.maxOfOrNull { it.createdAt } ?: 0
     onNote(seen, now, SPAM) {
@@ -136,4 +143,30 @@ internal suspend fun Change.notSpam(
         remove(SpamSlot(SpamRuleType.SENDER, key, now), now)
         enliven(ListSlot(key, SenderList.NOT_SPAM, now), now)
     }
+}
+
+/** A rule of user.db as a list shows it. */
+internal fun SpamRuleRow.shown(): SpamRule {
+    val bySender = ruleType == SpamRuleType.SENDER
+    return SpamRule(id, value.takeIf { bySender }, if (bySender) emptyList() else wordsOf(value), createdAt)
+}
+
+/**
+ * False, changing nothing, when the rule with the number of [shown] is not that rule: a user.db that replaced
+ * another numbers its rules anew.
+ */
+internal suspend fun Change.removeRule(
+    shown: SpamRule,
+    now: Long,
+): Boolean {
+    val rule =
+        dao.spamRules().firstOrNull {
+            val here = it.shown()
+            it.id == shown.id &&
+                here.createdAt == shown.createdAt &&
+                here.senderKey == shown.senderKey &&
+                here.words == shown.words
+        } ?: return false
+    remove(SpamSlot(rule.ruleType, rule.value, now), now)
+    return true
 }

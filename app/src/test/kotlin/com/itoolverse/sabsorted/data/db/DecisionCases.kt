@@ -7,8 +7,10 @@
 package com.itoolverse.sabsorted.data.db
 
 import com.itoolverse.sabsorted.data.model.MessagePlace
+import com.itoolverse.sabsorted.data.model.StoredMessage
 import com.itoolverse.sabsorted.data.repository.Decided
 import com.itoolverse.sabsorted.data.repository.DecisionOutcome
+import com.itoolverse.sabsorted.data.repository.SpamRule
 import com.itoolverse.sabsorted.data.sync.ImportEnd
 import com.itoolverse.sabsorted.data.user.SenderList
 import com.itoolverse.sabsorted.data.user.SpamRuleType
@@ -39,6 +41,12 @@ internal class Inbox(
 
     fun done(decided: Decided) = assertEquals(DecisionOutcome.DONE, decided.outcome)
 
+    /** The word rule as a list would show it. */
+    suspend fun shownWordRule(): SpamRule {
+        val row = liveSpamRules().single { it.ruleType == SpamRuleType.WORDS }
+        return SpamRule(row.id, null, listOf(row.value), row.createdAt)
+    }
+
     suspend fun liveSpamRules() =
         checkNotNull(world.keeper.user { it.dao().spamRules() }).filter { it.removedAt == null }
 
@@ -52,12 +60,13 @@ internal class Inbox(
 }
 
 /**
- * [prepare] makes what the act needs, while the databases are well, and returns the act. [kept] is asked once
- * derived.db has been built again.
+ * [arrange] puts the inbox in the state the act is about, while both databases are well. [prepare] makes what
+ * the act needs, of user.db alone, and returns the act. [kept] is asked once derived.db has been built again.
  */
 internal class DecisionCase(
     val name: String,
     val prepare: suspend Inbox.() -> suspend () -> DecisionOutcome,
+    val arrange: suspend Inbox.() -> Unit = {},
     val kept: suspend Inbox.() -> Unit,
 )
 
@@ -65,7 +74,27 @@ private fun act(
     name: String,
     act: suspend Inbox.() -> Decided,
     kept: suspend Inbox.() -> Unit,
-) = DecisionCase(name, { { act().outcome } }, kept)
+) = DecisionCase(name, { { act().outcome } }, kept = kept)
+
+/**
+ * [marked] was said not to be spam, and after that a word rule was made that catches it. Said again, the act
+ * has to stand above that rule.
+ */
+private suspend fun Inbox.caughtAgain(
+    marked: suspend Inbox.() -> Unit,
+    messages: List<StoredMessage>,
+) {
+    marked()
+    done(world.repo.notSpam(messages.map(world::handle)))
+    world.phone.now += 1_000
+    done(world.repo.addWordRule(listOf("note")))
+    world.sortAgain(*messages.map { it.ref.id }.toLongArray())
+}
+
+private suspend fun Inbox.standsAboveTheWordRule(id: Long) {
+    val rule = liveSpamRules().single { it.value == "note" }
+    assertTrue(checkNotNull(world.noteAt(id)?.notSpamAt) > rule.createdAt)
+}
 
 internal val DECISION_CASES: List<DecisionCase> =
     listOf(
@@ -98,6 +127,24 @@ internal val DECISION_CASES: List<DecisionCase> =
             assertEquals(MessagePlace.INBOX, world.rowOf(4).placement)
             assertTrue(liveSpamRules().none { it.value == chat(3) })
         },
+        DecisionCase(
+            "not spam again for a message a newer word rule catches",
+            { suspend { world.repo.notSpam(listOf(world.handle(third))).outcome } },
+            arrange = { caughtAgain({}, listOf(third)) },
+        ) {
+            standsAboveTheWordRule(4)
+            assertEquals(MessagePlace.INBOX, world.rowOf(4).placement)
+        },
+        DecisionCase(
+            "not spam again for every message of a chat",
+            { suspend { world.repo.notSpam(listOf(world.handle(first), world.handle(second))).outcome } },
+            arrange = { caughtAgain({ done(world.repo.markSpam(chat(1))) }, listOf(first, second)) },
+        ) {
+            standsAboveTheWordRule(1)
+            standsAboveTheWordRule(2)
+            assertEquals(MessagePlace.INBOX, world.rowOf(1).placement)
+            assertEquals(MessagePlace.BIN, world.rowOf(2).placement)
+        },
         act("block", { world.repo.setOnList(chat(2), SenderList.BLOCKED, true) }) {
             assertEquals(listOf(chat(2)), listed(SenderList.BLOCKED))
             assertEquals(MessagePlace.BLOCKED, world.rowOf(3).placement)
@@ -114,8 +161,8 @@ internal val DECISION_CASES: List<DecisionCase> =
         DecisionCase(
             "remove a rule",
             {
-                val rule = liveSpamRules().single { it.ruleType == SpamRuleType.WORDS }
-                suspend { world.repo.removeSpamRule(rule.id).outcome }
+                val rule = shownWordRule()
+                suspend { world.repo.removeSpamRule(rule).outcome }
             },
         ) {
             assertTrue(liveSpamRules().none { it.ruleType == SpamRuleType.WORDS })

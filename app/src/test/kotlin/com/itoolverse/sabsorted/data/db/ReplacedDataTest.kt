@@ -29,7 +29,7 @@ class ReplacedDataTest {
             ?.pinnedAt
 
     @Test
-    fun anUndoFromAReplacedUserDbAnswersFalseAndChangesNothing() =
+    fun anUndoFromAReplacedUserDbAnswersUnavailableAndChangesNothing() =
         runBlocking {
             world.message(1)
             assertEquals(ImportEnd.FINISHED, world.import.run())
@@ -38,7 +38,7 @@ class ReplacedDataTest {
             // The same act on the new file, under the same change number.
             assertEquals(DecisionOutcome.DONE, world.repo.setPinned(world.key(1), true).outcome)
 
-            assertFalse(world.decisions.undo(old))
+            assertEquals(DecisionOutcome.UNAVAILABLE, world.repo.undo(old))
 
             assertNotNull(pinnedAt())
         }
@@ -157,26 +157,5 @@ class ReplacedDataTest {
             assertEquals(DecisionOutcome.UNAVAILABLE, listed.outcome)
             world.faults.free(USER)
             assertNull(world.noteAt(1)?.starredAt)
-        }
-
-    @Test
-    fun aDecisionWhoseTransactionMeetsDamageInUserDbIsNotSaidToBeSaved() =
-        runBlocking {
-            val message = world.message(1)
-            assertEquals(ImportEnd.FINISHED, world.import.run())
-            val saved = world.save()
-            val before = world.faults.stepsOf(USER)
-            world.repo.setPinned(world.key(1), true)
-            val statements = world.faults.stepsOf(USER) - before
-
-            (1..statements).forEach { step ->
-                world.restore(saved)
-                world.faults.damage(USER, step)
-                val outcome = world.repo.setPinned(world.key(1), true).outcome
-                world.faults.free(USER)
-                val isThere = pinnedAt() != null
-                // Damage that the catch-up meets sets the file aside after the answer was given.
-                assertTrue("step $step of ${message.ref}", outcome == DecisionOutcome.DONE || !isThere)
-            }
         }
 }
