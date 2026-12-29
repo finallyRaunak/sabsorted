@@ -11,78 +11,105 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import data  # noqa: E402
 import databench  # noqa: E402
 import datakills  # noqa: E402
-import datamore  # noqa: E402
+import datamarks  # noqa: E402
 import labkit  # noqa: E402
 
 
-def check(**changed):
-    numbers = {name: 0 for name in databench.EQUAL_FAULTS}
-    numbers.update(rows=10, messagesInStore=10, fits=1, faults=0)
-    numbers.update(changed)
-    return numbers
+class FakeDevice:
+    """Answers each shell command from a list; an exception in the list is raised."""
+
+    def __init__(self, *answers):
+        self.answers = list(answers)
+        self.sent = []
+
+    def shell(self, command, timeout=60):
+        self.sent.append(command)
+        answer = self.answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
 
 
-class JudgingTest(unittest.TestCase):
-    def test_clean_numbers_are_equal_to_the_store_and_fit(self):
-        self.assertTrue(databench.equal_to_store(check()))
-        self.assertTrue(databench.fits(check()))
+def bench(*answers, clock=lambda: 1_000.0):
+    device = FakeDevice(*answers)
+    verdict = datamarks.Verdict(out=lambda line: None)
+    return databench.Bench(device, verdict, 1, sleep=lambda seconds: None, clock=clock), device
 
-    def test_each_kind_of_difference_is_not_equal(self):
-        for name in databench.EQUAL_FAULTS:
-            self.assertFalse(databench.equal_to_store(check(**{name: 1})), name)
-        self.assertFalse(databench.equal_to_store(check(rows=9)))
 
-    def test_numbers_that_are_not_there_count_against(self):
-        self.assertFalse(databench.equal_to_store({}))
-        self.assertFalse(databench.fits({}))
-        missing = check()
-        del missing["unread"]
-        self.assertFalse(databench.equal_to_store(missing))
+LOST = labkit.LabError("adb ended with status 255")
 
-    def test_only_shown_marks_pass(self):
-        verdict = databench.Verdict(out=lambda line: None)
-        self.assertEqual(1, verdict.exit_code())
-        verdict.mark("a", True)
-        self.assertEqual(0, verdict.exit_code())
-        verdict.not_shown("b", "not looked at")
-        self.assertEqual(1, verdict.exit_code())
 
-    def test_a_failed_mark_fails(self):
-        verdict = databench.Verdict(out=lambda line: None)
-        verdict.mark("a", False)
-        self.assertEqual(1, verdict.exit_code())
+class ReadTest(unittest.TestCase):
+    def test_a_read_is_tried_again_when_the_connection_failed(self):
+        tried, device = bench(LOST, LOST, "7\n")
+        self.assertEqual("7\n", tried.ask("cat x"))
+        self.assertEqual(3, len(device.sent))
 
-    def test_hidden_is_what_showed_and_no_longer_does(self):
-        before = databench.parse_listed("INBOX s1\nARCHIVE s2\nSPAM s3\nINBOX s4\n")
-        after = databench.parse_listed("ARCHIVE s1\nSPAM s2\nSPAM s3\n")
-        self.assertEqual(["s2", "s4"], databench.hidden(before, after))
+    def test_and_only_a_few_times_and_only_for_that(self):
+        tried, device = bench(*[LOST] * 4)
+        with self.assertRaises(labkit.LabError):
+            tried.ask("cat x")
+        self.assertEqual(4, len(device.sent))
+        tried, device = bench(labkit.LabError("adb ended with status 1"), "no")
+        with self.assertRaises(labkit.LabError):
+            tried.ask("cat x")
+        self.assertEqual(1, len(device.sent))
 
-    def test_quarters_need_enough_samples(self):
-        self.assertIsNone(data.quarters([1] * 7))
-        self.assertEqual((4, 8), data.quarters([1, 2, 3, 4, 5, 6, 7, 8]))
+    def test_what_changes_something_is_sent_once(self):
+        tried, device = bench(LOST, "")
+        with self.assertRaises(labkit.LabError):
+            tried.run_as("rm x")
+        self.assertEqual(1, len(device.sent))
+
+    def test_a_failed_query_is_not_an_empty_store(self):
+        self.assertEqual(0, bench("No result found.\n")[0].highest("sms"))
+        self.assertEqual(9, bench("Row: 0 _id=9\nRow: 1 _id=4\n")[0].highest("sms"))
+        for output in ("", "Error while accessing provider:sms\n"):
+            with self.assertRaises(labkit.LabError):
+                bench(output)[0].highest("sms")
+
+
+class ClockTest(unittest.TestCase):
+    def test_a_clock_near_1970_is_set_where_there_is_root(self):
+        tried, device = bench("5\n", "", "1000\n")
+        tried.rooted = True
+        tried.set_clock()
+        self.assertIn("su 0 toybox date -u @1000", device.sent)
+
+    def test_a_clock_that_stays_off_is_refused(self):
+        for rooted, answers in ((True, ("5\n", "", "5\n")), (False, ("5\n",))):
+            tried, _ = bench(*answers)
+            tried.rooted = rooted
+            with self.assertRaises(labkit.LabError):
+                tried.set_clock()
+
+    def test_a_right_clock_is_left_alone(self):
+        tried, device = bench("990\n")
+        tried.set_clock()
+        self.assertEqual(1, len(device.sent))
 
 
 class KillTest(unittest.TestCase):
-    def test_kills_count_once_a_later_run_finds_the_work_unfinished(self):
-        kills = datakills.Kills()
-        kills.killed()
-        kills.killed()
-        self.assertEqual(0, kills.counted)
-        kills.seen(True)
-        self.assertEqual(2, kills.counted)
+    def test_what_a_kill_met(self):
+        unfinished = {"importFinished": 0, "stale": 4}
+        self.assertEqual("work", datakills.met("import", {"rows": 0}, {"rows": 5}, unfinished))
+        self.assertEqual("early", datakills.met("import", {"rows": 5}, {"rows": 5}, unfinished))
+        self.assertEqual("early", datakills.met("import", None, None, unfinished))
+        self.assertEqual("finished", datakills.met("import", None, None, {"importFinished": 1}))
+        self.assertEqual("work", datakills.met("rebuild", {"stale": 9}, {"stale": 4}, unfinished))
+        self.assertEqual("early", datakills.met("rebuild", {"stale": 9}, {"stale": 9}, unfinished))
+        self.assertEqual("finished", datakills.met("rebuild", None, None, {"stale": 0}))
 
-    def test_a_kill_after_the_end_does_not_count(self):
-        kills = datakills.Kills()
-        kills.killed()
-        kills.seen(False)
-        kills.seen(True)
-        self.assertEqual(0, kills.counted)
+    def test_the_delay_moves_towards_the_work(self):
+        self.assertGreater(datakills.next_delay(1.0, "early"), 1.0)
+        self.assertLess(datakills.next_delay(1.0, "finished"), 1.0)
+        self.assertEqual(1.0, datakills.next_delay(1.0, "work"))
 
-    def test_an_import_that_began_again_is_seen(self):
-        states = [{"positionMs": -1}, {"positionMs": 50}, {"positionMs": 40}]
-        self.assertTrue(datakills.never_rises(states, "positionMs"))
-        self.assertFalse(datakills.never_rises(states + [{"positionMs": 90}], "positionMs"))
-        self.assertFalse(datakills.never_falls([{"rows": 5}, {"rows": 4}], "rows"))
+    def test_a_catch_up_is_met_between_the_save_and_its_end(self):
+        start = {"lastChange": 3, "applied": 3}
+        self.assertEqual("early", datakills.act_met(start, start))
+        self.assertEqual("work", datakills.act_met(start, {"lastChange": 4, "applied": 3}))
+        self.assertEqual("finished", datakills.act_met(start, {"lastChange": 4, "applied": 4}))
 
     def test_an_act_is_whole_nothing_or_part(self):
         none = {"bigMarked": 0, "bigBlocked": 0}
@@ -92,18 +119,9 @@ class KillTest(unittest.TestCase):
         self.assertEqual("whole", datakills.act_outcome({**none, "bigBlocked": 1}, none, "block", 100))
 
 
-class SearchTest(unittest.TestCase):
-    def test_the_plan_must_name_the_index_and_read_no_table_through(self):
-        good = ["SEARCH m USING INDEX i (a<?)", "SCAN search_index VIRTUAL TABLE INDEX 5:"]
-        self.assertTrue(datamore.plan_uses_index(good))
-        self.assertFalse(datamore.plan_uses_index(good + ["SCAN m"]))
-        self.assertFalse(datamore.plan_uses_index(["SEARCH m USING INDEX i"]))
-        self.assertFalse(datamore.plan_uses_index([]))
-
-
 class ProofTest(unittest.TestCase):
-    def test_there_is_one_proof_for_each_number(self):
-        self.assertEqual(["P%d" % n for n in range(1, 13)], sorted(data.PROOFS, key=lambda name: int(name[1:])))
+    def test_each_proof_has_a_name_of_its_own(self):
+        self.assertEqual(12, len(set(data.PROOFS.values())))
 
     def test_a_phone_is_refused_before_anything_is_sent_to_it(self):
         sent = []
