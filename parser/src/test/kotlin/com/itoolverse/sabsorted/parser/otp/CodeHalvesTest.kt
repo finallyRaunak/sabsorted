@@ -64,6 +64,18 @@ class CodeHalvesTest {
         )
 
     @Test
+    fun `a date after a code is no second half of it`() =
+        assertBoth(
+            "Your OTP is 4417 2026-12-29" to "4417",
+            "OTP 4417 2026-12-29 10:00:00" to "4417",
+            "Your OTP is 4417 2026/12/29 10:00" to "4417",
+            "Your OTP is 4417 29/12/2026" to "4417",
+            "आपका ओटीपी 4417 2026-12-29" to "4417",
+            "Your 8-digit OTP is 4532-2026. Sent 2026-12-29" to "45322026",
+            "Your 8-digit OTP is 4532 2026 on 29/12/2026" to "45322026",
+        )
+
+    @Test
     fun `numbers that are two things stay two`() =
         assertBoth(
             "Your OTP is 5521 2026 Demo Bank. Keep your 8 digit customer number ready." to "5521",

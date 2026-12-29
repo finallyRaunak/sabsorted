@@ -15,6 +15,9 @@ private const val LONGEST_HALF = 4
 private val HALF_LENGTHS = SHORTEST_HALF..LONGEST_HALF
 private val HYPHENS = "-‐‑–".map(Char::toString).toSet()
 
+private val DATE_JOINS = HYPHENS + "/"
+private const val DAY_OR_MONTH = 2
+
 private val DIGIT_WORDS =
     listOf("digit", "digits", "ank", "anko", "ankon", "अंक", "अंकों").map(TextFolding::fold).toSet()
 
@@ -86,6 +89,8 @@ internal class CodeGroups(
         val second = text.words[left + 1].text
         if (first.length != second.length || !isYearLike(second)) return false
         return when {
+            startsDate(text, left + 1) -> true
+
             first.length in stated -> true
 
             sum(left) in stated -> false
@@ -115,6 +120,15 @@ internal class CodeGroups(
         if (!digitsAt(left) || !text.between(left, left + 1).let { it == " " || it in HYPHENS }) return false
         return text.words[left].text.length == length && text.words[left + 1].text.length == length
     }
+}
+
+// `4417 2026-12-29` is a code and then a date.
+private fun startsDate(
+    text: MessageText,
+    year: Int,
+): Boolean {
+    val next = text.words.getOrNull(year + 1) ?: return false
+    return next.isDigits() && next.text.length <= DAY_OR_MONTH && text.between(year, year + 1) in DATE_JOINS
 }
 
 // The lengths a message states for a code, as in `8-digit`.
