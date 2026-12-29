@@ -52,6 +52,8 @@ private val NEVER_GIVEN_UP = setOf("_id", "date")
  * be read together, each is read by itself. A column of a row is left null only when it keeps failing with the
  * same [UnreadableValueException] while the store answers; the id and the date never are. Every other error
  * is thrown, so that a store that fails for a moment never gives a row with less in it.
+ *
+ * Where `_id` is asked for, a row without one of 1 or more is no row of the store and is never given.
  */
 @Suppress("TooGenericExceptionCaught", "SwallowedException") // Its message could quote a message.
 internal fun <T> RowSource.rows(
@@ -66,7 +68,8 @@ internal fun <T> RowSource.rows(
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
-        together(arrayOf("_id"), selection, order, max) { it.number("_id") ?: 0 }.map { read(alone(it, columns)) }
+        val ids = together(arrayOf("_id"), selection, order, max) { checkNotNull(it.number("_id")) }
+        ids.map { read(alone(it, columns)) }
     }
 
 private fun <T> RowSource.together(
@@ -77,17 +80,44 @@ private fun <T> RowSource.together(
     read: (Row) -> T,
 ): List<T> =
     open(columns, selection, order).use { rows ->
-        val list = buildList { while (size < max && rows.next()) add(read(rows.row)) }
+        val hasId = "_id" in columns
+        val list =
+            buildList {
+                while (size < max && rows.next()) {
+                    if (hasId) requireId(rows.row)
+                    add(read(rows.row))
+                }
+            }
         // A cursor whose store went away ends early and raises no error.
         if (list.size < max && list.size < rows.count) throw UnsteadyStoreException()
         list
+    }
+
+// An empty window reads as NULL on Android 8, the id included.
+private fun requireId(row: Row) {
+    if ((row.number("_id") ?: 0) < 1) throw UnsteadyStoreException()
+}
+
+/**
+ * [read] for a query that asked for [ids]: a row with another id is not one of them. Where only this shows
+ * it, the rows are read one by one, and one that still has another id fails the answer.
+ */
+internal fun <T> onlyOf(
+    ids: Set<Long>?,
+    read: (Row) -> T,
+): (Row) -> T =
+    { row ->
+        if (ids != null && row.number("_id") !in ids) throw UnsteadyStoreException()
+        read(row)
     }
 
 /** The row with [id], which has to be there still. */
 private fun RowSource.one(
     id: Long,
     asked: Array<String>,
-): Row = together(asked, "_id=$id", null, 1) { it.copied(asked) }.firstOrNull() ?: throw UnsteadyStoreException()
+): Row =
+    together(asked, "_id=$id", null, 1, onlyOf(setOf(id).takeIf { "_id" in asked }) { it.copied(asked) })
+        .firstOrNull() ?: throw UnsteadyStoreException()
 
 /** The row with [id] read by itself, and column by column where it cannot be read whole for what it holds. */
 @Suppress("SwallowedException") // The columns are read instead, and tell it again.

@@ -126,7 +126,7 @@ class AndroidMessageStore(
         }
 
     override suspend fun read(refs: Collection<MessageRef>): StoreAnswer<List<StoredMessage>> =
-        answer { byKindAndIds(refs).flatMap { (kind, ids) -> messages(kind, ids) } }
+        answer { byKindAndIds(refs).flatMap { (kind, ids) -> messages(kind, idSelection(ids), ids) } }
 
     override suspend fun highestIds(): StoreAnswer<HighestIds> =
         answer {
@@ -185,7 +185,8 @@ class AndroidMessageStore(
             val differing = if (read) "(read IS NULL OR read!=1)" else "read=1"
             byKindAndIds(refs).sumOf { (kind, ids) ->
                 val uri = if (kind == MessageKind.SMS) SMS_URI else MMS_URI
-                val selection = if (kind == MessageKind.SMS) ids else mmsWhere(ids)
+                val named = idSelection(ids)
+                val selection = if (kind == MessageKind.SMS) named else mmsWhere(named)
                 resolver.update(uri, values, "$selection AND $differing", null)
             }
         }
@@ -209,25 +210,33 @@ class AndroidMessageStore(
             awaitClose { resolver.unregisterContentObserver(observer) }
         }.conflate()
 
-    /** The selections that name [refs], at most 500 ids in each. */
-    private fun byKindAndIds(refs: Collection<MessageRef>): List<Pair<MessageKind, String>> =
+    /** The ids of [refs] by kind, at most 500 in each group. */
+    private fun byKindAndIds(refs: Collection<MessageRef>): List<Pair<MessageKind, Set<Long>>> =
         refs.distinct().groupBy { it.kind }.flatMap { (kind, ofKind) ->
-            ofKind.chunked(MAX_PAGE).map { chunk -> kind to chunk.joinToString(",", "_id IN (", ")") { "${it.id}" } }
+            ofKind.chunked(MAX_PAGE).map { chunk -> kind to chunk.mapTo(mutableSetOf()) { it.id } }
         }
+
+    private fun idSelection(ids: Set<Long>) = ids.joinToString(",", "_id IN (", ")")
 
     private fun messages(
         kind: MessageKind,
         selection: String,
+        asked: Set<Long>? = null,
     ): List<StoredMessage> =
         when (kind) {
             MessageKind.SMS -> {
-                resolver.rows(SMS_URI, SMS_COLUMNS, selection, null, read = ::smsMessage)
+                resolver.rows(SMS_URI, SMS_COLUMNS, selection, null, read = onlyOf(asked, ::smsMessage))
             }
 
             MessageKind.MMS -> {
                 resolver
-                    .rows(MMS_URI, MMS_COLUMNS, mmsWhere(selection), null) { it.copied(MMS_COLUMNS) }
-                    .mapNotNull(::wholeMms)
+                    .rows(
+                        MMS_URI,
+                        MMS_COLUMNS,
+                        mmsWhere(selection),
+                        null,
+                        read = onlyOf(asked) { it.copied(MMS_COLUMNS) },
+                    ).mapNotNull(::wholeMms)
             }
         }
 

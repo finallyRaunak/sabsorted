@@ -94,7 +94,7 @@ private class StatementCells(
             else -> CellType.TEXT
         }
 
-    override fun string(column: String) = statement.getText(index(column))
+    override fun string(column: String) = if (type(column) == CellType.NULL) null else statement.getText(index(column))
 
     override fun integer(column: String) = statement.getLong(index(column))
 

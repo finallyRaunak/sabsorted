@@ -52,7 +52,7 @@ private class CursorCells(
         }
     }
 
-    override fun string(column: String): String = value { cursor.getString(index(column)) }
+    override fun string(column: String): String? = value { cursor.getString(index(column)) }
 
     override fun integer(column: String) = value { cursor.getLong(index(column)) }
 

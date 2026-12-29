@@ -24,7 +24,7 @@ private class Values(
             else -> CellType.TEXT
         }
 
-    override fun string(column: String) = values.getValue(column).toString()
+    override fun string(column: String) = values[column]?.toString()
 
     override fun integer(column: String) = values.getValue(column) as Long
 
@@ -196,6 +196,91 @@ class RowReadsTest {
         assertTrue(saysTooBig("Row too big to fit into CursorWindow requiredPos=0, totalRows=1"))
         assertTrue(saysTooBig("string or blob too big (code 18 SQLITE_TOOBIG)"))
         listOf(null, "", "database is locked (code 5 SQLITE_BUSY)").forEach { assertTrue(!saysTooBig(it)) }
+    }
+
+    /**
+     * Android 8 gives no error and no early end for a row too big for the window: every field says it is
+     * NULL, and only getting its string throws, where [throwing] is set.
+     */
+    private class Window(
+        private val unfit: (columns: List<String>, id: Long, time: Int) -> Boolean,
+        private val throwing: Boolean,
+    ) : RowSource {
+        private var time = 0
+
+        override fun open(
+            columns: Array<String>,
+            selection: String?,
+            order: String?,
+        ): OpenRows {
+            val one = selection?.removePrefix("_id=")?.toLongOrNull()
+            val found = listOf(3L, 2L, 1L).filter { one == null || it == one }
+            time++
+            return object : OpenRows {
+                var at = -1
+
+                override val count = found.size
+
+                override val row: Row
+                    get() {
+                        val id = found[at]
+                        val whole = Values(mapOf("_id" to id, "body" to "made-up", "date" to id * 10))
+                        return CellRow(if (unfit(columns.toList(), id, time)) Missing(throwing) else whole)
+                    }
+
+                override fun next() = (at + 1 < found.size).also { if (it) at++ }
+
+                override fun close() = Unit
+            }
+        }
+    }
+
+    private class Missing(
+        private val throwing: Boolean,
+    ) : Cells {
+        override fun type(column: String) = CellType.NULL
+
+        override fun string(column: String): String? = if (throwing) throw tooBig() else null
+
+        override fun integer(column: String) = error("made up")
+
+        override fun real(column: String) = error("made up")
+
+        override fun blob(column: String) = error("made up")
+    }
+
+    @Test
+    fun aFieldThatSaysNullButIsNotThereIsNotTakenForNull() {
+        // The body fits in no window; the other columns fit when the body is not asked for with them.
+        val rows = Window({ columns, id, _ -> id == 2L && "body" in columns }, throwing = true).read()
+
+        assertEquals(listOf(WHOLE[0], Triple(2L, null, 20L), WHOLE[2]), rows.values())
+    }
+
+    @Test
+    fun aRowWithoutAnIdIsNeverGivenAsARow() {
+        val always = Window({ _, id, _ -> id == 2L }, throwing = false)
+        val once = Window({ _, id, time -> id == 2L && time == 1 }, throwing = false)
+
+        assertThrows(UnsteadyStoreException::class.java) { always.read() }
+        assertEquals(WHOLE, once.read().values())
+    }
+
+    @Test
+    fun anIdBelowOneIsNoRow() {
+        listOf(0L, -4L).forEach { id ->
+            assertThrows(UnsteadyStoreException::class.java) { Table(listOf(3, id)).read() }
+        }
+    }
+
+    @Test
+    fun aRowThatWasNotAskedForIsNotGiven() {
+        val table = Table(listOf(3, 2, 1))
+
+        fun read(vararg ids: Long) = table.rows(COLUMNS, null, null, 10, onlyOf(ids.toSet()) { it.copied(COLUMNS) })
+
+        assertThrows(UnsteadyStoreException::class.java) { read(3, 2) }
+        assertEquals(WHOLE, read(1, 2, 3).values())
     }
 
     private fun number(value: Any?) = CellRow(Values(mapOf("c" to value))).copied(arrayOf("c")).number("c")

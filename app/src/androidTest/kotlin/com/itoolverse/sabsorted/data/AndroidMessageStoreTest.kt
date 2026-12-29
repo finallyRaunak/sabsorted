@@ -14,6 +14,7 @@ import com.itoolverse.sabsorted.data.model.MessageBox
 import com.itoolverse.sabsorted.data.model.MessageKind
 import com.itoolverse.sabsorted.data.model.MessageRef
 import com.itoolverse.sabsorted.data.model.PartyRole
+import com.itoolverse.sabsorted.data.model.StoredMessage
 import com.itoolverse.sabsorted.data.store.AndroidMessageStore
 import com.itoolverse.sabsorted.data.store.AndroidPhoneFacts
 import com.itoolverse.sabsorted.data.store.NewSms
@@ -162,6 +163,98 @@ class AndroidMessageStoreTest {
                 resolver.delete(Telephony.Sms.CONTENT_URI, "_id=$id AND date='made-up'", null)
             }
         }
+
+    @Test
+    fun aTextOfThreeMegabytesHidesNeitherItselfNorItsNeighbours() =
+        runBlocking {
+            val date = BASE_MS + 7_000 * SECOND
+            val older = sms(date, body = "Made-up older.", box = Telephony.Sms.MESSAGE_TYPE_SENT)
+            val big = hugeSms(date + SECOND, "x".repeat(3 * 1024 * 1024))
+            assumeTrue("The store refused a row with a text of 3 MB, so there is none to read", big > 0)
+            val newer = sms(date + 2 * SECOND, body = "Made-up newer.", box = Telephony.Sms.MESSAGE_TYPE_SENT)
+
+            assertReadAroundTheBigOne(date, older, big, newer)
+        }
+
+    // The provider takes about 1 MB in one call, so a row over the 2 MB of a cursor window is made in two.
+    @Test
+    fun aRowTooBigForACursorWindowHidesNeitherItselfNorItsNeighbours() =
+        runBlocking {
+            val date = BASE_MS + 8_000 * SECOND
+            // 380,000 characters are 1.1 MB in the window.
+            val long = "क".repeat(380_000)
+            val older = sms(date, body = "Made-up older.", box = Telephony.Sms.MESSAGE_TYPE_SENT)
+            val big = hugeSms(date + SECOND, long)
+            assumeTrue("The store refused a long text", big > 0)
+            val second = ContentValues().apply { put("address", long) }
+            val changed =
+                runCatching { resolver.update(Telephony.Sms.CONTENT_URI, second, "_id=$big", null) }.getOrDefault(0)
+            assumeTrue("The store refused a second long value", changed == 1)
+            val newer = sms(date + 2 * SECOND, body = "Made-up newer.", box = Telephony.Sms.MESSAGE_TYPE_SENT)
+
+            val read = assertReadAroundTheBigOne(date, older, big, newer)
+
+            // Each column fits a window by itself.
+            assertTrue("long text", read.body == long)
+            assertTrue("long address", read.parties.single().address == long)
+        }
+
+    private fun hugeSms(
+        date: Long,
+        body: String,
+    ): Long {
+        val values =
+            ContentValues().apply {
+                put("address", phoneSender(6))
+                put("body", body)
+                put("date", date)
+                put("type", Telephony.Sms.MESSAGE_TYPE_SENT)
+                put("read", 1)
+            }
+        val id = runCatching { inserted(Telephony.Sms.CONTENT_URI, values) }.getOrDefault(0)
+        if (id > 0) madeSms += id to date
+        return id
+    }
+
+    /** Pages, reads and lists three SMS a second apart from [date], and gives the middle one as read. */
+    private suspend fun assertReadAroundTheBigOne(
+        date: Long,
+        older: Long,
+        big: Long,
+        newer: Long,
+    ): StoredMessage {
+        val refs = listOf(newer, big, older).map { MessageRef(MessageKind.SMS, it) }
+        val dates = listOf(date + 2 * SECOND, date + SECOND, date)
+        val bigOnes = mutableListOf<StoredMessage>()
+
+        fun check(messages: List<StoredMessage>) {
+            val mine = messages.filter { it.ref in refs }.sortedByDescending { it.dateMs }
+            assertEquals(refs, mine.map { it.ref })
+            assertEquals(dates, mine.map { it.dateMs })
+            assertTrue("newer", mine[0].body == "Made-up newer.")
+            assertTrue("older", mine[2].body == "Made-up older.")
+            bigOnes += mine[1]
+        }
+
+        listOf(1, 500).forEach { limit ->
+            var position = before(date + 3 * SECOND)
+            val paged = mutableListOf<StoredMessage>()
+            var pages = 0
+            do {
+                val page = store.newestFirst(position, limit).rows()
+                paged += page.messages
+                position = page.next
+            } while (!page.isLast && ++pages < 3 && page.messages.lastOrNull()?.let { it.dateMs >= date } == true)
+            check(paged)
+        }
+        check(store.read(refs).rows())
+        check(store.read(refs).rows())
+        val stubs = store.stubs(MessageKind.SMS, refs.minOf { it.id } - 1, 500).rows().filter { it.ref in refs }
+        assertEquals(refs.zip(dates).toSet(), stubs.map { it.ref to it.dateMs }.toSet())
+        val first = bigOnes.first()
+        bigOnes.forEach { assertTrue("the same on every read", it.body == first.body && it.sender == first.sender) }
+        return first
+    }
 
     @Test
     fun textSubjectAndPictureAreReadBack() =
