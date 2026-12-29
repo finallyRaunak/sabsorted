@@ -75,12 +75,13 @@ private val OWED_BESIDE =
     setOf("due", "payable", "bill", "emi", "interest", "repayment", "instalment", "installment", "payment") +
         setOf("kist", "किस्त")
 
-// In a sentence that asks for nothing, a figure after one of these is what an advert holds out.
 // These say what is to be paid when they stand directly before a figure.
 private val TO_PAY = setOf("pay", "amount", "total", "outstanding")
 
 // Hindi and Hinglish put these after a figure as often as before it.
 private val LURES_EITHER_SIDE = Phrases("इनाम", "जीतें", "ऑफ़र", "inaam", "jeetein", "jeeto")
+
+// In a sentence that asks for nothing, a figure after one of these is what an advert holds out.
 private val LURES = Phrases("win", "pre-approved", "offer", "offers", "voucher", "prize", "prizes", "cashback")
 private val ASKS =
     Phrases(

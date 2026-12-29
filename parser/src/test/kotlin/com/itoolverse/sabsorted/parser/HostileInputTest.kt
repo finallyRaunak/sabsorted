@@ -34,6 +34,9 @@ private val HOSTILE =
     mapOf(
         "digits" to "1",
         "one letter" to "a",
+        "many words" to "a ",
+        "hyphened words" to "a-",
+        "six-digit numbers" to "482915 ",
         "rupee marks" to "Rs ",
         "code words" to "otp ",
         "delivery code words" to "DAC ",
@@ -52,13 +55,16 @@ private val HOSTILE =
         "prefixed codes" to "G-482915 ",
     )
 
+// For 4 times the text, linear work takes about 4 times as long and quadratic work up to 16 times. A
+// quadratic step beside the linear work of a sort already shows at 7 to 8 times.
+private const val GROWTH_WARM_RUNS = 10
 private const val GROWTH_RUNS = 7
-private const val GROWTH_FACTOR = 4
-
-// Room for a pause of the machine, which would otherwise decide the result of a short run.
-private const val GROWTH_SLACK_NANOS = 25_000_000L
+private const val GROWTH_FACTOR = 6
+private const val GROWTH_SLACK_NANOS = 1_000_000L
+private const val LONG_SORT_NANOS = 250_000_000L
 
 private const val MARKER = "Zyxmarker"
+private val HASH = Regex("@[0-9a-f]+")
 
 class HostileInputTest {
     // The real clock, so that the time limit of a sort is in force.
@@ -88,18 +94,25 @@ class HostileInputTest {
     }
 
     @Test
-    fun `twice the text does not take much more than twice the time`() {
+    fun `four times the text takes about four times as long and never long`() {
         for ((name, unit) in HOSTILE) {
-            val short = repeated(unit, 2_000)
+            val short = repeated(unit, 1_000)
             val long = repeated(unit, 4_000)
+            // Compiled code first: a slow first run of the short text would hide the growth.
+            repeat(GROWTH_WARM_RUNS) {
+                nanosToSort(short)
+                nanosToSort(long)
+            }
             val shortRuns = LongArray(GROWTH_RUNS)
             val longRuns = LongArray(GROWTH_RUNS)
             repeat(GROWTH_RUNS) {
                 shortRuns[it] = nanosToSort(short)
                 longRuns[it] = nanosToSort(long)
             }
-            val allowed = shortRuns.sorted()[GROWTH_RUNS / 2] * GROWTH_FACTOR + GROWTH_SLACK_NANOS
-            assertTrue(longRuns.sorted()[GROWTH_RUNS / 2] <= allowed, name)
+            // The fastest runs show the work itself: a pause of the machine only ever adds to a run.
+            val allowed = shortRuns.min() * GROWTH_FACTOR + GROWTH_SLACK_NANOS
+            assertTrue(longRuns.sorted()[GROWTH_RUNS / 2] <= LONG_SORT_NANOS, "$name: too long")
+            assertTrue(longRuns.min() <= allowed, "$name: grows too fast")
         }
     }
 
@@ -115,13 +128,19 @@ class HostileInputTest {
             listOf(
                 "1".repeat(100_000),
                 "Your OTP is " + "4".repeat(100_000),
-                "a".repeat(3_980) + " OTP is 482915829158291",
+                "a ".repeat(1_990) + "OTP is 482915 " + "b".repeat(100),
                 "word ".repeat(799) + "OTP 482915 is not yours",
             )
         bodies.forEachIndexed { case, body ->
             val codes = sorter.sort(message(SERVICE, body), STRANGER).codes.codes
             assertEquals(emptyList<String>(), codes.map { it.value }, "case $case")
         }
+    }
+
+    @Test
+    fun `a very long text is not cut in the middle of a number`() {
+        val words = MessageText.of("a ".repeat(1_996) + "482915829 more").words
+        assertTrue(words.last().text == "a", "half a number is the last word")
     }
 
     @Test
@@ -155,18 +174,26 @@ class HostileInputTest {
         }
     }
 
-    // A time that no calendar date can hold fails the sort, and the message stays in the inbox.
+    // A time that no calendar date can hold fails both checks, and the message stays in the inbox.
     @Test
     fun `the ends of time and odd time zones never throw or hide a message`() {
-        val times = listOf(Instant.MIN, Instant.MAX, Instant.EPOCH, Instant.ofEpochMilli(Long.MAX_VALUE))
         val zones: List<ZoneId> =
             listOf(ZoneOffset.MIN, ZoneOffset.MAX, ZoneId.of("Pacific/Kiritimati"), ZoneId.of("Etc/GMT+12"))
         val body = "482915 is your OTP to pay Rs 500 tomorrow. Bill due on 29 Feb."
-        for (time in times) {
+        for (time in listOf(Instant.MIN, Instant.MAX, Instant.EPOCH, Instant.ofEpochMilli(Long.MAX_VALUE))) {
+            val dated = time != Instant.MIN && time != Instant.MAX
+            val codes = if (dated) listOf("482915") else emptyList()
+            val channel = if (dated) AlertChannel.CODES else AlertChannel.PEOPLE
             for (zone in zones) {
+                val case = "$time $zone"
                 val result = sorter.sort(IncomingMessage(PHONE, body, time, zone), STRANGER)
-                assertEquals(Placement.INBOX, result.placement, "$time $zone")
-                sorter.quickCheck(PHONE, body, time, zone)
+                assertEquals(Placement.INBOX, result.placement, case)
+                assertEquals(codes, result.codes.codes.map { it.value }, case)
+                val quick = sorter.quickCheck(PHONE, body, time, zone)
+                assertEquals(!dated, quick.failed, case)
+                assertEquals(codes, quick.codes.codes.map { it.value }, case)
+                assertEquals(dated, quick.codes.isProtected, case)
+                assertEquals(channel, quick.channel, case)
             }
         }
     }
@@ -188,8 +215,8 @@ class HostileInputTest {
     }
 
     @Test
-    fun `no public type shows the text of a message`() {
-        val body = "Rs 500.00 debited from a/c XX4821 to $MARKER Stores. Your OTP is 482915. $MARKER"
+    fun `no public type shows the text of a message or what was read from it`() {
+        val body = "Rs 739158.00 debited from a/c XX7352 to $MARKER Stores. Your OTP is 482915. $MARKER"
         val facts = SenderFacts(savedContact = Known.NO, contactName = MARKER)
         val rule = WordSpamRule(listOf(MARKER), Instant.EPOCH)
         val senderRule = SenderSpamRule(MARKER, Instant.EPOCH)
@@ -199,6 +226,9 @@ class HostileInputTest {
         val input = message(MARKER, body)
         val result = sorter.sort(input, facts, decisions, earlier = earlier)
         assertTrue(result.money.payee?.contains(MARKER) == true, "the marker was not read")
+        assertEquals(listOf("482915"), result.codes.codes.map { it.value })
+        assertEquals(73_915_800L, result.money.amountPaise)
+        assertEquals("7352", result.money.accountDigits)
         var readings = 0L
         val late = MessageSorter(LIST) { readings++ * 3_000_000_000L }.sort(input, facts)
         assertEquals(Reason.SORTING_FAILED, late.reason)
@@ -208,11 +238,12 @@ class HostileInputTest {
                 parts(late) +
                 sorter.quickCheck(MARKER, body, ARRIVAL, ZONE) +
                 sorter.tryRule(rule, MARKER, body)
-        shown.forEachIndexed {
-            case,
-            part,
-            ->
-            assertFalse(part.toString().contains(MARKER, ignoreCase = true), "case $case")
+        // The marker, the code, the amount in rupees and in paise, and the account digits.
+        val secrets = listOf(MARKER, "482915", "739158", "739,158", "7,39,158", "73915800", "7352")
+        shown.forEachIndexed { case, part ->
+            // Without the hash of an object, which is digits of its own.
+            val text = part.toString().replace(HASH, "")
+            assertFalse(secrets.any { text.contains(it, ignoreCase = true) }, "case $case")
         }
     }
 

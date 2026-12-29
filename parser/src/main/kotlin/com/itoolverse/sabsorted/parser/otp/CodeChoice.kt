@@ -17,17 +17,18 @@ internal class CodeChoice(
     val words = CodeWords(text)
     private val exclusions = CodeExclusions(text, arrival, words)
     private val forms = DirectForms(text)
+    private val weak = WeakNumbers(text)
     private val strong = words.all.filter { it.strong && !it.warned }
 
     fun choose(): List<Candidate> {
         val numbers = numbers()
         val promotion = !words.hasStrong && numbers.none(::isDirect) && isPromotion(text)
         if (promotion) return emptyList()
-        val pairing = CodePairing(text, words, forms, numbers)
+        val pairing = CodePairing(text, words, forms, weak, numbers)
         val paired = pairing.pairs()
         val codes =
             if (paired.isNotEmpty()) {
-                text.withListed(numbers, paired)
+                text.withListed(numbers, paired, weak)
             } else {
                 val found = nearInSentence(numbers) ?: inAnotherSentence(numbers) ?: warnedOfThis(numbers)
                 listOfNotNull(found, found?.let { text.secondUse(it, numbers.associateBy(Candidate::first)) })
@@ -58,7 +59,7 @@ internal class CodeChoice(
     private fun isDirect(code: Candidate): Boolean = forms.nounOf(code) != null
 
     // A year, a labelled number or a balance is no code unless the message states it as one.
-    private fun isUnfit(code: Candidate): Boolean = needsStatement(text, code) || isBalance(text, code)
+    private fun isUnfit(code: Candidate): Boolean = weak.needsStatement(code) || isBalance(text, code)
 
     // 5. Within a few words of a code word in its sentence: the nearest one.
     private fun nearInSentence(numbers: List<Candidate>): Candidate? =
@@ -73,7 +74,7 @@ internal class CodeChoice(
     // `Do not share this OTP. 482915`: nothing but warnings, and one number they can mean.
     private fun warnedOfThis(numbers: List<Candidate>): Candidate? {
         val only = numbers.singleOrNull()?.takeIf { words.warnsOfThisCode && !isPromotion(text) } ?: return null
-        val account = !text.beginsSentence(only) && speaksOfAccount(text, only)
+        val account = !text.beginsSentence(only) && weak.speaksOfAccount(only)
         val fits = only.shape.plain && !isUnfit(only) && !account && text.standsAlone(only)
         return only.takeIf { fits && exclusions.bareReference(it) == null }
     }

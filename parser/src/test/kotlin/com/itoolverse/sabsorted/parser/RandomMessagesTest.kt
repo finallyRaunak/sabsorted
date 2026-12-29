@@ -180,7 +180,7 @@ private fun senderFault(result: SortResult): String? {
     return when {
         result.placement == Placement.BLOCKED -> "blocked without a decision"
         business && result.placement == Placement.SPAM -> "a business sender in Spam"
-        !business && result.sender.brandId != null -> "a brand for another sender"
+        !business && (result.sender.brandId != null || result.sender.brandName != null) -> "a brand for another sender"
         else -> null
     }
 }
@@ -191,14 +191,26 @@ private fun codeFault(
     quick: QuickCheck,
 ): String? {
     val values = result.codes.codes.map { it.value }
-    // The two halves of a code may be written apart.
-    val folded = TextFolding.fold(made.body).filterNot { it == ' ' || it == '-' }
+    val folded = TextFolding.fold(made.body)
     return when {
         quick.codes.codes.map { it.value } != values -> "other codes in the quick check"
         quick.codes.isProtected != result.codes.isProtected -> "other protection in the quick check"
-        values.any { it.isEmpty() || it !in folded } -> "a code that is not in the message"
+        values.any { !standsIn(it, folded) } -> "a code that is not in the message"
         else -> null
     }
+}
+
+// As written, or as two halves with one space or hyphen between. A number is never a part of a longer one.
+private fun standsIn(
+    code: String,
+    folded: String,
+): Boolean {
+    if (code.isEmpty()) return false
+    val half = code.length / 2
+    val halves = code.take(half) + "[ -]" + code.drop(half)
+    val written = if (code.length % 2 == 0) "(?:${Regex.escape(code)}|$halves)" else Regex.escape(code)
+    val whole = if (code.all { it in '0'..'9' }) "(?<![0-9])$written(?![0-9])" else written
+    return Regex(whole).containsMatchIn(folded)
 }
 
 private fun moneyFault(result: SortResult): String? =

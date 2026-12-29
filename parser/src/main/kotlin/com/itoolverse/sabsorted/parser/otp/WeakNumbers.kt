@@ -33,12 +33,6 @@ private const val YEAR_FIGURES = 4
 internal fun isYearLike(digits: String): Boolean =
     digits.length == YEAR_FIGURES && digits.toIntOrNull() in FIRST_YEAR..LAST_YEAR
 
-/** A year, a number after a word such as `parcel` or `flat`, or what reads as a postal code. */
-internal fun needsStatement(
-    text: MessageText,
-    code: Candidate,
-): Boolean = isYearLike(code.value) || isLabelled(text, code.first) || isPostalCode(text, code)
-
 /** Whether the words before [code] call it a balance, as in `avl bal: 12000`. */
 internal fun isBalance(
     text: MessageText,
@@ -49,25 +43,35 @@ internal fun isBalance(
     return text.wordBefore(at) in BALANCE
 }
 
-/** Whether the sentence of [code] speaks of an account or a balance. */
-internal fun speaksOfAccount(
-    text: MessageText,
-    code: Candidate,
-): Boolean {
-    val sentence = text.words[code.first].sentence
-    return text.words.any { it.sentence == sentence && it.text in ACCOUNT_TALK }
-}
+/**
+ * What a number is asked against the whole message for. It is read once, as every number asks and a
+ * message may hold hundreds.
+ */
+internal class WeakNumbers(
+    private val text: MessageText,
+) {
+    private val accountSentences by lazy {
+        text.words.filter { it.text in ACCOUNT_TALK }.mapTo(HashSet()) { it.sentence }
+    }
 
-// Six digits in a sentence with a flat, tower, house, plot or floor number.
-private fun isPostalCode(
-    text: MessageText,
-    code: Candidate,
-): Boolean {
-    if (code.value.length != PIN_CODE_FIGURES) return false
-    val sentence = text.words[code.first].sentence
-    return text.words.indices.any { at ->
-        val word = text.words[at]
-        word.sentence == sentence && at != code.first && word.text.any(Char::isDigit) && addressLabelled(text, at)
+    // For each sentence, the words with a digit that an address label stands before.
+    private val addressNumbers by lazy {
+        text.words.indices
+            .filter { text.words[it].text.any(Char::isDigit) && addressLabelled(text, it) }
+            .groupBy { text.words[it].sentence }
+    }
+
+    /** A year, a number after a word such as `parcel` or `flat`, or what reads as a postal code. */
+    fun needsStatement(code: Candidate): Boolean =
+        isYearLike(code.value) || isLabelled(text, code.first) || isPostalCode(code)
+
+    /** Whether the sentence of [code] speaks of an account or a balance. */
+    fun speaksOfAccount(code: Candidate): Boolean = text.words[code.first].sentence in accountSentences
+
+    // Six digits in a sentence with a flat, tower, house, plot or floor number.
+    private fun isPostalCode(code: Candidate): Boolean {
+        if (code.value.length != PIN_CODE_FIGURES) return false
+        return addressNumbers[text.words[code.first].sentence].orEmpty().any { it != code.first }
     }
 }
 

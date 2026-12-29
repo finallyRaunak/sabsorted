@@ -90,4 +90,23 @@ class CodeFinderTest {
         assertTrue(System.nanoTime() - start < 5_000_000_000L)
         assertEquals(emptyList<Int>(), wrong, "wrong cases")
     }
+
+    // Numbers of six digits are also asked whether they are postal codes, which must not take a pass
+    // over the whole message for each of them.
+    @Test
+    fun `many six digit numbers take no longer than as many of seven`() {
+        fun fastest(body: String): Long {
+            repeat(TIMED_RUNS) { found(body) }
+            return (1..TIMED_RUNS).minOf {
+                val start = System.nanoTime()
+                found(body)
+                System.nanoTime() - start
+            }
+        }
+        val six = fastest("482915 ".repeat(500))
+        val seven = fastest("4829155 ".repeat(500))
+        assertTrue(six <= seven * 2 + 2_000_000L, "six ${six / 1000} us, seven ${seven / 1000} us")
+    }
 }
+
+private const val TIMED_RUNS = 15

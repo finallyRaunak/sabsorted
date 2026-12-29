@@ -31,6 +31,7 @@ internal class CodePairing(
     private val text: MessageText,
     private val words: CodeWords,
     private val forms: DirectForms,
+    private val weak: WeakNumbers,
     numbers: List<Candidate>,
 ) {
     private val startingAt = numbers.associateBy { it.first }
@@ -115,7 +116,7 @@ internal class CodePairing(
                     colon = colon || ':' in text.between(at - 1, at)
                     free(startingAt[at]).takeIf { colon }
                 }
-        return number?.takeUnless { needsStatement(text, it) || speaksOfAccount(text, it) }
+        return number?.takeUnless { weak.needsStatement(it) || weak.speaksOfAccount(it) }
     }
 
     private fun statedBefore(word: CodeWord): Candidate? {
