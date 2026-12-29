@@ -18,10 +18,7 @@ import com.itoolverse.sabsorted.data.model.PartyRole
 import com.itoolverse.sabsorted.data.model.StoredMessage
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.callbackFlow
-import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -191,24 +188,21 @@ class AndroidMessageStore(
             }
         }
 
-    @Suppress("TooGenericExceptionCaught", "SwallowedException") // Without the permission it stays quiet.
     override fun changes(): Flow<Unit> =
-        callbackFlow {
+        changeSignals { onChange ->
             val observer =
                 object : ContentObserver(null) {
-                    override fun onChange(selfChange: Boolean) {
-                        trySend(Unit)
+                    override fun onChange(selfChange: Boolean) = onChange()
+                }
+            Registration(
+                register = {
+                    listOf("content://mms-sms/", "content://sms", "content://mms").forEach {
+                        resolver.registerContentObserver(it.toUri(), true, observer)
                     }
-                }
-            try {
-                listOf("content://mms-sms/", "content://sms", "content://mms").forEach {
-                    resolver.registerContentObserver(it.toUri(), true, observer)
-                }
-            } catch (e: SecurityException) {
-                // Nothing will be announced; lists still read the store when opened.
-            }
-            awaitClose { resolver.unregisterContentObserver(observer) }
-        }.conflate()
+                },
+                unregister = { resolver.unregisterContentObserver(observer) },
+            )
+        }
 
     /** The ids of [refs] by kind, at most 500 in each group. */
     private fun byKindAndIds(refs: Collection<MessageRef>): List<Pair<MessageKind, Set<Long>>> =
