@@ -63,6 +63,8 @@ internal class CodePairing(
         step(words.active, ::statedLater)
         // 4. `4417 OTP for login`.
         step(words.active, ::besideBefore)
+        // 5. `for pickup is 4417 and for drop is 1180`: one word, two uses.
+        taken.toList().mapNotNull { text.secondUse(it, startingAt) }.forEach(taken::add)
         return taken
     }
 
@@ -163,7 +165,7 @@ private fun MessageText.clauses(): IntArray {
     }
 }
 
-private fun MessageText.sameSentence(
+internal fun MessageText.sameSentence(
     word: Int,
     other: Int,
 ): Boolean = words.getOrNull(other)?.sentence == words[word].sentence

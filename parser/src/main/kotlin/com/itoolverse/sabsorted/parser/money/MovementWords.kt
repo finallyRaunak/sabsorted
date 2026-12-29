@@ -36,6 +36,18 @@ internal val DEBIT_WORDS =
         "भुगतान {hua}",
         "taken out",
         "gave out",
+        "cut {gaya}",
+        "cut ho {gaya}",
+        "कट हो {gaya}",
+        "काट लिए {gaya}",
+        "काट लिया {gaya}",
+        "काटे {gaya}",
+        "kaat liye {gaya}",
+        "kaat liya {gaya}",
+        "kaate {gaya}",
+        "debit kiya {gaya}",
+        "debit kar diya",
+        "भुगतान कर दिया",
     )
 
 // Words that a person also uses for their own cash.
@@ -68,6 +80,8 @@ internal val CREDIT_WORDS =
         "mili",
         "mile hain",
         "landed in",
+        "credit kiya {gaya}",
+        "credit kar diya",
     )
 internal val CAME_IN = Phrases("aa {gaya}", "आ {gaya}")
 internal val IN = setOf("me", "mein", "में")

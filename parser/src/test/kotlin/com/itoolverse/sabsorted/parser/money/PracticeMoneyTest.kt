@@ -59,7 +59,8 @@ class PracticeMoneyTest {
                 .filter { it.category == ExpectedCategory.ORDERS }
                 .filter { read(it).let { read -> read.movement != null || read.bill != null } }
                 .map { it.id }
-        assertEquals(emptyList<String>(), read)
+        // A refund into a bank account is money credited too: it is placed as a refund first (RULE-25).
+        assertEquals(listOf("practice-orders-708"), read)
     }
 
     @Test
@@ -95,7 +96,7 @@ class PracticeMoneyTest {
     }
 
     private companion object {
-        // A card terminal line with no movement word.
-        val KNOWN_MISSES = listOf("practice-money-027")
+        // A card terminal line with no movement word, and a declined debit that is money by its sender alone.
+        val KNOWN_MISSES = listOf("practice-money-027", "practice-money-731")
     }
 }

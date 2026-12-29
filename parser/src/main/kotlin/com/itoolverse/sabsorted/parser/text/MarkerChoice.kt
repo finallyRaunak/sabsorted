@@ -90,7 +90,7 @@ internal fun markerJoins(
     from: Int,
     to: Int,
 ): Boolean {
-    val shortForm = marker == "rs" || marker == "रु"
+    val shortForm = marker == "rs" || marker == "रु" || marker == "रू"
     // A point followed by a space ends the sentence, unless the marker is a short form.
     val endsSentence = !shortForm && text.substring(from, to).contains(". ")
     val allowed = if (shortForm || marker == "inr") " .:" else " :"

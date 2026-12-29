@@ -29,9 +29,14 @@ private val NOT_MOVED_ON =
     ).split(" ").toSet()
 private val PAPERS = setOf("bill", "statement", "invoice", "policy", "order", "due", "expiry")
 private val AS = setOf("on", "of", "at")
-private val NAMES_A_DATE = setOf("date", "dated", "txn", "tareekh", "तारीख")
+private val NAMES_A_DATE = setOf("date", "dated", "txn", "tareekh", "tarikh", "तारीख", "दिनांक", "dinank")
 private val AFTER_ON = setOf("on", "dated")
-private const val ENDS_A_DATE = ".!?।("
+private const val SENTENCE_END = ".!?।"
+private val AFTER_THE_SENTENCE =
+    (
+        "avl avbl available bal balance clr total not if call sms info rs inr a/c to from at " +
+            "बैलेंस शेष उपलब्ध यदि अगर"
+    ).split(" ").toSet()
 private val ABOUT_THE_PAYMENT = setOf("ref", "refno", "by", "via", "upi")
 private val MONEY_DONE = Phrases("payment", "refund", "txn", "transaction", "रिफंड", "भुगतान")
 private val STILL_TO_COME = Phrases("will", "due", "by", "{hoga}", "{jayega}")
@@ -121,7 +126,16 @@ private fun endsLine(
 private fun goesNoFurther(rest: String): Boolean {
     val first = rest.firstOrNull() ?: return true
     val clock = first == ':' && rest.getOrNull(1)?.isDigit() == true
-    return first in ENDS_A_DATE || clock || rest.takeWhile(Char::isLetter) in ABOUT_THE_PAYMENT
+    return when {
+        first in SENTENCE_END -> mayFollow(rest.drop(1).trimStart())
+        else -> first == '(' || clock || rest.takeWhile(Char::isLetter) in ABOUT_THE_PAYMENT
+    }
+}
+
+// After the sentence of the date, its line may go on only about the same payment: `On 05/12/26. Not you?`
+private fun mayFollow(rest: String): Boolean {
+    val word = rest.takeWhile { it != ' ' && it != ':' && it != '.' }
+    return rest.isEmpty() || !word.first().isLetter() || word in ABOUT_THE_PAYMENT || word in AFTER_THE_SENTENCE
 }
 
 // Without a movement, `on` a date in a sentence about a payment or a refund that is not still to come.

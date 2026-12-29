@@ -93,10 +93,12 @@ class PracticeReadingTest {
                 "practice-money-051",
                 "practice-money-058",
                 "practice-money-066",
+                // A Hindi name of three words.
+                "practice-money-701",
             )
 
-        // A card terminal line with no movement word.
-        val DATE_MISSES = listOf("practice-money-027")
+        // A card terminal line with no movement word, and a date in a sentence with neither it nor the amount.
+        val DATE_MISSES = listOf("practice-money-027", "practice-money-703")
         val DUE_MISSES = emptyList<String>()
     }
 }

@@ -6,10 +6,16 @@ package com.itoolverse.sabsorted.parser.text
 
 import java.math.BigDecimal
 
-/** Markers that are words of their own, written after the number as often as before it. */
-internal val SPELLED_MARKERS = listOf("rupees", "rupaye", "रुपये", "रुपए")
+// Where one of these stands beside a number that could be a code, a message with a code word keeps the number.
+internal val LONGER_SPELLINGS =
+    setOf("rupee", "rupye", "rupaiye", "rupaya", "rupiya", "rupiye", "रूपये", "रूपए", "रुपया", "रूपया", "रू", "rupay")
 
-internal val MARKERS = SPELLED_MARKERS + listOf("रु", "rs", "inr")
+/** Markers that are words of their own, written after the number as often as before it. */
+internal val SPELLED_MARKERS =
+    listOf("rupees", "rupee", "rupaye", "rupye", "rupaiye", "rupaya", "rupiya", "rupiye") +
+        listOf("रुपये", "रुपए", "रूपये", "रूपए", "रुपया", "रूपया")
+
+internal val MARKERS = SPELLED_MARKERS + listOf("रु", "रू", "rs", "inr")
 
 /** `Cr` and `Dr` after an amount say credit and debit. */
 internal val DIRECTIONS = setOf("cr", "dr")

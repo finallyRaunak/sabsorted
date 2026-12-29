@@ -133,4 +133,4 @@ private fun said(
 internal fun quote(
     text: MessageText,
     words: Match,
-): String = text.cased.substring(text.words[words.first].start, text.words[words.last].end)
+): String = text.written(text.words[words.first].start, text.words[words.last].end)

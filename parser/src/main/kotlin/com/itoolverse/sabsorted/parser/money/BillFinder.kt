@@ -47,7 +47,7 @@ internal fun findBill(
     val dueWord = asked?.second ?: date?.due ?: dueWords.first()
     val billWord = billWords.minBy { wordsBetween(it.word, dueWord) }
     val bill = Bill(kindOf(text, billWord), billWord.word, dueWord, owed, date?.date)
-    return bill.takeUnless { isAdvertised(text, date) }
+    return bill.takeUnless { isAdvertised(text, date, dueWord, owed) }
 }
 
 private fun isLoanOffer(text: MessageText): Boolean {
@@ -60,17 +60,35 @@ private fun isLoanOffer(text: MessageText): Boolean {
 }
 
 // An advert stops a dated bill only when it leads the sentence that asks: `Apply now for a loan, first EMI due`.
+// An undated bill is also left standing when the sentence that asks calls it the reader's own and states its
+// amount, and the advert comes in a later sentence.
 private fun isAdvertised(
     text: MessageText,
     date: Dated?,
+    dueWord: Match,
+    owed: Int?,
 ): Boolean {
     val adverts = ADVERT.all(text)
-    if (date == null) return adverts.isNotEmpty()
+    if (date == null) {
+        val asking = text.words[dueWord.first].sentence
+        val own = OWN_BILL.all(text).any { text.words[it.first].sentence == asking }
+        val stated = owed != null && text.words[owed].sentence == asking && !offersLoan(text, asking)
+        return adverts.any { !own || !stated || text.words[it.first].sentence <= asking }
+    }
     val asked = text.words[date.due.first].sentence
     return adverts.any {
         text.words[it.first].sentence == asked && it.first < date.due.first && it.first < date.at
     }
 }
+
+// `Get a loan with easy EMI`, but not `your loan EMI`.
+private fun offersLoan(
+    text: MessageText,
+    sentence: Int,
+): Boolean =
+    LOAN_WORDS.all(text).any {
+        text.words[it.first].sentence == sentence && INSTALMENT_WORDS.at(text, it.last + 1) == null
+    }
 
 private fun billWords(text: MessageText): List<BillWord> {
     val found = BILL_WORDS.flatMap { (kind, words) -> words.all(text).map { BillWord(kind, it) } }
@@ -90,12 +108,15 @@ private fun dueWords(
     val offers = OFFER_WORDS.all(text).map { it.first }.toSet()
     val over =
         if (sender == SenderKind.PHONE_NUMBER) ALREADY_OVER.all(text).map { it.first }.toSet() else emptySet()
+    val done = text.words.any { it.text in WENT_WELL }
     return DUE_WORDS.all(text).filterNot { due ->
         val dueTo = due.first == due.last && text.words.getOrNull(due.last + 1)?.text == "to"
         val nearOffer = (due.first - OFFER_REACH - 1..due.last + OFFER_REACH + 1).any { it in offers }
         val offerEnds = nearOffer && EXPIRY_WORDS.at(text, due.first) != null
         val nothing = text.words[due.first].text in DUE_NOUNS && saysNone(text, due.first - 1)
-        (dueTo && text.words[due.first].text == "due") || offerEnds || nothing || due.first in over
+        (dueTo && text.words[due.first].text == "due") || offerEnds || nothing || due.first in over ||
+            isDenied(text, due) || isUpTo(text, due.first) || (done && VALIDITY_WORDS.at(text, due.first) != null) ||
+            isSaidInPassing(text, due, sender)
     }
 }
 

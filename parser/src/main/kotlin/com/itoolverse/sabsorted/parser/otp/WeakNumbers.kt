@@ -94,12 +94,13 @@ private const val LONGEST_ID = 2
 
 private val BARE_PINS = listOf("pin", "पिन").map(TextFolding::fold).toSet()
 private const val POSTAL_FIGURES = 6
+private val NOT_AN_ADDRESS = words("time टाइम locker gate parcel pickup")
 
 /** `PIN: 411001`, which closes an address. `one time pin` is a code. */
 internal fun isPostalPin(
     text: MessageText,
     code: Candidate,
 ): Boolean {
-    val bare = text.wordBefore(code.first) in BARE_PINS && text.wordBefore(code.first - 1) != "time"
+    val bare = text.wordBefore(code.first) in BARE_PINS && text.wordBefore(code.first - 1) !in NOT_AN_ADDRESS
     return bare && code.value.length == POSTAL_FIGURES
 }

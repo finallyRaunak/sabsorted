@@ -16,7 +16,7 @@ private const val NOT_DONE_REACH = 2
 private val NOT_DONE = setOf("be", "being", "not", "get", "gets")
 
 // These tell of money received, so they count before `ko` too.
-private val RECEIVED =
+internal val RECEIVED =
     Phrases(
         "received",
         "credited",
@@ -43,7 +43,7 @@ private val RECEIVED =
     )
 
 // Before `ko` these may be still to come: `10-12 ko debit hoga`.
-private val SPENT = Phrases("paid", "debited", "recharged", "successful")
+internal val SPENT = Phrases("paid", "debited", "recharged", "successful")
 
 // `जमा करें` asks for money, and `jama hoga` is still to come.
 private val ASKS_OR_WILL =

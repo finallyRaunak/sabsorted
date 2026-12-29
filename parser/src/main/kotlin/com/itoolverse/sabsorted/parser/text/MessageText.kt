@@ -12,7 +12,23 @@ internal class MessageText private constructor(
     val cut: Boolean,
     /** Index of the first word that may not be offered as a code (RULE-52); `words.size` when not cut. */
     val codesUntil: Int,
+    private val nuktas: List<Int>,
 ) {
+    /** The stretch of [cased] as the message wrote it, with its nuktas, for text that is shown. */
+    fun written(
+        start: Int,
+        end: Int,
+    ): String {
+        val out = StringBuilder(cased.substring(start, end))
+        // [nuktas] is in order, so only those inside the stretch are read.
+        var next = nuktas.binarySearch(start + 1).let { if (it < 0) -it - 1 else it }
+        var added = 0
+        while (next < nuktas.size && nuktas[next] <= end) {
+            out.insert(nuktas[next++] - start + added++, TextFolding.NUKTA_MARK)
+        }
+        return out.toString()
+    }
+
     /** The characters between two words. */
     fun between(
         left: Int,
@@ -27,17 +43,18 @@ internal class MessageText private constructor(
         const val READ_LIMIT = 4_000
         private const val UNFINISHED_TAIL = 200
         private const val STOPS = ".!?।"
-        private val GLUED_SHORT_FORMS = listOf("rs", "रु")
+        private val GLUED_SHORT_FORMS = listOf("rs", "रु", "रू")
         private val SHORT_FORMS =
-            setOf("rs", "re", "no", "dr", "mr", "mrs", "ms", "st", "ref", "avl", "bal", "acct", "txn", "रु")
+            setOf("rs", "re", "no", "dr", "mr", "mrs", "ms", "st", "ref", "avl", "bal", "acct", "txn", "रु", "रू")
 
         fun of(body: String): MessageText {
             val cut = body.length > READ_LIMIT
             val end = if (cut) cutPoint(body) else body.length
-            val cased = TextFolding.fold(body.substring(0, end))
+            val nuktas = ArrayList<Int>()
+            val cased = TextFolding.fold(body.substring(0, end), nuktas)
             val words = words(cased)
             val codesUntil = if (cut) codesUntil(cased, words, lineEndsAt(body, end)) else words.size
-            return MessageText(cased, words, cut, codesUntil)
+            return MessageText(cased, words, cut, codesUntil, nuktas)
         }
 
         private fun words(cased: String): List<Word> {

@@ -31,9 +31,10 @@ private const val NOT_HELD_REACH = 3
 private val BALANCE_WORDS = Phrases("balance", "bal", "बैलेंस", "शेष")
 
 private val ACCOUNT_NAMES =
-    setOf("card", "a/c", "account", "acct", "ac", "कार्ड", "खाता", "खाते", "khata", "khate", "khaata", "khaate")
+    setOf("card", "a/c", "account", "acct", "ac", "कार्ड") +
+        setOf("खाता", "खाते", "अकाउंट", "khata", "khate", "khaata", "khaate")
 private val NUMBER_LINKS = setOf("no", "number")
-private val OWN = setOf("your", "aapke", "aapka", "aapki", "आपके", "आपका", "आपकी")
+private val OWN = setOf("your", "aapke", "aapka", "aapki", "apke", "apka", "apki", "आपके", "आपका", "आपकी")
 private const val OWN_REACH = 3
 
 // `mobile ending 4321` names a telephone.
@@ -53,9 +54,17 @@ internal fun readMoney(
     val chosen =
         when {
             movement != null -> movement.amount
+
             bill?.amount != null -> bill.amount
+
             bill == null && zeroAmounts(text).isEmpty() -> firstAmount(text)
-            else -> otherAmount(text)
+
+            bill == null -> otherAmount(text)
+
+            zeroAmounts(text).isEmpty() -> otherAmount(text, neverBillAmounts(text))
+
+            // The bill's own amount is 0: only money already received is worth showing.
+            else -> receivedAmount(text)
         }
     return MoneyDetails(
         amountPaise = paise(chosen),
@@ -63,16 +72,28 @@ internal fun readMoney(
         payee = readPayee(text, movement, chosen),
         accountDigits = accountDigits(text, movement?.direction),
         balancePaise = paise(balance(text)),
-        availableLimitPaise = paise(limitAmounts(text).minOrNull()),
+        availableLimitPaise = paise(statedLimits(text).minOrNull() ?: cashLimits(text).minOrNull()),
     )
 }
 
 private fun firstAmount(text: MessageText): Int? = text.words.indices.firstOrNull { text.words[it].amount != null }
 
 // When 0 is written or a bill states no amount: one that is not 0, a balance or a limit.
-private fun otherAmount(text: MessageText): Int? {
-    val notIt = zeroAmounts(text) + balanceAmounts(text) + limitAmounts(text)
+private fun otherAmount(
+    text: MessageText,
+    never: Set<Int> = emptySet(),
+): Int? {
+    val notIt = zeroAmounts(text) + balanceAmounts(text) + limitAmounts(text) + never
     return text.words.indices.firstOrNull { text.words[it].amount != null && it !in notIt }
+}
+
+private fun receivedAmount(text: MessageText): Int? {
+    val received = (RECEIVED.all(text) + SPENT.all(text)).map { text.words[it.first].sentence }.toSet()
+    val never = neverBillAmounts(text)
+    return text.words.indices.firstOrNull {
+        val word = text.words[it]
+        word.amount != null && word.amount.paise > 0 && word.sentence in received && it !in never
+    }
 }
 
 // The first labelled balance that is what the account holds.

@@ -23,12 +23,14 @@ internal class CodeChoice(
         val numbers = numbers()
         val promotion = !words.hasStrong && numbers.none(::isDirect) && isPromotion(text)
         if (promotion) return emptyList()
-        val paired = CodePairing(text, words, forms, numbers).pairs()
+        val pairing = CodePairing(text, words, forms, numbers)
+        val paired = pairing.pairs()
         val codes =
             if (paired.isNotEmpty()) {
                 text.withListed(numbers, paired)
             } else {
-                listOfNotNull(nearInSentence(numbers) ?: inAnotherSentence(numbers) ?: warnedOfThis(numbers))
+                val found = nearInSentence(numbers) ?: inAnotherSentence(numbers) ?: warnedOfThis(numbers)
+                listOfNotNull(found, found?.let { text.secondUse(it, numbers.associateBy(Candidate::first)) })
             }
         return ordered(codes)
     }

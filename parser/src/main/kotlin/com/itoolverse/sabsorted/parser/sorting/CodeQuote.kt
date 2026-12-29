@@ -17,7 +17,7 @@ import com.itoolverse.sabsorted.parser.text.Phrases
 import com.itoolverse.sabsorted.parser.text.wordsBetween
 
 // Telling someone to share a code is no use of it, and the warning not to share it is worse to quote.
-private val SHARING = Phrases("share", "साझा", "बता~", "bata~")
+private val SHARING = Phrases("share", "साझा", "शेयर", "बता~", "bata~")
 
 /**
  * The code word nearest the first code that is not a warning. A form such as `use N to verify` has none,
@@ -37,7 +37,10 @@ internal fun codeWords(found: Findings): String? {
         val matches = named.filter { it.warned == warned }.map { it.match }
         return matches.minByOrNull { if (at < 0) 0 else wordsBetween(it, Match(at, at)) }
     }
-    val words = nearest(warned = false) ?: verb(text, at) ?: nearest(warned = true) ?: otherUseWord(text, at)
+    // `Do not share OTP 4821`: the word that names the code says more than a verb further on.
+    val beside = named.map { it.match }.firstOrNull { at > 0 && it.last == at - 1 }
+    val words =
+        nearest(warned = false) ?: beside ?: verb(text, at) ?: nearest(warned = true) ?: otherUseWord(text, at)
     return words?.let { quote(text, it) }
 }
 
