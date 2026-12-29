@@ -1,0 +1,21 @@
+# Public link shortening services: anyone can make a short link there that hides where it leads.
+# Used for the SUSPICIOUS_LINK warning (RULE-42). One host name a line. A business's own short domain
+# does not belong here.
+bit.ly
+bitly.com
+j.mp
+tinyurl.com
+tiny.cc
+is.gd
+v.gd
+ow.ly
+buff.ly
+rb.gy
+cutt.ly
+shorturl.at
+t.ly
+rebrand.ly
+bl.ink
+bit.do
+soo.gd
+clck.ru
