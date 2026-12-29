@@ -32,4 +32,21 @@ class CodeNextLineSortingTest {
         assertEquals(listOf("338812"), plain.codes.codes.map { it.value })
         assertEquals(Placement.INBOX, sorted(SENDER, BODY, decisions = rules).placement)
     }
+
+    @Test
+    fun `a code after a label of proof rings and is kept`() {
+        val bodies =
+            listOf(
+                "OTP generated.\nVerification: 482915",
+                "Please use the OTP sent.\nYour login: 482915",
+            )
+        for ((case, body) in bodies.withIndex()) {
+            val quick = sorter.quickCheck(SENDER, body, ARRIVAL, ZONE, coveredBySenderRule = true)
+            val full = sorted(SENDER, body, decisions = rules)
+            assertEquals(AlertChannel.CODES, quick.channel, "case $case")
+            assertEquals(listOf("482915"), quick.codes.codes.map { it.value }, "case $case")
+            assertEquals(listOf("482915"), full.codes.codes.map { it.value }, "case $case")
+            assertEquals(Placement.INBOX, full.placement, "case $case")
+        }
+    }
 }
