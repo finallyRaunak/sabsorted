@@ -219,7 +219,7 @@ class SyncWorld(
         arrivals = Arrivals(store, writer, databases, lock, contacts, phone)
         pass = LightPass(store, databases, writer, arrivals, lock, catchUp, phone, own, phone)
         rebuild = Rebuild(store, databases, writer)
-        sync = MessageSync(pass, contacts, arrivals, store)
+        sync = MessageSync(pass, contacts, arrivals, store, rebuild)
     }
 
     private fun close() {

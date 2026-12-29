@@ -22,6 +22,7 @@ class MessageSync(
     private val contacts: ContactChanges,
     private val arrivals: Arrivals,
     private val store: MessageStore,
+    private val rebuild: Rebuild,
 ) {
     private val turn = Mutex()
     private val asked = AtomicLong()
@@ -34,11 +35,19 @@ class MessageSync(
     /** The app was opened or resumed, or the role regained: contacts too. */
     suspend fun onAppOpened(): PassEnd {
         isContactsDue.set(true)
-        return inStep()
+        return inStep().also { sortStale(it) }
     }
 
     /** Another app, or Android, changed the store. */
-    suspend fun onStoreChanged(): PassEnd = inStep()
+    suspend fun onStoreChanged(): PassEnd = inStep().also { sortStale(it) }
+
+    /** The pass alone, for a start of the app, which sorts stale rows as a step of its own. */
+    internal suspend fun passAlone(): PassEnd = inStep()
+
+    // What the pass or the comparison marked is sorted now. Outside [turn], so that no pass waits for it.
+    private suspend fun sortStale(end: PassEnd) {
+        if (end != PassEnd.NO_ACCESS) rebuild.run()
+    }
 
     /**
      * One message was received or sent, and is in the store. It does not wait for a pass. Call it after the

@@ -37,12 +37,14 @@ import com.itoolverse.sabsorted.data.sync.MessageSorting
 import com.itoolverse.sabsorted.data.sync.MessageSync
 import com.itoolverse.sabsorted.data.sync.MessageWriter
 import com.itoolverse.sabsorted.data.sync.Origin
+import com.itoolverse.sabsorted.data.sync.Rebuild
 import com.itoolverse.sabsorted.data.sync.SenderFactsReader
 import com.itoolverse.sabsorted.data.sync.WriteResult
 import com.itoolverse.sabsorted.data.user.MessageDecisionRow
 import com.itoolverse.sabsorted.parser.MessageSorter
 import com.itoolverse.sabsorted.parser.fixtures.phoneSender
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -105,6 +107,8 @@ class KeeperWorld(
         private set
     lateinit var sync: MessageSync
         private set
+    lateinit var rebuild: Rebuild
+        private set
     lateinit var lists: StoredMessageRepository
         private set
 
@@ -135,7 +139,7 @@ class KeeperWorld(
     }
 
     private fun wire() {
-        val own: suspend () -> OwnNumbers = { OwnNumbers() }
+        val own: suspend () -> OwnNumbers = { OwnNumbers(settings.state.first().ownNumbers.values) }
         lock = WriterLock()
         catchUp = CatchUp(keeper, lock, sims, phone)
         val countries = Countries(settings, phone)
@@ -157,9 +161,10 @@ class KeeperWorld(
         import = FirstImport(store, keeper, writer, phone, pageSize)
         cleaner = IndexCleaner(keeper)
         contacts = ContactChanges(phone, keeper, lock, phone, own)
+        rebuild = Rebuild(store, keeper, writer)
         val arrivals = Arrivals(store, writer, keeper, lock, contacts, phone)
         val pass = LightPass(store, keeper, writer, arrivals, lock, catchUp, phone, own, phone)
-        sync = MessageSync(pass, contacts, arrivals, store)
+        sync = MessageSync(pass, contacts, arrivals, store, rebuild)
         lists =
             StoredMessageRepository(
                 keeper,
