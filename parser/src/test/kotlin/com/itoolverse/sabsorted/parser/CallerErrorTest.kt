@@ -31,6 +31,18 @@ class CallerErrorTest {
     }
 
     @Test
+    fun `a quick check of another message with the same hash code is ignored`() {
+        // `P5P: 123456` and `OTP: 123456` have equal string hash codes.
+        val other = sorter.quickCheck(SERVICE, "P5P: 123456", ARRIVAL, ZONE)
+        val rule = PersonDecisions(spamRules = listOf(SenderSpamRule(SERVICE, ARRIVAL.minusSeconds(60))))
+
+        val result = sorter.sort(message("OTP: 123456"), decisions = rule, quick = other)
+
+        assertEquals(listOf("123456"), result.codes.codes.map { it.value })
+        assertEquals(Placement.INBOX, result.placement)
+    }
+
+    @Test
     fun `a contact who is not saved may still be near one unless the app says so`() {
         assertEquals(Known.UNKNOWN, SenderFacts(savedContact = Known.NO).nearContact)
         assertEquals(Known.UNKNOWN, SenderFacts().nearContact)
