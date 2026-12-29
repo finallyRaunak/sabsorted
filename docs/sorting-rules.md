@@ -179,15 +179,15 @@ The stored reason is the placement step's when steps 1 to 7 matched, otherwise t
 
 | Language | Forms |
 |---|---|
-| English | `N is your … code`; `your … code … is N`; `use N to` or `enter N to` followed by `verify`, `log in`, `sign in`, `confirm` or `continue`, and also by `start`, `complete`, `access`, `open`, `unlock`, `register`, `reset`, `approve`, `pay` and similar when there is no offer signal; `use code N to …`; `pickup code N`, `delivery code N`, `collection code N`, `N is your pickup code`; `code N`, `code: N`, `code is N` or `PIN: N`, when `code` or `pin` begins the sentence, follows a colon, or follows a word such as `your`, `gate`, `entry`, `ride`, `visitor`, `registration` or `activation` |
-| Hindi | `आपका … कोड N है`; `N आपका … कोड है`; `सत्यापन के लिए N दर्ज {karein}`, `लॉगिन के लिए N डाल~`; `डिलीवरी कोड N`, `पिकअप कोड N` |
-| Hinglish | `aapka … code N hai`; `N aapka … code hai`; `verify karne ke liye N daal~`, `login karne ke liye N dal~`; `delivery code N`, `pickup code N` |
+| English | `N is your … code`; `your … code … is N`; `use N to` or `enter N to` followed by `verify`, `log in`, `sign in`, `confirm` or `continue`, and also by `start`, `complete`, `access`, `open`, `unlock`, `register`, `reset`, `approve`, `pay` and similar when there is no offer signal; `use code N to …`; `pickup code N`, `delivery code N`, `collection code N`, `N is your pickup code`; `N is the code to collect …`; `PIN for your ride: N` (also `trip`); `code N`, `code: N`, `code is N` or `PIN: N`, when `code` or `pin` follows `gate pass`, begins the sentence, follows a colon, or follows a word such as `your`, `gate`, `entry`, `ride`, `visitor`, `registration` or `activation` |
+| Hindi | `आपका … कोड N है`; `N आपका … कोड है`; `सत्यापन के लिए N दर्ज {karein}`, `लॉगिन के लिए N डाल~`; `डिलीवरी कोड N`, `पिकअप कोड N`; `आपका … कोड है: N` |
+| Hinglish | `aapka … code N hai`; `N aapka … code hai`; `verify karne ke liye N daal~`, `login karne ke liye N dal~`; `delivery code N`, `pickup code N`, `delivery ka code N` |
 
 An offer signal is a percentage, `coupon`, `cashback`, `discount`, an amount with `off`, or `win`, `offer` or `sale` in the number's own sentence. A kind of code that is not listed needs a use word, and `client code`, `tracking code` or `gift code` is never a code. All forms are in [DirectForms.kt](../parser/src/main/kotlin/com/itoolverse/sabsorted/parser/otp/DirectForms.kt).
 
 Limit: an unusual kind of code in a message with no use word gets no Copy button (Proposed). The message is still shown.
 
-**RULE-19. What can be a code.** A run of 4 to 8 digits, also written in two equal halves of 3 or 4 (`482 915`, `4829-1573`), or after a prefix of 1 to 3 capitals and a hyphen (`G-482915`, the code is the digits). With a strong word or a direct form, also 5 to 8 capital letters and digits with at least two digits, read on the original text.
+**RULE-19. What can be a code.** A run of 4 to 8 digits, also written in two equal halves of 3 or 4 (`482 915`, `4829-1573`), or after a prefix of 1 to 3 capitals and a hyphen (`G-482915`, the code is the digits). Also `33 88 12` straight after `OTP`, `OTP is` or `OTP:`, and digits written against `is` (`OTP is338812`). A number between two pairs of stars (`**338812**`) is not masked. With a strong word or a direct form, also 5 to 8 capital letters and digits with at least two digits, read on the original text.
 
 Each code word speaks of one number (Proposed). The first of these that fits:
 

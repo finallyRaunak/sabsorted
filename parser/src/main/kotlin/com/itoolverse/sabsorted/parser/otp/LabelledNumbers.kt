@@ -86,7 +86,8 @@ internal class LabelledNumbers(
         val previous = text.wordBefore(code.first)
         val gap = if (code.first > 0) text.between(code.first - 1, code.first) else ""
         val ending = previous == "ending" || (previous in ENDING_JOINS && text.wordBefore(code.first - 1) == "ending")
-        return ending || "**" in gap || (previous != null && previous.all { it == 'x' })
+        val starred = "**" in gap && !text.cased.startsWith("**", text.words[code.last].end)
+        return ending || starred || (previous != null && previous.all { it == 'x' })
     }
 
     // `X4821`.

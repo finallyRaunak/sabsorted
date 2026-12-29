@@ -36,6 +36,10 @@ private val LETTER_LENGTHS = SHORTEST_LETTER_CODE..LONGEST_CODE
 private const val MIN_DIGITS_AMONG_LETTERS = 2
 private const val PREFIX_LENGTH = 3
 private val HALF_GAPS = setOf(" ", "-")
+private const val PAIR = 2
+private const val PAIRS = 3
+private val ONE_TIME = listOf("otp", "ओटीपी").map(TextFolding::fold).toSet()
+private val NAMED_BEFORE = ONE_TIME + listOf("code", "pin", "password", "passcode").map(TextFolding::fold)
 
 // Capitals before a hyphen that name the number and are not part of a code.
 private val NOT_PREFIXES =
@@ -49,7 +53,7 @@ internal fun codeCandidates(text: MessageText): List<Candidate> {
     val found = ArrayList<Candidate>()
     var at = 0
     while (at < text.words.size) {
-        val candidate = halves(text, at) ?: prefixed(text, at) ?: single(text, at)
+        val candidate = pairsOfFigures(text, at) ?: halves(text, at) ?: prefixed(text, at) ?: single(text, at)
         if (candidate != null) found.add(candidate)
         at = candidate?.let { it.last + 1 } ?: (at + 1)
     }
@@ -119,6 +123,35 @@ private fun prefixed(
     return if (fits) Candidate(at, at + 1, number.text, Shape.PREFIXED) else null
 }
 
+// `OTP is 33 88 12`: three pairs of figures, only straight after the one time password is named.
+private fun pairsOfFigures(
+    text: MessageText,
+    at: Int,
+): Candidate? {
+    val before = at - if (text.words.getOrNull(at - 1)?.text in LINK_WORDS) 2 else 1
+    if (text.words.getOrNull(before)?.text !in ONE_TIME) return null
+
+    fun pair(index: Int): String? {
+        val word = text.words.getOrNull(index)?.takeIf { it.isDigits() && it.text.length == PAIR }
+        return word?.text?.takeIf { index == at || text.between(index - 1, index) == " " }
+    }
+    val pairs = (at until at + PAIRS).mapNotNull(::pair)
+    val whole = pairs.size == PAIRS && pair(at + PAIRS) == null
+    return if (whole) Candidate(at, at + PAIRS - 1, pairs.joinToString(""), Shape.HALVES) else null
+}
+
+// `OTP is338812`, where the space was left out.
+private fun joinedToIs(
+    text: MessageText,
+    at: Int,
+): Candidate? {
+    val word = text.words[at].text
+    val figures = word.removePrefix("is")
+    val joined = figures.length < word.length && figures.all { it in '0'..'9' } && figures.length in DIGIT_LENGTHS
+    val named = joined && text.words.getOrNull(at - 1)?.text in NAMED_BEFORE
+    return if (named) Candidate(at, at, figures, Shape.DIGITS) else null
+}
+
 private fun single(
     text: MessageText,
     at: Int,
@@ -135,7 +168,7 @@ private fun single(
         }
 
         else -> {
-            Candidate(at, at, word.cased, Shape.LETTERS).takeIf { isLetterCode(word.cased) }
+            joinedToIs(text, at) ?: Candidate(at, at, word.cased, Shape.LETTERS).takeIf { isLetterCode(word.cased) }
         }
     }
 }
