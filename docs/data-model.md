@@ -315,7 +315,7 @@ It does not notice when another app changes only the text, subject or address of
 - **Android's store decides which messages there are.** Text is shown from the store only.
 - All in the inbox goes down the store by date, newest first, and shows its first page at once. Messages listed by their sent time ([a message's time](#a-messages-time)) are asked of `derived.db` besides.
 - Starred and the recycle bin go through the notes. One chat goes through its rows and the messages that have none.
-- While messages have no row, as during the first import, who each is from or to is read first, without its text, and only those that the list can show are read whole. What this read cannot tell is read whole too, so nothing is left out because of it. It is not kept for a later list.
+- While messages have no row, as during the first import, who each is from or to is read first, without its text, and only those that the list can show are read whole. What this read cannot tell is read whole too, so nothing is left out because of it. It is not kept for a later list. An act on a whole chat narrows the messages in the same way.
 - The other lists (Archive, Spam, Blocked and the category tabs) use one pass over the ids and dates of all messages, as Android's SMS table has [no index on date alone](https://android.googlesource.com/platform/packages/providers/TelephonyProvider/+/refs/heads/android17-release/src/com/android/providers/telephony/MmsSmsDatabaseHelper.java). The result is kept in memory only while changes to the store are watched, and is read again after one.
 - A message is shown with what its row says only when kind, id, date, box, thread (where both are known) and `exact_print` agree (`DATA-42`). Otherwise it shows as not yet sorted, with the notes of exactly that message. A list leaves a message out on the word of its row alone only when the thread is known and agrees too.
 - **A list that cannot be worked out says so.** It is never shown as empty.
@@ -687,6 +687,7 @@ The index makes search fast. It is a copy of message text, so it follows the mes
 | Order | Results are newest first by `list_date_ms`. A search without text gives nothing |
 | Binned, spam, blocked | Stay indexed. Search filters by `placement` |
 | Removal | Rows are deleted in the same transaction as their `message` row. Every connection runs with `secure_delete`. After each `DELETE_FOREVER` run, and each sync pass that removed rows, before the job is marked done, the app runs FTS4 [`optimize`](https://www.sqlite.org/fts3.html) (`INSERT INTO search_index(search_index) VALUES('optimize')`), which merges the whole index into one, so removed words do not linger in old segments. Removed words are still in the write-ahead log after that, so the app then runs `PRAGMA wal_checkpoint(TRUNCATE)`. If a reader holds the checkpoint up, the job is not marked done: the app tries again later, at the latest at the next start. Receiving and alerts do not wait for it |
+| Complete or not | Search says that its answer is incomplete while old messages are being read in, and while the newest message has no row or there are fewer rows than messages |
 | Repair | The index can be rebuilt from Android's store at any time |
 
 ## Updates, damage and Android's own backup
@@ -698,7 +699,7 @@ The index makes search fast. It is a copy of message text, so it follows the mes
 | `derived.db` | Migrate, or delete and rebuild | Delete and rebuild. Receiving and decisions are unaffected |
 | `user.db` | An explicit migration for every step, tested from every released version. Never a destructive fallback, also not on a downgrade. A failed migration leaves the file as it is | Set aside and kept, never deleted (`DATA-39`) |
 | DataStore settings | Add keys; unknown keys are kept; missing means default | Use defaults, tell the person, suspend automatic removal (`DATA-40`) |
-| `phone_state` | Same | Consent counts as not given, the app lock is on, ask again for the folder and the bin limit |
+| `phone_state` | Same | Consent counts as not given, the app lock is on, ask again for the folder and the bin limit. While the file can be neither read nor replaced, as when the storage is full, lists and search go on with no own numbers known, and nothing that needs them is written |
 | `alert_state`, held files | Versioned. A newer version of `alert_state` means alert. A held file is never discarded for its version | Held file kept and shown as unreadable |
 
 While `user.db` is migrating or unavailable, an act that would change it is refused with a clear answer and changes nothing; the person can do it again. Receiving and alerts do not wait.

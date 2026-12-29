@@ -6,6 +6,7 @@ package com.itoolverse.sabsorted.data.fake
 
 import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.SQLiteDriver
+import androidx.sqlite.SQLiteException
 import androidx.sqlite.SQLiteStatement
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import com.itoolverse.sabsorted.data.db.GuardedDriver
@@ -47,9 +48,11 @@ class CrashingDriver(
         return object : SQLiteStatement by statement {
             override fun step(): Boolean {
                 // Room refreshes what it watches on its own thread, at no set moment. Those statements touch no
-                // data, and counting them would give a step another statement in each run.
+                // data, and counting them would give a step another statement in each run. Nothing waits for
+                // that thread, and Room catches only what SQLite throws there: anything else would be found by a
+                // later test.
                 if (Thread.currentThread().name.contains("Room Invalidation")) {
-                    if (died) throw Died()
+                    if (died) throw SQLiteException("Error code: 10, message: the process ends here")
                 } else {
                     if (++steps >= dieAt) throw Died()
                     onStep(steps, sql)
