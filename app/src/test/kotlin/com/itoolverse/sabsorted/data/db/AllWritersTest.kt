@@ -9,9 +9,12 @@ import com.itoolverse.sabsorted.data.decisions.snapshot
 import com.itoolverse.sabsorted.data.model.MessagePlace
 import com.itoolverse.sabsorted.data.model.StoredMessage
 import com.itoolverse.sabsorted.data.repository.DecisionOutcome
+import com.itoolverse.sabsorted.data.store.Contact
 import com.itoolverse.sabsorted.data.sync.ImportEnd
 import com.itoolverse.sabsorted.data.sync.Origin
+import com.itoolverse.sabsorted.data.sync.PassEnd
 import com.itoolverse.sabsorted.data.sync.WriteResult
+import com.itoolverse.sabsorted.parser.fixtures.phoneSender
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
@@ -58,6 +61,8 @@ abstract class AllWriters(
             // A chat in Archive, which the late message of it brings back.
             assertEquals(DecisionOutcome.DONE, world.repo.setArchived(world.key(4), true).outcome)
             val saved = world.save()
+            // The pass finds a name to compare, and marks the rows of its sender.
+            world.phone.contacts = listOf(Contact(phoneSender(1), "Made Up"))
             val late = world.message(5, sender = 4)
             val damaged = mutableMapOf(DERIVED to 0, USER to 0)
 
@@ -103,6 +108,7 @@ abstract class AllWriters(
                 { answers.of["spam"] = world.repo.markSpam(world.key(3)).outcome },
                 { answers.of["pin"] = world.repo.setPinned(world.key(1), true).outcome },
                 { world.catchUp.run() },
+                { world.sync.onAppOpened() },
                 { world.writer.write(listOf(late), Origin.NEW) },
                 { world.lock.withLock { world.cleaner.run() } },
                 { world.faults.damage(file, 1 + random.nextInt(MOST_YIELDS)) },
@@ -135,6 +141,7 @@ abstract class AllWriters(
         assertEquals(ImportEnd.FINISHED, world.import.run())
         assertEquals(WriteResult.WRITTEN, world.writer.write(listOf(checkNotNull(world.lateMessage(late))), Origin.NEW))
         world.catchUp.run()
+        assertEquals(PassEnd.CLEAN, world.sync.onAppOpened())
         assertEquals(listOf(1L, 2L, 3L, 4L, 5L), world.rows().map { it.providerId }.sorted())
     }
 

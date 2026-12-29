@@ -27,10 +27,14 @@ import com.itoolverse.sabsorted.data.search.IndexCleaner
 import com.itoolverse.sabsorted.data.store.SimCards
 import com.itoolverse.sabsorted.data.store.SmsAccess
 import com.itoolverse.sabsorted.data.store.StoreAnswer
+import com.itoolverse.sabsorted.data.sync.Arrivals
+import com.itoolverse.sabsorted.data.sync.ContactChanges
 import com.itoolverse.sabsorted.data.sync.Countries
 import com.itoolverse.sabsorted.data.sync.FakePhoneState
 import com.itoolverse.sabsorted.data.sync.FirstImport
+import com.itoolverse.sabsorted.data.sync.LightPass
 import com.itoolverse.sabsorted.data.sync.MessageSorting
+import com.itoolverse.sabsorted.data.sync.MessageSync
 import com.itoolverse.sabsorted.data.sync.MessageWriter
 import com.itoolverse.sabsorted.data.sync.Origin
 import com.itoolverse.sabsorted.data.sync.SenderFactsReader
@@ -97,6 +101,10 @@ class KeeperWorld(
         private set
     lateinit var cleaner: IndexCleaner
         private set
+    lateinit var contacts: ContactChanges
+        private set
+    lateinit var sync: MessageSync
+        private set
     lateinit var lists: StoredMessageRepository
         private set
 
@@ -148,6 +156,10 @@ class KeeperWorld(
             MessageWriter(keeper, store, access, lock, catchUp, decisions, sorting, countries, phone, own, phone)
         import = FirstImport(store, keeper, writer, phone, pageSize)
         cleaner = IndexCleaner(keeper)
+        contacts = ContactChanges(phone, keeper, lock, phone, own)
+        val arrivals = Arrivals(store, writer, keeper, lock, contacts, phone)
+        val pass = LightPass(store, keeper, writer, arrivals, lock, catchUp, phone, own, phone)
+        sync = MessageSync(pass, contacts, arrivals, store)
         lists =
             StoredMessageRepository(
                 keeper,
