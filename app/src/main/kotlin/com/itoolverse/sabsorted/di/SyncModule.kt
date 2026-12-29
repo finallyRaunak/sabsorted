@@ -8,6 +8,7 @@ import com.itoolverse.sabsorted.data.db.DatabaseAccess
 import com.itoolverse.sabsorted.data.decisions.CatchUp
 import com.itoolverse.sabsorted.data.decisions.WriterLock
 import com.itoolverse.sabsorted.data.repository.ImportController
+import com.itoolverse.sabsorted.data.repository.ImportProgress
 import com.itoolverse.sabsorted.data.search.IndexCleaner
 import com.itoolverse.sabsorted.data.settings.PhoneStateRepository
 import com.itoolverse.sabsorted.data.store.AndroidPhoneFacts
@@ -16,6 +17,7 @@ import com.itoolverse.sabsorted.data.sync.Arrivals
 import com.itoolverse.sabsorted.data.sync.ContactChanges
 import com.itoolverse.sabsorted.data.sync.Countries
 import com.itoolverse.sabsorted.data.sync.DataStartup
+import com.itoolverse.sabsorted.data.sync.FirstImport
 import com.itoolverse.sabsorted.data.sync.KeepingUp
 import com.itoolverse.sabsorted.data.sync.LightPass
 import com.itoolverse.sabsorted.data.sync.MessageSync
@@ -27,6 +29,8 @@ import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.map
 import javax.inject.Singleton
 
 /** What keeps the data in step with Android's store, the contacts and the SIMs. One of each in the process. */
@@ -103,6 +107,7 @@ object SyncModule {
         contacts: ContactChanges,
         imports: ImportController,
         rebuild: Rebuild,
+        cleaner: IndexCleaner,
     ) = DataStartup(
         databases = databases,
         access = phone,
@@ -113,21 +118,32 @@ object SyncModule {
         contacts = contacts,
         imports = imports,
         rebuild = rebuild,
-        cleaner = IndexCleaner(databases),
+        cleaner = cleaner,
     )
 
     @Provides
     @Singleton
+    fun indexCleaner(databases: DatabaseAccess) = IndexCleaner(databases)
+
+    @Provides
+    @Singleton
+    @Suppress("LongParameterList") // What it calls and watches.
     fun keepingUp(
         app: CoroutineScope,
         startup: DataStartup,
         sync: MessageSync,
         store: MessageStore,
+        cleaner: IndexCleaner,
+        lock: WriterLock,
+        firstImport: FirstImport,
     ) = KeepingUp(
         app = app,
-        start = { startup.run().isComplete },
-        opened = { sync.onAppOpened() },
-        changed = { sync.onStoreChanged() },
+        opened = { startup.run() },
+        changed = {
+            sync.onStoreChanged()
+            lock.withLock { cleaner.run() }
+        },
         changes = store::changes,
+        lost = firstImport.progress.filter { it == ImportProgress.NotStarted }.map { },
     )
 }

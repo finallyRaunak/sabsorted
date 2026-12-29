@@ -34,7 +34,8 @@ class MainActivity : ComponentActivity() {
             }
         }
         lifecycleScope.launch {
-            repeatOnLifecycle(Lifecycle.State.STARTED) {
+            // Resumed, not started: a question of Android about the role or a permission only pauses this.
+            repeatOnLifecycle(Lifecycle.State.RESUMED) {
                 withContext(Dispatchers.Default) { keepingUp.get().whileOpen() }
             }
         }
