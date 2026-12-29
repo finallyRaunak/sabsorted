@@ -39,7 +39,7 @@ private val LINKS = setOf("is", "of", "hai", "है")
 internal fun hasAccountWord(text: MessageText): Boolean =
     ACCOUNT_WORDS.isIn(text) || text.words.indices.any { isMaskedNumber(text.words, it) }
 
-private fun isMaskedNumber(
+internal fun isMaskedNumber(
     words: List<Word>,
     index: Int,
 ): Boolean {

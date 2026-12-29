@@ -91,7 +91,8 @@ class TravelFinderTest {
                 "Gate band hai, train se aaunga",
                 "Coach said keep your seat",
                 "Bus me seat nahi mili",
-                "Train ticket seat 14, departs 06:40",
+                "Ticket departs 06:40",
+                "Ticket raised. Seat 14 is broken",
                 "PNR bhej do",
             )
         talk.forEachIndexed { case, body -> assertNull(find(body, SenderKind.PHONE_NUMBER), "case $case") }
@@ -107,5 +108,11 @@ class TravelFinderTest {
         assertEquals(4 to 4, apart.first to apart.last)
         val person = requireNotNull(find("PNR: DX40817", SenderKind.PHONE_NUMBER))
         assertEquals(0 to 1, person.first to person.last)
+    }
+
+    @Test
+    fun `from a phone number a ticket with its seat number counts`() {
+        val told = listOf("Bus ticket: seat 14, Demo Nagar", "Tickets seats no 23A", "टिकट सीट नंबर 14")
+        told.forEachIndexed { case, body -> assertNotNull(find(body, SenderKind.PHONE_NUMBER), "case $case") }
     }
 }

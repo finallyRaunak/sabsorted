@@ -93,10 +93,6 @@ class RefundFinderTest {
             "Rs 500 debited from a/c XX4821. Amount to automatically be reversed",
             "No refund on Rs 500",
             "Not eligible: not a refund of Rs 500",
-            "100% refund on Rs 500",
-            "Full refund on Rs 500",
-            "Easy refund, Rs 500",
-            "Get a refund of Rs 500",
             "Refund policy for Rs 500",
             "Refund query on Rs 500",
             "Refund related help, Rs 500",
@@ -111,6 +107,10 @@ class RefundFinderTest {
             "No action needed, refund processed",
             "Refund of Rs 500 will be credited within 7 days",
             "Refund within 7 days of Rs 500",
+            "100% refund on Rs 500",
+            "Full refund on Rs 500",
+            "Easy refund, Rs 500",
+            "Get a refund of Rs 500",
             "Your refund of Rs 500 has failed",
             "Your refund has been rejected",
             "Full refund failed",
@@ -121,5 +121,47 @@ class RefundFinderTest {
     fun `the quoted word is the refund word`() {
         val match = requireNotNull(find("Your refund of Rs 500 is initiated"))
         assertEquals(1 to 1, match.first to match.last)
+    }
+
+    @Test
+    fun `full, get, easy and 100 percent stop a refund only beside offer wording`() {
+        refunds(
+            "You will get a refund of Rs 899 in 5-7 days",
+            "Order cancelled. You will get your refund of Rs 499 within 5 days",
+            "Your full refund of Rs 899 is on its way",
+            "We have issued a full refund of Rs 899",
+        )
+        none(
+            "Flat 10% off. 100% refund on failed bookings",
+            "Flat 10% off. Full refund of Rs 500 if unused",
+            "Flat 10% off. Easy refund on rejected orders, Rs 500",
+            "Flat 10% off. Get a refund of Rs 500",
+        )
+        refunds("Flat 10% off. Full refund of Rs 500 initiated")
+    }
+
+    @Test
+    fun `no before a number is a label`() {
+        refunds(
+            "Order No 4821 refund Rs 500",
+            "Ref no 88213 refund of Rs 500 to your card",
+            "For order no. 7714, refund of Rs 500 is on the way",
+            "Complaint no AB refund of Rs 500",
+        )
+        none("No refund of Rs 500", "Not a refund of Rs 500", "Rs 500, no refund processed")
+    }
+
+    @Test
+    fun `words after a refund give way to a done word`() {
+        refunds(
+            "Your refund on cancellation of booking SKY7012 of Rs 540 has been processed",
+            "Refund related to order 7714: Rs 500 processed",
+        )
+        none(
+            "Refund policy: Rs 500 processed",
+            "Refund query? Rs 500 processed",
+            "Refund queries: Rs 500 completed",
+            "Refund related to failed orders, Rs 500",
+        )
     }
 }

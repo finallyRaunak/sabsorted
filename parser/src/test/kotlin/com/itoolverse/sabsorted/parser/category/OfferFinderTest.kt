@@ -143,4 +143,23 @@ class OfferFinderTest {
         val two = requireNotNull(find("Big sale. Shop now"))
         assertEquals(1 to 1, two.first to two.last)
     }
+
+    @Test
+    fun `a payment that did not go through is never an offer`() {
+        none(
+            "Your payment of Rs 500 to Deal Mart was not successful",
+            "Payment of Rs 500 at Big Sale could not be processed",
+            "Payment of Rs 500 at Big Sale not processed",
+            "Transaction could not be completed. Sale Rs 500",
+        )
+    }
+
+    @Test
+    fun `an object past a comma or a sentence end changes nothing`() {
+        offers(
+            "Grand sale of the season, flat Rs 500 on sarees",
+            "Grand sale of the season flat Rs 500 on sarees",
+            "Grab this offer a day. Seat covers Rs 500",
+        )
+    }
 }

@@ -14,7 +14,7 @@ private const val NOT_YET_REACH = 4
 
 private val REFUND_WORDS =
     Phrases("refund", "refunded", "reversal", "reversed", "रिफंड", "पैसे वापस", "paise wapas", "paisa wapas")
-private val PROGRESS_WORDS =
+private val DONE_WORDS =
     Phrases(
         "initiated",
         "processed",
@@ -27,18 +27,27 @@ private val PROGRESS_WORDS =
         "हो {gaya}",
         "shuru",
         "ho {gaya}",
-        "failed",
-        "rejected",
-        "declined",
     )
+
+// A refund that failed is news of one too, but no proof that one was made.
+private val UNDONE_WORDS = Phrases("failed", "rejected", "declined")
 private val CONDITIONS = Phrases("if", "in case", "अगर", "यदि", "agar")
 private val AUXILIARIES = setOf("will", "to", "would")
 
-// Said before a refund, these offer or deny one; said after it, they speak of refunds in general.
-private val ONLY_TALK_BEFORE = setOf("no", "non", "not", "100%", "full", "easy", "get")
-private val ONLY_TALK_AFTER = Phrases("policy", "queries", "query", "related", "on cancellation")
+// Said before a refund these deny it. Beside an offer, the second list only advertises one.
+private val DENIALS = setOf("no", "non", "not")
+private val BOASTS = setOf("full", "get", "easy", "100%")
+
+// `Order no 4821` numbers something and denies nothing.
+private val NUMBERED =
+    setOf("order", "ref", "reference", "booking", "txn", "transaction", "complaint", "request", "ticket") +
+        setOf("invoice", "bill")
+
+// Said after a refund, these speak of refunds in general: the first always, the second until one is done.
+private val RULES_AFTER = Phrases("policy", "queries", "query")
+private val TOPICS_AFTER = Phrases("related", "on cancellation")
 private val DAYS = setOf("day", "days")
-private const val TALK_REACH = 2
+private const val BEFORE_REACH = 2
 
 /**
  * RULE-29. With a [movement] already counted, a refund that `will be` made is only a promise in
@@ -51,24 +60,27 @@ internal fun findRefund(
 ): Match? {
     // A person who writes of a refund is asking or telling, and their message stays theirs.
     val words = if (sender == SenderKind.PHONE_NUMBER) emptyList() else REFUND_WORDS.all(text)
-    val progress = if (words.isEmpty()) emptyList() else PROGRESS_WORDS.all(text)
-    val underWay = words.isNotEmpty() && (progress.isNotEmpty() || text.words.any { it.amount != null })
-    if (!underWay) return null
+    if (words.isEmpty() || !isUnderWay(text)) return null
     val conditions = conditionStarts(text)
-    val doneAt = progress.groupBy { text.words[it.first].sentence }.mapValues { (_, hits) -> hits.last().first }
+    val doneAt = DONE_WORDS.all(text).associate { text.words[it.first].sentence to it.first }
     val offered = findOffer(text) != null
     return words.firstOrNull { refund ->
         val sentence = text.words[refund.first].sentence
         val conditional = (conditions[sentence] ?: refund.first) < refund.first
         val followedByIf = text.words.getOrNull(refund.last + 1)?.text == "if"
-        val done = (doneAt[sentence] ?: refund.first) > refund.last
+        val done = doneAt[sentence]
+        val boast = offered && (done == null || done < refund.first) && isBoasted(text, refund)
         !conditional &&
             !followedByIf &&
             !(movement != null && isPromised(text, refund)) &&
-            !(!done && isTalkedAbout(text, refund)) &&
-            !isGeneralTalk(text, refund, offered)
+            !isDenied(text, refund) &&
+            !boast &&
+            !isGeneralTalk(text, refund, offered, done != null)
     }
 }
+
+private fun isUnderWay(text: MessageText): Boolean =
+    text.words.any { it.amount != null } || DONE_WORDS.isIn(text) || UNDONE_WORDS.isIn(text)
 
 // The first condition word of each sentence that has one.
 private fun conditionStarts(text: MessageText): Map<Int, Int> {
@@ -85,41 +97,65 @@ private fun isPromised(
     refund: Match,
 ): Boolean {
     val sentence = text.words[refund.first].sentence
-
-    fun word(at: Int) =
-        text.words
-            .getOrNull(at)
-            ?.takeIf { it.sentence == sentence }
-            ?.text
     return (refund.first - NOT_YET_REACH until refund.first).any { be ->
-        word(be) == "be" && (word(be - 1) in AUXILIARIES || word(be - 2) in AUXILIARIES)
+        wordIn(text, sentence, be) == "be" &&
+            (wordIn(text, sentence, be - 1) in AUXILIARIES || wordIn(text, sentence, be - 2) in AUXILIARIES)
     }
 }
 
-private fun isTalkedAbout(
+// The word at [at], if it is in [sentence].
+private fun wordIn(
+    text: MessageText,
+    sentence: Int,
+    at: Int,
+): String? =
+    text.words
+        .getOrNull(at)
+        ?.takeIf { it.sentence == sentence }
+        ?.text
+
+private fun isDenied(
     text: MessageText,
     refund: Match,
-): Boolean =
-    (refund.first - TALK_REACH until refund.first).any {
-        val word = text.words.getOrNull(it)
-        word != null && word.sentence == text.words[refund.first].sentence && word.text in ONLY_TALK_BEFORE
+): Boolean {
+    val sentence = text.words[refund.first].sentence
+    return (refund.first - BEFORE_REACH until refund.first).any {
+        val word = wordIn(text, sentence, it)
+        word in DENIALS && !(word == "no" && isNumberLabel(text, it))
     }
+}
+
+private fun isNumberLabel(
+    text: MessageText,
+    no: Int,
+): Boolean =
+    text.words
+        .getOrNull(no + 1)
+        ?.text
+        ?.any { it.isDigit() } == true ||
+        text.words.getOrNull(no - 1)?.text in NUMBERED
+
+private fun isBoasted(
+    text: MessageText,
+    refund: Match,
+): Boolean {
+    val sentence = text.words[refund.first].sentence
+    return (refund.first - BEFORE_REACH until refund.first).any { wordIn(text, sentence, it) in BOASTS }
+}
 
 private fun isGeneralTalk(
     text: MessageText,
     refund: Match,
     offered: Boolean,
+    done: Boolean,
 ): Boolean {
     val next = refund.last + 1
     val sentence = text.words[refund.first].sentence
-
-    fun word(at: Int) =
-        text.words
-            .getOrNull(at)
-            ?.takeIf { it.sentence == sentence }
-            ?.text
-    if (word(next) == null) return false
+    if (wordIn(text, sentence, next) == null) return false
     val withinDays =
-        word(next) == "within" && word(next + 1)?.all { it.isDigit() } == true && word(next + 2) in DAYS
-    return ONLY_TALK_AFTER.at(text, next) != null || (offered && withinDays)
+        wordIn(text, sentence, next) == "within" &&
+            wordIn(text, sentence, next + 1)?.all { it.isDigit() } == true &&
+            wordIn(text, sentence, next + 2) in DAYS
+    val topic = TOPICS_AFTER.at(text, next) != null || (offered && withinDays)
+    return RULES_AFTER.at(text, next) != null || (!done && topic)
 }

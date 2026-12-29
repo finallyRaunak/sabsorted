@@ -4,6 +4,7 @@
 
 package com.itoolverse.sabsorted.parser.category
 
+import com.itoolverse.sabsorted.parser.money.isMaskedNumber
 import com.itoolverse.sabsorted.parser.text.Match
 import com.itoolverse.sabsorted.parser.text.MessageText
 import com.itoolverse.sabsorted.parser.text.Phrases
@@ -86,6 +87,10 @@ private val FAILURES =
         "rejected",
         "unsuccessful",
         "returned unpaid",
+        "not successful",
+        "could not be processed",
+        "not processed",
+        "could not be completed",
         "असफल",
         "विफल",
         "अस्वीकार",
@@ -118,24 +123,7 @@ internal fun findOffer(text: MessageText): Match? {
 
 private fun isAboutMoneyOwned(text: MessageText): Boolean {
     val failed = FAILURES.isIn(text) && PAYMENTS.isIn(text)
-    return failed || (PAID_OUT.isIn(text) && text.words.indices.any { isMasked(text, it) })
-}
-
-// `XX4821`, `**4821`, `XX 4821` or `ending 4821`.
-private fun isMasked(
-    text: MessageText,
-    index: Int,
-): Boolean {
-    val word = text.words[index].text
-    val numberNext =
-        text.words
-            .getOrNull(index + 1)
-            ?.text
-            ?.first()
-            ?.isDigit() == true
-    val named = word == "ending" || (word.length > 1 && word.all { it == 'x' })
-    val joined = word.startsWith("**") || (word.startsWith("xx") && word.last().isDigit())
-    return joined || (named && numberNext)
+    return failed || (PAID_OUT.isIn(text) && text.words.indices.any { isMaskedNumber(text.words, it) })
 }
 
 // `50 % off`, where the space keeps the sign out of the number.
@@ -179,9 +167,24 @@ private fun otherSenses(text: MessageText): Set<Int> {
         SENSES_BEFORE.flatMap { sense ->
             sense.words
                 .all(text)
-                .filter { match ->
-                    (match.last + 1..match.last + OBJECT_REACH).any { text.words.getOrNull(it)?.text in sense.objects }
-                }.map { it.first }
+                .filter { match -> hasObject(text, match, sense.objects) }
+                .map { it.first }
         }
     return (fixed + byObject).toSet()
 }
+
+// The object is read on in the same phrase: a comma or a new sentence parts it from the offer.
+private fun hasObject(
+    text: MessageText,
+    offer: Match,
+    objects: Set<String>,
+): Boolean =
+    (offer.last + 1..minOf(offer.last + OBJECT_REACH, text.words.lastIndex))
+        .asSequence()
+        .takeWhile { at ->
+            text.words[at].sentence == text.words[at - 1].sentence && ',' !in text.between(at - 1, at)
+        }.any { at ->
+            // `flat Rs 500` is a price cut and no home.
+            val word = text.words[at].text
+            word in objects && !(word == "flat" && text.words.getOrNull(at + 1)?.amount != null)
+        }

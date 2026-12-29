@@ -212,4 +212,16 @@ class DeliveryFinderTest {
         assertEquals(2 to 4, quoted("Your parcel. On the way"))
         assertEquals(0 to 1, quoted("Parcel delivered at the gate", SenderKind.PHONE_NUMBER))
     }
+
+    @Test
+    fun `a house number, a remark or a later question leaves it delivered`() {
+        delivered(
+            true,
+            "Your parcel was delivered to no. 12",
+            "Parcel delivered at no 4 gate",
+            "Parcel delivered, no signature needed",
+            "Your order is delivered, how was it?",
+        )
+        delivered(false, "Parcel delivered kya", "पार्सल डिलीवर हुआ क्या", "Delivered: no need")
+    }
 }

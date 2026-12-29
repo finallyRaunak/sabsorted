@@ -143,8 +143,11 @@ private val NOT_HAPPENED =
         "to have been",
     )
 
-// Said just after: still to come, denied or asked.
-private val TAKEN_BACK = Phrases("{jayega}", "नहीं", "nahi", "nahin", "no", "kya", "क्या")
+// Said just after: still to come or denied.
+private val TAKEN_BACK = Phrases("{jayega}", "नहीं", "nahi", "nahin")
+
+// These deny or ask only where they end the sentence: `delivered to no. 12` denies nothing.
+private val ENDING_WORDS = Phrases("no", "kya", "क्या")
 private val CONDITIONS = Phrases("if", "अगर", "यदि", "agar")
 
 internal fun findDelivery(
@@ -188,20 +191,39 @@ private fun arrivals(text: MessageText): List<Match> {
     if (found.isEmpty()) return found
     val conditional = CONDITIONS.all(text).map { text.words[it.first].sentence }.toSet()
     val denials = NOT_HAPPENED.all(text).map { it.last }.toSet()
-    val takenBack = TAKEN_BACK.all(text).map { it.first }.toSet()
+    val takenBack = TAKEN_BACK.all(text).map { it.first }.toSet() + endingWords(text)
     val asked = askedSentences(text)
+    val lastComma = lastCommas(text)
     return found.filterNot { match ->
         val sentence = text.words[match.first].sentence
 
         fun sameAs(at: Int) = text.words.getOrNull(at)?.sentence == sentence
         val before = match.first - NEGATION_REACH - 1 until match.first
         val after = match.last + 1..match.last + FOLLOWING_REACH
+        // After a comma the question is another one: `delivered, how was it?`.
+        val questioned = sentence in asked && (lastComma[sentence] ?: -1) < match.last
         sentence in conditional ||
-            sentence in asked ||
+            questioned ||
             before.any { it in denials && sameAs(it) } ||
             after.any { it in takenBack && sameAs(it) }
     }
 }
+
+// The places of [ENDING_WORDS] that end their sentence or follow a colon.
+private fun endingWords(text: MessageText): List<Int> =
+    ENDING_WORDS
+        .all(text)
+        .map { it.first }
+        .filter {
+            val last = text.words.getOrNull(it + 1)?.sentence != text.words[it].sentence
+            last || (it > 0 && ':' in text.between(it - 1, it))
+        }
+
+// For each sentence with a comma, the word that its last comma follows.
+private fun lastCommas(text: MessageText): Map<Int, Int> =
+    (0 until text.words.size - 1)
+        .filter { ',' in text.between(it, it + 1) }
+        .associateBy { text.words[it].sentence }
 
 private fun askedSentences(text: MessageText): Set<Int> =
     text.words.indices

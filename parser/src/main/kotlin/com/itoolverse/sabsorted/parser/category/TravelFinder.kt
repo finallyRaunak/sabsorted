@@ -45,8 +45,8 @@ internal fun findTravel(
     text: MessageText,
     sender: SenderKind,
 ): Match? {
-    // People talk of trains and seats; only a ticket's own number is told apart from that.
-    if (sender == SenderKind.PHONE_NUMBER) return numberedPnr(text)
+    // People talk of trains and seats; a PNR or a ticket with its seat number is told apart from that.
+    if (sender == SenderKind.PHONE_NUMBER) return numberedPnr(text) ?: seatedTicket(text)
     return PNR.first(text)
         ?: together(text, RAIL_OR_AIR, JOURNEY_WORDS)
         ?: together(text, ROAD, TICKET_OR_SEAT)
@@ -55,6 +55,11 @@ internal fun findTravel(
 
 private fun numberedPnr(text: MessageText): Match? =
     PNR.all(text).firstNotNullOfOrNull { pnr -> referenceEnd(text, pnr.last)?.let { Match(pnr.first, it) } }
+
+private fun seatedTicket(text: MessageText): Match? {
+    val seats = SEATS.all(text).mapNotNull { seatNumber(text, it) }
+    return nearestPair(TICKETS.all(text), seats) { sameSentence(text, it) }?.let { quoted(text, it) }
+}
 
 private fun together(
     text: MessageText,

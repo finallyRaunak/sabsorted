@@ -30,9 +30,8 @@ class PracticeCategoryTest {
     ) = PracticeSet.all.filter { it.category == category && wrong(it) }.map { it.id }
 
     @Test
-    fun `every order of the practice set is claimed, apart from known senders`() {
-        // A bus ticket from a phone number has no PNR, so the message stays with its sender.
-        assertEquals(listOf("practice-orders-009"), ids(ExpectedCategory.ORDERS) { !inOrders(it) })
+    fun `every order of the practice set is claimed`() {
+        assertEquals(emptyList<String>(), ids(ExpectedCategory.ORDERS) { !inOrders(it) })
     }
 
     @Test
