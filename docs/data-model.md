@@ -675,10 +675,11 @@ The index makes search fast. It is a copy of message text, so it follows the mes
 | Table | `search_index`, a Room full-text ([FTS4](https://www.sqlite.org/fts3.html)) table with columns `body`, `sender`, `extra`, one row per `message.row_id` |
 | Contents | Message text, the sender address and shown name, and in `extra` the extracted amounts, dates and payee |
 | Scripts | English and Hindi. Text is prepared in our own code: Unicode normalised, lower-cased, punctuation (including the Devanagari full stop) and symbols (such as the rupee sign) turned into spaces, so `500` finds an amount written with the sign. The `simple` tokenizer then keeps Hindi vowel marks inside their word **(Proposed)** |
-| Digits | Devanagari digits are stored also as 0 to 9. `1,23,456` is stored also as `123456`. A masked account such as `XX1234` is stored also as `1234`. The search words are prepared the same way |
+| Digits | Devanagari digits are stored as 0 to 9. A grouped amount is indexed joined and without `.00`: `1,240.00` as `1240`, so `240` does not find it, and `100` does not find `100,200`. A masked account such as `XX1234` is stored also as `1234`. The search words are prepared the same way. A currency word beside a typed number is not asked for |
+| Phone numbers | Found in the forms people type: with spaces, hyphens or brackets, with or without the country code. A part of a number typed with `+91` does not find it written without |
 | Prefix | Typing the start of a word matches |
 | Months | A month name or its short form, in English or Hindi, with or without a year, also becomes a date range on `list_date_ms`, in the phone's time zone. Without a year it means that month of any year. A message matches if it is dated in the range **or** holds the word; other words typed must still match **(Proposed)** |
-| Order | Results are newest first by `list_date_ms` |
+| Order | Results are newest first by `list_date_ms`. A search without text gives nothing |
 | Binned, spam, blocked | Stay indexed. Search filters by `placement` |
 | Removal | Rows are deleted in the same transaction as their `message` row. Every connection runs with `secure_delete`. After each `DELETE_FOREVER` run, and each sync pass that removed rows, before the job is marked done, the app runs FTS4 [`optimize`](https://www.sqlite.org/fts3.html) (`INSERT INTO search_index(search_index) VALUES('optimize')`), which merges the whole index into one, so removed words do not linger in old segments. Removed words are still in the write-ahead log after that, so the app then runs `PRAGMA wal_checkpoint(TRUNCATE)`. If a reader holds the checkpoint up, the job is not marked done: the app tries again later, at the latest at the next start. Receiving and alerts do not wait for it |
 | Repair | The index can be rebuilt from Android's store at any time |
@@ -692,7 +693,7 @@ The index makes search fast. It is a copy of message text, so it follows the mes
 | `derived.db` | Migrate, or delete and rebuild | Delete and rebuild. Receiving and decisions are unaffected |
 | `user.db` | An explicit migration for every step, tested from every released version. Never a destructive fallback, also not on a downgrade. A failed migration leaves the file as it is | Set aside and kept, never deleted (`DATA-39`) |
 | DataStore settings | Add keys; unknown keys are kept; missing means default | Use defaults, tell the person, suspend automatic removal (`DATA-40`) |
-| `phone_state` | Same | Consent counts as not given, ask again for the folder and the bin limit |
+| `phone_state` | Same | Consent counts as not given, the app lock is on, ask again for the folder and the bin limit |
 | `alert_state`, held files | Versioned. A newer version of `alert_state` means alert. A held file is never discarded for its version | Held file kept and shown as unreadable |
 
 While `user.db` is migrating or unavailable, actions that change it wait. Receiving and alerts do not.
@@ -705,12 +706,14 @@ Both databases use **`BundledSQLiteDriver`** (`androidx.sqlite:sqlite-bundled` 2
 
 | Topic | Rule |
 |-------|------|
-| Detection | `SQLITE_CORRUPT` or `SQLITE_NOTADB` from any open or query, and a [`quick_check`](https://www.sqlite.org/pragma.html#pragma_quick_check) of `user.db` once per process start, in the background. An answer other than `ok` is damage too |
-| Not damage | Full storage, a read or write error, a failed migration: the file stays, the action fails and the person is told |
+| Detection | `user.db` is set aside only on proof: SQLite code 11 (`SQLITE_CORRUPT`) or 26 (`SQLITE_NOTADB`) from an open or a query, or a [`quick_check`](https://www.sqlite.org/pragma.html#pragma_quick_check), run once per process start, in the background, that says so. A finding without such a code counts only when two separate connections report it |
+| Not damage | Full storage, a read or write error, a failed migration, a page that could not be read: the file stays, the action fails and the person is told |
 | Set aside | Close every connection. Write a marker (`DATA-38`) that **names the new numbered folder** under `damaged/`. Move the database **with its `-journal`, `-wal` and `-shm` files**, whichever exist, into that folder. Remove the marker |
 | Crash half way | While the marker exists, finish the move into the folder it names before opening any database, so an old journal or log is never applied to a new file |
 | After | Create a new file with a new `generation_id`, tell the person, offer a restore. Recompute all placements (`DATA-11`): messages hidden by lost decisions show again |
-| Old files | Never deleted by the app without the person asking |
+| Old files | What is set aside is kept: never deleted by the app without the person asking |
+| Without `derived.db` | Decisions are still saved, and applied when it is there again |
+| Undo | An Undo offered before `user.db` was replaced changes nothing and says so |
 
 ### Android's cloud backup
 
