@@ -11,6 +11,8 @@ import com.itoolverse.sabsorted.data.derived.HitFilter
 import com.itoolverse.sabsorted.data.derived.MessageRow
 import com.itoolverse.sabsorted.data.derived.SyncKey
 import com.itoolverse.sabsorted.data.identity.OwnNumbers
+import com.itoolverse.sabsorted.data.identity.isPrintOf
+import com.itoolverse.sabsorted.data.identity.mayBeUnread
 import com.itoolverse.sabsorted.data.identity.printsOf
 import com.itoolverse.sabsorted.data.model.MessageKind
 import com.itoolverse.sabsorted.data.model.MessageRef
@@ -133,12 +135,17 @@ class StoredSearchRepository(
         return rows
             .mapNotNull { row ->
                 val ref = MessageRef(row.kind, row.providerId)
-                val message = messages[ref]?.takeIf { printsOf(it, own).exact == row.exactPrint }
-                val note = noted[ref]?.takeIf { it.exactPrint == row.exactPrint }
+                // A part that cannot be read now does not take a message out of what is found.
+                val message =
+                    messages[ref]?.takeIf { isPrintOf(row.exactPrint, it, own) || it.mayBeUnread(row.dateMs) }
+                val note = noted[ref]?.takeIf { message != null && isPrintOf(it.exactPrint, message, own) }
                 if (message == null || note?.binAt != null) {
                     null
                 } else {
-                    row.rowId to shownMessage(row, message, isStarred = note?.starredAt != null)
+                    // An act checks the print against what the store holds.
+                    val print =
+                        row.exactPrint.takeIf { isPrintOf(it, message, own) } ?: printsOf(message, own).exact
+                    row.rowId to shownMessage(row, message, print, isStarred = note?.starredAt != null)
                 }
             }.toMap()
     }
@@ -146,9 +153,10 @@ class StoredSearchRepository(
     private fun shownMessage(
         row: MessageRow,
         message: StoredMessage,
+        exactPrint: String,
         isStarred: Boolean,
     ) = ShownMessage(
-        handle = MessageHandle(message.ref, row.exactPrint),
+        handle = MessageHandle(message.ref, exactPrint),
         chatKey = row.chatKey,
         sender = message.sender,
         body = message.body,

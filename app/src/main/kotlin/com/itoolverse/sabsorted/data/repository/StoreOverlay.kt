@@ -14,6 +14,7 @@ import com.itoolverse.sabsorted.data.derived.MessageRow
 import com.itoolverse.sabsorted.data.derived.SyncKey
 import com.itoolverse.sabsorted.data.identity.KeyMaker
 import com.itoolverse.sabsorted.data.identity.OwnNumbers
+import com.itoolverse.sabsorted.data.identity.isPrintOf
 import com.itoolverse.sabsorted.data.identity.printsOf
 import com.itoolverse.sabsorted.data.model.MessageBox
 import com.itoolverse.sabsorted.data.model.MessagePlace
@@ -88,8 +89,11 @@ private class Known(
         return note?.takeIf { it.exactPrint == row.exactPrint }
     }
 
-    fun effect(row: MessageRow): Effect =
-        rules.decisions?.let { place(row, noteOf(row), it) }
+    fun effect(
+        row: MessageRow,
+        note: MessageDecisionRow? = noteOf(row),
+    ): Effect =
+        rules.decisions?.let { place(row, note, it) }
             ?: Effect(row.category, row.reason, row.placement, warningsFrom(row.warnings))
 }
 
@@ -208,15 +212,21 @@ internal class StoreOverlay(
         val prints = printsOf(message, own)
         val indexed =
             known.rows[message.ref]?.takeIf {
-                it.countsFor(message.dateMs, message.box, message.threadId) && it.exactPrint == prints.exact
+                it.countsFor(message.dateMs, message.box, message.threadId) && isPrintOf(it.exactPrint, message, own)
             }
-        val note = known.notes[message.ref]?.takeIf { it.exactPrint == prints.exact }
+        val note = known.notes[message.ref]?.takeIf { isPrintOf(it.exactPrint, message, own) }
         val row =
             indexed ?: run {
                 val keys = KeyMaker(sources.formatter, own)
-                standIn(message, prints, note, known.rules.decisions, keys, sources.countries)
+                val ofNow = note?.copy(exactPrint = prints.exact)
+                standIn(message, prints, ofNow, known.rules.decisions, keys, sources.countries)
             }
-        val effect = if (indexed != null) known.effect(row) else Effect(null, row.reason, row.placement, emptySet())
+        val effect =
+            if (indexed != null) {
+                known.effect(row, note?.copy(exactPrint = row.exactPrint))
+            } else {
+                Effect(null, row.reason, row.placement, emptySet())
+            }
         return ShownMessage(
             handle = MessageHandle(message.ref, prints.exact),
             chatKey = row.chatKey,

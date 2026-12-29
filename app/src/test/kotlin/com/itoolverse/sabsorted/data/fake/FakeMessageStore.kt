@@ -43,6 +43,9 @@ class FakeMessageStore : MessageStore {
     var maxPageAsked = 0
         private set
 
+    /** How many whole messages were asked for by their refs. */
+    var messagesRead = 0
+
     fun add(message: StoredMessage): MessageRef {
         require(message.ref !in messages) { "A message with this ref is there already" }
         put(message.ref, message)
@@ -136,8 +139,11 @@ class FakeMessageStore : MessageStore {
         }
     }
 
+    override suspend fun stubsAt(refs: Collection<MessageRef>): StoreAnswer<List<MessageStub>> =
+        answer("stubsAt") { refs.distinct().mapNotNull(messages::get).map(::stubOf) }
+
     override suspend fun read(refs: Collection<MessageRef>): StoreAnswer<List<StoredMessage>> =
-        answer("read") { refs.distinct().mapNotNull(messages::get) }
+        answer("read") { refs.distinct().mapNotNull(messages::get).also { messagesRead += it.size } }
 
     override suspend fun highestIds(): StoreAnswer<HighestIds> =
         answer("highestIds") { HighestIds(highestId(MessageKind.SMS), highestId(MessageKind.MMS)) }

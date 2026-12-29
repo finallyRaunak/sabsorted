@@ -10,6 +10,8 @@ import com.itoolverse.sabsorted.data.db.DatabaseAccess
 import com.itoolverse.sabsorted.data.db.requireUser
 import com.itoolverse.sabsorted.data.identity.OwnNumbers
 import com.itoolverse.sabsorted.data.identity.PRINT_RECIPE
+import com.itoolverse.sabsorted.data.identity.isPrintOf
+import com.itoolverse.sabsorted.data.identity.mayBeUnread
 import com.itoolverse.sabsorted.data.identity.printsOf
 import com.itoolverse.sabsorted.data.model.MessageKind
 import com.itoolverse.sabsorted.data.model.MessageRef
@@ -43,6 +45,8 @@ internal class NotePlan(
     class Link(
         val noteId: Long,
         val ids: List<Long>,
+        /** Those of [ids] whose message has a decision of its own already, which is the newer one. */
+        val decided: Set<Long> = emptySet(),
     )
 
     /** A note with one compatible message: only what may follow goes there (DATA-42). */
@@ -65,8 +69,8 @@ internal class NotePlan(
 internal class StoreMemory {
     val dated = mutableMapOf<Pair<MessageKind, Long>, List<Told>>()
 
-    /** The exact print of the message at an id, null where there is none. */
-    val atIds = mutableMapOf<MessageRef, String?>()
+    /** The message at an id, null where there is none. */
+    val atIds = mutableMapOf<MessageRef, Told?>()
 }
 
 internal sealed interface Planned {
@@ -121,19 +125,28 @@ internal class NoteMatcher(
             val unlink = mutableListOf<MessageDecisionRow>()
             val loose = mutableListOf<MessageDecisionRow>()
             val counts = mutableListOf<NotePlan.Count>()
+            // Bin entries about to take the print their message has now, under which more may be equal.
+            val reread = mutableListOf<Pair<MessageDecisionRow, Told>>()
             for ((kind, ofKind) in page.groupBy { it.message.ref.kind }) {
-                notes { notesAt(kind, ofKind.map { it.message.ref.id }) }.forEach { note ->
-                    val there = atPage[MessageRef(kind, checkNotNull(note.providerId))]
-                    // Prints of another recipe cannot be compared (DATA-9).
-                    if (note.recipe == PRINT_RECIPE && there?.exactPrint != note.exactPrint) unlink += note
-                }
+                // Prints of another recipe cannot be compared (DATA-9).
+                val (staying, moved) =
+                    databases
+                        .question { notesAt(kind, ofKind.map { it.message.ref.id }) }
+                        .filter { it.recipe == PRINT_RECIPE }
+                        .map { it to atPage[MessageRef(kind, checkNotNull(it.providerId))] }
+                        .partition { (note, there) -> mayStay(note, there) }
+                unlink += moved.map { it.first }
+                reread +=
+                    staying.mapNotNull { (note, there) ->
+                        there?.takeIf { note.binAt != null && it.exactPrint != note.exactPrint }?.let { note to it }
+                    }
                 val here = ofKind.mapTo(mutableSetOf()) { it.message.ref.id }
                 val alike =
                     ofKind
                         .map { it.fingerprint }
                         .distinct()
                         .chunked(PRINTS_AT_ONCE)
-                        .flatMap { notes { notesByFingerprint(it) } }
+                        .flatMap { databases.question { notesByFingerprint(it) } }
                         .filter { it.kind == kind && it.recipe == PRINT_RECIPE }
                 loose += alike.filter { it.providerId == null }
                 val elsewhere = alike.filter { note -> note.providerId.let { it != null && it !in here } }
@@ -141,25 +154,33 @@ internal class NoteMatcher(
                 unlink += gone
                 counts += countsFor(alike.filter { it.providerId != null } - gone.toSet(), ofKind)
             }
+            counts +=
+                reread.map { (note, there) ->
+                    val equal = at(note.kind, note.dateMs).count { it.exactPrint == there.exactPrint }
+                    NotePlan.Count(note.id, equal)
+                }
             val links = mutableListOf<NotePlan.Link>()
             val follows = mutableListOf<NotePlan.Follow>()
             (loose + unlink).distinctBy { it.id }.sortedBy { it.id }.forEach { note ->
-                val equal = at(note.kind, note.dateMs).filter { it.exactPrint == note.exactPrint }
+                val equal = at(note.kind, note.dateMs).filter { it.isOf(note) }
                 if (equal.isEmpty()) {
-                    compatibleWith(note)?.let {
+                    compatibleWith(note)?.takeUnless { holdsDecision(it) }?.let {
                         val to = it.message
                         follows += NotePlan.Follow(note.id, to.ref, it.exactPrint, it.fingerprint, to.dateMs)
                     }
                 } else if (mayPoint(note, equal.size)) {
-                    links += NotePlan.Link(note.id, equal.map { it.message.ref.id }.sorted())
+                    val decided = equal.filter { holdsDecision(it) }.mapTo(mutableSetOf()) { it.message.ref.id }
+                    links += NotePlan.Link(note.id, equal.map { it.message.ref.id }.sorted(), decided)
                 }
             }
             return NotePlan(unlink, links, follows, counts)
         }
 
-        // Held no longer than for the one question, as the store is asked in between.
-        private suspend fun <T> notes(question: suspend UserDao.() -> T): T =
-            databases.requireUser { it.dao().question() }
+        // Whether the note at the id of [there] is of that message and records what the person decided.
+        private suspend fun holdsDecision(there: Told) =
+            databases
+                .question { notesAt(there.message.ref.kind, listOf(there.message.ref.id)) }
+                .any { it.recipe == PRINT_RECIPE && it.holdsDecision && mayStay(it, there) }
 
         // Those whose message is not at their id any more.
         private suspend fun goneFrom(
@@ -169,11 +190,21 @@ internal class NoteMatcher(
             val refs = notes.map { MessageRef(kind, checkNotNull(it.providerId)) }
             val unread = refs.filterNot { it in memory.atIds }
             if (unread.isNotEmpty()) {
-                val stored = ask { store.read(unread) }.associate { it.ref to printsOf(it, own).exact }
+                val stored = ask { store.read(unread) }.associate { it.ref to told(it) }
                 unread.forEach { memory.atIds[it] = stored[it] }
             }
-            return notes.filter { memory.atIds[MessageRef(kind, checkNotNull(it.providerId))] != it.exactPrint }
+            return notes.filterNot { mayStay(it, memory.atIds[MessageRef(kind, checkNotNull(it.providerId))]) }
         }
+
+        private fun Told.isOf(note: MessageDecisionRow) = isPrintOf(note.exactPrint, message, own)
+
+        // A message with a part that cannot be read now, of the note's date, may be the note's own: a read that
+        // failed unlinks nothing. The note is not applied to it, as its print differs.
+        private fun mayStay(
+            note: MessageDecisionRow,
+            there: Told?,
+        ) = there != null &&
+            (there.isOf(note) || there.message.mayBeUnread(note.dateMs))
 
         // A bin entry counts again when another message equal to it is here.
         private suspend fun countsFor(
@@ -185,7 +216,7 @@ internal class NoteMatcher(
                     note.binAt != null &&
                         ofKind.any { it.exactPrint == note.exactPrint && it.message.ref.id != note.providerId }
                 }.map { note ->
-                    NotePlan.Count(note.id, at(note.kind, note.dateMs).count { it.exactPrint == note.exactPrint })
+                    NotePlan.Count(note.id, at(note.kind, note.dateMs).count { it.isOf(note) })
                 }
 
         private suspend fun at(
@@ -225,3 +256,6 @@ private fun mayPoint(
     note: MessageDecisionRow,
     equal: Int,
 ): Boolean = note.binAt == null || note.identicalCount.let { it != null && equal >= it }
+
+// Held no longer than for the one question, as the store is asked in between.
+private suspend fun <T> DatabaseAccess.question(asked: suspend UserDao.() -> T): T = requireUser { it.dao().asked() }

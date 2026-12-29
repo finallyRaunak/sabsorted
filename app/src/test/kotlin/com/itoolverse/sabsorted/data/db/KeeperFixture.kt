@@ -18,6 +18,8 @@ import kotlinx.coroutines.runBlocking
 import org.junit.rules.ExternalResource
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import java.nio.channels.FileChannel
+import java.nio.file.StandardOpenOption
 
 /** Ends the pretended process: this step and every later one fail, so nothing more reaches the disk. */
 class Death : android.database.SQLException("Error code: 13, message: the process ends here")
@@ -37,9 +39,21 @@ class Steps(
     }
 }
 
+/**
+ * With [flush] unset a flush opens the path and does not wait for the disk. It is still a step: what a dead process
+ * wrote stays with the system either way, so no death test needs the wait.
+ */
+open class TestFiles(
+    private val flush: Boolean,
+) : SafeFiles() {
+    override fun sync(path: File) =
+        if (flush) super.sync(path) else FileChannel.open(path.toPath(), StandardOpenOption.READ).close()
+}
+
 class MortalFiles(
     private val steps: Steps,
-) : SafeFiles() {
+    flush: Boolean = true,
+) : TestFiles(flush) {
     override fun newFolder(damaged: File): File = steps.step().let { super.newFolder(damaged) }
 
     override fun write(
@@ -119,8 +133,10 @@ class FakePhoneState(
 
 const val NOW = 5_000L
 
-/** One phone's files, over several starts of the app. */
-class KeeperFixture : ExternalResource() {
+/** One phone's files, over several starts of the app. [flush] as in [TestFiles]. */
+class KeeperFixture(
+    private val flush: Boolean = true,
+) : ExternalResource() {
     private val temporary = TemporaryFolder()
     private val opened = mutableListOf<DatabaseKeeper>()
     private var ids = 0
@@ -159,7 +175,7 @@ class KeeperFixture : ExternalResource() {
                 clock = { now },
                 newGenerationId = { "made-up-${++ids}" },
                 driver = driver ?: mortals ?: GuardedDriver(BundledSQLiteDriver()),
-                files = files ?: mortal?.let { MortalFiles(it) } ?: SafeFiles(),
+                files = files ?: mortal?.let { MortalFiles(it, flush) } ?: TestFiles(flush),
                 io = io,
             )
         opened += keeper

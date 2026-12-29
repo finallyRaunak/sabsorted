@@ -7,12 +7,16 @@
 
 package com.itoolverse.sabsorted.data.sync
 
+import com.itoolverse.sabsorted.data.identity.OwnNumbers
 import com.itoolverse.sabsorted.data.identity.PRINT_RECIPE
+import com.itoolverse.sabsorted.data.identity.isPrintOf
 import com.itoolverse.sabsorted.data.model.MessageKind
+import com.itoolverse.sabsorted.data.model.MessageRef
 import com.itoolverse.sabsorted.data.user.MessageDecisionRow
 import com.itoolverse.sabsorted.data.user.UserDao
 
 /** Applies [plan] under the change number [seq]. True when a note was written. */
+@Suppress("TooManyFunctions") // One for each thing a plan asks, and one to tell what it would do.
 internal class NoteWrites(
     private val dao: UserDao,
     private val seq: Long,
@@ -20,6 +24,23 @@ internal class NoteWrites(
 ) {
     var wrote = false
         private set
+
+    /** The messages that [plan] would give a note, or a part of one, as far as the notes show now. */
+    suspend fun takers(plan: NotePlan): List<MessageRef> {
+        val links =
+            plan.links.flatMap { link ->
+                val note = note(link.noteId)
+                link.ids.filterNot { it in link.decided || isHeld(it, note) }.map { MessageRef(note.kind, it) }
+            }
+        val follows =
+            plan.follows.mapNotNull { follow ->
+                val note = note(follow.noteId)
+                follow.to.takeIf {
+                    note.mayLetSomethingFollow() && !isHeld(follow.to.id, note, follow.exactPrint)
+                }
+            }
+        return (links + follows).distinct()
+    }
 
     // Ids are emptied before they are given to other notes, which the unique index asks.
     suspend fun apply(plan: NotePlan) {
@@ -42,7 +63,7 @@ internal class NoteWrites(
         val note = note(link.noteId)
         val tooFew = note.binAt != null && (note.identicalCount ?: Int.MAX_VALUE) > link.ids.size
         if (note.providerId != null || tooFew) return
-        val id = link.ids.firstOrNull { !isHeld(it, note) } ?: return
+        val id = link.ids.firstOrNull { it !in link.decided && !isHeld(it, note) } ?: return
         val holder = at(note.kind, id)
         if (holder != null) unlink(holder)
         update(
@@ -94,6 +115,26 @@ internal class NoteWrites(
         update(
             note.copy(starredAt = null, correctedCategory = null, country = null, notSpamAt = null, keptAt = null),
         )
+    }
+
+    /**
+     * A note made while a part of its message could not be read takes the prints of the message as it is read
+     * now, and nothing else of it changes. Gives the note of the message as it is after that.
+     */
+    suspend fun reprint(
+        one: Told,
+        note: MessageDecisionRow?,
+        own: OwnNumbers,
+    ): MessageDecisionRow? {
+        val isBehind =
+            note != null &&
+                note.recipe == PRINT_RECIPE &&
+                note.exactPrint != one.exactPrint &&
+                isPrintOf(note.exactPrint, one.message, own)
+        if (!isBehind) return note
+        val after = note.copy(exactPrint = one.exactPrint, fingerprint = one.fingerprint)
+        update(after)
+        return after
     }
 
     /** The SIM's country is written once, so that a later change of the setting leaves this key (DATA-41). */

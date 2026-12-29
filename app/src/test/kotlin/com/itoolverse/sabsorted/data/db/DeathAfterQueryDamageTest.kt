@@ -20,7 +20,7 @@ private const val PAGE = 4096
 private const val NOTES = 60
 
 class DeathAfterQueryDamageTest {
-    @get:Rule val app = KeeperFixture()
+    @get:Rule val app = KeeperFixture(flush = false)
 
     private var damaged: ByteArray? = null
 

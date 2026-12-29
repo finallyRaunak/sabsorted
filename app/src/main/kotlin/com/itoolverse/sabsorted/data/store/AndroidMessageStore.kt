@@ -122,6 +122,24 @@ class AndroidMessageStore(
             }
         }
 
+    override suspend fun stubsAt(refs: Collection<MessageRef>): StoreAnswer<List<MessageStub>> =
+        answer { byKindAndIds(refs).flatMap { (kind, ids) -> stubsOf(kind, ids) } }
+
+    private fun stubsOf(
+        kind: MessageKind,
+        ids: Set<Long>,
+    ): List<MessageStub> =
+        when (kind) {
+            MessageKind.SMS -> {
+                resolver.rows(SMS_URI, SMS_STUB_COLUMNS, idSelection(ids), null, read = onlyOf(ids, ::smsStub))
+            }
+
+            MessageKind.MMS -> {
+                val selection = mmsWhere(idSelection(ids))
+                resolver.rows(MMS_URI, MMS_STUB_COLUMNS, selection, null, read = onlyOf(ids, ::mmsStub))
+            }
+        }
+
     override suspend fun read(refs: Collection<MessageRef>): StoreAnswer<List<StoredMessage>> =
         answer { byKindAndIds(refs).flatMap { (kind, ids) -> messages(kind, idSelection(ids), ids) } }
 

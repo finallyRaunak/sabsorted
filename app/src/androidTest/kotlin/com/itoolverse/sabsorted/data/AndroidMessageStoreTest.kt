@@ -141,6 +141,22 @@ class AndroidMessageStoreTest {
         }
 
     @Test
+    fun stubsAskedForByIdAreThoseThatExist() =
+        runBlocking {
+            val date = BASE_MS + 5_000 * SECOND
+            val sms = MessageRef(MessageKind.SMS, sms(date))
+            val mms = MessageRef(MessageKind.MMS, mms(date))
+            // More than Android takes in one question on its older versions, and none of them there.
+            val gone = List(1_200) { MessageRef(MessageKind.SMS, Long.MAX_VALUE - it) }
+
+            val asked = store.stubsAt(gone + sms + mms).rows()
+            val walked = store.stubs(MessageKind.SMS, sms.id - 1, 1).rows()
+
+            assertEquals(setOf(sms to date, mms to date), asked.map { it.ref to it.dateMs }.toSet())
+            assertEquals(walked.single(), asked.single { it.ref == sms })
+        }
+
+    @Test
     fun aRowWithATextDateAndBytesForTextIsStillListed() =
         runBlocking {
             val values =

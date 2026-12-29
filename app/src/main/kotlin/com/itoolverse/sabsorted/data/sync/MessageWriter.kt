@@ -21,6 +21,8 @@ import com.itoolverse.sabsorted.data.derived.SyncKey
 import com.itoolverse.sabsorted.data.identity.KeyMaker
 import com.itoolverse.sabsorted.data.identity.OwnNumbers
 import com.itoolverse.sabsorted.data.identity.isLocalNumber
+import com.itoolverse.sabsorted.data.identity.isPrintOf
+import com.itoolverse.sabsorted.data.identity.mayBeUnread
 import com.itoolverse.sabsorted.data.model.MessageBox
 import com.itoolverse.sabsorted.data.model.MessageRef
 import com.itoolverse.sabsorted.data.model.StoredMessage
@@ -192,14 +194,16 @@ class MessageWriter(
     ): Boolean {
         val told = taken.told
         val countryOfSim = simCountries(taken)
+        val own = ownNumbers()
         return user.withWriteTransaction {
             val info = checkNotNull(user.dao().info()) { "user.db has no information row" }
             val writes = NoteWrites(user.dao(), info.lastChange + 1, clock.nowMs())
             writes.apply(plan)
             val notes = user.notesAt(told.map { it.message.ref })
             told.forEach { one ->
+                val note = writes.reprint(one, notes[one.message.ref], own)
                 val country = countryOfSim[one.message.ref] ?: return@forEach
-                writes.recordCountry(one, notes[one.message.ref], country)
+                writes.recordCountry(one, note, country)
             }
             val imported = SyncKey.IMPORT_FINISHED in state && info.importedAt == null
             if (writes.wrote || imported) {
@@ -226,7 +230,7 @@ class MessageWriter(
             } ?: return emptyMap()
         val keys = KeyMaker(formatter, own)
 
-        fun noteOf(one: Told) = notes[one.message.ref]?.takeIf { it.exactPrint == one.exactPrint }
+        fun noteOf(one: Told) = notes[one.message.ref]?.takeIf { isPrintOf(it.exactPrint, one.message, own) }
         val newest = mutableMapOf<String, Long>()
         taken.told
             .filter { it.message.box != MessageBox.DRAFT && noteOf(it)?.archivedAt == null }
@@ -267,7 +271,8 @@ class MessageWriter(
         val page = taken.page
         val notes = user.notesAt(page.map { it.ref })
         val ofSim = page.map { it.subId }.distinct().associateWith { taken.sims.ofSim(it) }
-        val keys = KeyMaker(formatter, ownNumbers())
+        val own = ownNumbers()
+        val keys = KeyMaker(formatter, own)
         databases.requireUserThere()
         derived.withWriteTransaction {
             val old = derived.rowsOf(page)
@@ -277,7 +282,10 @@ class MessageWriter(
                 val facts = one.factsOver(taken.index.rows[ref], old[ref])
                 // Only the note of exactly this message.
                 val note = notes[ref]?.takeIf { it.exactPrint == facts.exactPrint }
-                val source = RowSource(facts, old[ref], markedStale, note, note?.country ?: ofSim[message.subId])
+                val country = note?.country ?: ofSim[message.subId]
+                val isOfOld =
+                    old[ref]?.let { isPrintOf(it.exactPrint, message, own) || message.mayBeUnread(it.dateMs) } == true
+                val source = RowSource(facts, old[ref], markedStale, note, country, isOfOld)
                 derived.dao().save(rowFor(message, source, keys, decisions), old[ref], one)
             }
             state.forEach { (key, value) -> derived.dao().putState(key, value) }

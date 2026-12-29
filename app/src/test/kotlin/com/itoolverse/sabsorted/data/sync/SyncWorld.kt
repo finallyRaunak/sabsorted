@@ -89,6 +89,8 @@ class SyncWorld(
         private set
     lateinit var derived: DerivedDatabase
         private set
+    lateinit var databases: OpenDatabases
+        private set
     lateinit var lock: WriterLock
         private set
     lateinit var catchUp: CatchUp
@@ -101,6 +103,14 @@ class SyncWorld(
         private set
     lateinit var import: FirstImport
         private set
+    lateinit var contacts: ContactChanges
+        private set
+    lateinit var arrivals: Arrivals
+        private set
+    lateinit var pass: LightPass
+        private set
+    lateinit var sync: MessageSync
+        private set
 
     override fun before() {
         folder.create()
@@ -111,6 +121,16 @@ class SyncWorld(
     override fun after() {
         close()
         folder.delete()
+    }
+
+    /** An empty store and new databases. */
+    fun reset() {
+        close()
+        files().forEach { it.delete() }
+        store.clear()
+        store.onCall = {}
+        open()
+        runBlocking { seed() }
     }
 
     fun restart() {
@@ -155,7 +175,7 @@ class SyncWorld(
         user = openUser(folder.root.resolve("user.db").path, driver)
         derived = openDerived(folder.root.resolve("derived.db").path, driver)
         lock = WriterLock()
-        val databases = OpenDatabases({ user }, { derived })
+        databases = OpenDatabases({ user }, { derived })
         catchUp = CatchUp(databases, lock, phone, phone)
         val own: suspend () -> OwnNumbers = { OwnNumbers() }
         decisions = DecisionWriter(databases, store, Countries(phoneState, phone), phone, own, phone)
@@ -192,6 +212,10 @@ class SyncWorld(
                 phone,
             )
         import = FirstImport(store, databases, writer, phone, pageSize)
+        contacts = ContactChanges(phone, databases, lock, phone, own)
+        arrivals = Arrivals(store, writer, databases, lock, contacts, phone)
+        pass = LightPass(store, databases, writer, arrivals, lock, catchUp, phone, own, phone)
+        sync = MessageSync(pass, contacts, arrivals, store)
     }
 
     private fun close() {
