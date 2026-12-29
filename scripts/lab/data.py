@@ -70,7 +70,7 @@ def put_big_text(bench):
         return False
 
 
-def p1(bench):
+def large_imports(bench):
     v, peaks = bench.verdict, {}
     for size in SIZES:
         bench.empty()
@@ -136,7 +136,7 @@ def stop_clean(bench):
     bench.device.force_stop()
 
 
-def p5(bench):
+def derived_damaged(bench):
     v = bench.verdict
     decided(bench, DECIDED_SIZE)
     for how in ("deleted", "header overwritten", "a middle page overwritten", "cut in half"):
@@ -169,7 +169,7 @@ def sums(bench, pattern):
     return {line.split()[1].rsplit("/", 1)[1]: line.split()[0] for line in out.splitlines() if line.strip()}
 
 
-def p6(bench):
+def decisions_damaged(bench):
     v = bench.verdict
     decided(bench, DECIDED_SIZE)
     for number, how in enumerate(("header overwritten", "a middle page overwritten", "cut in half")):
@@ -202,7 +202,7 @@ def p6(bench):
         v.mark(how + ": a new decision is applied", answer.get("done", 0) > 0 and not answer.get("failed") and fits(later))
 
 
-PROOFS = {"P1": p1, **datakills.PROOFS, "P5": p5, "P6": p6, **datamore.PROOFS}
+PROOFS = {"P1": large_imports, **datakills.PROOFS, "P5": derived_damaged, "P6": decisions_damaged, **datamore.PROOFS}
 # Looks at no device but the schema files and one unit test.
 NEEDS_NO_DATA = {"P10"}
 

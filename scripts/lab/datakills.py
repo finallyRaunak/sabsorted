@@ -82,7 +82,7 @@ def kill_rounds(bench, command, unfinished, prepare, finish):
     bench.verdict.mark("at least %d kills that count" % KILLS, kills.counted >= KILLS, "%d of %d" % (kills.counted, total))
 
 
-def p2(bench):
+def killed_during_import(bench):
     bench.fill(KILL_SIZE)
 
     def finish(states):
@@ -96,7 +96,7 @@ def p2(bench):
     kill_rounds(bench, "data-start", lambda s: s.get("importFinished") == 0, bench.fresh, finish)
 
 
-def p3(bench):
+def killed_during_rebuild(bench):
     decided(bench, KILL_SIZE)
     before = snapshot(bench, "before")
 
@@ -122,7 +122,7 @@ def act_outcome(before, after, kind, eligible):
     return "whole" if now == (full if was == 0 else 0) else "part"
 
 
-def p4(bench):
+def killed_during_catch_up(bench):
     v = bench.verdict
     bench.fill(ACT_SIZE, big=1)
     bench.fresh()
@@ -157,4 +157,4 @@ def p4(bench):
         bench.judge(bench.check(), kind + " after the last start")
 
 
-PROOFS = {"P2": p2, "P3": p3, "P4": p4}
+PROOFS = {"P2": killed_during_import, "P3": killed_during_rebuild, "P4": killed_during_catch_up}

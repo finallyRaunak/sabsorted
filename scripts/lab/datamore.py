@@ -93,7 +93,7 @@ def targets(bench, count):
     return [ids[i : i + 3] for i in range(0, count * 3, 3)]
 
 
-def p7(bench):
+def changed_by_another_app(bench):
     # Large, so that the import is still running when the changes of the last part are made.
     bench.fill(SEARCH_SIZE)
     bench.fresh()
@@ -132,7 +132,7 @@ def same_chat(bench, one, other):
     return bench.run("data-chats", id=one, other=other)
 
 
-def p8(bench):
+def twins_and_like_numbers(bench):
     v = bench.verdict
     bench.fill(SMALL)
     twins = bench.run("data-twins")
@@ -185,7 +185,7 @@ def plan_uses_index(plan):
     )
 
 
-def p9(bench):
+def search(bench):
     v = bench.verdict
     bench.fill(SEARCH_SIZE)
     v.numbers("probes added", bench.run("data-probes"))
@@ -215,7 +215,7 @@ def p9(bench):
         v.mark("the removed word is in no byte", "databases/derived.db" in after and not any(after.values()))
 
 
-def p10(bench):
+def schema_versions(bench):
     v = bench.verdict
     command = [str(ROOT / "gradlew"), "-p", str(ROOT), "-q", ":app:testFossDebugUnitTest", "--tests", "*.SchemaVersionsTest"]
     # The output is left out: it is long, and the report of the test has it.
@@ -224,7 +224,7 @@ def p10(bench):
     v.not_shown("the same on a device with Android's build of the library", "there is no instrumented test for it")
 
 
-def p11(bench):
+def way_in_stays_free(bench):
     v = bench.verdict
     bench.fill(SEARCH_SIZE)
     bench.fresh()
@@ -274,7 +274,7 @@ def give_back(bench):
     bench.give_role(PKG)
 
 
-def p12(bench):
+def access_lost(bench):
     v = bench.verdict
     bench.fill(SEARCH_SIZE)
     for what in ("role", "permission"):
@@ -309,4 +309,4 @@ def p12(bench):
             v.mark(where + ": no crash", crashes(bench) == 0, crashes(bench))
 
 
-PROOFS = {"P7": p7, "P8": p8, "P9": p9, "P10": p10, "P11": p11, "P12": p12}
+PROOFS = {"P7": changed_by_another_app, "P8": twins_and_like_numbers, "P9": search, "P10": schema_versions, "P11": way_in_stays_free, "P12": access_lost}
