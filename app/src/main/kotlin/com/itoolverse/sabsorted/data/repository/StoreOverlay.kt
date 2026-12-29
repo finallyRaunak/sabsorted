@@ -4,10 +4,10 @@
 
 package com.itoolverse.sabsorted.data.repository
 
-import androidx.room3.withReadTransaction
 import com.itoolverse.sabsorted.data.decisions.DecisionSnapshot
 import com.itoolverse.sabsorted.data.decisions.Effect
 import com.itoolverse.sabsorted.data.decisions.place
+import com.itoolverse.sabsorted.data.decisions.snapshot
 import com.itoolverse.sabsorted.data.decisions.warningsFrom
 import com.itoolverse.sabsorted.data.derived.MessageRow
 import com.itoolverse.sabsorted.data.derived.SyncKey
@@ -26,8 +26,6 @@ import com.itoolverse.sabsorted.data.store.StoreAnswer
 import com.itoolverse.sabsorted.data.sync.Countries
 import com.itoolverse.sabsorted.data.sync.textOf
 import com.itoolverse.sabsorted.data.user.MessageDecisionRow
-import com.itoolverse.sabsorted.data.user.SpamRuleType
-import com.itoolverse.sabsorted.data.user.UserDatabase
 import com.itoolverse.sabsorted.parser.Category
 import com.itoolverse.sabsorted.parser.Tag
 import kotlin.coroutines.cancellation.CancellationException
@@ -119,31 +117,12 @@ internal class StoreOverlay(
             sources.sims.anyAbroad() == true ||
                 placedFor == true.toString() ||
                 placedFor.startsWith(PENDING_PASS)
-        val decisions = readable { sources.databases.user { read(it, state?.first, anyAbroad) } }
+        val decisions =
+            readable { sources.databases.user { user -> user.snapshot(anyAbroad) { it == state?.first } } }
         if (decisions == null && (userAnswered || spec.starred)) throw ListUnavailable()
         userAnswered = userAnswered || decisions != null
         rules = Rules(decisions)
     }
-
-    private suspend fun read(
-        user: UserDatabase,
-        indexGeneration: String?,
-        anyAbroad: Boolean,
-    ): DecisionSnapshot =
-        user.withReadTransaction {
-            val dao = user.dao()
-            val info = dao.info()
-            val spamRules = dao.spamRules()
-            DecisionSnapshot(
-                info?.lastChange ?: 0,
-                dao.senderRules(),
-                dao.corrections(),
-                // The word rule numbers in the rows are of another user.db: none of them catches.
-                spamRules.filter { info?.generationId == indexGeneration || it.ruleType == SpamRuleType.SENDER },
-                info?.derivedLostAt,
-                anyAbroad,
-            )
-        }
 
     /**
      * What these messages of the store are to the list, in no set order. With [readAll] none is settled by its

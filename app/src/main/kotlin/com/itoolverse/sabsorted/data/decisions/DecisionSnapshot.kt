@@ -4,7 +4,7 @@
 
 package com.itoolverse.sabsorted.data.decisions
 
-import androidx.room3.withWriteTransaction
+import androidx.room3.withReadTransaction
 import com.itoolverse.sabsorted.data.user.SenderCorrectionRow
 import com.itoolverse.sabsorted.data.user.SenderList
 import com.itoolverse.sabsorted.data.user.SenderRuleRow
@@ -23,6 +23,8 @@ class DecisionSnapshot(
     val derivedLostAt: Long?,
     /** Whether a SIM of another country is in the phone. */
     val anyAbroad: Boolean,
+    /** Of the user.db this was read from, null where there was none. */
+    val generationId: String? = null,
 ) {
     private val live = spamRules.filter { it.removedAt == null }
     private val lists =
@@ -66,15 +68,24 @@ class DecisionSnapshot(
             ?.category
 }
 
-suspend fun UserDatabase.snapshot(anyAbroad: Boolean): DecisionSnapshot =
-    withWriteTransaction {
+/**
+ * The only way a snapshot is read, by those who write and by those who list. Word rules are left out when
+ * [wordRulesCount] says no of this user.db, as where the rows hold the rule numbers of another one.
+ */
+suspend fun UserDatabase.snapshot(
+    anyAbroad: Boolean,
+    wordRulesCount: (generationId: String?) -> Boolean = { true },
+): DecisionSnapshot =
+    withReadTransaction {
         val info = dao().info()
+        val counted = wordRulesCount(info?.generationId)
         DecisionSnapshot(
             info?.lastChange ?: 0,
             dao().senderRules(),
             dao().corrections(),
-            dao().spamRules(),
+            dao().spamRules().filter { counted || it.ruleType == SpamRuleType.SENDER },
             info?.derivedLostAt,
             anyAbroad,
+            info?.generationId,
         )
     }
