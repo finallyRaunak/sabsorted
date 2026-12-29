@@ -2,7 +2,7 @@
 
 Status: draft. Fixed only after the device tests of Phase 2.
 
-This is how SabSorted decides what a received message is, where it is shown and what it says about it. Everything happens on the phone. The pure Kotlin `:parser` module will be built from this page.
+This is how SabSorted decides what a received message is, where it is shown and what it says about it. Everything happens on the phone. The pure Kotlin `:parser` module applies these rules. Word lists too long to repeat here are in its source files, which are linked.
 
 Related pages: [requirements](requirements-v1.md) (what you see and can do), [data model](data-model.md) (how results and your decisions are stored), [design handoff](../design/handoff.md) (how it looks and behaves).
 
@@ -44,17 +44,17 @@ Only received messages are sorted. A message you send has category `PEOPLE` and 
 
 ## 2. Reading the text
 
-**RULE-5. Working copy.** Rules read a copy of the body; the stored message is never changed. In the copy: Unicode is normalised (NFC); Latin letters are lower-cased; Devanagari digits `०`–`९` become `0`–`9`; the nukta is removed (`फ़` equals `फ`); chandrabindu `ँ` becomes anusvara `ं` (`कमाएँ` equals `कमाएं`); zero-width, control and text-direction characters are removed; line breaks are remembered as sentence ends; runs of spaces become one space. Word lists are prepared the same way. Codes made of letters and digits are matched on the original text, where capitals are still there.
+**RULE-5. Working copy.** Rules read a copy of the body; the stored message is never changed. In the copy: Unicode is normalised (NFC); capitals are lower-cased; digits of any script, such as `०`–`९`, become `0`–`9`; the nukta is ignored (`फ़` equals `फ`), though quoted words and payees keep it; chandrabindu `ँ` becomes anusvara `ं` (`कमाएँ` equals `कमाएं`); curly apostrophes become straight; zero-width, control and text-direction characters are removed; line breaks are remembered as sentence ends; runs of spaces become one space. Word lists are prepared the same way. Codes made of letters and digits are matched on the original text, where capitals are still there.
 
-**RULE-6. Words.** A word is a run of letters, combining marks and digits. These stay inside one word: the `/` in `a/c`, a comma or point between digits (`5,000.00`), an apostrophe between letters (`ward's`) and a `%` after a number. A masked number (`XX4821`) is one word. Hyphens split words. An amount with its currency marker counts as one word. Listed words match whole words only (`due` does not match `overdue`; list both where both are meant). "Within N words" means at most N words between, on either side.
+**RULE-6. Words.** A word is a run of letters, combining marks and digits. These stay inside one word: the `/` in `a/c`, a comma or point between digits (`5,000.00`), an apostrophe between letters (`ward's`) and a `%` after a number. A masked number (`XX4821`) is one word. Hyphens split words. An amount with its currency marker counts as one word. Listed words match whole words only (`due` does not match `overdue`; list both where both are meant). A listed phrase never crosses a sentence end, and a hyphen in it counts as a space. "Within N words" means at most N words between, on either side.
 
-**RULE-59. Sentences.** A sentence ends at a line break, or at `.`, `!`, `?` or `।` followed by a space or the end of the text. The point after `rs`, `re`, `no`, `dr`, `mr`, `mrs`, `ms`, `st`, `ref`, `avl`, `bal`, `acct`, `txn` or `रु` does not end a sentence.
+**RULE-59. Sentences.** A sentence ends at a line break, or at `.`, `!`, `?` or `।` followed by a space or the end of the text. The point after `rs`, `re`, `no`, `dr`, `mr`, `mrs`, `ms`, `st`, `ref`, `avl`, `bal`, `acct`, `txn`, `रु` or `रू` does not end a sentence, nor does the point in `500rs.` or `500 रु.`.
 
 **RULE-62. Verb and noun forms.** Hindi and Hinglish entries use these short forms. Spellings are compared after RULE-5.
 
 | Written | Means |
 |---|---|
-| `stem~` | the stem alone or with an ending: `ा`, `ी`, `े`, `ें`, `ो`, `ों`, `ेगा`, `ेगी`, `ेंगे`, `ेंगी`, `ना`, `ने`, `या`, `यी`, `ये`, `एं`, `ओ`, `इए`, `एगा`, `एगी`, `एंगे`, `एंगी`; in Latin letters `a`, `i`, `e`, `ein`, `en`, `o`, `ega`, `egi`, `enge`, `engi`, `iye`, `na`, `ne`, `ya`, `yi`, `ye`, `yein`, `yega`, `yegi`, `yenge` |
+| `stem~` | the stem alone or with an ending: `ा`, `ी`, `े`, `ें`, `ो`, `ों`, `ेगा`, `ेगी`, `ेंगे`, `ेंगी`, `ना`, `ने`, `या`, `यी`, `ये`, `एं`, `ओ`, `इए`, `िए`, `िये`, `एगा`, `एगी`, `एंगे`, `एंगी`; in Latin letters `a`, `i`, `e`, `ein`, `en`, `o`, `ega`, `egi`, `enge`, `engi`, `iye`, `na`, `ne`, `ya`, `yi`, `ye`, `yein`, `yega`, `yegi`, `yenge` |
 | `stem{past}` | `ा`, `ी`, `े` or `a`, `i`, `e` only |
 | `{hua}` | `हुआ`, `हुई`, `हुए`, `hua`, `hui`, `hue` |
 | `{gaya}` | `गया`, `गई`, `गए`, `गये`, `gaya`, `gayi`, `gaye` |
@@ -66,9 +66,21 @@ Only received messages are sorted. A message you send has category `PEOPLE` and 
 
 **RULE-7. English, Hindi and Hinglish** lists are always all applied, to every message. The language or script of a message is never itself a signal.
 
-**RULE-8. Amounts.** An amount is a number with a currency marker before or after it (`rs`, `rs.`, `inr`, `₹`, `rupees`, `rupaye`, `रु`, `रुपये`, `रुपए`) or followed by `/-`. Indian grouping (`1,24,500.75`), international grouping and no grouping are read. `lakh`, `lac`, `लाख` multiply by 100,000; `crore`, `करोड़` by 10,000,000. A number directly after `debited by`, `debited with`, `credited by` or `credited with` is an amount too, with or without a marker. `Cr` or `Dr` directly after an amount means credit or debit, not crore; anywhere else `Dr` is not a money word. Amounts are kept in paise.
+**RULE-8. Amounts.** An amount is a number with a currency marker before or after it, or followed by `/-`. Markers are `₹`, `rs`, `inr`, `रु`, `रू` and the spelled forms of rupee (`rupees`, `rupaye`, `rupiya`, `रुपये`, `रुपया` and the like: [NumberToken.kt](../parser/src/main/kotlin/com/itoolverse/sabsorted/parser/text/NumberToken.kt)). `rupay` counts only after a number, in a sentence about money, and not beside card words, because RuPay is a card network. Indian grouping (`1,24,500.75`), international grouping and no grouping are read; wrong grouping gives no amount. Amounts are kept in paise.
 
-**RULE-9. Links and numbers.** A link is text with `http://`, `https://`, `www.`, or a domain name, with or without a path. A domain name is two or more dot-joined labels whose last label is in our bundled copy of the [list of domain endings](https://data.iana.org/TLD/tlds-alpha-by-domain.txt), or is `example` (used by the made-up messages). A call-back number is a run of 10 or more digits (spaces, hyphens and `+` allowed), or a number starting `1800` or `1860`.
+- `lakh`, `lakhs`, `lac`, `lacs`, `लाख` multiply by 100,000; `crore`, `crores`, `करोड़` by 10,000,000.
+- `Cr` or `Dr` directly after an amount means credit or debit, not crore; anywhere else `Dr` is not a money word. A number under 100 directly before `Cr`, such as `₹2 Cr`, may mean crore and gives no amount.
+- `Rs .50` gives no amount. `₹.500` reads as 500.
+- With no marker, a number is still an amount directly after `debited by`, `debited with`, `credited by` or `credited with` (unless it is a date), and a number with two decimals directly after `dr`, `cr`, `wdl`, `pos`, `bal`, `lmt`, `dues`, `limit` or `balance` (under 100 only in a sentence that names an account; not before a unit such as `MB` or a `%`).
+- A marker between two numbers goes to the one written against it (`500rs 2 din`, `Rs500`). Otherwise it goes to the one that can be money: not a masked, account or order number, a date, a time, a count such as `2 din`, a phone number, or a likely code. If both can be, the one with a comma or decimals; else `rs`, `inr`, `₹` and `रु` take the number after, spelled forms the number before.
+
+**RULE-9. Links and numbers.**
+
+- A link is text with `http://` or `https://`, or a domain name, with or without `www.` and a path. A domain name is two or more dot-joined labels whose last label is in our bundled copy of the [list of domain endings](https://data.iana.org/TLD/tlds-alpha-by-domain.txt), or is `example` (used by the made-up messages).
+- Because people leave out the space after a full stop, a name without `www.` or a path is not a link when its ending is capitalised (`due.Rs`), the label before the ending is all digits (`482915.do`) or has digits and only capitals (`A7B92K.do`), or the ending is `no` or `id` (`Ref.no`). A word glued on after a domain is dropped (`nila-bank.example.Do` is `nila-bank.example`). A link ends where Latin letters meet Indian script. An email address is not a link.
+- A call-back number is a run of 10 or more digits (spaces, hyphens and `+` allowed), or a number of 8 or more digits starting `1800` or `1860`. Two short groups with a space between, such as two codes, are not joined into one number unless it starts with `+`, `0`, `91` or a toll-free start, or a word such as `call` stands just before it. Dates are not part of a number.
+
+Limit: a bare address that ends in `no` or `id`, or an IP address without `http://`, is not seen as a link.
 
 ## 3. Senders
 
@@ -76,11 +88,13 @@ Only received messages are sorted. A message you send has category `PEOPLE` and 
 
 | Kind | Rule |
 |---|---|
-| `UNKNOWN` | empty or hidden |
-| `BUSINESS_HEADER` | two letters, hyphen, a code of 3 to 11 letters or digits, then optionally a hyphen and `P`, `S`, `T` or `G` |
-| `SHORT_CODE` | digits only (a leading `+` and separators ignored), 8 or fewer (Proposed) |
-| `PHONE_NUMBER` | digits only, 9 or more, same separators |
+| `UNKNOWN` | empty, hidden, or only invisible characters |
+| `BUSINESS_HEADER` | two letters, hyphen, a code of 3 to 11 letters (`A` to `Z`) or digits, then optionally a hyphen and `P`, `S`, `T` or `G` |
+| `SHORT_CODE` | digits only, 8 or fewer (Proposed) |
+| `PHONE_NUMBER` | digits only, 9 or more |
 | `UNRECOGNISED_HEADER` | anything else |
+
+For a number, one `+` before the first digit, spaces, invisible characters and the separators `- . ( ) [ ] /` (and their other forms) are ignored, and digits of any script are read. In a business header only `0` to `9` are digits.
 
 Parsing ignores letter case. The two letters name the operator and area; they are not checked against a list and say nothing about who sent the message. The code may be all digits.
 
@@ -110,7 +124,7 @@ Any other `PHONE_NUMBER` has no sender check result.
 
 **RULE-14. Brand match.** A brand name or logo is shown only when the whole sender is a `BUSINESS_HEADER` and its code equals a code in our bundled list exactly, letter case included (Proposed). The prefix and ending do not choose the brand. A `PHONE_NUMBER`, `SHORT_CODE`, `UNRECOGNISED_HEADER` or `UNKNOWN` sender never gets a brand, whatever the text says. No look-alike matching. Without a match: initials. A logo is shipped only with a recorded source and terms.
 
-The bundled list holds a code, brand name, source and default category per entry. Entries are recorded one by one with a source; the regulator's header list is not bundled (Proposed).
+The bundled list holds a code, brand name, source and default category (Money, Orders or none) per entry. A government sender (`-G`) gets no category from the list. Entries are recorded one by one with a source; the regulator's header list is not bundled (Proposed). The list is short, so many banks are not on it.
 
 ## 4. Order of decisions
 
@@ -122,17 +136,17 @@ The stored reason is the placement step's when steps 1 to 7 matched, otherwise t
 2. `USER_MARKED_SPAM`: you marked this message as spam and it has no code (RULE-63). `SPAM`. "Mark as spam" never moves a message that has a code; it stays in the inbox. A later "Not spam" cancels the mark. "You marked this as spam."
 3. `USER_NOT_SPAM`: you chose "Not spam" for this message, later than any spam mark or spam rule that matches it, or for its sender, which counts against steps 6 and 7 only; and a step it counts against would have matched if you had not said so. `INBOX`. "You said this is not spam."
 4. `USER_TRUSTED_SENDER`: the sender is on the `TRUSTED` list, and step 5, 6 or 7 would have matched if you did not trust it. `INBOX`. "You trust {sender}."
-5. `USER_SPAM_RULE`: one of your spam rules matches (section 9). A rule never matches a message with a code (RULE-63). `SPAM`. "It matches your spam rule “{rule}”."
+5. `USER_SPAM_RULE`: one of your spam rules matches (section 9). A rule never matches a message with a code (RULE-63). `SPAM`. "It matches your spam rule “{rule}”." A sender rule has no words to quote.
 6. `SPAM_SCAM_PATTERN`: automatic spam, scam patterns (section 8). `SPAM`. "It came from an unknown number and {found}, like a known scam."
 7. `SPAM_BULK_NUMBER`: automatic spam, bulk patterns (section 8). `SPAM`. "It came from an unknown number and sells {thing}."
 8. `USER_MOVED_MESSAGE`: you moved this message. That category. "You moved this message here."
 9. `USER_MOVED_SENDER`: you chose "Also move future messages" for this sender, and the choice was in force when the message arrived. That category. "You chose {category} for messages from {sender}."
-10. `SORTING_FAILED`: the rules stopped with an error or ran out of time (section 13). `GENERAL`. "It could not be sorted, so it is shown in All."
+10. `SORTING_FAILED`: the rules stopped with an error or ran out of time (section 13). `GENERAL`. "It could not be sorted, so it is shown in All." A move by you (steps 8 and 9) still gives the category.
 11. `SAVED_CONTACT`: the sender is a saved contact. `PEOPLE`. "{name} is in your contacts."
-12. `OTP_FOUND`: a code was found (section 5). `OTP`. "It has a one-time code next to the words “{words}”."
+12. `OTP_FOUND`: a code was found (section 5). `OTP`. "It has a one-time code next to the words “{words}”." When no word can be named, the sentence has no quoted words.
 13. `REFUND_UPDATE`: refund wording (RULE-29). `ORDERS`. "It says “{word}” about a refund."
 14. `MONEY_MOVED`: money left or reached an account (RULE-27). `MONEY`. "It says “{word}” and has an amount."
-15. `BILL_DUE`: a bill, instalment or recharge is due (RULE-28). `MONEY`. "It says “{word}” about a {bill}."
+15. `BILL_DUE`: a bill, instalment or recharge is due (RULE-28), and it is not a phone number asking you for money. `MONEY`. "It says “{word}” about a {bill}."
 16. `TRAVEL_UPDATE`: a ticket or journey (RULE-30). `ORDERS`. "It is about a journey: it has “{word}”."
 17. `DELIVERY_UPDATE`: a parcel on its way or delivered (RULE-31). `ORDERS`. "It is about a delivery: it says “{words}”."
 18. `ORDER_UPDATE`: an order, booking or appointment (RULE-32). `ORDERS`. "It is about an order or booking: it says “{words}”."
@@ -143,59 +157,69 @@ The stored reason is the placement step's when steps 1 to 7 matched, otherwise t
 23. `PERSON_NUMBER`: the sender is a `PHONE_NUMBER`. `PEOPLE`. "It came from a phone number."
 24. `NOTHING_MATCHED`: everything else. `GENERAL`. "No rule matched, so it is shown in All."
 
-**RULE-16.** Under `-P`, steps 12 to 14 apply as written. Steps 15 to 18 also need a reference: for step 15 both an amount and a due date; for steps 16 to 18 a reference number: a word of 4 or more letters and digits, at least 3 of them digits, directly after `order`, `booking`, `tracking`, `awb`, `pnr` or `ऑर्डर`, with or without `id`, `no`, `number`, `#` or `:` (Proposed).
+**A phone number asking for money (Proposed).** Step 15, its tag and its due date are dropped when the sender is a `PHONE_NUMBER` and the message asks a person for money (`send me`, `give me`, `lend me`, `can you pay`, `bhej do`, `de do`, `मुझे … भेज`). It is not dropped when the message reads like a notice: it opens with `Dear` or `Customer`, names the writer before a colon (`Demo Studio:`), or says `call` or `contact` with a number. So `Can you send me Rs 500 by Friday? Rent is due.` is `PEOPLE`.
+
+**RULE-16.** Under `-P`, steps 12 to 14 apply as written. Steps 15 to 18 also need a reference: for step 15 both an amount and a due date; for steps 16 to 18 a reference number: a word of 4 or more letters and digits, at least 3 of them digits, directly after `order`, `booking`, `tracking`, `awb`, `pnr` or `ऑर्डर`, with or without `id`, `no`, `number`, `#`, `:`, `-` or `.`; two groups joined by a hyphen count together (`405-1234567`) (Proposed). Without it the message also gets no due, delivery or travel tag or date.
 
 ## 5. Codes
 
-**RULE-17. Quick check.** A new message is checked for a code before full sorting, so that the alert is not delayed. The quick check uses only the sender text and the body, by the same code rules and on the same part of the text as full sorting (RULE-52), so both find the same codes. It does not wait for full sorting, a database migration, an import, the contacts, the sender list, your decisions or the network. It also picks the alert's channel, from what is already in memory (`ALERT-4` in the [requirements](requirements-v1.md)) (Proposed). Its time on real phones is to be proven in Phase 2. Whether to alert at all is in the [requirements](requirements-v1.md).
+**RULE-17. Quick check.** A new message is checked for a code before full sorting, so that the alert is not delayed. The quick check reads the sender text and the body, by the same code rules and on the same part of the text as full sorting (RULE-52), so both find the same codes. It does not wait for full sorting, a database migration, an import, the contacts, the sender list, your decisions or the network, nor for the word lists to be warmed up (RULE-54). It also picks the alert's channel, from the sender, the text, whether the app says one of your sender rules covers the sender, and the sender list if it is already loaded (`ALERT-4` in the [requirements](requirements-v1.md)) (Proposed). Its time on real phones is to be proven in Phase 2. Whether to alert at all is in the [requirements](requirements-v1.md).
 
 **RULE-18. Code words.**
 
 | Strength | Words |
 |---|---|
-| Strong | `otp`, `one time password`, `one-time password`, `one time pin`, `verification code`, `security code`, `login code`, `passcode`, `ओटीपी`, `वन टाइम पासवर्ड`, `सत्यापन कोड` |
+| Strong | `otp`, `one time password`, `one time pin`, `verification code`, `security code`, `login code`, `passcode`, `dac` and `delivery authentication code`, and their Hindi forms (`ओटीपी`, `वन टाइम पासवर्ड`, `सत्यापन कोड`, `लॉगिन कोड` and the like) |
 | Weak: needs a use word anywhere, unless a direct form (RULE-58) applies | `code`, `pin`, `password`, `कोड`, `पिन`, `पासवर्ड` |
-| Use words | `use`, `enter`, `share`, `valid`, `expires`, `login`, `log in`, `sign in`, `verify`, `डाल~`, `दर्ज`, `साझा`, `बता~`, `मान्य`, `लॉगिन`, `daal~`, `dal~`, `bata~` |
+| Use words | `use`, `enter`, `share`, `valid`, `expires`, `login`, `sign in`, `verify`, `डाल~`, `दर्ज`, `साझा`, `बता~`, `मान्य`, `उपयोग`, `daal~`, `bata~`, `istemal` and similar |
+
+`pin code` is a postal code, not a code word. `code` or `pin` after a word for another kind of number, such as `promo`, `area`, `customer`, `error` or `status`, is not a code word. Full lists: [CodeWords.kt](../parser/src/main/kotlin/com/itoolverse/sabsorted/parser/otp/CodeWords.kt).
 
 **RULE-58. Direct forms.** These are enough alone. `…` is up to 3 words, `N` the code, and "code" also stands for `pin`, `password` and `otp`.
 
 | Language | Forms |
 |---|---|
-| English | `N is your … code`; `your … code … is N` (all in one sentence, with up to 3 words before the code word and up to 6 after it; `pin code` is a postal code and is not matched); `use N to` or `enter N to` followed by `verify`, `log in`, `login`, `sign in`, `confirm` or `continue`; `use` or `enter`, then `code`, `otp` or `pin`, then `N to`, with any verb, unless the message has an offer signal (a percentage, an amount with `off`, `coupon`, `cashback` or `discount`); `pickup code N`, `delivery code N`, `collection code N` |
-| Hindi | `आपका … कोड N है`; `N आपका … कोड है`; `सत्यापन के लिए N दर्ज {karein}`; `डिलीवरी कोड N`, `पिकअप कोड N` |
+| English | `N is your … code`; `your … code … is N`; `use N to` or `enter N to` followed by `verify`, `log in`, `sign in`, `confirm` or `continue`, and also by `start`, `complete`, `access`, `open`, `unlock`, `register`, `reset`, `approve`, `pay` and similar when there is no offer signal; `use code N to …`; `pickup code N`, `delivery code N`, `collection code N`, `N is your pickup code`; `code N`, `code: N`, `code is N` or `PIN: N`, when `code` or `pin` begins the sentence, follows a colon, or follows a word such as `your`, `gate`, `entry`, `ride`, `visitor`, `registration` or `activation` |
+| Hindi | `आपका … कोड N है`; `N आपका … कोड है`; `सत्यापन के लिए N दर्ज {karein}`, `लॉगिन के लिए N डाल~`; `डिलीवरी कोड N`, `पिकअप कोड N` |
 | Hinglish | `aapka … code N hai`; `N aapka … code hai`; `verify karne ke liye N daal~`, `login karne ke liye N dal~`; `delivery code N`, `pickup code N` |
 
-A direct form does not apply when the word before `code` is `pin`, `postal`, `zip`, `area`, `promo`, `coupon`, `offer`, `discount`, `referral`, `employee`, `customer`, `student`, `product`, `branch` or `error`.
+An offer signal is a percentage, `coupon`, `cashback`, `discount`, an amount with `off`, or `win`, `offer` or `sale` in the number's own sentence. A kind of code that is not listed needs a use word, and `client code`, `tracking code` or `gift code` is never a code. All forms are in [DirectForms.kt](../parser/src/main/kotlin/com/itoolverse/sabsorted/parser/otp/DirectForms.kt).
 
-**RULE-19. What can be a code.** A run of 4 to 8 digits, also written in two equal halves (`482 915`, `4829-1573`), or after a prefix of 1 to 3 capitals and a hyphen (`G-482915`, the code is the digits). With a strong word or a direct form, also 5 to 8 capital letters and digits with at least two digits, read on the original text.
+Limit: an unusual kind of code in a message with no use word gets no Copy button (Proposed). The message is still shown.
 
-A number is a code when it survives the exclusions below and:
-- it is in a direct form; or
-- it is within 8 words of a code word (with a use word, for a weak one); or
-- there is a strong word and no number passes the two tests above: then the nearest surviving number anywhere in the message.
+**RULE-19. What can be a code.** A run of 4 to 8 digits, also written in two equal halves of 3 or 4 (`482 915`, `4829-1573`), or after a prefix of 1 to 3 capitals and a hyphen (`G-482915`, the code is the digits). With a strong word or a direct form, also 5 to 8 capital letters and digits with at least two digits, read on the original text.
+
+Each code word speaks of one number (Proposed). The first of these that fits:
+
+1. the number directly after it (also after `is`, `are`, `:`, `है`, `hai`), or in a direct form;
+2. the number stated before it (`482915 is the OTP`, `Use 482915 as OTP`);
+3. the first number stated later in the same part of the sentence, with no comma between (`OTP for trip 88213 is 4417`);
+4. the number directly before it (`482915 OTP for login`).
+
+A list joined by `and`, `or` or `/` goes together, also by commas after `codes` or `OTPs`. If no code word got a number this way, one number is taken: the nearest within 8 words in the same sentence; else, with a strong word, a number that stands on its own in another sentence.
 
 It is never a code when it is:
-- part of an amount (currency marker next to it, a comma group, a decimal, or after `debited by` and the like);
-- part of a date, a time or a percentage (`27-12-2026`; a year from 1900 to 2099 next to a month or after `year`);
-- directly before a time unit (`seconds`, `sec`, `minutes`, `mins`, `min`, `hours`, `hrs`, `days`, `सेकंड`, `मिनट`, `घंटे`, `दिन`);
-- directly after `block`, `call`, `dial`, `sms` or `to`;
-- a masked or last-digits number: a word starting `xx` or `**` (`XX1234`), or a number after `xx`, `**` or `ending`;
-- directly after `account`, `a/c`, `acct`, `card` or `खाता`, with or without `no`, `number` or `id`. With a strong word this does not apply across `:` or `is`;
-- directly after `order`, `ref`, `txn`, `booking`, `application`, `ticket`, `invoice` or `ऑर्डर` with `id`, `no`, `number` or `#` (also with `:`);
-- a number directly after one of those words without `id`, `no`, `number` or `#` is never a code when another candidate remains. When it is the only one, it is a code only if a strong word stands before that word in the same sentence, and either the word is `txn` or a `:` follows it;
-- directly after `pnr`, `awb` or `tracking`, with or without `id`, `no`, `number`, `#` or `:`;
-- after `pin code`;
-- part of a link or a call-back number;
-- a `promo code`, `coupon code` or `offer code`; or the message has offer wording, no strong word and no direct form.
 
-**Warnings about codes.** A code word within 3 words after `never share`, `do not share` or `don't share`, or within 3 words before `साझा न {karein}`, `साझा ना {karein}`, `किसी को न बता~`, `किसी को मत बता~`, `kisi ko na bata~`, `kisi ko mat bata~`, `share na {karein}` or `share mat {karein}`, is only a warning. It does not count as a strong word, and makes no number a code unless the number stands directly after it (also after `is`, `:` or `है`), or after a `:` later in the same sentence. So `482915 is your OTP. Do not share it`, `Do not share OTP 482915` and `Do not share this code with anyone: 482915` have a code; `Never share your OTP` does not.
+- part of an amount, a date, a time, or a year beside a month name or `year`;
+- directly before a time unit (`seconds`, `minutes`, `hours`, `days`, `मिनट`, `दिन` and the like);
+- directly after `block`, `call`, `dial`, `sms`, `to`, `helpline` or `toll free`;
+- a masked or last-digits number (`XX1234`, `ending 1234`), or a vehicle number;
+- directly after `account`, `card` or `खाता`. With a strong word this does not apply across `:` or `is`;
+- directly after `order`, `ref`, `txn`, `booking`, `application`, `ticket`, `invoice` or `ऑर्डर` with `id`, `no`, `number` or `#`; or directly after `pnr`, `awb` or `tracking`;
+- after such a word without `id`, `no`, `number` or `#`, when another candidate remains. When it is the only one, it is a code only if a strong word stands before that word in the same sentence, and either the word is `txn` or a `:` follows it;
+- part of a link or a call-back number, or a postal code (`pin code`; a bare `PIN` with 6 digits and no use word);
+- in a message with offer wording or an offer signal, no strong word and no direct form.
+
+A year, a balance, a 6-digit number in an address, or a number after a label such as `parcel`, `flat`, `request` or `store` counts only when a code word points at it as above. Details: [CodeExclusions.kt](../parser/src/main/kotlin/com/itoolverse/sabsorted/parser/otp/CodeExclusions.kt).
+
+**Warnings about codes.** A code word within 3 words after `never share`, `do not share`, `never ask for`, `do not disclose` and the like, or before `साझा न {karein}`, `किसी को न बता~`, `kisi ko mat bata~`, `share mat {karein}` and the like, is only a warning. So is a code word listed with it (`OTP, CVV or PIN`). It does not count as a strong word, and makes no number a code unless the number stands directly after it (also after `is`, `:` or `है`), or after a `:` later in the same sentence. When every code word is a warning, one says `this` (`this OTP`, `यह ओटीपी`) and exactly one number stands on its own, that number is the code. So `482915 is your OTP. Do not share it`, `Do not share OTP 482915` and `Do not share this OTP. 482915` have a code; `Never share your OTP` does not.
 
 **RULE-63. Protected as a code.** A message is protected when it has a code, or a strong code word (RULE-18) that is not only a warning, even if no number can be read (Proposed). Wherever a rule about Spam, muting or the alert says a message "has a code", it means a protected message. Without a readable code the message alerts on the codes channel but gets no Copy, no `CODE` tag and no `OTP` category. So `OTP for order 4821` is protected and offers no code.
 
-**RULE-20. Several codes.** All that pass are kept, each with the words before it so they can be told apart. The order: a code from a direct form; then one directly after `is`, `:`, `है` or `hai` in a sentence with a strong word; then the one nearest a code word; then the order in the text. The alert offers the first two (`OTP-3` in the [requirements](requirements-v1.md)). "Copy codes automatically" copies only the first.
+**RULE-20. Several codes.** Every code found by RULE-19 is kept, each with the words before it so they can be told apart. A second number with no code word of its own is mostly not offered (`Your parcel 55821 OTP 4417` offers only 4417) (Proposed). The order: a code from a direct form; then one directly after `is`, `:`, `है` or `hai` in a sentence with a strong word; then the one nearest a code word; then the order in the text. The alert offers the first two (`OTP-3` in the [requirements](requirements-v1.md)). "Copy codes automatically" copies only the first.
 
 **RULE-21. How long Copy stays.**
-- Stated in the message: `valid for N minutes` (also `valid for the next N`, `valid upto N`, `valid up to N`; units `min`, `mins`, `minutes`, `seconds`, `hours`), `expires in N`, `N मिनट के लिए मान्य`, `N मिनट तक वैध`, `N minute tak valid`, counted from arrival; or `valid till HH:MM`, the first such time after arrival. After it, Copy becomes the grey "Expired at …" tag ([handoff](../design/handoff.md#behaviour)).
+- Stated in the message, as a length counted from arrival: `valid for N minutes` (also `valid for the next N`, `valid up to N`), `expires in N`, `N मिनट के लिए मान्य`, `N मिनट तक वैध`, `N minute tak valid`, in seconds, minutes or hours. Or as a time, the first such time after arrival: `valid till 18:30`, `valid until`, `expires at`, `6 pm तक मान्य`. A length in days, or over 30 days, counts as not stated (Proposed). After it, Copy becomes the grey "Expired at …" tag ([handoff](../design/handoff.md#behaviour)).
 - Not stated, delivery codes included: in the list Copy stays for 24 hours, counted as for alerts ([a message's time](data-model.md#a-messages-time)), then a plain "Code" tag (Proposed). In the chat Copy stays. Nothing ever says such a code expired.
 
 The result records whether the time was stated or assumed. The code stays readable in the message.
@@ -237,6 +261,10 @@ Examples:
 | `Your order 58213 is out for delivery. Share the delivery OTP sent earlier with our agent.` | none | no strong word before `order` in its sentence |
 | `Please share the delivery OTP for order 58213 with our agent.` | none | no `:` after `order` |
 | `Your UPI PIN was changed. Ref number is 482915` | none | a direct form does not cross a sentence; `number` after `Ref` |
+| `Your DAC is 5012` | 5012 | `DAC` is a strong word |
+| `Demo Store, MG Road, Pune. PIN: 411001` | none | postal code |
+| `client code 44821` | none | another kind of code |
+| `Demo Bank code 482915 to log in` | 482915 | a weak word with a use word |
 
 ## 6. Categories
 
@@ -244,7 +272,7 @@ The order in section 4 decides. This section gives the words and examples.
 
 **RULE-22. `OTP`.** A message with a code (section 5) from anyone who is not a saved contact. A saved contact's message stays in People and still gets Copy (Proposed).
 
-**RULE-23. `PEOPLE`.** Saved contacts, and phone numbers whose text matches none of steps 12 to 18. Not: a ticket, bank alert or delivery notice sent from a phone number by someone who is not a contact.
+**RULE-23. `PEOPLE`.** Saved contacts, and phone numbers whose text matches none of steps 12 to 18. So a bank alert or delivery notice sent from a phone number by someone who is not a contact is not in People. A phone number's message is held to more before it leaves People (RULE-27 to 32).
 
 | Language | Sender | Message | Reason |
 |---|---|---|---|
@@ -277,45 +305,74 @@ The order in section 4 decides. This section gives the words and examples.
 | Hinglish | `Safar Rail: ticket confirm ho gaya, coach B2 seat 14, PNR 0000.` | `TRAVEL_UPDATE` |
 
 **RULE-27. Money moved** needs all three:
-1. a movement word: debit (`debited`, `spent`, `withdrawn`, `deducted`, `paid`, `transferred`, `swiped`, `charged`, `डेबिट`, `debit {hua}`, `debit ho {gaya}`, `कट{past}`, `कट {gaya}`, `kata`, `kati`, `kate hain`, `kat {gaya}`, `निकाल{past}`, `nikal{past}`, `भेज{past}`, `bhej{past}`, `भुगतान किया`, `भुगतान {hua}`; `sent` with the amount within 2 words; `dr` directly after an amount) or credit (`credited`, `received`, `deposited`, `क्रेडिट`, `credit {hua}`, `credit ho {gaya}`, `जमा`, `jama`, `प्राप्त`, `मिल{past}`, `mila`, `mili`, `mile hain`; `cr` directly after an amount);
-2. an amount within 8 words of it;
-3. an account word anywhere: `a/c`, `acct`, `account`, `card`, `bank`, `atm`, `upi`, `wallet`, `खाता`, `खाते`, `कार्ड`, `वॉलेट`, `khata`, `khate`, or a masked or last-digits number (`XX4821`, `**4821`, `ending 4821`).
+
+1. a movement word. Debit: `debited`, `spent`, `withdrawn`, `deducted`, `paid`, `transferred`, `charged`, `डेबिट`, `कट{past}`, `निकाल{past}`, `भेज{past}`, `debit ho {gaya}`, `kat {gaya}`, `bhej{past}` and bank forms such as `purchase`, `withdrawal`, `kharch`; `sent` with the amount within 2 words; `dr` beside an amount. Credit: `credited`, `received`, `deposited`, `जमा`, `क्रेडिट`, `मिल{past}`, `jama`, `mila`; `cr` beside an amount. All forms: [MovementWords.kt](../parser/src/main/kotlin/com/itoolverse/sabsorted/parser/money/MovementWords.kt);
+2. an amount within 8 words of it that is not a balance, a limit or zero;
+3. an account word anywhere: `a/c`, `account`, `card`, `bank`, `atm`, `upi`, `wallet`, `खाता`, `बैंक`, `khata` and the like, or a masked or last-digits number (`XX4821`, `**4821`, `ending 4821`).
 
 It does not count when:
-- in the same sentence, within 4 words before the movement word, there is `will be`, `to be`, `would be`, `get`, `up to`, `upto`, `win`, `earn` or `if`. Words after it do not count, so "If not you, call" changes nothing;
-- the word directly after it, or after a `हो`, `ho`, `कर` or `kar` that follows it, is a future or a request: `{hoga}`, `{jayega}` or `{karein}`;
-- the same sentence has `failed`, `declined`, `requested`, `विफल` or `fail ho` ("as requested" does not count, and neither does one of these after `if`);
-- the sender is a `PHONE_NUMBER` and `I`, `I've`, `I have`, `we`, `hum`, `हम`, `maine` or `मैंने` comes before the movement word in the same sentence, or that sentence starts with `Sent`: that is a person talking, and such a movement raises no `SENDER_MISMATCH`. `we` does not count this way when the message has `dear customer`, `प्रिय ग्राहक` or `debited`;
-- `received` is followed by `your request`, `your application`, `your order`, `your complaint`, `your query` or `your documents`.
 
-The first movement word that counts sets debit or credit.
+- shortly before the movement word, in the same sentence, there is `will be`, `to be`, `can be`, `may be`, `should be`, `get`, `up to`, `win`, `earn` or `if`. Words after it do not count, so "If not you, call" changes nothing;
+- it is a future or a request (`{hoga}`, `{jayega}`, `{karein}`, `kar {dein}`), or a condition (`karne par`, `होने पर`);
+- it is denied (`not`, `never`, `नहीं`, `nahi` just before or after it);
+- the same sentence says the payment failed (`failed`, `declined`, `unsuccessful`, `not processed`, `विफल`, `fail ho` and similar; "as requested" does not count). A charge taken for a failed payment still counts when the message marks it as a charge (`Rs 590 charged to a/c XX4821 for unsuccessful auto-debit`);
+- it is only a request or its receipt (`received your request`, `withdrawal request`);
+- it is a card's name (`debit card`, `credit limit`, `क्रेडिट कार्ड`);
+- it reads as an advert: `purchase`, `txn of`, `using … card` or `kharch` beside `off`, `get`, `offer`, `cashback`, `win` and the like.
+
+From a `PHONE_NUMBER` it also does not count when the sentence is a question, starts with `Sent`, or has a person talking (`I`, `hum`, `maine`, `मैंने`; `we` too, unless the message has `dear customer` or `debited`). The bank forms (`purchase`, `withdrawal`, `kharch`, `आ {gaya}`, `निकल{past}` and others) never count from a phone number. A person talking raises no `SENDER_MISMATCH`.
+
+When someone else is the sender of the money (`Imran ne aapke account me Rs 500 bheje`) it is a credit; with `aapke account se` it is a debit; with no word of yours it is no movement. The first movement word that counts sets debit or credit.
+
+Limit: a bank wording that is not listed is not read, and such a message falls to the steps below.
 
 **RULE-28. Bill due** needs a bill word, a due word, and an amount or a date.
-- Bill words: `bill`, `emi`, `instalment`, `installment`, `premium`, `loan`, `card`, `recharge`, `plan`, `subscription`, `mandate`, `fee`, `fees`, `rent`, `tax`, `बिल`, `किस्त`, `प्रीमियम`, `रिचार्ज`, `फ़ीस`, `kist`; and `कार्ड` within 3 words of `बकाया` or `देय`.
-- Due words: `due` (not `due to`), `overdue`, `outstanding`, `last date`, `pay by`, `bill generated`, `bill is ready`, `bill ban {gaya}`, `बिल बन {gaya}`, `expires`, `expiring`, `ends soon`, `recharge before`, `will be debited`, `auto-debit`, `autopay`, `डेबिट {hoga}`, `debit {hoga}`, `debit ho {jayega}`, `कटेगा`, `कटेगी`, `कटेंगे`, `katega`, `katenge`, `कट {jayega}`, `kat {jayega}`, `देय`, `बकाया`, `अंतिम तारीख`, `आखिरी तारीख`, `aakhri tareekh`, `aakhri tarikh`, `akhri tarikh`, `समाप्त होने`, `समाप्त {hoga}`, `समाप्त हो {jayega}`, `खत्म {hoga}`, `खत्म हो`, `खत्म होने`, `khatam {hoga}`, `khatam ho`, `khatam hone`, `due hai`, `bhar {dein}`, `भर {dein}`.
-- `expires`, `expiring` and `ends soon` do not count within 4 words of `offer`, `sale`, `discount` or `ऑफ़र`.
-- For a `PHONE_NUMBER`, `khatam ho {gaya}` and `खत्म हो {gaya}` are not due words.
-- It does not count with `cash on delivery`, `cod` or `pay on delivery`.
 
-**RULE-29. Refund** needs a refund word (`refund`, `refunded`, `reversal`, `reversed`, `रिफंड`, `पैसे वापस`, `paise wapas`, `paisa wapas`) and either an amount or a progress word (`initiated`, `processed`, `complete`, `completed`, `issued`, `credited`, `शुरू`, `जमा`, `हो {gaya}`, `shuru`, `ho {gaya}`). "Money back guarantee" is not a refund. A refund word does not count when `if`, `in case`, `अगर`, `यदि` or `agar` stands before it in the same sentence; nor, in a message that already has a movement counted by RULE-27, when `will be`, `to be` or `would be` is within 4 words before it. So a debit that says "If failed, amount will be reversed" stays a debit.
+- Bill words: `bill`, `emi`, `instalment`, `premium`, `loan`, `card`, `recharge`, `plan`, `subscription`, `mandate`, `fee`, `rent`, `tax`, `बिल`, `किस्त`, `रिचार्ज`, `kist` and the like; and `कार्ड` near `बकाया` or `देय`.
+- Due words: `due`, `overdue`, `outstanding`, `dues`, `last date`, `pay by`, `pay before`, `payable by`, `bill generated`, `expires`, `ends soon`, `recharge before`, `will be debited`, `autopay`, `देय`, `बकाया`, `अंतिम तारीख`, `कटेगा`, `समाप्त {hoga}`, `due hai`, `bakaya`, `bhar {dein}`, `तक जमा {karein}` and the like. All forms: [BillWords.kt](../parser/src/main/kotlin/com/itoolverse/sabsorted/parser/money/BillWords.kt).
+- Not due words: `due to`; `no dues`; `बकाया नहीं` or `bakaya nahi` unless a word for paying follows; `expires` or `ends soon` beside `offer`, `sale` or `discount`; `validity ends` in a message about a successful recharge; from a phone number, `bakaya` and `khatam ho {gaya}`.
+- It does not count with `cash on delivery`, `cod` or `pay on delivery`, with `loan of … for you`, or when an advert (`apply now`, `pre-approved`, `loan up to`) stands before the due word and its date. With no date, an advert anywhere stops it, unless an earlier sentence states `your` bill and its amount.
+- From a phone number, see "A phone number asking for money" in section 4.
+- The bill's amount is the one nearest the due word. A late fee, cashback, limit, loan amount, deposit or advert figure is never it, a minimum amount only if there is no other, and zero never. A bill may have no amount.
+
+**RULE-29. Refund** needs a refund word (`refund`, `reversal`, `reversed`, `रिफंड`, `पैसे वापस`, `paise wapas` and the like) and either an amount or a progress word (`initiated`, `processed`, `completed`, `issued`, `credited`, `शुरू`, `जमा`, `हो {gaya}`, `jama`, `shuru`, `failed`, `rejected`). It does not count:
+
+- after `if`, `in case`, `अगर` or `agar` in the same sentence, or directly before `if`;
+- in a message with a movement, when `will be`, `to be` or `would be` stands just before it. So a debit that says "If failed, amount will be reversed" stays a debit;
+- when denied (`no refund`, `non-refundable`);
+- as general talk: before `policy`, `query` or `guarantee` ("Money back guarantee" is not a refund), or, in an advert, after `full` or `easy` with no progress word;
+- from a `PHONE_NUMBER`.
 
 **RULE-30. Travel** needs one of:
+
 - `pnr`;
-- `train`, `trains`, `flight`, `flights`, `ट्रेन~` or `फ़्लाइट` with a journey word (`ticket`, `tickets`, `booking`, `seat`, `seats`, `berth`, `boarding`, `departure`, `departs`, `platform`, `gate`, `check-in`, `delayed`, `cancelled`, `टिकट~`, `सीट~`, `प्लेटफ़ॉर्म`, `रवाना`);
-- `bus`, `buses`, `cab`, `coach`, `बस`, `बसें` or `बसों` with `ticket`, `tickets`, `seat`, `seats`, `टिकट~` or `सीट~`;
-- `ticket`, `tickets` or `टिकट~` with a seat number (`seat`, `seats` or `सीट~`, then optionally `no`, `number`, `नंबर`, `#` or `:`, then a word with a digit, such as `14` or `23A`); or with a time and `departs`, `departure`, `dep`, `boarding`, `प्रस्थान` or `रवाना`.
+- `train`, `flight`, `ट्रेन~` or `फ़्लाइट` with a journey word (`ticket`, `booking`, `seat`, `boarding`, `departure`, `platform`, `gate`, `delayed`, `cancelled`, `rescheduled`, `टिकट~`, `रवाना`, `रद्द` and the like);
+- `bus`, `cab`, `coach` or `बस` with a ticket or seat word;
+- a ticket with a seat number (`seat 14`, `seat no 23A`), or with a time and `departs`, `boarding`, `प्रस्थान` or `रवाना`.
 
-So `School bus cancelled tomorrow` is not travel.
+So `School bus cancelled tomorrow` is not travel, and `train` in "train your staff" is no journey. From a `PHONE_NUMBER` only two things count: a PNR with its number, or a ticket with a seat number in the same sentence.
 
-**RULE-31. Delivery** needs one of: `out for delivery`, `delivered`, `shipped`, `dispatched`, `handed to`; `parcel`, `package`, `shipment`, `courier` or `order` with `arriving`, `arrive`, `on the way`, `at your door`, `at your gate`, `reached`; `डिलीवरी के लिए`, `डिलीवर`; `पार्सल` or `ऑर्डर` with `भेज दिया`, `भेज दी`, `भेज दिए`, `भेज{past} {gaya}`, `पहुंच~`, `रास्ते में`, `आएगा`, `आएगी`, `आएंगे`, `आ रहा`, `आ रही`, `आ रहे`; `delivery ke liye`, `deliver ho`, `deliver {hua}`, `deliver {hoga}`; or `parcel` or `order` with `bhej diya`, `bhej di`, `bhej{past} {gaya}`, `pahunch~`, `raaste me`, `raaste mein`, `raste me`, `raste mein`, `aa raha`, `aa rahi`, `aa rahe`, `aayega`, `aayegi`, `aayenge`.
+**RULE-31. Delivery** needs one of:
 
-**RULE-32. Order or booking** needs `order`, `orders`, `booking`, `appointment`, `reservation`, `ticket`, `tickets`, `ऑर्डर`, `बुकिंग`, `अपॉइंटमेंट` or `टिकट~` with `placed`, `confirmed`, `received`, `cancelled`, `scheduled`, `rescheduled`, `packed`, `return`, `pickup`, `booked`, `बुक`, `book {hua}`, `book ho`, `मिल {gaya}`, `पक्का`, `पक्की`, `पक्के`, `कन्फ़र्म`, `रद्द`, `confirm ho`, `confirm {hua}`, `cancel ho`, `cancel {hua}`, within 8 words. `बुक` or `book` followed by `{karein}` is an invitation and does not count. For a `PHONE_NUMBER`, `ticket`, `tickets` and `टिकट~` do not count here.
+- a word that is enough alone: `out for delivery`, `delivered`, `shipped`, `dispatched`, `handed to`, `डिलीवर`, `डिलीवरी के लिए`, `deliver ho`, `deliver kar diya`, a failed attempt (`could not deliver`, `undelivered`);
+- a parcel word (`parcel`, `package`, `shipment`, `courier`, `order`, `पार्सल`, `ऑर्डर`; a gas cylinder too) with a word for coming (`arriving`, `on the way`, `at your door`, `reached`, `भेज दिया`, `रास्ते में`, `आएगा`, `bhej diya`, `aa raha`) or a delivery agent.
+
+A message is "delivered" only when it says it has happened: not after `will`, `not`, `once`, `when` or `if`, not in a question, not with `नहीं` or `nahi`. An email or SMS that "could not be delivered" is no parcel.
+
+From a `PHONE_NUMBER`, a single word needs a parcel word in the same sentence (`out for delivery` does not), a pair needs the same sentence with at most 2 words between, and `parcel aa gaya` or a gas cylinder counts only when the message looks like a seller's: a name before a colon at the start, an order number or a call-back number. All words: [DeliveryWords.kt](../parser/src/main/kotlin/com/itoolverse/sabsorted/parser/category/DeliveryWords.kt).
+
+Limit: a friend's "mum's parcel reached?" shows under Orders, in the inbox.
+
+**RULE-32. Order or booking** needs `order`, `booking`, `appointment`, `reservation`, `ticket`, `ऑर्डर`, `बुकिंग`, `अपॉइंटमेंट` or `टिकट~`, within 8 words of a state: `placed`, `confirmed`, `received`, `cancelled`, `scheduled`, `packed`, `return`, `pickup`, `booked`, `बुक`, `पक्का`, `कन्फ़र्म`, `रद्द`, `confirm ho` and the like. Some wordings are enough alone, such as `order is ready`, `ऑर्डर तैयार है` and, from a business, `lab report is ready`. `बुक` or `book` followed by `{karein}` is an invitation and does not count; `law and order` is not an order. For a `PHONE_NUMBER`, a ticket does not count here, and "packed", "fixed" or "ready" counts only when the message looks like a seller's (RULE-31). All words: [OrderFinder.kt](../parser/src/main/kotlin/com/itoolverse/sabsorted/parser/category/OrderFinder.kt).
+
+Limit: a small shop writing from a mobile number without its name or an order number may show under People.
 
 **RULE-33. `OFFERS`** wording is either of these:
-- enough alone: `% off`, `discount`, `cashback`, `कैशबैक`, `coupon`, `promo code`, `buy 1 get 1`, `for the price of`, `flat` with an amount and `off`, `pre-approved`; `free`, `मुफ़्त` or `muft` within 4 words of `get`, `buy`, `पाएं`, `पाओ`, `पाइए`, `paayein`, `payein` or `pao`;
-- needs a second promotion signal: `use code`, `offer`, `sale`, `deal`, `ऑफ़र`, `सेल`, `छूट`, `chhoot`, `chhut`. A signal is a percentage, an amount, `coupon`, `apply now`, `shop now`, `buy now`, `last day`, `ends today`, `today only`, `limited period`, `valid till`, `अभी खरीद~`, `आज आखिरी दिन` or `aaj aakhri din`.
 
-`offer letter`, `job offer`, `offer you the`, `sale deed` and `offer code` are not offer wording. A message with a movement word and an amount never becomes `OFFERS` through offer words (step 21).
+- enough alone: `% off`, `discount`, `डिस्काउंट`, `cashback`, `coupon`, `promo code`, `buy 1 get 1`, `for the price of`, `flat Rs 200 off`, `free trial`, `free for 3 months`, `pre-approved`; `free`, `फ्री` or `muft` within 4 words of `get`, `buy`, `पाएं`, `pao`;
+- needs a second promotion signal: `use code`, `offer`, `sale`, `deal`, `ऑफ़र`, `सेल`, `छूट`, `chhoot`. A signal is a percentage, an amount, `coupon`, `shop now`, `apply now`, `last day`, `today only`, `limited period`, `valid till`, `अभी खरीद~` and the like.
+
+`offer letter`, `job offer`, `sale deed`, `offer code`, an offer of a job or salary and the sale of a plot are not offer wording. A message about a failed payment (a failure word and a payment word) or a loan paid into a numbered account is never offer wording (Proposed). A message with a movement word and an amount never becomes `OFFERS` through offer words (step 21). All words: [OfferFinder.kt](../parser/src/main/kotlin/com/itoolverse/sabsorted/parser/category/OfferFinder.kt).
 
 | Language | Message | Reason |
 |---|---|---|
@@ -350,18 +407,26 @@ So `School bus cancelled tomorrow` is not travel.
 
 ## 7. Amounts, dates, payee and tags
 
-**RULE-35. Which amount.** The transaction amount is the one nearest the movement word that is not labelled as a balance or limit. Balance follows `balance`, `bal`, `avl bal`, `बैलेंस`, `शेष`. Available limit follows `available limit`, `avl lmt`, `avl limit`, `उपलब्ध सीमा`. If none is labelled, both are "Not found". A stated balance of Rs 0.00 is zero.
+**RULE-35. Which amount.** With a movement, the amount is the one nearest the movement word, in its own sentence first. Without one it is the bill's amount (RULE-28), else the first amount in the message. A balance or limit is never the amount, and zero is never chosen over another figure. Balance follows `balance`, `bal`, `avl bal`, `बैलेंस`, `शेष`; a minimum, required, owed or negative balance is not shown. Available limit follows `available limit`, `avl lmt`, `limit available`, `उपलब्ध सीमा` and the like. A value with no label is "Not found". A stated balance of Rs 0.00 is zero. The last digits of an account or card are kept; if two cannot be told apart, none.
+
+Limit: a part payment is not understood. `Your EMI of Rs 5,000: Rs 2,000 received. Balance of Rs 3,000 is due on 5 Jan.` shows Rs 2,000, not what is still owed, and takes Rs 3,000 for the account balance.
 
 **RULE-36. Dates.** Day comes first (`02/01/26` is 2 January). Month names are read in English and Hindi. A date without a year takes the year that puts it closest to arrival. "Today", `आज` and `aaj` mean the day of arrival. `tomorrow` means the day after arrival. `कल` and `kal` mean tomorrow next to due or delivery words and yesterday next to a movement word; otherwise no date.
-- Due date: the date next to a due word. Never used as the transaction date.
-- Transaction date: a date in the text next to the movement word that is not a due date. If none or unclear, the arrival time, marked as such. The arrival time is always kept.
-- Expected delivery: a date or time next to delivery wording. Never invented.
 
-**RULE-37. Payee.** For a debit, the name after `to`, `at` or `towards`; for a credit, after `from`. In Hindi and Hinglish, the name just before `को`, `से`, `ko` or `se`. It ends at punctuation, a date, `on`, `ref`, `balance` or `avl`. It is "Unknown" when nothing is left; it has only digits or symbols; it is longer than 40 characters; or it contains a link, a phone number, or a word such as `your`, `available`, `balance`, `account`, `a/c`, `खाते`, `आपके`. Never show a fragment.
+- Due date: the date nearest a due word, in the same sentence first. A date on which something was already paid, or a bill was made, is not it.
+- Transaction date: a date in the text that belongs to the movement and is not in the future. Without one, or with two that differ, the arrival time, marked as such. The arrival time is always kept.
+- Expected delivery: a date or time in a sentence about delivery. The day you ordered or booked is not it. Never invented.
+- When two dates are possible for a payment or a delivery, none is given (Proposed).
 
-**RULE-38. Tags.** The row shows at most one. A warning wins over any tag. Otherwise the first that applies: `CODE`, `REFUND`, `DEBIT`, `CREDIT`, `DUE`, `DELIVERY`, `TRAVEL`, `GOVERNMENT`, `OFFER`. `CODE` follows a found code; `GOVERNMENT` only the `-G` ending; `OFFER` the `OFFERS` category; the others follow steps 13 to 17.
+Limit: a delivery range or a choice (`between 12 Jan and 15 Jan`, `30 Dec or 31 Dec`) shows no date.
 
-**RULE-39. Delivery and due wording** follows ["Dates in tags" in the handoff](../design/handoff.md#dates-in-tags). The result stores dates and facts, not words. "Delivered" is set only when the message says so. In version 1 the delivery tag reads one message only.
+**RULE-37. Payee.** Read only when there is an amount. For a debit, the name after `to`, `at` or `towards`; for a credit, after `from`; also at the start of a line (`To RAMESH KUMAR`). In Hindi and Hinglish, the name just before `को` or `ko` for a debit, `से` or `se` for a credit, and before `पर` or `par` for a card spend. A name in Latin letters starts with a capital; a Hindi name is one or two words; a UPI address is kept whole. It ends at punctuation, a date, `on`, `ref`, `balance` or `avl`. It is "Unknown" when nothing is left; it is longer than 40 characters; it contains a link, a phone number, an amount or a masked number; it has a word such as `your`, `available`, `account`, `a/c`, `खाते`, `आपके`; or two different names are found. Never show a fragment.
+
+Limit: a Hindi name of three words shows "Unknown" (`रमेश कुमार शर्मा को`), as does a name after `for` or `ne`.
+
+**RULE-38. Tags.** The row shows at most one. A warning wins over any tag. Otherwise the first that applies: `CODE`, `REFUND`, `DEBIT`, `CREDIT`, `DUE`, `DELIVERY`, `TRAVEL`, `GOVERNMENT`, `OFFER`. `CODE` follows a found code; `GOVERNMENT` only the `-G` ending; `OFFER` the `OFFERS` category; `REFUND`, `DEBIT`, `CREDIT`, `DUE`, `DELIVERY` and `TRAVEL` follow what RULE-27 to 31 found, whatever step gave the category. A message that could not be sorted has only `CODE`, when a code was found.
+
+**RULE-39. Delivery and due wording** follows ["Dates in tags" in the handoff](../design/handoff.md#dates-in-tags). The result stores dates and facts, not words. "Delivered" is set only when the message says it has happened (RULE-31). In version 1 the delivery tag reads one message only.
 
 ## 8. Automatic spam and warnings
 
@@ -377,25 +442,39 @@ So `School bus cancelled tomorrow` is not travel.
 
 It can therefore never put in Spam: any `BUSINESS_HEADER` with any ending or none; any government sender; a short code, unrecognised or empty sender; a saved contact; a number you wrote to; a trusted sender; a message with a code. Language or script is never a reason.
 
+**Stops.** A pattern is not tried on a message that reads like a person or a local sender (Proposed):
+
+| Stop | Examples | Stops |
+|---|---|---|
+| a question | `?`, `kya`, `क्या` | all patterns |
+| someone speaking of themselves | `I`, `me`, `my`, `our`, `main`, `mera`, `mujhe`, `मैं`, `मुझे` | all |
+| `we` | `we`, `hum` forms such as `हमें` | SCAM-1, 2, 3 and 5 |
+| family and friends | `mum`, `papa`, `beta`, `bhai`, `friend`, `teacher`, `दीदी` | all |
+| a local place or reason | `school`, `society`, `shop`, `clinic`, `office`, `temple`, `fees`, `class`, `दुकान`, "visit your branch", "as requested" | all |
+
+Full list: [Stops.kt](../parser/src/main/kotlin/com/itoolverse/sabsorted/parser/spam/Stops.kt).
+
 Scam patterns (`SPAM_SCAM_PATTERN`):
 
 | Id | All of these |
 |---|---|
-| SCAM-1 account threat | `your`, `aapka`, `aapki`, `आपका` or `आपकी`, then within 2 words `account`, `a/c`, `card`, `kyc`, `sim`, `wallet`, `खाता`, `केवाईसी` or `khata`; then, in the same sentence, either within 5 words after that `blocked`, `suspended`, `deactivated`, `frozen`, `ब्लॉक` or `block ho` (for `kyc` also `expire`, `expired`), or within 3 words after it `बंद हो`, `बंद कर`, `बंद {hoga}`, `बंद {wala}`, `band ho`, `band {hoga}` or `band {wala}`; not with "as requested"; and a link or call-back number |
-| SCAM-2 power cut | `electricity`, `power`, `बिजली` or `bijli`; disconnection wording (`disconnected`, `disconnection`, `will be cut`, `कट {jayega}`, `कटेगी`, `काट दी`, `काट दिया`, `kat {jayega}`, `kaat di`, `kaat diya`); unpaid or not-updated wording (`not paid`, `unpaid`, `not updated`, `previous month bill`, `pending bill`, `बकाया`, `जमा नहीं`, `अपडेट नहीं`, `jama nahi`, `update nahi`); and a call-back number or link |
-| SCAM-3 prize | `you won`, `you have won`, `your number has won`, `lottery`, `lucky draw`, `आपने जीत{past}`, `aapne jeet{past}`, `लॉटरी`; an amount; and `claim`, `क्लेम` or a link |
-| SCAM-4 easy money | `earn`, `kamao`, `kamaye`, `kamayein`, `kamaiye`, `कमाएं`, `कमाओ` or `कमाइए` with an amount within 6 words (not after `i`, `we`, `he`, `she` or `they`); and `daily`, `per day`, `a day`, `रोज़`, `roz`, `part time`, `work from home`, `घर बैठे` or `ghar baithe`; and a link or call-back number |
+| SCAM-1 account threat | `your`, `aapka`, `aapki`, `आपका` or `आपकी`, then within 2 words `account`, `a/c`, `kyc`, `sim`, `wallet`, `card`, `खाता`, `khata` and the like; then in the same sentence a threat: `blocked`, `suspended`, `deactivated`, `frozen`, `ब्लॉक`, `बंद हो`, `band ho` (for `kyc` also `expire`); and a link or call-back number. The threat must be now or to come, not denied, not past or restored, not asked for, and not advice for a lost card. A message about a shop account (`hisaab`, `baki`) does not match unless it says KYC. Some spellings (`apka`, `khate`, `अकाउंट`, `netbanking`) count only with a link and a KYC word |
+| SCAM-2 power cut | `electricity`, `power`, `बिजली` or `bijli`; disconnection wording (`disconnected`, `will be cut`, `कटेगी`, `काट दी`, `kat {jayega}`); unpaid or not-updated wording (`unpaid`, `not updated`, `pending bill`, `बकाया`, `update nahi`); a call-back number or link; and it is aimed at you now (`your`, `dear customer`, `today`, `aaj`, a time). Not a planned cut, and not about rent |
+| SCAM-3 prize | `you won`, `your number has won`, `आपने जीत{past}`, or `lottery` or `lucky draw` with a winning word; an amount of Rs 1,000 or more; and `claim` or a link |
+| SCAM-4 easy money | `earn`, `kamao`, `कमाएं` and the like with an amount within 6 words (not after `i`, `we`, `he`, `she` or `they`); `daily`, `per day`, `रोज़`, `part time`, `work from home`, `घर बैठे` or `ghar baithe`; and a link or call-back number. Not about interest or a deposit |
 | SCAM-5 app file | a link whose path ends in `.apk` |
 
 Bulk patterns (`SPAM_BULK_NUMBER`), each also needing a link or call-back number:
 
 | Id | All of these |
 |---|---|
-| BULK-1 betting | `rummy`, `casino`, `betting`, `satta`, `teen patti`, `सट्टा`, `रमी`; and `bonus`, `बोनस`, `win cash` or `win` with an amount |
-| BULK-2 loans and cards | `instant loan`, `instant personal loan`, `pre-approved loan`, `pre-approved personal loan`, `pre-approved credit card`, `तुरंत लोन`, `turant loan`; and `apply now`, `अभी अप्लाई`, `apply karein` or a link |
-| BULK-3 property | `plot`, `flat`, `bhk`, `villa`, `प्लॉट`, `फ़्लैट` (singular or plural); sale wording (`flats for sale`, `plots for sale`, `villas for sale`, `booking open`, `bookings open`, `booking chalu`, `बुकिंग शुरू`, `बिक्री शुरू`); and an amount |
+| BULK-1 betting | `rummy`, `casino`, `betting`, `satta`, `teen patti`, `सट्टा`, `रमी`; a word for joining in (`play`, `join`, `register`, `download`, `deposit`, `खेलें`); and `bonus`, `बोनस`, `win cash` or `win` with an amount |
+| BULK-2 loans and cards | `instant loan`, `pre-approved loan`, `pre-approved credit card`, `तुरंत लोन`, `turant loan`; and `apply now`, `अभी अप्लाई` or `apply karein`. Not a warning about fraud, and not "do not apply" |
+| BULK-3 property | `plot`, `flat`, `bhk`, `villa`, `प्लॉट`, `फ़्लैट`; sale wording (`flats for sale`, `booking open`, `बिक्री शुरू`) in the same sentence with at most 4 words between; and an amount. Not rent, and not a hall, hotel or gas booking. `flat Rs 500 off` is no property |
 
-For the reason sentence, `{found}` is "warns that your account will stop" (SCAM-1), "warns that your power will be cut" (SCAM-2), "says you won a prize" (SCAM-3), "promises easy money" (SCAM-4) or "links to an app file" (SCAM-5). `{thing}` is "betting", "loans or cards" or "property". Unless a row says otherwise, its words may be anywhere in the message. The patterns are narrow on purpose: missing a spam message is better than hiding a real one. A forward from an unknown number can match; it stays in Spam, never deleted, until you say "Not spam".
+For the reason sentence, `{found}` is "warns that your account will stop" (SCAM-1), "warns that your power will be cut" (SCAM-2), "says you won a prize" (SCAM-3), "promises easy money" (SCAM-4) or "links to an app file" (SCAM-5). `{thing}` is "betting", "loans or cards" or "property". Unless a row says otherwise, its words may be anywhere in the message. The patterns are narrow on purpose: missing a spam message is better than hiding a real one. A forward from an unknown number can match; it stays in Spam, never deleted, until you say "Not spam". Full lists: [ScamPatterns.kt](../parser/src/main/kotlin/com/itoolverse/sabsorted/parser/spam/ScamPatterns.kt), [ThreatWords.kt](../parser/src/main/kotlin/com/itoolverse/sabsorted/parser/spam/ThreatWords.kt), [BulkPatterns.kt](../parser/src/main/kotlin/com/itoolverse/sabsorted/parser/spam/BulkPatterns.kt).
+
+Limits: a scam with no link and no call-back number is not caught. Many scams that speak as a person, ask a question or name a local place stay in the inbox. So do some Hindi and Hinglish wordings without a link, such as `Aapka khata band kar diya jayega, call +91 55500 00001`. Such a message may carry no warning either.
 
 Ordinary phone numbers that must stay out of Spam (each assumes no contact and no earlier reply):
 
@@ -422,16 +501,16 @@ A spam match, for contrast: `आपका खाता आज बंद हो �
 **RULE-60. Spam and alerts.** The alert goes out before full sorting. If full sorting then finds automatic spam, or a match with one of your word rules, the alert already shown is updated without sound to say the message moved to Spam; it is not withdrawn (Proposed). A count shows on Spam in More, and messages stay until you delete them (Proposed). The rest of alert behaviour is in the [requirements](requirements-v1.md). In version 1 spam is only sorted on the phone; nothing is sent anywhere (Proposed).
 
 **RULE-41. `SENDER_MISMATCH`.** The sender is a `PHONE_NUMBER`, not a saved contact, you never wrote to it, and one of:
-- an institution phrase (`dear customer`, `your bank`, `your a/c`, `your account`, `your card`, `your kyc`, `प्रिय ग्राहक`, `आपका खाता`, `aapka account`, `aapka khata`) with a link, a movement counted by RULE-27, a request for a secret (`otp`, `pin`, `cvv`, `password` within 4 words of `share`, `send`, `tell`, `भेज~`, `बता~`, `bata~`), or a threat word from SCAM-1;
+- an institution phrase (`dear customer`, `your bank`, `प्रिय ग्राहक`, or `your`, `आपका` or `aapka` with `account`, `a/c`, `card`, `kyc`, `खाता` or `khata`, up to 2 words between) with a link, a movement counted by RULE-27, a request for a secret (`otp`, `pin`, `cvv`, `password`, `ओटीपी` within 4 words of `share`, `send`, `tell`, `भेज~`, `बता~`, not denied), or a threat word from SCAM-1 that is not denied. With `आपका अकाउंट` or `apka account` a threat word alone is not enough;
 - a brand name from our list with a link or a request for a `pin`, `cvv`, `password` or card number.
 
 **RULE-42. `SUSPICIOUS_LINK`.** The message has a link and one of:
-- `SENDER_MISMATCH` applies, or a scam or bulk pattern matches;
+- `SENDER_MISMATCH` applies, or a scam or bulk pattern matches (also when the message may not go to Spam);
 - the address is a bare IP number, has `@` before the host, mixes scripts, or uses `xn--`;
 - the path ends in `.apk`;
-- it uses a link shortener from our list and the sender is not a `BUSINESS_HEADER` or a saved contact.
+- it uses a link shortener from [our list](../parser/src/main/resources/com/itoolverse/sabsorted/parser/link-shorteners.txt) and the sender is not a `BUSINESS_HEADER` or a saved contact.
 
-Registered senders' links are checked by operators under a [TRAI direction](https://trai.gov.in/sites/default/files/2024-09/Direction_30082024_0.pdf); that does not make a link safe, and no message is ever called safe.
+A link warned about only because a pattern matched loses the warning if the pattern no longer matches after a rule update. Registered senders' links are checked by operators under a [TRAI direction](https://trai.gov.in/sites/default/files/2024-09/Direction_30082024_0.pdf); that does not make a link safe, and no message is ever called safe.
 
 **RULE-43. What warnings do.** A warning never moves or hides a message, and trusted senders still get warnings. In a message with a warning or in Spam, links and numbers cannot be tapped, and the app never offers to call, message, open or block using a number or link taken from the message. Help text comes from our own lists and may mention 1930, the [cybercrime helpline](https://sancharsaathi.gov.in/sfc/) for money lost to fraud.
 
@@ -439,7 +518,7 @@ Registered senders' links are checked by operators under a [TRAI direction](http
 
 **RULE-44.** A rule is either:
 - **a sender**: a business sender (RULE-61), a phone number, or another sender text, never an empty or hidden one. It catches every message from it that has no code (RULE-63);
-- **words**: one or more words or phrases, matched as in RULE-5 and RULE-6, any one being enough. A word rule also skips money movements and `-G` senders.
+- **words**: one or more words or phrases, matched as in RULE-5 and RULE-6 (an amount matches the same amount however it is written), any one being enough. A word rule also skips money movements and `-G` senders.
 
 No spam rule or spam mark ever moves a message with a code (RULE-63); only `BLOCKED` covers codes. "Mark as spam" on a chat marks its messages that have no code and adds a sender rule that you can see and remove, so later messages without a code go to Spam. Messages with a code stay in the inbox.
 
@@ -459,7 +538,7 @@ A trusted sender is never caught by any rule (Proposed). Between "Not spam" and 
 
 **RULE-48. Conflicts.** A block beats everything. Between "Not spam" and a spam mark or spam rule, the later one wins, for that message. For its sender, "Not spam" stops automatic spam only. For every other choice, one made for a message beats one made for its sender, and between two for the same message the later one wins; between two for the same sender, the one in force when the message arrived.
 
-**RULE-61. Same sender.** In every list, correction, trust and sender rule, a business sender is the code together with its ending, without the two operator letters, ignoring letter case (Proposed). So `NILABK-P` and `NILABK-T` are two senders: blocking promotions does not block codes. An older name without an ending is its own sender. The sender kind is part of the identity, so `AX-650001` and the short code `650001` are two senders. An empty or hidden sender has no identity: it cannot be blocked, trusted, muted or given a rule or a stored category; only single messages can be marked or moved. Brand match still uses the code alone (RULE-14). Matching and storage are in the [data model](data-model.md).
+**RULE-61. Same sender.** In every list, correction, trust and sender rule, a business sender is the code together with its ending, without the two operator letters, ignoring the case of `a` to `z` (Proposed). So `NILABK-P` and `NILABK-T` are two senders: blocking promotions does not block codes. An older name without an ending is its own sender. The sender kind is part of the identity, so `AX-650001` and the short code `650001` are two senders. An empty or hidden sender has no identity: it cannot be blocked, trusted, muted or given a rule or a stored category; only single messages can be marked or moved. Brand match still uses the code alone (RULE-14). Matching and storage are in the [data model](data-model.md).
 
 ## 12. Rule version
 
@@ -467,7 +546,7 @@ A trusted sender is never caught by any rule (Proposed). Between "Not spam" and 
 
 **RULE-50.** When it goes up, derived results with an older number are worked out again, in batches; the old result shows until replaced. Saving or deleting a contact re-sorts that sender's messages; the app notices it when it is opened.
 
-**RULE-51.** Sorting again, after a rule update, a contact change or a restore, never changes message text or your decisions, never alerts again, and never moves an already sorted message from `INBOX` into `SPAM`; it may move one out (Proposed). This holds for your own spam rules too: a message protected as a code (RULE-63) stays protected even if newer rules no longer find the code. Only something you do yourself can move it. If the earlier results were lost, see the [data model](data-model.md#rebuild-after-a-rule-update-data-24-rebuild).
+**RULE-51.** Sorting again, after a rule update, a contact change or a restore, never changes message text or your decisions, never alerts again, and never moves an already sorted message from `INBOX` into `SPAM`; it may move one out (Proposed). This holds for your own spam rules too: a message protected as a code (RULE-63) stays protected even if newer rules no longer find the code. Only something you do yourself can move it: when you have just acted, your earlier rules and marks count again, but automatic spam does not run again on that message (Proposed). A spam rule you make after a message was sorted can still move it. If the earlier results were lost, see the [data model](data-model.md#rebuild-after-a-rule-update-data-24-rebuild).
 
 ## 13. Hostile and broken input
 
@@ -475,7 +554,9 @@ A trusted sender is never caught by any rule (Proposed). Between "Not spam" and 
 
 **RULE-53.** Broken characters are replaced in the working copy and never cause an error. An empty body, unreadable sender or unfamiliar script ends at `NOTHING_MATCHED` or the step its sender gives.
 
-**RULE-54.** Full sorting has a time limit of 200 ms per message (Proposed, to be proven in Phase 2), and patterns must run in time proportional to the text. On a time-out or any error: `GENERAL`, `SORTING_FAILED`, placement `INBOX` unless your own decision says otherwise, and a code already found by the quick check is kept. If it was the quick check that failed and full sorting finds a code, the alert follows the [data model](data-model.md#sms-steps-data-16). It is tried again at the next rule version, not in a loop. Errors never contain message text.
+**RULE-54.** Full sorting has a time limit of 2 seconds per message (Proposed, to be proven in Phase 2), and patterns must run in time proportional to the text. The clock is read between the steps of sorting; a result that is complete is kept even if late. Loading the word lists is not counted: it happens once, in a warm-up run on a made-up message, started by the app or by the first sort. The quick check never waits for it.
+
+On a time-out or any error: `GENERAL` (or the category you moved it to), `SORTING_FAILED`, and a code already found by the quick check is kept. Placement is `INBOX`, unless the blocked list, your spam mark or your sender rule says otherwise. Word rules are not applied, and if no code could be looked for, nothing goes to Spam. There are no warnings, amounts or dates. If it was the quick check that failed and full sorting finds a code, the alert follows the [data model](data-model.md#sms-steps-data-16). It is tried again at the next rule version, not in a loop. Errors never contain message text.
 
 ## 14. Measuring sorting
 
@@ -483,17 +564,24 @@ A trusted sender is never caught by any rule (Proposed). Between "Not spam" and 
 - **practice set**: may be read while writing rules;
 - **held-out set**: not read while writing rules. A message opened to fix a rule moves to the practice set and a new one replaces it.
 
-**RULE-56.** For each category and language, count **wrong** (given this category but expected another) and **missed** (expected this category but given another). Count codes, amounts, payees, dates, spam and warnings separately. A code counts as right only if it is the whole expected code; a message with two codes counts twice. The first run of the finished rules is saved as the baseline, for each set apart; "must not rise" in RULE-57 means the count is not above the baseline of the last release. Each message states whether the sender is a saved contact and whether the person ever wrote to it. Labels for how long a code is valid and for the kind of warning are added with the code that reads them. The output shows counts and ids, never message text.
+**RULE-56.** Every report has two runs, because one alone would look better than a real phone:
+
+| Run | Assumes |
+|---|---|
+| A, sender known | the set's banks are on the sender list as money senders, and contacts and earlier replies can be read |
+| B, nothing known | only the list built into the app, and contacts and earlier replies unknown for every sender |
+
+A phone with an unlisted bank, or without access to contacts, behaves like run B. For each category and language, count **wrong** (given this category but expected another) and **missed** (expected this category but given another). Count codes, amounts, payees, dates, spam and warnings separately, and codes for the quick check too. A code counts as right only if it is the whole expected code; a message with two codes counts twice. The first run of the finished rules is saved as the baseline, for each set apart; "must not rise" in RULE-57 means the count is not above the baseline of the last release. Each message states whether the sender is a saved contact and whether the person ever wrote to it. Labels for how long a code is valid and for the kind of warning are added with the code that reads them. The output shows counts, each as "n of m", never message text. For the practice set it also shows the ids behind each count, and the saved baseline keeps them: a new id is a problem even when the count is no higher. For the held-out set only counts are shown and saved. The report says what it does not measure, such as speed, tags and the reason shown.
 
 **RULE-57.** Mistakes, worst first:
 
 | Rank | Mistake | Release limit (Proposed) |
 |---|---|---|
 | 1 | a message that must not be spam put in Spam | none allowed, in either set |
-| 2 | a real code missed, or the wrong number offered | none in the practice set |
+| 2 | a real code missed, or the wrong number offered, by full sorting or the quick check | none in the practice set |
 | 3 | a real money, delivery or personal message put in Offers, where alerts are silent | counted, must not rise |
 | 4 | a wrong amount, payee or date shown (worse than "Unknown") | counted, must not rise |
-| 5 | a brand or tag that is wrong | brands: none allowed |
+| 5 | a brand or tag that is wrong | brands: none allowed, in either set (tags are not yet counted) |
 | 6 | other wrong category | counted |
 | 7 | fell to `GENERAL` | counted; the least harm |
 
@@ -505,6 +593,13 @@ A trusted sender is never caught by any rule (Proposed). Between "Not spam" and 
 | RULE-10 | 8 or fewer digits is a short code |
 | RULE-14 | brand codes match letter case exactly; sender list recorded entry by entry, regulator's list not bundled |
 | step 21 | offer wording does not move a phone number's message to Offers |
+| step 15 | a phone number asking you for money is not a bill |
+| RULE-19, RULE-20 | each code word speaks of one number; other numbers are not offered |
+| RULE-21 | a validity in days, or over 30 days, counts as not stated |
+| RULE-33 | a failed payment is never an offer |
+| RULE-36 | two possible payment or delivery dates give none |
+| RULE-40 | questions, a person speaking, family words and local places stop the patterns, so more scams stay in the inbox |
+| RULE-58 | an unlisted kind of code without a use word gets no Copy |
 | RULE-16 | under `-P`, bills, trips, deliveries and orders need a reference |
 | RULE-17 | quick check picks the alert's channel |
 | RULE-63 | a clear code word protects a message without a readable code |
@@ -514,9 +609,9 @@ A trusted sender is never caught by any rule (Proposed). Between "Not spam" and 
 | RULE-46 | a correction moves one message unless ticked |
 | RULE-60 | a shown alert is updated silently when the message is found to be spam; spam is kept, and sorted on the phone only |
 | RULE-61 | business sender identity is the code with its ending |
-| RULE-51 | re-sorting never moves a message into Spam |
+| RULE-51 | re-sorting never moves a message into Spam; after your own act, automatic spam does not run again |
 | RULE-52 | the quick check and full sorting read 4,000 characters |
-| RULE-54 | 200 ms per message |
+| RULE-54 | 2 seconds per message |
 | RULE-57 | release limits |
 
 Whether a list called "Spam" on the phone is affected by the regulator's [rule on spam-marking apps](https://trai.gov.in/sites/default/files/2026-11/CR_10112026.pdf) (regulation 34A) needs a legal reading.
