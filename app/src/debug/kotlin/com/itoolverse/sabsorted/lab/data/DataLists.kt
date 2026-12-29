@@ -121,7 +121,7 @@ internal class AppLists(
         val found = mutableListOf<ListEntry>()
         overlay.begin()
         while (true) {
-            val entry = walk.next(mayRead = true) ?: break
+            val entry = walk.next(mayRead = { true }) ?: break
             found += entry
         }
         return found
