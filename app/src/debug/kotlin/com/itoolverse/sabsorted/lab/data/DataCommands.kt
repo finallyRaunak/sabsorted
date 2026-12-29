@@ -223,4 +223,6 @@ internal val dataCommands: List<LabCommand> =
         command("data-remove-probe") { removeProbe(context) },
         command("data-find") { findProbes(context, data) },
         command("data-twins") { addTwins(context) },
+        command("data-lone") { addLone(context) },
+        command("data-open-chats") { openChats(data, checkNotNull(args.getString("id"))) },
     )

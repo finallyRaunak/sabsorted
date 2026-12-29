@@ -84,12 +84,24 @@ def remove_big_text(bench):
     bench.shell("content delete --uri content://sms --where 'length(body)>=3000000'", 600)
 
 
+def open_chats(bench, lone, label):
+    """Numbers without a judgement. A chat that holds no message is not one that was opened."""
+    took = bench.run("data-open-chats", 3600, id=lone)
+    bench.verdict.numbers(label, took)
+    name = label + ": the chats that were timed are there"
+    bench.verdict.mark(name, took.get("oldChatMessages") == 1 and took.get("newestChatMessages", 0) > 0)
+
+
 def large_imports(bench):
     v, peaks = bench.verdict, {}
     for size in SIZES:
         bench.empty()
         bench.fill(size)
         judge_big_text(v, size, put_big_text(bench))
+        lone = bench.run("data-lone")["id"]
+        bench.filled += 1
+        bench.fresh()
+        open_chats(bench, lone, "%d, no rows: opening a chat, ms (not judged)" % size)
         bench.fresh()
         bench.open_lab()
         bench.send("data-memory", seconds=36_000)
@@ -103,6 +115,7 @@ def large_imports(bench):
         v.numbers("memory KB, every 2 s", kb)
         lists = bench.run("data-lists", 3600)
         v.numbers("%d: lists, tabs and searches, ms (not judged)" % size, {k: x for k, x in lists.items() if k != "plan"})
+        open_chats(bench, lone, "%d, after the import: opening a chat, ms (not judged)" % size)
         bench.judge(bench.check(), str(size))
         peaks[size] = judge_memory(v, size, kb)
         remove_big_text(bench)

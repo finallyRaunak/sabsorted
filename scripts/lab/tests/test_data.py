@@ -119,6 +119,15 @@ class KillTest(unittest.TestCase):
         self.assertEqual("whole", datakills.act_outcome({**none, "bigBlocked": 1}, none, "block", 100))
 
 
+class ChatTest(unittest.TestCase):
+    def test_chats_that_hold_nothing_were_not_opened(self):
+        for took, code in (((1, 9), 0), ((0, 9), 1), ((1, 0), 1), ((2, 9), 1)):
+            tried, _ = bench()
+            tried.run = lambda *a, **k: {"oldChatMessages": took[0], "newestChatMessages": took[1]}
+            data.open_chats(tried, "s1", "x")
+            self.assertEqual(code, tried.verdict.exit_code(), took)
+
+
 class ProofTest(unittest.TestCase):
     def test_each_proof_has_a_name_of_its_own(self):
         self.assertEqual(12, len(set(data.PROOFS.values())))

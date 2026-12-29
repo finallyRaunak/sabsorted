@@ -20,6 +20,7 @@ import com.itoolverse.sabsorted.data.repository.MessageRepository
 import com.itoolverse.sabsorted.data.repository.Pager
 import com.itoolverse.sabsorted.data.repository.ShownChat
 import com.itoolverse.sabsorted.data.repository.StoreOverlay
+import com.itoolverse.sabsorted.parser.Category
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
@@ -109,21 +110,46 @@ internal class AppLists(
             emptyList()
         }
 
+    // The walk of a list of chats reads of a chat without rows only what can show it. What is behind that is read
+    // when the chat is opened, and here by a second walk that reads every message.
     private suspend fun walk(place: MessagePlace): List<ListEntry> {
         val spec = ListSpec.chats(place, null)
+        return (walk(spec) + walk(everyMessageOf(spec))).distinctBy { it.ref }
+    }
+
+    private suspend fun walk(spec: ListSpec): List<ListEntry> {
         val candidates = Candidates(sources.databases, sources.heads)
         val source =
             Listed(PAGE_SIZE) {
-                if (spec.isBin) candidates.noted { it.binned() } ?: candidates.all() else candidates.all()
+                if (MessagePlace.BIN in
+                    spec.places
+                ) {
+                    candidates.noted { it.binned() } ?: candidates.all()
+                } else {
+                    candidates.all()
+                }
             }
         val overlay = StoreOverlay(sources, spec)
         val walk = ListWalk(overlay, sources.databases, source, ListReading())
         val found = mutableListOf<ListEntry>()
         overlay.begin()
         while (true) {
-            val entry = walk.next(mayRead = true) ?: break
+            val entry = walk.next { true } ?: break
             found += entry
         }
         return found
     }
 }
+
+// Only a list of chats leaves messages out, and no other list holds those of a whole place. The constructor is
+// private, so it is reached for here, and a unit test fails should it change.
+private fun everyMessageOf(chats: ListSpec): ListSpec =
+    ListSpec::class.java
+        .getDeclaredConstructor(
+            Set::class.java,
+            MessagePlace::class.java,
+            Category::class.java,
+            String::class.java,
+            Boolean::class.javaPrimitiveType,
+        ).apply { isAccessible = true }
+        .newInstance(chats.places, null, null, null, false)
