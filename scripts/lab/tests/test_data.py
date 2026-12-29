@@ -128,6 +128,20 @@ class ChatTest(unittest.TestCase):
             self.assertEqual(code, tried.verdict.exit_code(), took)
 
 
+class SettleTest(unittest.TestCase):
+    def test_behind_in_the_same_numbers_for_long_ends_the_wait(self):
+        now = [0.0]
+
+        def pass_time(seconds):
+            now[0] += 60
+
+        verdict = datamarks.Verdict(out=lambda line: None)
+        tried = databench.Bench(FakeDevice(), verdict, 1, sleep=pass_time, clock=lambda: now[0])
+        tried.run = lambda *a, **k: {"threadDiffers": 3, "ms": now[0]}
+        self.assertIsNone(tried.settle(3600, "x"))
+        self.assertLess(now[0], 600)
+
+
 class ProofTest(unittest.TestCase):
     def test_each_proof_has_a_name_of_its_own(self):
         self.assertEqual(12, len(set(data.PROOFS.values())))

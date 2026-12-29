@@ -25,6 +25,8 @@ APP_DATA = "databases no_backup files/datastore files/damaged"
 # What adb ends with when the connection, not the command on the device, failed.
 LOST = "status 255"
 TRIES = 4
+# Behind in the same numbers for this long is not on its way.
+STUCK_SECONDS = 180
 # Commands that only read: sent again when the connection failed while they were sent.
 READS = ("data-status", "data-quick", "data-check", "data-digest")
 CLOCK_SLACK = 60
@@ -132,15 +134,18 @@ class Bench:
 
     def settle(self, seconds, label):
         """Waits, changing nothing, until the rows have caught up with the store and the decisions.
-        Returns the seconds it took, or None when they did not within `seconds`."""
-        began = self.clock()
+        Returns the seconds it took, or None when they did not within `seconds`, or stopped getting closer."""
+        began = since = self.clock()
+        last = None
         while True:
             found = self.run("data-quick", 600, front=False)
             behind = {name: value for name, value in found.items() if value and name != "ms"}
             took = self.clock() - began
             if not behind:
                 return took
-            if took > seconds:
+            if behind != last:
+                last, since = behind, self.clock()
+            if took > seconds or self.clock() - since > STUCK_SECONDS:
                 self.verdict.numbers(label + ": still behind", behind)
                 return None
             self.sleep(1)

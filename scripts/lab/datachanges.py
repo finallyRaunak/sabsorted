@@ -127,6 +127,8 @@ def changed_by_another_app(bench):
         took, reused = change(bench, rows[1], newest, 20)
         judge_changes(bench, "app open", took, reused, CHANGE_SECONDS)
 
+    # Twice as much again, so that the import still runs when the last change is made on a fast emulator.
+    bench.fill(2 * SEARCH_SIZE)
     newest = prepare(bench, 30)
     bench.device.force_stop()
     bench.run_as("sh -c 'rm -f databases/derived.db*'")
