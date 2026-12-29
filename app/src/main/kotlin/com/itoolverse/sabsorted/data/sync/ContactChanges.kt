@@ -42,10 +42,14 @@ class ContactChanges(
         val known = derived.dao().knownContacts().mapTo(mutableSetOf()) { it.senderKey to it.name }
         val changed = ((now - known) + (known - now)).mapTo(mutableSetOf()) { it.first }
         if (changed.isEmpty()) return
+        val senders = sendersLike(changed).chunked(PAGE)
+        // Messages the person sent, and groups, have no sender key, and their words hold the name too.
+        val chats = chatsWith(changed).chunked(PAGE)
         // Also with no rows to mark: the call is counted, and a running import reads the contacts again.
-        val senders = sendersLike(changed)
-        senders.chunked(PAGE).ifEmpty { listOf(emptyList()) }.forEach { page ->
-            lock.withLock { derived.dao().markStale(page) }
+        repeat(maxOf(senders.size, chats.size, 1)) { page ->
+            lock.withLock {
+                derived.dao().markStale(senders.getOrElse(page) { emptyList() }, chats.getOrElse(page) { emptyList() })
+            }
         }
         // Kept last, so that after a death the change is found again.
         lock.withLock {
@@ -72,13 +76,27 @@ class ContactChanges(
     }
 
     // The senders with rows that are one of [keys], or share the last 10 digits with one, in whatever country.
-    private suspend fun sendersLike(keys: Set<String>): List<String> {
+    private suspend fun sendersLike(keys: Set<String>): List<String> =
+        matching(keys, { derived.dao().senderKeysAfter(it, PAGE) }) { listOf(it) }
+
+    // The chats with rows in which one of [keys] takes part: a chat key has one party to a line.
+    private suspend fun chatsWith(keys: Set<String>): List<String> =
+        matching(keys, { derived.dao().chatKeysAfter(it, PAGE) }) { it.split('\n') }
+
+    private suspend fun matching(
+        keys: Set<String>,
+        pageAfter: suspend (String) -> List<String>,
+        parties: (String) -> List<String>,
+    ): List<String> {
         val digits = keys.mapNotNullTo(mutableSetOf(), ::digitsOf)
         val found = mutableListOf<String>()
         var after = ""
         do {
-            val page = derived.dao().senderKeysAfter(after, PAGE)
-            found += page.filter { it in keys || digitsOf(it)?.let(digits::contains) == true }
+            val page = pageAfter(after)
+            found +=
+                page.filter { one ->
+                    parties(one).any { it in keys || digitsOf(it)?.let(digits::contains) == true }
+                }
             after = page.lastOrNull() ?: after
         } while (page.size == PAGE)
         return found

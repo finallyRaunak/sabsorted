@@ -76,6 +76,13 @@ abstract class DerivedDao {
         limit: Int,
     ): List<String>
 
+    /** The chats that have rows, a page after [after], which starts as an empty text. */
+    @Query("SELECT DISTINCT chat_key FROM message WHERE chat_key > :after ORDER BY chat_key LIMIT :limit")
+    abstract suspend fun chatKeysAfter(
+        after: String,
+        limit: Int,
+    ): List<String>
+
     /** Rows listed later than [latestMs] by their sending date go back to the date of arrival. */
     @Query("UPDATE message SET list_date_ms = date_ms WHERE list_date_ms > :latestMs AND list_date_ms != date_ms")
     abstract suspend fun healListDates(latestMs: Long): Int
@@ -120,18 +127,24 @@ abstract class DerivedDao {
     ): Int
 
     /**
-     * Makes the rows of these senders stale, so that they are sorted again. The call is counted, so that a
-     * write that is under way hears of it, also for a row that was stale already or is not there yet.
+     * Makes the rows of these senders and chats stale, so that they are sorted again. The call is counted, so
+     * that a write that is under way hears of it, also for a row that was stale already or is not there yet.
      */
     @Transaction
-    open suspend fun markStale(senderKeys: List<String>): Int {
-        val marked = clearRuleVersions(senderKeys)
+    open suspend fun markStale(
+        senderKeys: List<String>,
+        chatKeys: List<String> = emptyList(),
+    ): Int {
+        val marked = clearRuleVersions(senderKeys) + clearChatRuleVersions(chatKeys)
         putState(SyncKey.STALE_MARKS, (staleMarks() + 1).toString())
         return marked
     }
 
     @Query("UPDATE message SET rule_version = 0 WHERE sender_key IN (:senderKeys)")
     protected abstract suspend fun clearRuleVersions(senderKeys: List<String>): Int
+
+    @Query("UPDATE message SET rule_version = 0 WHERE chat_key IN (:chatKeys)")
+    protected abstract suspend fun clearChatRuleVersions(chatKeys: List<String>): Int
 
     suspend fun staleMarks(): Long = state(SyncKey.STALE_MARKS)?.toLongOrNull() ?: 0
 

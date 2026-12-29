@@ -64,19 +64,25 @@ class MessageSync(
         }
     }
 
-    // Contacts that fail do not stop the pass, and are compared again at the next opening.
     private suspend fun run(): PassEnd {
-        val contactsEnd =
-            if (isContactsDue.getAndSet(false)) {
+        val contactsEnd = if (isContactsDue.getAndSet(false)) compareContacts() else PassEnd.CLEAN
+        val passEnd = pass.run()
+        return if (passEnd == PassEnd.CLEAN) contactsEnd else passEnd
+    }
+
+    // Contacts that fail do not stop the pass. Not compared, also when cancelled, they stay due.
+    private suspend fun compareContacts(): PassEnd {
+        var end = PassEnd.FAILED
+        try {
+            end =
                 guarded {
                     contacts.run()
                     PassEnd.CLEAN
                 }
-            } else {
-                PassEnd.CLEAN
-            }
-        val passEnd = pass.run()
-        return if (passEnd == PassEnd.CLEAN) contactsEnd else passEnd
+        } finally {
+            if (end != PassEnd.CLEAN) isContactsDue.set(true)
+        }
+        return end
     }
 
     @Suppress("TooGenericExceptionCaught", "SwallowedException") // What was thrown may quote a message.
