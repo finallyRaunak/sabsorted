@@ -116,6 +116,23 @@ internal val YOU = setOf("you", "u")
 internal val FRIENDS_OWE = setOf("bakaya", "bakaaya")
 
 internal val NOTHING = setOf("no", "nil", "zero")
+
+// `No payment is due`, `nothing is currently due`: what may stand between the denial and the due word.
+internal val DENIERS = setOf("no", "nothing", "nil")
+internal val DENIED_WITH =
+    (
+        "is are was be currently now presently yet pending outstanding payment payments amount amounts bill emi " +
+            "premium instalment balance fee further additional minimum total other new such any due dues"
+    ).split(" ").toSet()
+
+// `Account no amount due`: `no` is short for number.
+internal val NUMBERED = setOf("a/c", "account", "acct", "card", "consumer", "loan", "policy", "ref", "bill", "ca", "k")
+
+// `koi payment due nahi hai`, `कोई बकाया राशि नहीं है`.
+internal val DUE_DENIED_AFTER = setOf("due", "dues")
+internal val SAID_OF_IT = setOf("hai", "h", "hain", "है", "हैं")
+internal val OWED_NOUNS = setOf("राशि", "रकम", "भुगतान", "amount", "payment")
+internal val ANY = setOf("कोई", "koi")
 internal val EXPIRY_WORDS = Phrases("expires", "expiring", "ends soon")
 internal val OFFER_WORDS = Phrases("offer", "offers", "sale", "sales", "discount", "discounts", "ऑफ़र", "सेल")
 

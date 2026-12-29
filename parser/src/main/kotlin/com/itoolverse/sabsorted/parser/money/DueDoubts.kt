@@ -13,8 +13,48 @@ import com.itoolverse.sabsorted.parser.text.MessageText
 internal fun isDenied(
     text: MessageText,
     due: Match,
+): Boolean = isDeniedBefore(text, due.first) || isDeniedDue(text, due) || isDeniedAfter(text, due)
+
+// `no payment is due`: only words about what is owed, and no punctuation, stand between.
+private fun isDeniedBefore(
+    text: MessageText,
+    due: Int,
+): Boolean {
+    var at = due
+    while (at > 0 && text.words[at - 1].sentence == text.words[due].sentence && text.between(at - 1, at).isBlank()) {
+        val word = text.words[--at].text
+        if (word in DENIERS) return !isNumberSign(text, at)
+        if (word !in DENIED_WITH) break
+    }
+    return false
+}
+
+// `Loan no amount due`, with no colon between.
+private fun isNumberSign(
+    text: MessageText,
+    at: Int,
+): Boolean = text.words.getOrNull(at - 1)?.text in NUMBERED && text.between(at - 1, at).isBlank()
+
+// `payment due nahi hai`. `due nahi kiya to` still asks.
+private fun isDeniedDue(
+    text: MessageText,
+    due: Match,
 ): Boolean {
     val denying = due.last + 1
+    val word = text.words.getOrNull(denying) ?: return false
+    if (text.words[due.first].text !in DUE_DENIED_AFTER || word.text !in DENYING) return false
+    val next = text.words.getOrNull(denying + 1)
+    val ends = next == null || next.sentence != word.sentence || next.text in SAID_OF_IT
+    return ends && text.between(due.last, denying).isBlank()
+}
+
+private fun isDeniedAfter(
+    text: MessageText,
+    due: Match,
+): Boolean {
+    var denying = due.last + 1
+    val asked = (due.first - 2 until due.first).any { text.words.getOrNull(it)?.text in ANY }
+    if (asked && text.words.getOrNull(denying)?.text in OWED_NOUNS) denying++
     if (text.words[due.first].text !in DENIED_AFTER || text.words.getOrNull(denying)?.text !in DENYING) return false
     // `बकाया नहीं भरने पर` says that it is not yet paid.
     return (denying + 1..denying + PAYING_REACH).none { at ->
