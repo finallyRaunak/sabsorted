@@ -67,10 +67,11 @@ private val FROM_THEN = setOf("after", "from", "since")
 private fun endsRange(
     text: MessageText,
     hit: DateHit,
-    dates: List<DateHit>,
+    // The last words of the message's dates.
+    dates: Set<Int>,
 ): Boolean {
     var before = hit.words.first - 1
-    while (wordAt(text, before) in WEEKDAYS) before--
+    if (wordAt(text, before) in WEEKDAYS) before--
     val word = wordAt(text, before) ?: return false
 
     fun isDay(at: Int) =
@@ -82,7 +83,7 @@ private fun endsRange(
             ?.toIntOrNull() in 1..LAST_DAY
 
     // A whole date may open the range too: `28 Dec - 31 Dec`, `28 Dec to 31 Dec`.
-    fun isDated(at: Int) = dates.any { it.words.last == at }
+    fun isDated(at: Int) = at in dates
     val dashed = (isDay(before) || isDated(before)) && text.between(before, before + 1).trim() in DASHES
     return dashed || (word in UP_TO && (isDay(before - 1) || isDated(before - 1)))
 }
@@ -130,9 +131,10 @@ internal fun readDelivery(
     }
     // Two different days, such as a range or a change of day, leave none to show.
     val arrivals = dates.filter(::isArrival)
+    val dateEnds = dates.map { it.words.last }.toSet()
     val date =
         arrivals
-            .takeIf { hits -> hits.none { endsRange(text, it, dates) } }
+            .takeIf { hits -> hits.none { endsRange(text, it, dateEnds) } }
             .orEmpty()
             .map { if (it.relative == RelativeDay.KAL) it.date.plusDays(1) else it.date }
             // Once it has arrived, a later day is for something else.

@@ -16,6 +16,8 @@ import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import java.util.TreeMap
+import java.util.TreeSet
 
 /** How long Copy stays (RULE-21). */
 internal class CodeValidity(
@@ -80,9 +82,9 @@ internal fun validitiesOf(
 ): List<CodeValidity> {
     val lengths = lengthsStated(text)
     val time by lazy { timeStated(text, receivedAt, zone) }
+    val own = if (codes.size > 1) OwnLengths(text, lengths, codes) else null
     return codes.map { code ->
-        val several = codes.size > 1
-        val length = if (several) ownLength(text, lengths, code, codes) else anyLength(text, lengths, codeSentences)
+        val length = if (own != null) own.of(code) else anyLength(text, lengths, codeSentences)
         val stated = length?.let(receivedAt::plus) ?: time
         if (stated == null) CodeValidity(receivedAt.plus(UNSTATED), false) else CodeValidity(stated, true)
     }
@@ -112,24 +114,38 @@ private fun anyLength(
     codeSentences: Set<Int>,
 ): Duration? = (lengths.firstOrNull { text.words[it.at].sentence in codeSentences } ?: lengths.firstOrNull())?.length
 
-// Its own sentence first, the length after the code before one in front of it. Without one there, a
-// sentence that names no code: the one after this code and before the next, or else any such.
-private fun ownLength(
-    text: MessageText,
+// For several codes: its own sentence first, the length after the code before one in front of it. Without
+// one there, a sentence that names no code: the one after this code and before the next, or else any such.
+// Read once, as a message may hold many codes and many lengths.
+private class OwnLengths(
+    private val text: MessageText,
     lengths: List<Stated>,
-    code: Candidate,
     codes: List<Candidate>,
-): Duration? {
-    fun sentence(at: Int) = text.words[at].sentence
-    val own = lengths.filter { sentence(it.at) == sentence(code.first) }
-    val apart = lengths.filter { length -> codes.none { sentence(it.first) == sentence(length.at) } }
-    val next = codes.map { it.first }.filter { it > code.last }.minOrNull() ?: text.words.size
-    val found =
-        own.firstOrNull { it.at > code.last }
-            ?: own.firstOrNull()
-            ?: apart.firstOrNull { it.at > code.last && it.at < next }
-            ?: apart.firstOrNull()
-    return found?.length
+) {
+    private val starts = TreeSet(codes.map { it.first })
+    private val bySentence = lengths.sortedBy { it.at }.groupBy { sentence(it.at) }
+    private val apart: TreeMap<Int, Stated>
+    private val anyApart: Stated?
+
+    init {
+        val named = starts.map(::sentence).toSet()
+        val free = lengths.filter { sentence(it.at) !in named }
+        apart = TreeMap(free.associateBy { it.at })
+        anyApart = free.firstOrNull()
+    }
+
+    fun of(code: Candidate): Duration? {
+        val own = bySentence[sentence(code.first)]
+        val following = apart.higherEntry(code.last)?.value
+        val next = starts.higher(code.last) ?: text.words.size
+        val found =
+            own?.let { lengths -> lengths.firstOrNull { it.at > code.last } ?: lengths.first() }
+                ?: following?.takeIf { it.at < next }
+                ?: anyApart
+        return found?.length
+    }
+
+    private fun sentence(at: Int) = text.words[at].sentence
 }
 
 private val JOINS = setOf("and", "aur", TextFolding.fold("और"), "&")

@@ -49,7 +49,11 @@ internal class CodeRequests(
 ) {
     private val codeWords = CodeWords(text).unwarned
 
-    private val codeSentences = codeWords.map { text.words[it.match.first].sentence }.toSet()
+    // Where the first code word of each sentence ends.
+    private val firstCodeEnds =
+        codeWords
+            .groupBy { text.words[it.match.first].sentence }
+            .mapValues { (_, words) -> words.minOf { it.match.last } }
 
     // Sentences that ask for a payment to be approved.
     private val asking by lazy {
@@ -63,7 +67,7 @@ internal class CodeRequests(
     // Sentences with a code that pays `using` or `via` a card, and do not say that it went through.
     private val byCard by lazy {
         val cards = sentencesOf { it in CARD_WORDS }
-        codeSentences intersect cards intersect sentencesOf { it in WITH_A_CARD } subtract
+        firstCodeEnds.keys intersect cards intersect sentencesOf { it in WITH_A_CARD } subtract
             sentencesOf { it in FINISHED }
     }
 
@@ -85,14 +89,9 @@ internal class CodeRequests(
 
     // `OTP for purchase of`: the code word stands first, and `for`, `to` or `of` ties the payment to it.
     private fun isTied(word: Match): Boolean {
-        if (text.words[word.first].text !in PAYMENT_NOUNS) return false
-        val sentence = text.words[word.first].sentence
-        return codeWords.any { code ->
-            text.words[code.match.first].sentence == sentence &&
-                (maxOf(code.match.last + 1, word.first - TIE_REACH) until word.first).any {
-                    text.words[it].text in TIES
-                }
-        }
+        val code = firstCodeEnds[text.words[word.first].sentence]
+        if (code == null || text.words[word.first].text !in PAYMENT_NOUNS) return false
+        return (maxOf(code + 1, word.first - TIE_REACH) until word.first).any { text.words[it].text in TIES }
     }
 
     private fun sentencesOf(test: (String) -> Boolean): Set<Int> =

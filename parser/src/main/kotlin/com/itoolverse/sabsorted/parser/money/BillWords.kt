@@ -118,6 +118,7 @@ internal val FRIENDS_OWE = setOf("bakaya", "bakaaya")
 internal val NOTHING = setOf("no", "nil", "zero")
 
 // `No payment is due`, `nothing is currently due`: what may stand between the denial and the due word.
+internal const val DENIED_DUE_REACH = 6
 internal val DENIERS = setOf("no", "nothing", "nil")
 internal val DENIED_WITH =
     (

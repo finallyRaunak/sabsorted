@@ -21,7 +21,14 @@ private fun isDeniedBefore(
     due: Int,
 ): Boolean {
     var at = due
-    while (at > 0 && text.words[at - 1].sentence == text.words[due].sentence && text.between(at - 1, at).isBlank()) {
+
+    fun joined() =
+        at > 0 &&
+            due - at < DENIED_DUE_REACH &&
+            text.words[at - 1].sentence == text.words[due].sentence &&
+            text.between(at - 1, at).isBlank()
+
+    while (joined()) {
         val word = text.words[--at].text
         if (word in DENIERS) return !isNumberSign(text, at)
         if (word !in DENIED_WITH) break

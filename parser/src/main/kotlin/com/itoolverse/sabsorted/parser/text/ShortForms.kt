@@ -22,11 +22,11 @@ internal object ShortForms {
         val out = ArrayList<Span>(spans.size)
         var at = 0
         while (at < spans.size) {
-            val found = SPELT[lower.substring(spans[at].start, spans[at].end)]
-            val last = found?.let { at + it.first.lastIndex }
-            val whole = found != null && spells(lower, spans, at, found.first)
-            out.add(if (whole) Span(spans[at].start, spans[last!!].end, word = found!!.second) else spans[at])
-            at = if (whole) last!! + 1 else at + 1
+            val found =
+                SPELT[lower.substring(spans[at].start, spans[at].end)]?.takeIf { spells(lower, spans, at, it.first) }
+            val last = at + (found?.first?.lastIndex ?: 0)
+            out.add(found?.let { Span(spans[at].start, spans[last].end, word = it.second) } ?: spans[at])
+            at = last + 1
         }
         return out
     }
