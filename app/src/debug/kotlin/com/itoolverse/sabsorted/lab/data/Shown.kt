@@ -19,7 +19,9 @@ internal class Shown(
     val category: String?,
     /** "SENDER" or "WORDS" when a spam rule alone holds it in Spam, else null. */
     val heldBy: String?,
-)
+) {
+    fun withoutCategory() = Shown(isStarred, null, heldBy)
+}
 
 /** Where a message belongs and what it shows there. */
 internal class Expected(

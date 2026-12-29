@@ -7,13 +7,16 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import data  # noqa: E402
 import databench  # noqa: E402
+import datachanges  # noqa: E402
 import datakills  # noqa: E402
 import datamarks  # noqa: E402
+import dataother  # noqa: E402
 import labkit  # noqa: E402
 
 
@@ -172,6 +175,107 @@ class SettleTest(unittest.TestCase):
         tried.run = lambda *a, **k: {"threadDiffers": 3, "ms": now[0]}
         self.assertIsNone(tried.settle(3600, "x"))
         self.assertLess(now[0], 600)
+
+
+class StubBench:
+    """Answers what a proof asks of the bench, and notes the order."""
+
+    before = {"sms": 40, "mms": 0}
+
+    def __init__(self, held=True, finished=0, done=1, listed=("BIN s9",)):
+        self.held, self.finished, self.done, self.rows = held, finished, done, listed
+        self.said = []
+        self.device = self
+        self.verdict = datamarks.Verdict(out=self.said.append)
+
+    def run_as(self, command):
+        self.said.append(command)
+
+    def send(self, command, **args):
+        self.said.append(command)
+
+    def wait_for(self, holds, seconds, every):
+        pass
+
+    def ask_app(self, command):
+        return "data-hold.json held" if self.held else "data-hold.json"
+
+    def answer(self, command, seconds):
+        return {"importFinished": self.finished}
+
+    def run(self, command, **args):
+        return {"done": self.done} if command == "data-act" else {}
+
+    def check(self):
+        return {}
+
+    def listed(self):
+        return datamarks.parse_listed("\n".join("%s star=0 cat=A held=-" % row for row in self.rows))
+
+    def shell(self, command, timeout=120):
+        self.said.append(command)
+
+    def open_app(self):
+        self.said.append("open")
+
+    def sleep(self, seconds):
+        self.said.append("sleep %d" % seconds)
+
+
+class ChangeTest(unittest.TestCase):
+    def under_hold(self, stub):
+        with mock.patch.object(datachanges, "change", lambda *a: ({"added": True}, 9)):
+            return datachanges.change_under_hold(stub, (1, 2, 3), 9, 30)
+
+    def test_only_a_hold_that_outlasted_the_changes_is_during_the_import(self):
+        self.assertTrue(self.under_hold(StubBench())[2])
+        self.assertFalse(self.under_hold(StubBench(held=False))[2])
+        self.assertFalse(self.under_hold(StubBench(finished=1))[2])
+
+    def test_the_bin_must_have_been_made_and_show_before_the_change(self):
+        with mock.patch.object(datachanges, "add", lambda *a: 9):
+            self.assertEqual((9, True), datachanges.prepare(StubBench(), 10))
+            self.assertEqual((9, False), datachanges.prepare(StubBench(done=0), 10))
+            self.assertEqual((9, False), datachanges.prepare(StubBench(listed=("INBOX s9",)), 10))
+
+    def test_without_the_decision_nothing_is_said_of_where_it_landed(self):
+        stub = StubBench()
+        datachanges.judge_decision(stub, "x", {}, 9, {}, False)
+        self.assertEqual([("NOT SHOWN", "x: no decision lands on another message")], stub.verdict.marks)
+
+    def test_the_apps_own_start_is_over_before_a_change_with_the_app_open(self):
+        stub = StubBench()
+        datachanges.open_started(stub)
+        self.assertEqual(["open", "sleep %d" % datachanges.START_SECONDS], stub.said)
+
+
+class AccessTest(unittest.TestCase):
+    def test_the_app_is_on_the_screen(self):
+        line = "  ResumedActivity: ActivityRecord{1 u0 %s/.MainActivity t4}\n"
+        self.assertTrue(dataother.on_screen(bench(line % labkit.PACKAGE)[0]))
+        self.assertTrue(dataother.on_screen(bench("  mResumedActivity: x{1 u0 %s/.MainActivity}" % labkit.PACKAGE)[0]))
+        self.assertFalse(dataother.on_screen(bench(line % "com.android.launcher3")[0]))
+        self.assertFalse(dataother.on_screen(bench("nothing")[0]))
+
+    def test_the_thread_ids_that_changed(self):
+        rows = "Row: 0 _id=1, thread_id=5\nRow: 1 _id=2, thread_id=6\n"
+        self.assertEqual({"s1": 5, "s2": 6}, dataother.thread_ids(bench(rows)[0]))
+        self.assertEqual({"s2"}, dataother.changed_threads({"s1": 5, "s2": 6, "s3": 7}, {"s1": 5, "s2": 8, "s4": 1}))
+
+
+class CareTest(unittest.TestCase):
+    def test_only_a_big_text_of_this_run_is_removed(self):
+        stub = StubBench()
+        data.remove_big_text(stub)
+        self.assertIn("_id>40 and length(body)>=3000000", stub.said[0])
+
+    def test_nothing_is_removed_from_another_device_on_the_same_port(self):
+        tried, device = bench()
+        device.serial = "emulator-5599"
+        device._runner = lambda args, timeout=60: "Medium_Phone\n"
+        with self.assertRaises(labkit.Refused):
+            tried.tear_down()
+        self.assertEqual([], device.sent)
 
 
 class ProofTest(unittest.TestCase):

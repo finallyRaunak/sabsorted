@@ -33,6 +33,8 @@ CHANGE_SECONDS = 120
 IMPORT_SECONDS = 3600
 CLEAN_SECONDS = 60
 HOLD_SECONDS = 30
+# The app gives no sign that the start it runs on coming to the screen is over, so it is given this long.
+START_SECONDS = 15
 # The end of the removed message's word. A full-text index leaves out of a word what it shares with the one
 # before it, here its first two letters, so only the end can be looked for.
 WORD_END = "movedword"
@@ -63,11 +65,35 @@ def add(bench, number):
 
 
 def prepare(bench, number):
-    """The newest message, put in the bin: the decision that must not move to the one that takes its id."""
+    """The newest message, put in the bin: the decision that must not move to the one that takes its id.
+    Also says whether the decision was made and the message is listed in the bin."""
     newest = add(bench, number)
     bench.run("data-pass")
-    bench.run("data-act", kind="bin", id="s%d" % newest)
-    return newest
+    done = bench.run("data-act", kind="bin", id="s%d" % newest).get("done")
+    bench.check()
+    return newest, done == 1 and "BIN" in bench.listed().get("s%d" % newest, {}).get("places", ())
+
+
+def open_started(bench):
+    """The app on the screen, with its own start over: what comes after is for its watching to take in."""
+    bench.open_app()
+    bench.sleep(START_SECONDS)
+
+
+def held(bench):
+    return bench.ask_app("ls " + FOLDER).split().count("held")
+
+
+def change_under_hold(bench, rows, newest, number):
+    """The changes, while the import is held back, or it may end first on a fast emulator. Also says whether
+    the import was unfinished when the hold began and the hold still stood when the last change was made."""
+    bench.run_as("rm -f %s/held" % FOLDER)
+    bench.send("data-hold", seconds=HOLD_SECONDS)
+    bench.device.wait_for(lambda: held(bench), 120, 0.1)
+    took, reused = change(bench, rows, newest, number)
+    stood = held(bench) > 0
+    finished = bench.answer("data-hold", HOLD_SECONDS + 120).get("importFinished")
+    return took, reused, stood and finished == 0
 
 
 def change(bench, rows, newest, number):
@@ -89,7 +115,15 @@ def change(bench, rows, newest, number):
     return took, reused
 
 
-def judge_changes(bench, where, took, reused, seconds):
+def judge_decision(bench, where, shown, reused, found, made):
+    if made:
+        judge_no_decision_moved(bench.verdict, where, shown, reused, found)
+    else:
+        name = where + ": no decision lands on another message"
+        bench.verdict.not_shown(name, "the decision was not made")
+
+
+def judge_changes(bench, where, took, reused, seconds, made):
     """The app is on the screen. It is given `seconds` to take the changes in by itself."""
     v = bench.verdict
     v.numbers(where + ": changes that took hold", took)
@@ -97,7 +131,7 @@ def judge_changes(bench, where, took, reused, seconds):
     brought_up_to_date(v, where, app_brings_up_to_date(bench, where, seconds))
     found = bench.check()
     bench.judge(found, where)
-    judge_no_decision_moved(v, where, bench.listed(), reused, found)
+    judge_decision(bench, where, bench.listed(), reused, found, made)
 
 
 def targets(bench, count):
@@ -114,34 +148,30 @@ def changed_by_another_app(bench):
     bench.start_app_data()
     rows = targets(bench, 3)
 
-    newest = prepare(bench, 10)
+    newest, made = prepare(bench, 10)
     bench.device.force_stop()
     took, reused = change(bench, rows[0], newest, 10)
     bench.open_app()
-    judge_changes(bench, "app closed, then opened", took, reused, CHANGE_SECONDS)
+    judge_changes(bench, "app closed, then opened", took, reused, CHANGE_SECONDS, made)
 
-    newest = prepare(bench, 20)
-    bench.open_app()
+    newest, made = prepare(bench, 20)
+    open_started(bench)
     if bench.settle(CHANGE_SECONDS, "before the changes") is None:
         bench.verdict.not_shown("app open", "the app did not come up to date before the changes")
     else:
         took, reused = change(bench, rows[1], newest, 20)
-        judge_changes(bench, "app open", took, reused, CHANGE_SECONDS)
+        judge_changes(bench, "app open", took, reused, CHANGE_SECONDS, made)
 
-    newest = prepare(bench, 30)
+    newest, made = prepare(bench, 30)
     bench.device.force_stop()
     bench.run_as("sh -c 'rm -f databases/derived.db*'")
     bench.open_app()
     bench.device.wait_for(lambda: bench.status().get("rows", 0) > 0, 120, 0.3)
-    # The import is held back while the changes are made, or it may end first on a fast emulator.
-    bench.run_as("rm -f %s/held" % FOLDER)
-    bench.send("data-hold", seconds=HOLD_SECONDS)
-    bench.device.wait_for(lambda: bench.ask_app("ls " + FOLDER).split().count("held"), 120, 0.1)
-    took, reused = change(bench, rows[2], newest, 30)
-    if bench.answer("data-hold", HOLD_SECONDS + 120).get("importFinished") == 0:
-        judge_changes(bench, "during an import", took, reused, IMPORT_SECONDS)
+    took, reused, during = change_under_hold(bench, rows[2], newest, 30)
+    if during:
+        judge_changes(bench, "during an import", took, reused, IMPORT_SECONDS, made)
     else:
-        bench.verdict.not_shown("during an import", "the import had ended before the changes were made")
+        bench.verdict.not_shown("during an import", "the import or the hold had ended before the changes were made")
 
 
 def twins_and_like_numbers(bench):

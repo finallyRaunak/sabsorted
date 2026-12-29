@@ -128,6 +128,8 @@ class OnDevice:
 
     def tear_down(self):
         """The store as it was: what the Lab filled, then whatever else is above the ids of the start."""
+        # Asked again: another emulator may have taken the port since the start.
+        labkit.guard(self.device.serial, self.device._runner)
         # A command that a broken run left going would write beside the removal.
         self.device.force_stop()
         self.grant()

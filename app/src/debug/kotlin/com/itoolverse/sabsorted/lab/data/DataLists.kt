@@ -26,11 +26,15 @@ import kotlinx.coroutines.launch
 
 private const val PAGE_SIZE = 100
 
-/** [places] holds a message once for each time a list gave it. [failed] counts lists that could not be read. */
+/**
+ * [places] holds a message once for each time a list gave it. [failed] counts lists that could not be read.
+ * [unsorted] are those a list gave as not yet sorted.
+ */
 internal class ListsRead(
     val places: Map<MessagePlace, List<MessageRef>>,
     val chatsInTwoLists: Int,
     val failed: Int,
+    val unsorted: Set<MessageRef> = emptySet(),
 )
 
 internal fun interface ListReader {
@@ -81,24 +85,40 @@ internal class AppLists(
         val inbox = chatsOf(MessagePlace.INBOX).map { it.chatKey }
         val archive = chatsOf(MessagePlace.ARCHIVE).map { it.chatKey }
         val showing = (inbox + archive).toSet()
-        if (everyChat) {
-            showing.forEach { chatKey ->
-                listed { everything(repository.chat(chatKey)) }.forEach { places.getValue(it.place) += it.handle.ref }
-            }
-        } else {
-            listed { walk(MessagePlace.INBOX) }.forEach {
-                if (it.chatKey in showing) places.getValue(it.place) += it.ref
-            }
+        val unsorted = mutableSetOf<MessageRef>()
+        showingMessages(showing, everyChat).forEach { (place, ref, isUnsorted) ->
+            places.getValue(place) += ref
+            if (isUnsorted) unsorted += ref
         }
         listOf(MessagePlace.SPAM, MessagePlace.BLOCKED, MessagePlace.BIN).forEach { place ->
             val shownChats = chatsOf(place).mapTo(HashSet()) { it.chatKey }
             // The walk of the inbox and archive gives both, that of another place its own alone.
             listed { walk(place) }.forEach {
                 if (it.chatKey in shownChats) places.getValue(place) += it.ref
+                if (it.isUnsorted()) unsorted += it.ref
             }
         }
-        return ListsRead(places, inbox.intersect(archive.toSet()).size, failed)
+        return ListsRead(places, inbox.intersect(archive.toSet()).size, failed, unsorted)
     }
+
+    // Those of the inbox and archive: where each is listed and whether it is given as not yet sorted.
+    private suspend fun showingMessages(
+        chats: Set<String>,
+        everyChat: Boolean,
+    ): List<Triple<MessagePlace, MessageRef, Boolean>> =
+        if (everyChat) {
+            chats.flatMap { chatKey ->
+                listed { everything(repository.chat(chatKey)) }.map {
+                    Triple(it.place, it.handle.ref, it.category == null)
+                }
+            }
+        } else {
+            listed { walk(MessagePlace.INBOX) }
+                .filter { it.chatKey in chats }
+                .map { Triple(it.place, it.ref, it.isUnsorted()) }
+        }
+
+    private fun ListEntry.isUnsorted() = message != null && message.category == null
 
     private suspend fun chatsOf(place: MessagePlace): List<ShownChat> = listed { everything(repository.chats(place)) }
 

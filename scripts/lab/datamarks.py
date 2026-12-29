@@ -27,13 +27,15 @@ class Verdict:
 
     PASS, FAIL, NOT_SHOWN = "PASS", "FAIL", "NOT SHOWN"
 
-    def __init__(self, out=print):
+    def __init__(self, out=print, prefix=""):
+        """`prefix` opens each mark line, so that the lines of a trial cannot pass for results."""
         self.out = out
+        self.prefix = prefix
         self.marks = []
 
     def _add(self, state, name, detail):
         self.marks.append((state, name))
-        self.out("%s  %s%s" % (state, name, "  [%s]" % (detail,) if detail != "" else ""))
+        self.out("%s%s  %s%s" % (self.prefix, state, name, "  [%s]" % (detail,) if detail != "" else ""))
 
     def mark(self, name, holds, detail=""):
         self._add(self.PASS if holds else self.FAIL, name, detail)

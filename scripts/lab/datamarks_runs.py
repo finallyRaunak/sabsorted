@@ -212,3 +212,17 @@ def judge_no_row_removed(v, where, before, gone, without):
 def judge_given_back(v, where, shown, added, crashes):
     v.mark(where + ": the message of that time is listed", "s%d" % added in shown)
     v.mark(where + ": no crash", crashes == 0, crashes)
+
+
+def judge_new_threads(v, where, changed, shown):
+    """`changed` are the messages, as "s12", to which the store gave another thread while access was gone."""
+    v.numbers(where + ": thread ids that changed", len(changed))
+    if changed:
+        unsorted = sum(shown.get(ref, {}).get("cat", "-") == "-" for ref in changed)
+        v.mark(where + ": messages whose thread id changed are listed as sorted", not unsorted, unsorted)
+
+
+def judge_threads_seen(v, idle):
+    """`idle` counts the changed ids of each case with the import ended, where every one of them had a row."""
+    if not any(idle):
+        v.not_shown("a thread id changed while access was gone", "none did, so nothing is shown of such messages")

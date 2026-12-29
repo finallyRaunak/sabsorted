@@ -4,11 +4,13 @@
 
 package com.itoolverse.sabsorted.lab.data
 
+import com.itoolverse.sabsorted.data.fake.MADE_UP_TIME
 import com.itoolverse.sabsorted.data.fake.storedSms
 import com.itoolverse.sabsorted.data.model.MessagePlace
 import com.itoolverse.sabsorted.data.model.MessageRef
 import com.itoolverse.sabsorted.data.sync.SyncWorld
 import com.itoolverse.sabsorted.parser.RULE_VERSION
+import com.itoolverse.sabsorted.parser.fixtures.phoneSender
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -204,6 +206,18 @@ class DataCheckTest {
 
             assertTrue(listed.any { it.startsWith("INBOX s2 star=1 ") })
             assertTrue(listed.any { it.contains("s6 star=0 cat=OFFERS held=-") })
+        }
+
+    @Test
+    fun `a message the lists show as not yet sorted is written without its category`() =
+        runBlocking {
+            val message = storedSms(8, phoneSender(8), "Made-up note 8.", MADE_UP_TIME + 8_000, threadId = 5)
+            syncWorld.store.replace(sms(8), message)
+            world.change(sms(8), "thread_id = 999")
+
+            val listed = world.check().listed
+
+            assertEquals(listOf("INBOX s8 star=0 cat=- held=-"), listed.filter { " s8 " in it })
         }
 
     @Test

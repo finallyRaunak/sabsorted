@@ -41,6 +41,7 @@ DECIDED_SIZE = 2_000
 REBUILD_SECONDS = 600
 # A trial run of the script itself: few messages and few kills, to see that it works. Not a result.
 TRIAL_STATUS = 2
+TRIAL_NOTICE = "TRIAL RUN: the sizes are not those of the proof, and nothing here is a result"
 TRIAL_MESSAGES = 1_500
 TRIAL_KILLS = 3
 
@@ -83,7 +84,9 @@ def put_big_text(bench):
 
 
 def remove_big_text(bench):
-    bench.shell("content delete --uri content://sms --where 'length(body)>=3000000'", 600)
+    """Above the ids of the start only: the store may hold such a message that this run did not make."""
+    where = "_id>%d and length(body)>=3000000" % bench.before["sms"]
+    bench.shell("content delete --uri content://sms --where '%s'" % where, 600)
 
 
 def open_chats(bench, lone, label):
@@ -267,9 +270,9 @@ def main(argv=None):
     sys.stdout.reconfigure(line_buffering=True)
     if args.trial:
         make_trial()
-        print("TRIAL RUN: the sizes are not those of the proof, and nothing here is a result")
+        print(TRIAL_NOTICE)
     seed = args.seed if args.seed is not None else int(time.time()) % 1_000_000
-    verdict = Verdict()
+    verdict = Verdict(prefix="TRIAL " if args.trial else "")
     try:
         bench = Bench(labkit.Device(args.serial), verdict, seed)
         print("%s on %s, seed %d" % (args.proof, args.serial, seed))
@@ -286,7 +289,10 @@ def main(argv=None):
         print("  seconds: %d" % (time.monotonic() - began))
     except Exception as error:  # noqa: BLE001 - only the type and our own words are printed.
         verdict.not_shown("the proof ran to its end", "%s at %s" % (labkit.why(error), where_in_the_script(error)))
-    return TRIAL_STATUS if args.trial else verdict.exit_code()
+    if args.trial:
+        print(TRIAL_NOTICE)
+        return TRIAL_STATUS
+    return verdict.exit_code()
 
 
 if __name__ == "__main__":

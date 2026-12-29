@@ -202,7 +202,12 @@ internal class DataCheck(
                     .size
                     .toLong()
         }
-        return found.flatMap { (ref, at) -> at.map { shownLine(it, ref, places[ref]?.shown) } }.sorted()
+        return found
+            .flatMap { (ref, at) ->
+                // A list says of its own what it shows as not yet sorted, whatever the row holds.
+                val shown = places[ref]?.shown?.let { if (ref in read.unsorted) it.withoutCategory() else it }
+                at.map { shownLine(it, ref, shown) }
+            }.sorted()
     }
 
     private suspend fun checkState(info: DbInfoRow) {

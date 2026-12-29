@@ -49,6 +49,14 @@ class VerdictTest(unittest.TestCase):
         verdict.not_shown("b", "not looked at")
         self.assertEqual(1, verdict.exit_code())
 
+    def test_a_trial_says_so_on_each_mark_line(self):
+        said = []
+        verdict = marks.Verdict(out=said.append, prefix="TRIAL ")
+        verdict.mark("a", True)
+        verdict.mark("b", False)
+        verdict.not_shown("c", "not looked at")
+        self.assertEqual(["TRIAL PASS", "TRIAL FAIL", "TRIAL NOT SHOWN"], [line.split("  ")[0] for line in said])
+
 
 class CheckMarks(Marks):
     def test_the_check(self):
@@ -282,6 +290,21 @@ class SearchMarks(Marks):
         self.breaks("no byte", runs.judge_word_gone, {**gone, "databases/derived.db-wal": 1}, True, "")
         self.breaks("no byte", runs.judge_word_gone, {}, True, "")
         self.breaks("no byte", runs.judge_word_gone, gone, False, "", state="NOT SHOWN")
+
+
+class ThreadMarks(Marks):
+    def test_the_messages_of_a_new_thread_show_as_sorted(self):
+        def listed(cat):
+            return marks.parse_listed("INBOX s1 star=0 cat=%s held=-" % cat)
+
+        self.holds(runs.judge_new_threads, "x", {"s1"}, listed("MONEY"))
+        self.breaks("listed as sorted", runs.judge_new_threads, "x", {"s1"}, listed("-"))
+        self.breaks("listed as sorted", runs.judge_new_threads, "x", {"s2"}, listed("MONEY"))
+        self.assertEqual({}, judged(runs.judge_new_threads, "x", set(), listed("MONEY")))
+
+    def test_a_run_in_which_no_thread_id_changed_shows_nothing_of_them(self):
+        self.assertEqual({}, judged(runs.judge_threads_seen, [0, 8]))
+        self.breaks("a thread id changed", runs.judge_threads_seen, [0, 0], state="NOT SHOWN")
 
 
 class OtherMarks(Marks):

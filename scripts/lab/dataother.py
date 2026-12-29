@@ -14,8 +14,10 @@ from datamarks_runs import (
     judge_access_gone,
     judge_given_back,
     judge_lists_measured,
+    judge_new_threads,
     judge_no_row_removed,
     judge_rows_after,
+    judge_threads_seen,
     judge_versions,
     judge_way_in,
 )
@@ -101,9 +103,26 @@ def lose(bench, what):
         bench.shell("pm revoke %s android.permission.READ_SMS" % PKG)
 
 
+def on_screen(bench):
+    lines = bench.ask("dumpsys activity activities").splitlines()
+    return any("ResumedActivity" in line and PKG + "/" in line for line in lines)
+
+
+def thread_ids(bench):
+    """The thread of each SMS in the store, by "s12"."""
+    rows = (dict(word.split("=", 1) for word in line.replace(",", "").split() if "=" in word)
+            for line in bench.query("content://sms", "_id:thread_id"))
+    return {"s" + row["_id"]: int(row["thread_id"]) for row in rows}
+
+
+def changed_threads(before, after):
+    return {ref for ref, thread in before.items() if after.get(ref, thread) != thread}
+
+
 def access_lost(bench):
     v = bench.verdict
     bench.fill(SEARCH_SIZE)
+    changed_while_idle = []
     for what in ("role", "permission"):
         for when in ("during an import", "while idle"):
             where = what + " taken away " + when
@@ -117,6 +136,7 @@ def access_lost(bench):
             else:
                 open_during_import(bench)
             before = bench.status()
+            threads = thread_ids(bench)
             # As a person does: away to the settings, and back.
             bench.leave_app()
             lose(bench, what)
@@ -128,9 +148,13 @@ def access_lost(bench):
             sms(bench, "delete", row=targets(bench, 1)[0][2])
             bench.open_app()
             bench.sleep(10)
+            shown_app = on_screen(bench)
             without = bench.status()
             v.numbers(where + ": rows before, gone, with the app open", [s["rows"] for s in (before, gone, without)])
-            judge_no_row_removed(v, where, before, gone, without)
+            if shown_app:
+                judge_no_row_removed(v, where, before, gone, without)
+            else:
+                v.not_shown(where + ": no row removed while access is gone", "the app was not on the screen")
             bench.leave_app()
             bench.grant()
             bench.give_role(PKG)
@@ -138,4 +162,10 @@ def access_lost(bench):
             took = app_brings_up_to_date(bench, where, IMPORT_SECONDS)
             brought_up_to_date(v, where + ", given back", took)
             bench.judge(bench.check(), where + ", given back")
-            judge_given_back(v, where, bench.listed(), added, crashes(bench))
+            shown = bench.listed()
+            judge_given_back(v, where, shown, added, crashes(bench))
+            changed = changed_threads(threads, thread_ids(bench))
+            judge_new_threads(v, where + ", given back", changed, shown)
+            if when == "while idle":
+                changed_while_idle.append(len(changed))
+    judge_threads_seen(v, changed_while_idle)
