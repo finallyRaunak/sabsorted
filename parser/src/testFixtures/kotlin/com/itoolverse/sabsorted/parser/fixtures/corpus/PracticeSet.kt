@@ -12,5 +12,5 @@ object PracticeSet {
             practiceBanksEnglish + practiceBanksIndian + practiceMoney + practiceOtp + practiceOrders +
                 practiceOffers + practicePeople + practiceGeneral + practiceUnsaved + practiceTraps +
                 practiceScenarios,
-        )
+        ) + everyday("practice", practiceIndianOrders)
 }

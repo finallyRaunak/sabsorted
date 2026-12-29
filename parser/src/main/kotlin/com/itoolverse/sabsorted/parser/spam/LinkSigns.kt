@@ -47,6 +47,8 @@ internal fun isShortenedLink(link: Link): Boolean = link.host.removePrefix("www.
 // Four short numbers, or one long number that stands for all four.
 private fun isIpNumber(labels: List<String>): Boolean {
     val digits = labels.all { label -> label.isNotEmpty() && label.all { it in '0'..'9' } }
+    // A colon is left in a host only by an IPv6 address in brackets.
+    if (labels.any { ':' in it }) return true
     return digits && (labels.size == 1 || (labels.size == IP_PARTS && labels.all { it.length <= IP_PART_DIGITS }))
 }
 

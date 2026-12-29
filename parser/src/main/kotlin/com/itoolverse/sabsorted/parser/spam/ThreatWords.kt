@@ -14,6 +14,9 @@ private val STOPPED = Phrases("blocked", "suspended", "deactivated", "frozen", "
 private val EXPIRED = Phrases("expire", "expired")
 private const val STOPPED_REACH = 5
 private val CLOSED = Phrases("बंद हो", "बंद कर", "बंद {hoga}", "बंद {wala}", "band ho", "band {hoga}", "band {wala}")
+
+// Shopkeepers say these of a khata, so they count only with a KYC word and a link.
+private val CLOSED_TO_COME = Phrases("band kar diya {jayega}", "band kar di {jayega}")
 private const val CLOSED_REACH = 3
 
 // English says when in the words before; the Hindi and Hinglish forms say it themselves.
@@ -53,10 +56,14 @@ internal class Threats(
             .toSet()
     private val today = TODAY.all(text).map { text.words[it.first].sentence }.toSet()
 
-    /** Whether a threat to come follows the thing at [at] in its sentence. */
-    fun follows(at: Int): Boolean =
+    /** Whether a threat to come follows the thing at [at] in its sentence. [proven] by a KYC word and a link. */
+    fun follows(
+        at: Int,
+        proven: Boolean,
+    ): Boolean =
         follows(at, STOPPED, STOPPED_REACH) ||
             follows(at, CLOSED, CLOSED_REACH) ||
+            (proven && follows(at, CLOSED_TO_COME, CLOSED_REACH)) ||
             (text.words[at].text == "kyc" && follows(at, EXPIRED, STOPPED_REACH))
 
     private fun follows(

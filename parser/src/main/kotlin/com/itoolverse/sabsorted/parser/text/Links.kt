@@ -20,11 +20,14 @@ internal fun linksIn(text: MessageText): List<Link> = LinkFinder(text).find()
 private val SCHEMES = listOf("http://", "https://")
 private const val CHUNK_BREAKS = "<>\"|।{}"
 private const val TRAILING = ".,;:!?)]}>'\"-”…*_~"
-private const val DEVANAGARI_FIRST = '\u0900'
-private const val DEVANAGARI_LAST = '\u097F'
+
+// Devanagari to Sinhala: the blocks of the scripts of India and its neighbours.
+private const val INDIC_FIRST = '\u0900'
+private const val INDIC_LAST = '\u0DFF'
 private const val LATIN_END = '\u0250'
 private const val PATH_STARTS = "/?#"
 private const val LABEL_EDGES = "._-"
+private const val IPV6_CHARS = "0123456789abcdefABCDEF:."
 
 /** A stretch that may be an address: [host] is where the name after any `@` starts. */
 private class Run(
@@ -39,6 +42,13 @@ private class Run(
 /** Where the parts of an address end. */
 internal object AddressText {
     fun isHostChar(char: Char): Boolean = WordSplitter.isWordChar(char.code) || char in "._-"
+
+    /** The IPv6 address that [server] writes in brackets, or null when it writes none. */
+    fun bracketed(server: String): String? {
+        val inside = server.substringAfter('[', "").substringBefore(']', "")
+        val address = inside.count { it == ':' } > 1 && inside.all { it in IPV6_CHARS }
+        return inside.takeIf { server.startsWith('[') && address }
+    }
 
     fun runEnd(
         body: String,
@@ -92,17 +102,17 @@ internal object AddressText {
     }
 }
 
-// Hindi is often written against an address without a space, which then belongs to neither.
+// Hindi, Bengali, Tamil and others are often written against an address without a space, which then
+// belongs to neither.
 private fun scriptsMeet(
     left: Char,
     right: Char,
-): Boolean = (isLatin(left) && isDevanagari(right)) || (isDevanagari(left) && isLatin(right))
+): Boolean = (isLatin(left) && isIndic(right)) || (isIndic(left) && isLatin(right))
 
 private fun isLatin(char: Char): Boolean = char < LATIN_END && char.isLetter()
 
 // Letters and vowel signs; the danda is a chunk break of its own.
-private fun isDevanagari(char: Char): Boolean =
-    char in DEVANAGARI_FIRST..DEVANAGARI_LAST && WordSplitter.isWordChar(char.code)
+private fun isIndic(char: Char): Boolean = char in INDIC_FIRST..INDIC_LAST && WordSplitter.isWordChar(char.code)
 
 private class LinkFinder(
     private val text: MessageText,
@@ -158,7 +168,10 @@ private class LinkFinder(
         var authorityEnd = from
         while (authorityEnd < to && body[authorityEnd] !in PATH_STARTS) authorityEnd++
         val authority = body.substring(from, authorityEnd)
-        val host = authority.substringAfterLast('@').takeWhile(AddressText::isHostChar).trimEnd('.', '-', '_')
+        val server = authority.substringAfterLast('@')
+        val host =
+            AddressText.bracketed(server)
+                ?: server.takeWhile(AddressText::isHostChar).trimEnd('.', '-', '_')
         if (host.none(Char::isLetterOrDigit)) return
         val end = AddressText.trimmedEnd(body, start, to)
         add(start until end, host, AddressText.path(body, authorityEnd, to), '@' in authority, isBare = false)

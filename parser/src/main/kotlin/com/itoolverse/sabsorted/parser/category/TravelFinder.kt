@@ -29,11 +29,20 @@ private val JOURNEY_WORDS =
         "check-in",
         "delayed",
         "cancelled",
+        "cancel",
+        "rescheduled",
+        "delay",
+        "radd",
+        "रद्द",
+        "कैंसिल",
+        "देरी",
         "टिकट~",
         "सीट~",
         "प्लेटफ़ॉर्म",
         "रवाना",
     )
+private val TRAINERS = setOf("we", "i")
+private val TRAINED = setOf("your", "our", "staff", "team")
 private val ROAD = Phrases("bus", "buses", "cab", "coach", "बस", "बसें", "बसों")
 private val TICKET_OR_SEAT = Phrases("ticket", "tickets", "seat", "seats", "टिकट~", "सीट~")
 private val TICKETS = Phrases("ticket", "tickets", "टिकट~")
@@ -65,7 +74,27 @@ private fun together(
     text: MessageText,
     vehicles: Phrases,
     words: Phrases,
-): Match? = nearestPair(vehicles.all(text), words.all(text))?.let { quoted(text, it) }
+): Match? {
+    val carriers = vehicles.all(text).filterNot { isTraining(text, it.first) }
+    return nearestPair(carriers, words.all(text))?.let { quoted(text, it) }
+}
+
+// `train your staff` and `we train you` run on no rails; `we hope train 12951` does.
+private fun isTraining(
+    text: MessageText,
+    at: Int,
+): Boolean {
+    fun word(index: Int) =
+        text.words
+            .getOrNull(index)
+            ?.takeIf { it.sentence == text.words[at].sentence }
+            ?.text
+    val next = word(at + 1)
+    val numbered = next != null && next.any { it.isDigit() }
+    // A comma or a stop between them parts the train from what follows it.
+    val trained = next in TRAINED && text.between(at, at + 1).isBlank()
+    return word(at) == "train" && (trained || (word(at - 1) in TRAINERS && !numbered))
+}
 
 // A ticket alone may be for a film or a complaint: it needs a seat number or a departure time.
 private fun ticket(text: MessageText): Match? {

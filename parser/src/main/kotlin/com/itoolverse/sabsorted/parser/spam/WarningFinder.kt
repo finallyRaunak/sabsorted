@@ -15,7 +15,7 @@ import com.itoolverse.sabsorted.parser.text.Link
 import com.itoolverse.sabsorted.parser.text.MessageText
 import com.itoolverse.sabsorted.parser.text.Phrases
 
-private val INSTITUTION = Phrases("dear customer", "your bank", "प्रिय ग्राहक")
+private val INSTITUTION = Phrases("dear customer", "your bank", "प्रिय ग्राहक", "priya grahak")
 
 // `your account` and the like, with a bank's name between: `आपका कॉपरकाइट बैंक खाता`.
 private val OWNED =
@@ -24,10 +24,21 @@ private val OWNED =
         "आपका" to setOf("खाता"),
         "aapka" to setOf("account", "khata"),
     )
+
+// Other spellings. A shop writes them of its khata, so a threat alone, with no link, warns of nothing.
+private val OWNED_ELSEWHERE =
+    mapOf(
+        "आपका" to setOf("अकाउंट"),
+        "apka" to setOf("account", "khata"),
+    )
 private const val OWNED_GAP = 2
 
-private val SECRETS = Phrases("otp", "pin", "cvv", "password")
-private val BRAND_SECRETS = Phrases("pin", "cvv", "password", "card number", "card no", "कार्ड नंबर")
+private val SECRETS = Phrases("otp", "pin", "cvv", "password", "ओटीपी", "पिन", "पासवर्ड", "सीवीवी")
+private val BRAND_SECRETS =
+    Phrases("pin", "cvv", "password", "card number", "card no", "कार्ड नंबर", "पिन", "पासवर्ड", "सीवीवी")
+
+// `पिन कोड` is a postal code and no secret.
+private val POSTAL = Phrases("पिन कोड")
 private val ASKING = Phrases("share", "send", "tell", "भेज~", "बता~", "bata~")
 private const val ASKING_REACH = 4
 
@@ -76,16 +87,20 @@ private fun isSenderMismatch(
     val stranger =
         input.kind == SenderKind.PHONE_NUMBER && !isContact(input.facts) && input.facts.wroteTo != Known.YES
     if (!stranger) return false
+    val dealt = hasLink || input.movement != null || asksFor(text, SECRETS)
     val asInstitution =
-        (INSTITUTION.isIn(text) || namesYourAccount(text)) &&
-            (hasLink || input.movement != null || asksFor(text, SECRETS) || hasThreatWord(text))
+        ((INSTITUTION.isIn(text) || names(text, OWNED)) && (dealt || hasThreatWord(text))) ||
+            (names(text, OWNED_ELSEWHERE) && dealt)
     val asBrand = input.namesBrand && (hasLink || asksFor(text, BRAND_SECRETS))
     return asInstitution || asBrand
 }
 
-private fun namesYourAccount(text: MessageText): Boolean =
+private fun names(
+    text: MessageText,
+    owned: Map<String, Set<String>>,
+): Boolean =
     text.words.indices.any { at ->
-        val things = OWNED[text.words[at].text].orEmpty()
+        val things = owned[text.words[at].text].orEmpty()
         (at + 1..at + OWNED_GAP + 1).any {
             val word = text.words.getOrNull(it)
             word != null && word.sentence == text.words[at].sentence && word.text in things
@@ -103,7 +118,8 @@ private fun asksFor(
             .filterNot { isDenied(text, it.first) }
             .map { it.first }
             .toSet()
-    return secrets.all(text).any { secret ->
+    val postal = POSTAL.all(text).map { it.first }.toSet()
+    return secrets.all(text).filterNot { it.first in postal }.any { secret ->
         (secret.first - ASKING_REACH - 1..secret.last + ASKING_REACH + 1).any {
             it in asking && text.words[it].sentence == text.words[secret.first].sentence
         }

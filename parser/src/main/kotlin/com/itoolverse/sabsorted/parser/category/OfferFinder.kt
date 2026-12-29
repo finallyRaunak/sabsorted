@@ -27,15 +27,19 @@ private val ENOUGH_ALONE =
         "flat ₹ instant off",
         "free trial",
         "pre-approved",
+        "डिस्काउंट",
     )
-private val FREE = Phrases("free", "मुफ़्त", "muft")
+private val FREE = Phrases("free", "फ्री", "मुफ़्त", "muft")
 private val GETTING = Phrases("get", "buy", "पाएं", "पाओ", "पाइए", "paayein", "payein", "pao")
-private val NEEDS_SIGNAL = Phrases("use code", "offer", "sale", "deal", "ऑफ़र", "सेल", "छूट", "chhoot", "chhut")
+private val NEEDS_SIGNAL = Phrases("use code", "offer", "sale", "deal", "ऑफ़र", "सेल", "डील", "छूट", "chhoot", "chhut")
 private val SIGNALS =
     Phrases(
         "%",
         "₹",
         "coupon",
+        "कूपन",
+        "abhi khareed~",
+        "abhi kharid~",
         "apply now",
         "shop now",
         "buy now",
@@ -89,6 +93,16 @@ private val FAILURES =
         "returned unpaid",
         "not successful",
         "could not be processed",
+        "could not be placed",
+        "was not done",
+        "नहीं हो सका",
+        "नहीं हो सकी",
+        "nahi ho saka",
+        "nahi ho saki",
+        "nahin ho saka",
+        "nahin ho paya",
+        "nahin ho payi",
+        "nahin hua",
         "not processed",
         "could not be completed",
         "failure",
