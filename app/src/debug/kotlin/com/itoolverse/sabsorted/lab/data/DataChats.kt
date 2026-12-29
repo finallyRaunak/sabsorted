@@ -12,6 +12,7 @@ import com.itoolverse.sabsorted.data.identity.KeyMaker
 import com.itoolverse.sabsorted.data.identity.OwnNumbers
 import com.itoolverse.sabsorted.data.model.MessageKind
 import com.itoolverse.sabsorted.data.model.MessageRef
+import com.itoolverse.sabsorted.data.repository.DecisionOutcome
 import com.itoolverse.sabsorted.data.store.StoreAnswer
 import com.itoolverse.sabsorted.data.store.StorePosition
 import com.itoolverse.sabsorted.parser.fixtures.phoneSender
@@ -27,7 +28,10 @@ internal fun addLone(context: Context): Map<String, Any> {
     return mapOf("id" to DataWriter(context).one(message).ref)
 }
 
-/** The first page of the chat of the message named [lone], as `s12`, and of the chat of the newest message. */
+/**
+ * The first page of the chat of the message named [lone], as `s12`, and of the chat of the newest message; then
+ * the time to archive each of them, which is taken back at once.
+ */
 internal suspend fun openChats(
     data: DataEntryPoint,
     lone: String,
@@ -36,23 +40,47 @@ internal suspend fun openChats(
     val newest = checkNotNull(data.store().newestStubs(StorePosition(), 1) as? StoreAnswer.Rows).value.stubs
     val (oldMs, oldCount) = openChat(data, old)
     val (newestMs, newestCount) = openChat(data, newest.first().ref)
+    val (oldArchiveMs, isOldDone) = archiveChat(data, old)
+    val (newestArchiveMs, isNewestDone) = archiveChat(data, newest.first().ref)
     return mapOf(
         "oldChatMs" to oldMs,
         "oldChatMessages" to oldCount,
         "newestChatMs" to newestMs,
         "newestChatMessages" to newestCount,
+        "oldArchiveMs" to oldArchiveMs,
+        "newestArchiveMs" to newestArchiveMs,
+        "archived" to if (isOldDone && isNewestDone) 1 else 0,
     )
 }
 
-// The key is worked out outside the time taken: a screen has it from the list it was opened from.
 private suspend fun openChat(
     data: DataEntryPoint,
     of: MessageRef,
 ): Pair<Long, Int> {
-    val message = checkNotNull(data.store().read(listOf(of)) as? StoreAnswer.Rows).value.single()
-    val keys = KeyMaker(data.phone(), OwnNumbers())
-    val key = keys.chatKey(message, data.countries().ofSim(message.subId))
+    val key = chatKeyOf(data, of)
     val from = SystemClock.elapsedRealtime()
     val page = data.messages().chat(key).next(PAGE)
     return SystemClock.elapsedRealtime() - from to page.size
+}
+
+private suspend fun archiveChat(
+    data: DataEntryPoint,
+    of: MessageRef,
+): Pair<Long, Boolean> {
+    val key = chatKeyOf(data, of)
+    val from = SystemClock.elapsedRealtime()
+    val on = data.decisions().setArchived(key, true).outcome
+    val tookMs = SystemClock.elapsedRealtime() - from
+    val off = data.decisions().setArchived(key, false).outcome
+    return tookMs to (on == DecisionOutcome.DONE && off == DecisionOutcome.DONE)
+}
+
+// Worked out outside the time taken: a screen has it from the list it was opened from.
+private suspend fun chatKeyOf(
+    data: DataEntryPoint,
+    of: MessageRef,
+): String {
+    val message = checkNotNull(data.store().read(listOf(of)) as? StoreAnswer.Rows).value.single()
+    val keys = KeyMaker(data.phone(), OwnNumbers())
+    return keys.chatKey(message, data.countries().ofSim(message.subId))
 }
