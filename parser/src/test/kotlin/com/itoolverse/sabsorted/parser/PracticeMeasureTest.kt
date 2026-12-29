@@ -18,9 +18,9 @@ class PracticeMeasureTest {
     @Test
     fun `sorting of the practice set is no worse than its baseline`() {
         val now = measure(PracticeSet.all, MadeUpBrands.list)
-        now.write()
-        val baseline = checkNotNull(javaClass.getResource("/practice-baseline.txt")).readText()
+        val baseline = readBaseline(checkNotNull(javaClass.getResource("/practice-baseline.txt")).readText())
+        now.write(baseline)
 
-        assertEquals(emptyList<String>(), problemsAgainst(readBaseline(baseline), now))
+        assertEquals(emptyList<String>(), problemsAgainst(baseline, now))
     }
 }

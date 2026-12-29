@@ -61,11 +61,13 @@ internal fun result(
     warnings: Set<Warning> = emptySet(),
     brandId: String? = null,
     reason: Reason = Reason.NOTHING_MATCHED,
-): Pair<LabelledSms, SortResult> {
+    quickCodes: List<String> = codes,
+    isProtected: Boolean = codes.isNotEmpty(),
+): Sorted {
     val arrival = Instant.ofEpochMilli(message.sms.receivedAtMillis)
     val found =
         codes.map { FoundCode(it, null, arrival.plusSeconds((minutes ?: 1_440) * 60), minutes != null) }
-    return message to
+    val full =
         SortResult(
             category = category,
             reason = reason,
@@ -75,13 +77,20 @@ internal fun result(
             placement = placement,
             tags = emptyList(),
             warnings = warnings,
-            codes = CodeResult(found, found.isNotEmpty(), null),
+            codes = CodeResult(found, isProtected, null),
             money = MoneyDetails(amountPaise, null, payee, null, null, null),
             dates = DateDetails(transactionDate, dateStated, dueDate, null),
             sender = SenderDetails(ReadKind.UNKNOWN, MessageType.NONE, null, brandId, null),
             byRules = RuleOutcome(category, reason, null),
             ruleVersion = 1,
         )
+    return Sorted(message, full, quickCodes)
 }
 
-internal fun counted(vararg results: Pair<LabelledSms, SortResult>) = measureResults(results.toList())
+internal val LISTED_CODES = mapOf("DMQUIL" to "DMQUIL")
+
+internal fun counted(
+    vararg known: Sorted,
+    unknown: List<Sorted> = known.toList(),
+    showIds: Boolean = true,
+) = measureResults(known.toList(), unknown, LISTED_CODES, LISTED_CODES, showIds)

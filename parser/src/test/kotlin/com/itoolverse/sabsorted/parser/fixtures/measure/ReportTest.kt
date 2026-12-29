@@ -10,7 +10,6 @@ import com.itoolverse.sabsorted.parser.RULE_VERSION
 import com.itoolverse.sabsorted.parser.fixtures.corpus.Expected
 import com.itoolverse.sabsorted.parser.fixtures.corpus.ExpectedCategory
 import com.itoolverse.sabsorted.parser.fixtures.corpus.Language
-import com.itoolverse.sabsorted.parser.fixtures.phoneSender
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -24,12 +23,19 @@ class ReportTest {
             labelled(3, expected = Expected(codes = listOf("7391", "8264")), language = Language.HINDI),
             codes = listOf("7391", "5550"),
         )
+    private val clean = listOf(result(spammed.message), result(offered.message), result(coded.message))
 
-    private val report = counted(spammed, offered, coded).report()
+    private val report = counted(spammed, offered, coded, unknown = clean).report()
 
-    private fun line(start: String) = report.lines().first { it.trim().startsWith(start) }.trim()
-
-    private fun endOf(start: String) = line(start).removePrefix(start).trim()
+    private fun cells(
+        start: String,
+        text: String = report,
+    ) = text
+        .lines()
+        .first { it.trim().startsWith("$start  ") }
+        .trim()
+        .split(Regex("\\s{2,}"))
+        .drop(1)
 
     @Test
     fun `the first line names the set, its size and the rule version`() {
@@ -37,77 +43,76 @@ class ReportTest {
     }
 
     @Test
-    fun `the four worst mistakes come first, each out of how many`() {
-        assertEquals("1 of 3", endOf("Real messages put in Spam"))
-        assertEquals("1 of 2", endOf("Codes missed"))
-        assertEquals("1 of 2", endOf("Wrong codes offered"))
-        assertEquals("1 of 3", endOf("Real messages put in Offers"))
-        assertTrue(report.indexOf("Real messages put in Offers") < report.indexOf("By category"))
-        assertTrue(report.indexOf("By category") < report.indexOf("By language"))
+    fun `what each run assumes is said under the title, with the words used`() {
+        val top = report.substringBefore("The mistakes that matter most")
+
+        listOf("Run A, sender known", "Run B, nothing known", "behaves like run B").forEach {
+            assertTrue(it in top, it)
+        }
+        listOf("real message", "General", "wrong", "missed").forEach { assertTrue("  $it: " in top, it) }
+    }
+
+    @Test
+    fun `the worst mistakes come first, for both runs, each out of how many`() {
+        assertEquals(listOf("1 of 3", "0 of 3"), cells("Real messages put in Spam"))
+        assertEquals(listOf("1 of 2", "2 of 2"), cells("Codes missed"))
+        assertEquals(listOf("1 of 2", "2 of 2"), cells("Codes missed by the quick check"))
+        assertEquals(listOf("1 of 2", "none to check"), cells("Wrong codes offered"))
+        assertEquals(listOf("1 of 1", "0 of 1"), cells("Real messages put in Offers"))
+        assertEquals(listOf("0 of 2", "0 of 2"), cells("Codes and General messages put in Offers"))
+    }
+
+    @Test
+    fun `categories and languages are out of how many, and nothing to check is said so`() {
+        val byLanguage = report.substringAfter("By language, run A")
+
+        assertEquals(
+            listOf("1 of 2", "0 of 1", "none to check", "1 of 3"),
+            cells("Real messages put in Spam", byLanguage),
+        )
+        assertEquals(listOf("1 of 1", "none to check", "none to check", "1 of 1"), cells("People, missed", report))
+        assertTrue("By category, run B" in report)
+        assertTrue("By language, run B" in report)
+    }
+
+    @Test
+    fun `what the set labels nowhere is listed from the set, and speed is named`() {
+        val notMeasured = report.substringAfter("What this report does not measure")
+
+        assertTrue("Labelled in no message of this set: amounts, payees" in notMeasured)
+        assertFalse("one-time codes," in notMeasured)
+        assertTrue("Speed" in notMeasured)
+    }
+
+    @Test
+    fun `the last line says what must be zero and whether the run passed`() {
+        val good = counted(result(spammed.message), result(offered.message))
+        val passed =
+            good
+                .report(readBaseline(baselineText(good)))
+                .trimEnd()
+                .lines()
+                .last()
+
+        assertTrue(passed.startsWith("PASSED"), passed)
+        assertTrue("must be zero" in passed)
+        assertTrue(
+            report
+                .trimEnd()
+                .lines()
+                .last()
+                .startsWith("FAILED"),
+        )
+        assertTrue("known.real-in-spam.all: 1, none is allowed" in report)
     }
 
     @Test
     fun `the report holds no message text, code or sender`() {
         val secrets =
-            listOf(spammed, offered, coded).flatMap { listOf(it.first.sms.body, it.first.sms.sender) } +
+            listOf(spammed, offered, coded).flatMap { listOf(it.message.sms.body, it.message.sms.sender) } +
                 listOf("7391", "8264", "5550")
 
         assertFalse(secrets.any { it in report })
-        assertTrue(coded.first.id in report)
-    }
-
-    @Test
-    fun `counts that are no higher than the baseline are no problem`() {
-        val now = counted(result(labelled(1, ExpectedCategory.MONEY)))
-
-        assertEquals(emptyList<String>(), problemsAgainst(now.counts(), now))
-    }
-
-    @Test
-    fun `a count above the baseline is a problem, and one not in it is read as none`() {
-        val now = counted(result(labelled(1, ExpectedCategory.MONEY, language = Language.OTHER)))
-
-        assertEquals(
-            listOf(
-                "category-general-wrong.all: 1, the baseline has 0: practice-money-001",
-                "category-money-missed.all: 1, the baseline has 0: practice-money-001",
-                "fell-to-general.all: 1, the baseline has 0: practice-money-001",
-            ),
-            problemsAgainst(emptyMap(), now).sorted(),
-        )
-    }
-
-    @Test
-    fun `false spam and a brand on a phone number are problems whatever the baseline says`() {
-        val phone = labelled(1, sender = phoneSender(n = 1), set = "other-set")
-        val now = counted(result(phone, placement = Placement.SPAM, brandId = "DMQUIL"))
-
-        assertEquals(
-            listOf(
-                "real-in-spam.all: 1, none is allowed: other-set-general-001",
-                "brand-on-phone.all: 1, none is allowed: other-set-general-001",
-            ),
-            problemsAgainst(now.counts(), now),
-        )
-    }
-
-    @Test
-    fun `a missed or wrong code is a problem in the practice set only`() {
-        fun coded(set: String) =
-            counted(
-                result(labelled(1, expected = Expected(codes = listOf("7391")), set = set), codes = listOf("5550")),
-            )
-        val practice = coded("practice")
-        val other = coded("other")
-
-        assertEquals(2, problemsAgainst(practice.counts(), practice).size)
-        assertEquals(emptyList<String>(), problemsAgainst(other.counts(), other))
-    }
-
-    @Test
-    fun `a baseline is read back as it is written`() {
-        val counts = counted(spammed, offered, coded).counts()
-
-        assertEquals(counts, readBaseline(baselineText(counts)))
+        assertTrue(coded.message.id in report)
     }
 }

@@ -8,13 +8,13 @@ package com.itoolverse.sabsorted.parser.fixtures.measure
 
 import com.itoolverse.sabsorted.parser.RULE_VERSION
 import com.itoolverse.sabsorted.parser.fixtures.corpus.ExpectedCategory
-import com.itoolverse.sabsorted.parser.fixtures.corpus.LabelledSms
 import java.io.File
 
-private const val TITLE_WIDTH = 32
-private const val CELL_WIDTH = 10
+private const val TITLE_WIDTH = 42
+private const val CELL_WIDTH = 16
 private val COLUMNS = LANGUAGES.map(::key) + ALL
 private val HEADINGS = listOf("English", "Hindi", "Hinglish", "All")
+private val RUN_NAMES = mapOf(KNOWN to "run A", UNKNOWN to "run B")
 
 private val CATEGORY_WORDS =
     mapOf(
@@ -26,27 +26,64 @@ private val CATEGORY_WORDS =
         ExpectedCategory.GENERAL to "General",
     )
 
-private val WORST = Mistake.entries.take(4)
+private val WORST =
+    listOf(
+        Mistake.REAL_IN_SPAM,
+        Mistake.CODE_MISSED,
+        Mistake.QUICK_CODE_MISSED,
+        Mistake.WRONG_CODE,
+        Mistake.QUICK_WRONG_CODE,
+        Mistake.REAL_IN_OFFERS,
+        Mistake.OTHER_IN_OFFERS,
+    )
+
+private val SHOWN_FOR_BOTH = WORST + listOf(Mistake.FELL_TO_GENERAL, Mistake.SPAM_MISSED, Mistake.SORTING_FAILED)
+
+private val OPENING =
+    """
+    Run A, sender known: the set's banks are on the brand list as money senders, and contacts and
+      earlier replies can be read.
+    Run B, nothing known: only the brand list built into the app, and contacts and earlier replies
+      unknown for every sender.
+    A phone with a bank that is not on the list, or without access to contacts, behaves like run B.
+
+    Words used
+      real message: one that is not spam. For Offers: a money, order or personal message.
+      General: the place for a message the rules could not put anywhere else.
+      wrong: put or shown, but it should not have been.
+      missed: should have been put or read, but was not.
+      "1 of 20": 1 mistake where 20 could have gone wrong.
+    """.trimIndent()
 
 /** Writes the report, and the counts in the form of a baseline file beside it. */
-fun Measurement.write(directory: File = File("build/reports/sorting")) {
+fun Measurement.write(
+    baseline: Baseline? = null,
+    directory: File = File("build/reports/sorting"),
+) {
     directory.mkdirs()
-    File(directory, "$set.txt").writeText(report())
-    File(directory, "$set-counts.txt").writeText(baselineText(counts()))
+    File(directory, "$set.txt").writeText(report(baseline))
+    File(directory, "$set-counts.txt").writeText(baselineText(this))
 }
 
-internal fun reportOf(measured: Measurement): String =
+internal fun reportOf(
+    measured: Measurement,
+    baseline: Baseline?,
+): String =
     buildString {
         val size = measured.messages.size
         appendLine("Sorting report: ${measured.set} set, $size messages, rule version $RULE_VERSION")
         appendLine()
-        appendLine("The four mistakes that matter most")
-        WORST.forEach { appendLine(row(it.title, listOf(outOf(measured, it, ALL)))) }
+        appendLine(OPENING)
         appendLine()
-        categories(measured)
-        languages(measured)
+        worst(measured)
+        measured.runs.forEach { (run, counted) -> categories(RUN_NAMES.getValue(run), counted) }
+        languages(measured, KNOWN, Mistake.entries)
+        languages(measured, UNKNOWN, SHOWN_FOR_BOTH)
+        appendLine("Everything not shown for run B is shown for run A only.")
+        appendLine()
         notMeasured(measured)
-        behind(measured)
+        if (measured.showIds) behind(measured) else appendLine("Ids are left out of this report.")
+        verdict(measured, baseline)
     }
 
 private fun row(
@@ -54,85 +91,93 @@ private fun row(
     cells: List<String>,
 ) = "  " + title.padEnd(TITLE_WIDTH) + cells.joinToString("") { it.padStart(CELL_WIDTH) }
 
-private fun inLanguage(
-    message: LabelledSms,
-    column: String,
-) = column == ALL || key(message.language) == column
-
-/** How many could have gone wrong, for the four counts that are stated as "n of m". */
 private fun outOf(
-    measured: Measurement,
-    mistake: Mistake,
-    column: String,
+    run: Run,
+    name: String,
 ): String {
-    val messages = measured.messages.filter { inLanguage(it, column) }
-    val possible =
-        when (mistake) {
-            Mistake.REAL_IN_SPAM -> messages.count { !it.expected.mayBeSpam }
-            Mistake.CODE_MISSED -> messages.sumOf { it.expected.codes.size }
-            Mistake.WRONG_CODE -> measured.codesOffered.getValue(column)
-            Mistake.REAL_IN_OFFERS -> messages.count(::isRealNotOffer)
-            else -> null
-        }
-    val count = measured.ids("${mistake.key}.$column").size
-    return if (possible == null) "$count" else "$count of $possible"
+    val possible = run.possible(name)
+    return if (possible == 0) "none to check" else "${run.ids(name).size} of $possible"
 }
 
-private fun StringBuilder.categories(measured: Measurement) {
-    appendLine("By category")
-    appendLine("  wrong = put here but belongs elsewhere; missed = belongs here but was put elsewhere")
-    appendLine(row("", HEADINGS.flatMap { listOf(it, "") }).trimEnd())
-    appendLine(row("", COLUMNS.flatMap { listOf(WRONG, MISSED) }))
-    ExpectedCategory.entries.forEach { category ->
-        val cells =
-            COLUMNS.flatMap { column ->
-                listOf(WRONG, MISSED).map { "${measured.ids("${categoryName(category, it)}.$column").size}" }
-            }
-        appendLine(row(CATEGORY_WORDS.getValue(category), cells))
+private fun StringBuilder.worst(measured: Measurement) {
+    appendLine("The mistakes that matter most")
+    appendLine(row("", listOf("Run A", "Run B")))
+    WORST.forEach { mistake ->
+        appendLine(row(mistake.title, measured.runs.map { outOf(it.second, "${mistake.key}.$ALL") }))
     }
     appendLine()
 }
 
-private fun StringBuilder.languages(measured: Measurement) {
-    appendLine("By language")
+private fun StringBuilder.categories(
+    title: String,
+    run: Run,
+) {
+    appendLine("By category, $title")
+    appendLine("  missed: of those that belong here. wrong: of those that were put here.")
     appendLine(row("", HEADINGS))
-    appendLine(row("Messages", COLUMNS.map { column -> "${measured.messages.count { inLanguage(it, column) }}" }))
-    Mistake.entries.forEach { mistake ->
-        appendLine(row(mistake.title, COLUMNS.map { outOf(measured, mistake, it) }))
+    ExpectedCategory.entries.forEach { category ->
+        listOf(MISSED, WRONG).forEach { side ->
+            val cells = COLUMNS.map { outOf(run, "${categoryName(category, side)}.$it") }
+            appendLine(row("${CATEGORY_WORDS.getValue(category)}, $side", cells))
+        }
     }
+    appendLine()
+}
+
+private fun StringBuilder.languages(
+    measured: Measurement,
+    name: String,
+    shown: List<Mistake>,
+) {
+    val run = measured.runs.first { it.first == name }.second
+    appendLine("By language, ${RUN_NAMES.getValue(name)}")
+    appendLine(row("", HEADINGS))
+    val sizes =
+        LANGUAGES.map { language -> measured.messages.count { it.language == language } } + measured.messages.size
+    appendLine(row("Messages", sizes.map { "$it" }))
+    shown.forEach { mistake -> appendLine(row(mistake.title, COLUMNS.map { outOf(run, "${mistake.key}.$it") })) }
     val others = measured.messages.count { it.language !in LANGUAGES }
     appendLine("  Messages in another script, counted under All only: $others")
     appendLine()
 }
 
-private fun StringBuilder.notMeasured(measured: Measurement) {
-    val expected = measured.messages.map { it.expected }
-    val timed = expected.count { it.validMinutes != null }
-    val coded = expected.count { it.codes.isNotEmpty() }
-    val unnamed = expected.count { it.suspicious && it.warnings.isEmpty() }
-    appendLine("What this report does not measure")
-    appendLine("  Not labelled in any set: money in or out, account digits, balance, card limit, delivery date")
-    appendLine("  and time, the words shown with a code, the brand's name, tags and the reason shown.")
-    appendLine("  Code protection is labelled but is checked by other tests, not counted here.")
-    appendLine("  Code lifetime is counted only where labelled: $timed of $coded messages with a code.")
-    appendLine("  Messages that expect a warning of no labelled kind (only its presence is counted): $unnamed")
-    appendLine()
-}
-
 private fun StringBuilder.behind(measured: Measurement) {
-    appendLine("Messages behind the counts (ids)")
     val names =
         Mistake.entries.map { it.title to it.key } +
             ExpectedCategory.entries.flatMap { category ->
-                listOf(WRONG, MISSED).map {
+                listOf(MISSED, WRONG).map {
                     "${CATEGORY_WORDS.getValue(category)}, $it" to categoryName(category, it)
                 }
             }
-    names.forEach { (title, name) ->
-        val ids = measured.ids("$name.$ALL")
-        if (ids.isNotEmpty()) {
-            appendLine("  $title")
-            ids.forEach { appendLine("    $it") }
-        }
+    measured.runs.forEach { (run, counted) ->
+        appendLine("Messages behind the counts, ${RUN_NAMES.getValue(run)} (ids)")
+        names.forEach { (title, name) -> listIds(title, counted.ids("$name.$ALL")) }
+        appendLine()
     }
+}
+
+private fun StringBuilder.listIds(
+    title: String,
+    ids: List<String>,
+) {
+    if (ids.isEmpty()) return
+    appendLine("  $title")
+    ids.forEach { appendLine("    $it") }
+}
+
+private fun StringBuilder.verdict(
+    measured: Measurement,
+    baseline: Baseline?,
+) {
+    val problems = problemsAgainst(baseline, measured)
+    val better = baseline?.let { betterThan(it, measured) }.orEmpty()
+    if (better.isNotEmpty()) better.forEach { appendLine(it) }
+    if (problems.isNotEmpty()) {
+        appendLine("Problems")
+        problems.forEach { appendLine("  $it") }
+    }
+    val zero = mustBeZero(measured).joinToString { it.title.lowercase() }
+    val compared = if (baseline == null) "not compared with a baseline" else "compared with the baseline"
+    val result = if (problems.isEmpty()) "PASSED" else "FAILED (${problems.size} problems above)"
+    appendLine("$result, $compared. These must be zero in both runs: $zero.")
 }

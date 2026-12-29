@@ -18,7 +18,11 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 
 class MeasureTest {
-    private fun Measurement.of(vararg names: String) = names.map { counts()[it] }
+    private fun Measurement.of(vararg names: String) = names.map { known.counts()[it] }
+
+    private fun Measurement.ids(name: String) = known.ids(name)
+
+    private fun Measurement.possible(vararg names: String) = names.map { known.possible("$it.all") }
 
     @Test
     fun `a category is wrong for the one given and missed for the one expected, by language`() {
@@ -95,8 +99,8 @@ class MeasureTest {
         val measured = counted(different, nothing)
 
         listOf("amount", "payee", "date", "due").forEach { value ->
-            assertEquals(listOf(different.first.id), measured.ids("$value-wrong.all"), value)
-            assertEquals(listOf(nothing.first.id), measured.ids("$value-missed.all"), value)
+            assertEquals(listOf(different.message.id), measured.ids("$value-wrong.all"), value)
+            assertEquals(listOf(nothing.message.id), measured.ids("$value-missed.all"), value)
         }
     }
 
@@ -128,16 +132,27 @@ class MeasureTest {
         val open = result(labelled(4, expected = Expected(codes = codes)), codes = codes, minutes = 5)
         val measured = counted(other, assumed, right, open)
 
-        assertEquals(listOf(other.first.id), measured.ids("code-time-wrong.all"))
-        assertEquals(listOf(assumed.first.id), measured.ids("code-time-missed.all"))
+        assertEquals(listOf(other.message.id), measured.ids("code-time-wrong.all"))
+        assertEquals(listOf(assumed.message.id), measured.ids("code-time-missed.all"))
     }
 
     @Test
-    fun `each kind of warning is wrong or missed by itself`() {
+    fun `a warning of another kind, and each expected one not shown, are counted`() {
         val labels = Expected(suspicious = true, warnings = setOf(Warning.SENDER_MISMATCH))
         val read = result(labelled(expected = labels), warnings = setOf(Warning.SUSPICIOUS_LINK))
+        val measured = counted(read)
 
-        assertEquals(listOf(1, 1), counted(read).of("warning-wrong.all", "warning-missed.all"))
+        assertEquals(listOf(0, 1, 1), measured.of("warning-wrong.all", "warning-kind.all", "warning-missed.all"))
+        assertEquals(listOf(0, 1, 1), measured.possible("warning-wrong", "warning-kind", "warning-missed"))
+    }
+
+    @Test
+    fun `a warning where none is expected counts once for the message`() {
+        val both = setOf(Warning.SUSPICIOUS_LINK, Warning.SENDER_MISMATCH)
+        val measured = counted(result(labelled(), warnings = both))
+
+        assertEquals(listOf(1, 0), measured.of("warning-wrong.all", "warning-missed.all"))
+        assertEquals(listOf(1, 0), measured.possible("warning-wrong", "warning-missed"))
     }
 
     @Test
@@ -147,7 +162,8 @@ class MeasureTest {
         val none = result(labelled(2, expected = expected))
         val measured = counted(some, none)
 
-        assertEquals(listOf(0, 1), measured.of("warning-wrong.all", "warning-missed.all"))
+        assertEquals(listOf(0, 0, 1), measured.of("warning-wrong.all", "warning-kind.all", "warning-missed.all"))
+        assertEquals(listOf(0, 0, 2), measured.possible("warning-wrong", "warning-kind", "warning-missed"))
     }
 
     @Test
@@ -157,8 +173,8 @@ class MeasureTest {
         val phone = result(labelled(3, sender = phoneSender(n = 1)), brandId = "DMQUIL")
         val measured = counted(right, otherCode, phone)
 
-        assertEquals(listOf(otherCode.first.id, phone.first.id), measured.ids("brand-wrong-sender.all"))
-        assertEquals(listOf(phone.first.id), measured.ids("brand-on-phone.all"))
+        assertEquals(listOf(otherCode.message.id, phone.message.id), measured.ids("brand-wrong-sender.all"))
+        assertEquals(listOf(phone.message.id), measured.ids("brand-on-phone.all"))
     }
 
     @Test
@@ -172,7 +188,7 @@ class MeasureTest {
     @Test
     fun `a third script is in the totals only`() {
         val message = labelled(category = ExpectedCategory.MONEY, language = Language.OTHER)
-        val counts = counted(result(message)).counts()
+        val counts = counted(result(message)).known.counts()
 
         assertEquals(1, counts["category-money-missed.all"])
         assertEquals(
@@ -194,7 +210,7 @@ class MeasureTest {
                                 .Brand("DMZIPB", emptyList()),
                         ),
                 )
-        val counts = measure(listOf(bank, other), brands).counts()
+        val counts = measure(listOf(bank, other), brands).known.counts()
 
         assertEquals(0, counts["category-money-missed.all"])
         assertEquals(0, counts["category-general-missed.all"])
