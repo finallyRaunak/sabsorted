@@ -96,7 +96,11 @@ class MortalDriver(
 
     private fun <T : AutoCloseable> hold(handle: T): T = handle.also { synchronized(this) { held += it } }
 
-    private fun step() {
+    // Room looks for changes on a thread that nothing waits for, and rolls back there after an end that failed.
+    // It does not catch what that rollback throws, and a later test would be told of it. A rollback writes
+    // nothing, so a dead process may do it.
+    private fun step(sql: String) {
+        if (sql.startsWith("ROLLBACK") && Thread.currentThread().name.contains("Room Invalidation")) return
         if (once && steps.dead) return
         steps.step()
     }
@@ -105,11 +109,11 @@ class MortalDriver(
         val connection = hold(inner.open(fileName))
         return object : SQLiteConnection by connection {
             override fun prepare(sql: String): SQLiteStatement {
-                step()
+                step(sql)
                 val statement = hold(connection.prepare(sql))
                 return object : SQLiteStatement by statement {
                     override fun step(): Boolean {
-                        this@MortalDriver.step()
+                        this@MortalDriver.step(sql)
                         return statement.step()
                     }
                 }
