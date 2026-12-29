@@ -11,7 +11,7 @@ import com.itoolverse.sabsorted.parser.Category.PEOPLE
 import com.itoolverse.sabsorted.parser.Placement
 import com.itoolverse.sabsorted.parser.Tag
 import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Test
 
 private class Text(
@@ -20,19 +20,22 @@ private class Text(
     val body: String,
 )
 
-/** Made-up messages from phone numbers: 1 to 10 from friends or family, 11 to 20 from small businesses. */
+/**
+ * Made-up messages from phone numbers: 1 to 10 from friends or family, 11 to 20 from small businesses.
+ * A friend's talk of a bill or a parcel is read like a shop's, unless it asks for money: a notice read
+ * as talk is the worse mistake, and both stay in the inbox.
+ */
 private val TEXTS =
     listOf(
-        Text(1, PEOPLE, "Mom, the electricity bill is due tomorrow, shall I pay it?"),
+        Text(1, MONEY, "Mom, the electricity bill is due tomorrow, shall I pay it?"),
         Text(2, PEOPLE, "Bhai mera recharge khatam hone wala hai, 299 wala kara de"),
-        Text(3, PEOPLE, "Did you order the cake? It should be confirmed by evening."),
-        Text(4, PEOPLE, "Papa, my school fee of Rs 4000 is due on Friday"),
-        Text(5, PEOPLE, "क्या आपका पार्सल पहुंच गया?"),
-        Text(6, PEOPLE, "Didi ka parcel aa gaya, gate par delivered ho gaya"),
-        Text(7, PEOPLE, "I have booked the appointment for dad, it is confirmed"),
-        Text(8, PEOPLE, "Kal rent due hai yaar, Rs 5000 bhej dena"),
-        Text(9, PEOPLE, "मम्मी, बिजली का बिल 900 रुपये बकाया है"),
-        // `our` is not among the words that mark a friend's order: a shop says it too.
+        Text(3, ORDERS, "Did you order the cake? It should be confirmed by evening."),
+        Text(4, MONEY, "Papa, my school fee of Rs 4000 is due on Friday"),
+        Text(5, ORDERS, "क्या आपका पार्सल पहुंच गया?"),
+        Text(6, ORDERS, "Didi ka parcel aa gaya, gate par delivered ho gaya"),
+        Text(7, ORDERS, "I have booked the appointment for dad, it is confirmed"),
+        Text(8, MONEY, "Kal rent due hai yaar, Rs 5000 bhej dena"),
+        Text(9, MONEY, "मम्मी, बिजली का बिल 900 रुपये बकाया है"),
         Text(10, ORDERS, "Our order was cancelled, ordering again tonight"),
         Text(11, ORDERS, "Sharma Tailors: your order is packed and ready for pickup."),
         Text(12, ORDERS, "Your gas cylinder booking is confirmed. Delivery boy will call."),
@@ -56,59 +59,60 @@ class PhoneNumberTest {
     }
 
     @Test
-    fun `a friend's bill leaves no due tag and no due date`() {
-        val result = sorted(PHONE, "Can you send me Rs 500 by Friday? Rent is due.")
-        assertEquals(Category.PEOPLE, result.category)
-        assertEquals(emptyList<Tag>(), result.tags)
-        assertNull(result.dates.dueDate)
+    fun `asking a person for money is no bill, and leaves no due tag or date`() {
+        val asked =
+            listOf(
+                "Can you send me Rs 500 by Friday? Rent is due.",
+                "Ghar ka rent due hai, Rs 8000 transfer kar do",
+                "Rent is due, give me Rs 500",
+                "Rent is due, lend me Rs 500",
+                "Can you pay the Rs 500 bill? It is due today",
+                "Could you pay the Rs 500 bill? It is due today",
+                "Mujhe Rs 500 bhej, bill due hai",
+                "Rs 500 ka bill due hai, bhej do",
+                "Rs 500 ka bill due hai, de do",
+                "मुझे 500 रुपये भेज देना, बिल बकाया है",
+                "बिल के 500 रुपये बकाया हैं, भेज दो",
+                "बिल के 500 रुपये बकाया हैं, दे दो",
+            )
+        val results = asked.map { sorted(PHONE, it) }
+        assertEquals(List(asked.size) { PEOPLE }, results.map { it.category })
+        assertEquals(emptyList<Tag>(), results.flatMap { it.tags })
+        assertEquals(emptyList<Any>(), results.mapNotNull { it.dates.dueDate })
     }
 
     @Test
-    fun `a notice from a phone number stays what it is`() {
-        val parcel = sorted(PHONE, "Your parcel is out for delivery, call 9000000000")
-        assertEquals(ORDERS, parcel.category)
-        val bill = sorted(PHONE, "Dear customer, your electricity bill of Rs 799 is due on 15 Dec")
-        assertEquals(MONEY, bill.category)
-    }
-
-    @Test
-    fun `a delivery or an order is a friend's only for a question, a relative or my`() {
+    fun `a notice stays a bill, also when it has the words of asking`() {
         val notices =
             listOf(
-                "Dakiya Express: I am at your gate with your parcel. Call +91 55500 00002.",
-                "Your parcel is out for delivery, call me on 9000000000",
-                "Your courier parcel reached Main Gate.",
-                "मैं गेट पर हूँ, आपका पार्सल डिलीवर करना है।",
-                "We have shipped your order.",
+                "Dear parent, tuition fee of Rs 2000 for your child is due on 10 Dec",
+                "Newspaper bill Rs 240 due. Please pay me at the shop",
+                "Water can bill Rs 180 due hai. Thank you bhai",
+                "Your broadband bill of Rs 799 is due on 15 Dec. Questions? Call 9000000000",
+                "Dear Sir, your bill of Rs 500 is due. Please send me the receipt",
+                "Customer, your bill of Rs 500 is due, you can send me a query",
+                "Demo Studio: your fee of Rs 500 is due, send me a message to renew",
+                "Your bill of Rs 500 is due, send me the payment or contact 9000000000",
+            )
+        val results = notices.map { sorted(PHONE, it) }
+        assertEquals(List(notices.size) { MONEY }, results.map { it.category })
+        assertEquals(List(notices.size) { listOf(Tag.DUE) }, results.map { it.tags })
+        assertNotNull(results.first().dates.dueDate)
+    }
+
+    @Test
+    fun `a delivery or an order from a phone number is read as one`() {
+        val notices =
+            listOf(
+                "Your parcel is out for delivery. Will you be at home?",
+                "Your order of 2 cakes is confirmed. My Bakery thanks you!",
+                "Your mother's parcel reached? Tell me.",
             )
         assertEquals(List(notices.size) { ORDERS }, notices.map { sorted(PHONE, it).category })
-        val talk =
-            listOf(
-                "My parcel is out for delivery",
-                "Mera order confirm ho gaya",
-                "मेरा पार्सल भेज दिया गया है",
-                "Is your order confirmed?",
-                "Bhaiya, the parcel is out for delivery",
-            )
-        assertEquals(List(talk.size) { PEOPLE }, talk.map { sorted(PHONE, it).category })
     }
 
     @Test
-    fun `a bill is a friend's also when the writer says I or me, but never for main`() {
-        val talk =
-            listOf(
-                "I have a phone bill of Rs 500 due on Friday",
-                "The bill of Rs 500 is due, send it to me",
-                "Mujhe bijli bill Rs 500 bharna hai, last date kal hai",
-                "मुझे 500 रुपये का बिल भरना है, आखिरी तारीख कल है",
-            )
-        assertEquals(List(talk.size) { PEOPLE }, talk.map { sorted(PHONE, it).category })
-        val notice = "Main Road Cable: your bill of Rs 350 is due on 5 Dec."
-        assertEquals(MONEY, sorted(PHONE, notice).category)
-    }
-
-    @Test
-    fun `a business header is not read as a friend`() {
-        assertEquals(MONEY, sorted(SERVICE, "Is your bill paid? Rs 90 is due on 2 Jan.").category)
+    fun `a business header is never read as asking a person`() {
+        assertEquals(MONEY, sorted(SERVICE, "Send me nothing: Rs 90 bill is due on 2 Jan.").category)
     }
 }

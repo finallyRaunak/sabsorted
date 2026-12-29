@@ -88,6 +88,19 @@ class EvidenceTest {
     }
 
     @Test
+    fun `a warning about sharing quotes the code word, never share`() {
+        val expected =
+            listOf(
+                "Do not share OTP 482915 with anyone" to "OTP",
+                "Never share your OTP 482915" to "OTP",
+                "Do not share this code with anyone: 482915" to "code",
+                "Do not share this password: 482915" to "password",
+            )
+        val found = expected.map { sorted(SERVICE, it.first).evidence.words }
+        assertEquals(expected.map { it.second }, found)
+    }
+
+    @Test
     fun `a code without a code word is quoted with the word that says what to do`() {
         val expected =
             listOf(

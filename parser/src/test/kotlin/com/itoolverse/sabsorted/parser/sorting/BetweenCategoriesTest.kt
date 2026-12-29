@@ -63,7 +63,7 @@ private val CASES =
         Case(31, GENERAL, GOVERNMENT, "Pay your property tax before 31 Dec to avoid a queue."),
         Case(32, MONEY, GOVERNMENT, "Property tax of Rs 2,300 is due on 31 Dec."),
         Case(33, ORDERS, PHONE, "Your courier parcel reached the gate, please collect it."),
-        Case(34, PEOPLE, PHONE, "Your mother's parcel reached? Tell me."),
+        Case(34, ORDERS, PHONE, "Your mother's parcel reached? Tell me."),
         Case(35, MONEY, SERVICE, "EMI of Rs 2,100 for your phone order will be debited on 5 Dec."),
         Case(36, ORDERS, SERVICE, "Refund for order 55120 will be processed once we receive the parcel."),
         Case(37, MONEY, SERVICE, "Rs 500 debited from a/c XX4821. Amount will be refunded if the order fails."),

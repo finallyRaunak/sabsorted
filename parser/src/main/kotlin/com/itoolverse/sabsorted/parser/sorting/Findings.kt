@@ -57,7 +57,7 @@ internal class Findings(
 
 /**
  * Under `-P` a bill, a trip, a delivery and an order count only with what RULE-16 asks for. From a phone
- * number, a bill, a delivery and an order do not count in a friend's talk (see `isFriendsTalk`).
+ * number, a bill does not count when the message asks a person for money (see `asksForMoney`).
  */
 @Suppress("LongParameterList") // What the finders take, and the clock.
 internal fun readFindings(
@@ -75,9 +75,7 @@ internal fun readFindings(
     val numbers = limit.step { callBackNumbersIn(text) }
     val movement = limit.step { findMovement(text, kind) }
     val dates = limit.step { datesIn(text, arrival) }
-    val person = kind == SenderKind.PHONE_NUMBER
-    val talk = person && limit.step { isFriendsTalk(text) }
-    val billTalk = person && limit.step { isFriendsBillTalk(text) }
+    val asked = kind == SenderKind.PHONE_NUMBER && limit.step { asksForMoney(text, numbers.isNotEmpty()) }
     return Findings(
         text = text,
         sender = sender,
@@ -91,12 +89,12 @@ internal fun readFindings(
         dates = dates,
         bill =
             limit.step { findBill(text, kind, dates) }?.takeIf {
-                !billTalk && (!promotional || (it.amount != null && it.dueDate != null))
+                !asked && (!promotional || (it.amount != null && it.dueDate != null))
             },
         refund = limit.step { findRefund(text, movement, kind) },
         travel = limit.step { findTravel(text, kind) }?.takeIf { referenced },
-        delivery = limit.step { findDelivery(text, kind) }?.takeIf { referenced && !talk },
-        order = limit.step { findOrder(text, kind) }?.takeIf { referenced && !talk },
+        delivery = limit.step { findDelivery(text, kind) }?.takeIf { referenced },
+        order = limit.step { findOrder(text, kind) }?.takeIf { referenced },
         offer = limit.step { findOffer(text) },
     )
 }

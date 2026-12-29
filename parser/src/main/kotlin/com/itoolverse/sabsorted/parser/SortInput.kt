@@ -58,9 +58,15 @@ class Moves(
     val sender: Category? = null,
 )
 
-/** What an earlier run said, for sorting again after a rule update, a contact change or a restore (RULE-51). */
+/**
+ * What an earlier run said, for sorting again (RULE-51).
+ *
+ * [inSpam] is where the message was before a rule update, a contact change or a restore. It is null when
+ * the person has just done something themselves: their older rules and marks then count again, and no
+ * automatic pattern runs. [codeProtected] holds in every case.
+ */
 class EarlierResult(
-    val inSpam: Boolean,
+    val inSpam: Boolean?,
     val codeProtected: Boolean,
     val sortedAt: Instant,
 )

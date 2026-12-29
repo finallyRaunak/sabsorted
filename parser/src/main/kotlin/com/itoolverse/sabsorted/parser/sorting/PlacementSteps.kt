@@ -82,7 +82,7 @@ internal fun placementFor(
     earlier: EarlierResult?,
 ): PlacementDecision {
     val all = decide(decisions, codeProtected, rules, pattern)
-    if (earlier == null || earlier.inSpam) return all
+    if (earlier?.inSpam != false) return all
     val newer = rules.filterNot { it.createdAt < earlier.sortedAt }
     val held = all.reason == Reason.USER_TRUSTED_SENDER || all.reason == Reason.USER_NOT_SPAM
     return if (held) all else decide(decisions, codeProtected, newer, pattern = null)

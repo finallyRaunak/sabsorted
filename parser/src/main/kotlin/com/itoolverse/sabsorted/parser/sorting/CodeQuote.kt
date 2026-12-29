@@ -13,11 +13,16 @@ import com.itoolverse.sabsorted.parser.otp.VERIFY_HINDI
 import com.itoolverse.sabsorted.parser.otp.VERIFY_VERBS
 import com.itoolverse.sabsorted.parser.text.Match
 import com.itoolverse.sabsorted.parser.text.MessageText
+import com.itoolverse.sabsorted.parser.text.Phrases
 import com.itoolverse.sabsorted.parser.text.wordsBetween
 
+// Telling someone to share a code is no use of it, and the warning not to share it is worse to quote.
+private val SHARING = Phrases("share", "साझा", "बता~", "bata~")
+
 /**
- * The code word nearest the first code. A form such as `use N to verify` has none, so the word that says
- * what to do with the number is quoted. Null when there is neither.
+ * The code word nearest the first code that is not a warning. A form such as `use N to verify` has none,
+ * so the word that says what to do with the number comes next, then a code word of a warning, then
+ * another word of use. Null when there is none of these.
  */
 internal fun codeWords(found: Findings): String? {
     val text = found.text
@@ -26,24 +31,35 @@ internal fun codeWords(found: Findings): String? {
             .first()
             .value
     val at = text.words.indexOfFirst { value in it.cased }
-    val named = CodeWords(text).all.filterNot { it.warned }.map { it.match }
-    val nearest = if (at < 0) named.firstOrNull() else named.minByOrNull { wordsBetween(it, Match(at, at)) }
-    return (nearest ?: useWord(text, at))?.let { quote(text, it) }
+    val named = CodeWords(text).all
+
+    fun nearest(warned: Boolean): Match? {
+        val matches = named.filter { it.warned == warned }.map { it.match }
+        return matches.minByOrNull { if (at < 0) 0 else wordsBetween(it, Match(at, at)) }
+    }
+    val words = nearest(warned = false) ?: verb(text, at) ?: nearest(warned = true) ?: otherUseWord(text, at)
+    return words?.let { quote(text, it) }
 }
 
-private fun useWord(
+private fun verb(
     text: MessageText,
     code: Int,
+): Match? =
+    inSentence(text, code, VERIFY_VERBS.all(text))
+        ?: inSentence(text, code, ACT_VERBS.all(text))
+        // `सत्यापन के लिए` means "to verify": the first word names it.
+        ?: inSentence(text, code, VERIFY_HINDI.all(text))?.let { Match(it.first, it.first) }
+
+private fun otherUseWord(
+    text: MessageText,
+    code: Int,
+): Match? = inSentence(text, code, USE.all(text).filter { SHARING.at(text, it.first) == null })
+
+private fun inSentence(
+    text: MessageText,
+    code: Int,
+    matches: List<Match>,
 ): Match? {
     val sentence = text.words.getOrNull(code)?.sentence
-
-    fun first(matches: List<Match>): Match? =
-        matches.firstOrNull {
-            sentence == null || text.words[it.first].sentence == sentence
-        }
-    return first(VERIFY_VERBS.all(text))
-        ?: first(ACT_VERBS.all(text))
-        // `सत्यापन के लिए` means "to verify": the first word names it.
-        ?: first(VERIFY_HINDI.all(text))?.let { Match(it.first, it.first) }
-        ?: first(USE.all(text))
+    return matches.firstOrNull { sentence == null || text.words[it.first].sentence == sentence }
 }

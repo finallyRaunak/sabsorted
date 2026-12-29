@@ -177,6 +177,36 @@ class PlacementStepsTest {
         check(decided(decisions = rules(words(EARLY)), earlier = shown), Placement.INBOX, Reason.PERSON_NUMBER)
     }
 
+    private val acted = EarlierResult(inSpam = null, codeProtected = false, sortedAt = LATE)
+
+    @Test
+    fun `after the person's own act an older rule counts again`() {
+        check(decided(decisions = rules(words(EARLY)), earlier = acted), Placement.SPAM, Reason.USER_SPAM_RULE)
+    }
+
+    @Test
+    fun `after the person's own act an older mark counts again`() {
+        val marked = PersonDecisions(markedSpamAt = EARLY)
+        check(decided(decisions = marked, earlier = acted), Placement.SPAM, Reason.USER_MARKED_SPAM)
+    }
+
+    @Test
+    fun `after the person's own act no automatic pattern runs`() {
+        for (decisions in listOf(PersonDecisions(), PersonDecisions(trusted = true))) {
+            val result = decided(SCAM, decisions, acted)
+            check(result, Placement.INBOX, Reason.PERSON_NUMBER)
+            assertEquals(null, result.byRules.spam)
+        }
+    }
+
+    @Test
+    fun `after the person's own act a protected message stays protected`() {
+        val before = EarlierResult(inSpam = null, codeProtected = true, sortedAt = LATE)
+        val result = decided(decisions = rules(words(EARLY)), earlier = before)
+        assertEquals(Placement.INBOX, result.placement)
+        assertTrue(result.codes.isProtected)
+    }
+
     @Test
     fun `what the rules alone say keeps the pattern that a decision overrides`() {
         val result = decided(SCAM, PersonDecisions(trusted = true))

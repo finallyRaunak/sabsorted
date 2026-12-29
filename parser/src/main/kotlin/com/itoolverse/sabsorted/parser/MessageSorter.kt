@@ -89,9 +89,8 @@ class MessageSorter internal constructor(
     /**
      * Never throws: a message that cannot be sorted is shown in the inbox (RULE-54).
      *
-     * [earlier] is for sorting again after a rule update, a contact change or a restore (RULE-51). After
-     * something the person did, leave it out, or, to keep a message protected as a code, pass it with
-     * [EarlierResult.inSpam] true so that nothing holds the new placement back.
+     * [earlier] is what a run before said (RULE-51). After something the person did, pass it with
+     * [EarlierResult.inSpam] null.
      */
     fun sort(
         message: IncomingMessage,
@@ -113,8 +112,12 @@ class MessageSorter internal constructor(
             val found = readFindings(text, sender, known, list, arrival, limit)
 
             // Steps 1 to 7.
+            // No pattern runs when sorting again for something the person did.
+            val acted = earlier != null && earlier.inSpam == null
             val automatic =
-                found.pattern?.takeIf { mayBeAutomaticSpam(sender.kind, facts, false, false, known.isProtected) }
+                found.pattern?.takeIf {
+                    !acted && mayBeAutomaticSpam(sender.kind, facts, false, false, known.isProtected)
+                }
             val guards =
                 RuleGuards(known.isProtected, found.movement != null, sender.type == MessageType.GOVERNMENT)
             val rules = limit.step { ruleHits(decisions.spamRules, message.sender, text, guards) }
