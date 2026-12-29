@@ -267,10 +267,8 @@ class RowReadsTest {
     }
 
     @Test
-    fun anIdBelowOneIsNoRow() {
-        listOf(0L, -4L).forEach { id ->
-            assertThrows(UnsteadyStoreException::class.java) { Table(listOf(3, id)).read() }
-        }
+    fun aRowWithAnIdBelowOneIsStillARow() {
+        listOf(0L, -4L).forEach { id -> assertEquals(2, Table(listOf(3, id)).read().size) }
     }
 
     @Test

@@ -262,7 +262,7 @@ class AndroidMessageStore(
         selection: String,
         each: (Row) -> Unit,
     ) {
-        var last = 0L
+        var last = Long.MIN_VALUE
         do {
             val order = "_id ASC LIMIT $MAX_PAGE"
             val rows = resolver.rows(uri, columns, "$selection AND _id>$last", order, MAX_PAGE) { it.copied(columns) }

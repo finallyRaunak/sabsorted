@@ -95,7 +95,7 @@ private fun <T> RowSource.together(
 
 // An empty window reads as NULL on Android 8, the id included.
 private fun requireId(row: Row) {
-    if ((row.number("_id") ?: 0) < 1) throw UnsteadyStoreException()
+    if (row.number("_id") == null) throw UnsteadyStoreException()
 }
 
 /**
