@@ -64,6 +64,44 @@ class SearchTextTest {
     }
 
     @Test
+    fun emptyPaiseAndUnseenBreaksNeverGlueTwoWords() {
+        assertHolds("Rs500.00credited", "500", "credited")
+        assertHolds("500.00रुपये", "500", "रुपये")
+        assertHolds("your\u200Bcode", "your", "code")
+        assertHolds("Rs1240Cr and INR500Dr", "1240", "500")
+        assertHolds("on 5Mar", "5", "mar")
+    }
+
+    @Test
+    fun onlyARightlyGroupedNumberIsTakenForOne() {
+        assertEquals("thousands", listOf("100200"), words("100,200"))
+        assertHolds("12,34,567 and 1,234,567", "1234567")
+        assertHolds("seats 123,45,678", "12345678", "123", "45", "678")
+    }
+
+    @Test
+    fun aPhoneNumberBesideOtherNumbersKeepsItsLastTenDigits() {
+        listOf("Call 98765 43210 (24 hrs)", "98765 43210 2 times", "+91 98765 43210 24 hours", "500 98765 43210")
+            .forEach { assertHolds(it, "9876543210") }
+    }
+
+    @Test
+    fun aLongNumberWrittenInPartsIsAlsoStoredJoined() {
+        assertHolds("1800-123-4567", "18001234567")
+        assertHolds("022-12345678", "02212345678")
+    }
+
+    @Test
+    fun aCurrencyWordBeforeATypedNumberIsNotAskedFor() {
+        fun asked(typed: String) = searchTerms(typed).map { it.ways.first().joinToString(" ") }
+
+        assertEquals(listOf("1240"), asked("Rs.1,240"))
+        assertEquals(listOf("1240"), asked("INR 1240"))
+        assertEquals("alone", listOf("rs"), asked("rs"))
+        assertEquals("before a word", listOf("rs", "demo"), asked("rs demo"))
+    }
+
+    @Test
     fun nothingToSearchForGivesAnEmptyText() {
         assertEquals("", searchText(""))
         assertEquals("", searchText(" \"*:()- ।₹ "))

@@ -221,6 +221,21 @@ class StoredSearchRepositoryTest {
         }
 
     @Test
+    fun aPageThatEndsBecauseTheIndexWasLostKeepsItsPlace() =
+        runBlocking {
+            (1L..3L).forEach { add(it, "demo word") }
+            val first = search("demo", limit = 1)
+            indexThere = false
+
+            val lost = search("demo", after = first.next, limit = 1)
+
+            assertEquals(first.next, lost.next)
+            assertEquals(false, lost.complete)
+            indexThere = true
+            assertEquals(listOf(2L), search("demo", after = lost.next, limit = 1).messages.map { it.handle.ref.id })
+        }
+
+    @Test
     fun aStoreThatCannotBeReadIsAFailureAndNotAnEmptyResult() {
         runBlocking { add(1, "demo word") }
         store.ready = false
@@ -239,7 +254,7 @@ class StoredSearchRepositoryTest {
             val random = Random(1)
             repeat(RANDOM_TEXTS) { round ->
                 val typed = String(CharArray(random.nextInt(1, 24)) { random.nextInt(0, 0x2100).toChar() })
-                assertNotNull("random text \$round", search(typed))
+                assertNotNull("random text $round", search(typed))
             }
             assertEquals(listOf(1L), found("\"NEAR\" OR*"))
             assertEquals(0, search("").messages.size)

@@ -37,16 +37,23 @@ private val HINDI =
         "दिसंबर दिसम्बर दिस",
     )
 
-// Spellings go through the same preparing as text, so that nukta and the like never matter.
-private val MONTHS: Map<String, Int> by lazy {
-    listOf(ENGLISH, HINDI)
-        .flatMap { language ->
-            language.flatMapIndexed { index, names -> searchWords(names).map { it to index + 1 } }
-        }.toMap()
+// The spellings of each month in each language. They are prepared like text, so that nukta and the like
+// never matter.
+private val SPELLINGS: List<Pair<Int, List<String>>> by lazy {
+    listOf(ENGLISH, HINDI).flatMap { language ->
+        language.mapIndexed { index, names -> index + 1 to preparedWords(names).distinct() }
+    }
 }
 
-/** 1 to 12 when [word], as [searchWords] gives it, is a month or its short form, else null. */
-internal fun monthNamed(word: String): Int? = MONTHS[word]
+/** A month and its spellings in the language of the word asked about. */
+internal class NamedMonth(
+    val month: Int,
+    val spellings: List<String>,
+)
+
+/** The month that [word], a prepared word, names in full or in short, else null. */
+internal fun monthNamed(word: String): NamedMonth? =
+    SPELLINGS.firstOrNull { word in it.second }?.let { NamedMonth(it.first, it.second) }
 
 internal fun englishMonth(month: Int): String = ENGLISH[month - 1].substringBefore(' ')
 
