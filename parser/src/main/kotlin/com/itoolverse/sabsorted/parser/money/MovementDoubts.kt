@@ -14,15 +14,33 @@ import com.itoolverse.sabsorted.parser.text.Phrases
 private const val BEFORE_REACH = 4
 
 private val NOT_YET =
-    Phrases("will be", "to be", "would be", "get", "up to", "upto", "win", "earn", "if")
+    Phrases(
+        "will be",
+        "to be",
+        "would be",
+        "can be",
+        "shall be",
+        "may be",
+        "should be",
+        "get",
+        "up to",
+        "upto",
+        "win",
+        "earn",
+        "if",
+    )
 private val FUTURE_OR_REQUEST = Phrases("{hoga}", "{jayega}", "{karein}")
-private val DOING = setOf("हो", "ho", "कर", "kar")
+private val DOING = setOf("हो", "ho", "कर", "kar", "किया", "kiya")
+private val ON_CONDITION = Phrases("करने पर", "karne par", "hone par", "होने पर")
+private val DENIALS = setOf("not", "नहीं", "nahi", "nahin", "never")
+private const val DENIAL_REACH = 3
 
 // `जमा कर दीजिए` asks for money as much as `जमा करें` does.
 private val MAKE = setOf("कर", "kar")
 private val PLEASE = Phrases("{dein}")
 private val FAILURES = Phrases("failed", "declined", "requested", "विफल", "fail ho")
-private val TALKERS = Phrases("i", "i've", "hum", "हम", "maine", "मैंने")
+private val TALKERS =
+    Phrases("i", "i've", "hum", "हम", "maine", "मैंने", "mene", "मैने", "mai ne", "main ne")
 private val WE = Phrases("we")
 private val BANK_VOICE = Phrases("dear customer", "प्रिय ग्राहक", "debited")
 private val THINGS_RECEIVED = setOf("request", "application", "order", "complaint", "query", "documents")
@@ -44,12 +62,14 @@ internal class MovementDoubts(
             .map(::sentence)
             .toSet()
 
-    // For each sentence, the first word that shows a person is talking.
-    private val talkerAt = if (person) talkers() else emptyMap()
+    // Sentences in which a person is talking or asking.
+    private val talk = if (person) talkSentences() else emptySet()
 
     fun stops(match: Match): Boolean =
         isHopedFor(match) ||
             isStillToCome(match) ||
+            isDenied(match) ||
+            ON_CONDITION.at(text, match.last + 1) != null ||
             sentence(match.first) in failed ||
             isTalk(match) ||
             isReceiptOfRequest(match)
@@ -82,18 +102,29 @@ internal class MovementDoubts(
             .toSet()
     }
 
-    private fun talkers(): Map<Int, Int> {
+    // Within 3 words before, or directly after with nothing but a space between: `debited, not you?` counts.
+    private fun isDenied(match: Match): Boolean {
+        val before =
+            (match.first - DENIAL_REACH - 1 until match.first).any {
+                isDenial(it) && sentence(it) == sentence(match.first)
+            }
+        val next = match.last + 1
+        return before || (isDenial(next) && text.between(match.last, next).isBlank())
+    }
+
+    private fun isDenial(index: Int): Boolean {
+        val word = text.words.getOrNull(index)?.text ?: return false
+        return word in DENIALS || word.endsWith("n't")
+    }
+
+    private fun talkSentences(): Set<Int> {
         val talking = TALKERS.all(text) + if (BANK_VOICE.isIn(text)) emptyList() else WE.all(text)
-        val first = HashMap<Int, Int>()
-        for (match in talking.sortedBy { it.first }) first.putIfAbsent(sentence(match.first), match.first)
-        return first
+        return talking.map { sentence(it.first) }.toSet() + text.questions()
     }
 
     private fun isTalk(match: Match): Boolean {
-        if (!person) return false
         val own = sentence(match.first)
-        val talker = talkerAt[own]
-        return (talker != null && talker < match.first) || own in sentFirst
+        return person && (own in talk || own in sentFirst)
     }
 
     private fun isReceiptOfRequest(match: Match): Boolean =
@@ -101,3 +132,13 @@ internal class MovementDoubts(
             text.words.getOrNull(match.last + 1)?.text == "your" &&
             text.words.getOrNull(match.last + 2)?.text in THINGS_RECEIVED
 }
+
+/** The sentences that end in a question mark. */
+private fun MessageText.questions(): Set<Int> =
+    words.indices
+        .filter { index ->
+            val next = words.getOrNull(index + 1)
+            val end = next?.start ?: cased.length
+            next?.sentence != words[index].sentence && '?' in cased.substring(words[index].end, end)
+        }.map { words[it].sentence }
+        .toSet()

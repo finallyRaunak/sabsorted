@@ -32,22 +32,33 @@ private val ACCOUNT_WORDS =
 private val BALANCE_LABELS = Phrases("balance", "bal", "avl bal", "बैलेंस", "शेष")
 private val LIMIT_LABELS = Phrases("available limit", "avl lmt", "avl limit", "उपलब्ध सीमा")
 
+// The fewest digits that name an account by its end.
+private const val LAST_DIGITS = 3
+
 // What may stand between a label and its amount: `balance is Rs 5`.
 private val LINKS = setOf("is", "of", "hai", "है")
 
-/** An account word, or a masked or last-digits number. */
-internal fun hasAccountWord(text: MessageText): Boolean =
-    ACCOUNT_WORDS.isIn(text) || text.words.indices.any { isMaskedNumber(text.words, it) }
+/** The sentences with an account word, or a masked or last-digits number. */
+internal fun accountSentences(text: MessageText): Set<Int> {
+    val named = ACCOUNT_WORDS.all(text).map { it.first }
+    val numbered = text.words.indices.filter { isAccountNumber(text.words, it) }
+    return (named + numbered).map { text.words[it].sentence }.toSet()
+}
 
-private fun isMaskedNumber(
+// `XX4821`, `**4821`, `ending 4821`, and `AC 0032`: alone, `ac` is as likely an air conditioner.
+private fun isAccountNumber(
     words: List<Word>,
     index: Int,
 ): Boolean {
     val word = words[index].text
-    val next = words.getOrNull(index + 1)?.text
-    val named = (word == "ending" || (word.length > 1 && word.all { it == 'x' })) && next?.first()?.isDigit() == true
-    val stars = word.startsWith("**")
-    return named || stars || (word.startsWith("xx") && word.last().isDigit())
+    val next = words.getOrNull(index + 1)?.text.orEmpty()
+    val digits = next.firstOrNull()?.isDigit() == true
+    val longEnough = digits && next.count { it.isDigit() } >= LAST_DIGITS
+    val named =
+        (word == "ending" && longEnough) ||
+            (word == "ac" && longEnough) ||
+            (word.length > 1 && word.all { it == 'x' } && digits)
+    return named || word.startsWith("**") || (word.startsWith("xx") && word.last().isDigit())
 }
 
 /** The indices of amounts that a balance or limit label stands directly before. */

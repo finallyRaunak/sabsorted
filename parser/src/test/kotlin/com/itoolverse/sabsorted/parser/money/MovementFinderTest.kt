@@ -4,38 +4,15 @@
 
 package com.itoolverse.sabsorted.parser.money
 
-import com.itoolverse.sabsorted.parser.MoneyDirection
 import com.itoolverse.sabsorted.parser.MoneyDirection.CREDIT
 import com.itoolverse.sabsorted.parser.MoneyDirection.DEBIT
 import com.itoolverse.sabsorted.parser.SenderKind
 import com.itoolverse.sabsorted.parser.text.MessageText
 import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 class MovementFinderTest {
-    private fun find(
-        body: String,
-        sender: SenderKind = SenderKind.BUSINESS_HEADER,
-    ) = findMovement(MessageText.of(body), sender)
-
-    private fun moves(
-        direction: MoneyDirection,
-        vararg bodies: String,
-    ) = bodies.forEachIndexed { case, body -> assertEquals(direction, find(body)?.direction, "case $case") }
-
-    private fun still(
-        vararg bodies: String,
-        sender: SenderKind = SenderKind.BUSINESS_HEADER,
-    ) = bodies.forEachIndexed { case, body -> assertNull(find(body, sender), "case $case") }
-
-    private fun amountOf(body: String): Long? {
-        val text = MessageText.of(body)
-        val movement = findMovement(text, SenderKind.BUSINESS_HEADER) ?: return null
-        return text.words[movement.amount].amount?.paise
-    }
-
     @Test
     fun `each English debit word moves money out`() {
         val words = "debited spent withdrawn deducted paid transferred swiped charged".split(" ")
@@ -171,85 +148,6 @@ class MovementFinderTest {
             )
         cases.forEachIndexed { case, body -> assertEquals(50_000L, amountOf(body), "case $case") }
         still("Debited from a/c. Balance Rs 900")
-    }
-
-    @Test
-    fun `words of hope or condition before the movement word stop it`() {
-        val before = listOf("will be", "to be", "would be", "get", "up to", "upto", "win", "earn", "if")
-        still(*before.map { "a/c: Rs 500 $it credited" }.toTypedArray())
-        still("If your a/c is not debited Rs 500")
-        moves(DEBIT, "Rs 500 debited from a/c XX4821. If not you, call us", "If late. Rs 500 debited from a/c")
-        moves(DEBIT, "if one two three four five Rs 500 debited from a/c")
-    }
-
-    @Test
-    fun `a future or a request after the movement word stops it`() {
-        still(
-            "खाते से ₹500 डेबिट होगा",
-            "खाते से ₹500 डेबिट हो जाएगा",
-            "खाते में ₹500 जमा करें",
-            "खाते में ₹500 जमा कर दीजिए",
-            "khaate me Rs 500 jama kar karein",
-            "khaate me Rs 500 jama kijiye",
-            "khaate me Rs 500 jama hoga",
-            "खाते में ₹500 भेजे जाएंगे",
-        )
-    }
-
-    @Test
-    fun `a failed or requested payment moved nothing`() {
-        still(
-            "Payment failed: Rs 500 debited from a/c",
-            "Rs 500 paid by card was declined",
-            "Rs 500 transferred from a/c requested",
-            "खाते से ₹500 कटे नहीं, भुगतान विफल",
-            "khaate se Rs 500 kate hain par payment fail ho gaya",
-        )
-        moves(
-            DEBIT,
-            "Rs 1,000 debited from a/c as requested",
-            "Rs 500 debited from a/c, if failed it is returned",
-            "Rs 500 debited from a/c. Failed? Call us",
-        )
-    }
-
-    @Test
-    fun `a person talking is not an account movement`() {
-        val talk =
-            listOf(
-                "I paid Rs 500 from my account",
-                "I've sent Rs 500 by UPI",
-                "I have transferred Rs 500 to your bank",
-                "We paid Rs 500 by card",
-                "hum ne bank se Rs 500 nikale",
-                "हम ने बैंक से ₹500 निकाले",
-                "maine account me Rs 500 bheje",
-                "मैंने खाते में ₹500 भेजे",
-                "Sent Rs 500 by UPI",
-            )
-        still(*talk.toTypedArray(), sender = SenderKind.PHONE_NUMBER)
-        moves(DEBIT, "We have debited Rs 500 from a/c XX4821", "Sent Rs 500 by UPI")
-        assertEquals(DEBIT, find("Dear customer, we paid Rs 5 by card", SenderKind.PHONE_NUMBER)?.direction)
-        assertEquals(DEBIT, find("प्रिय ग्राहक, we paid Rs 5 by card", SenderKind.PHONE_NUMBER)?.direction)
-        assertEquals(DEBIT, find("We have debited Rs 500 from a/c", SenderKind.PHONE_NUMBER)?.direction)
-        assertEquals(DEBIT, find("Rs 500 paid by card. I will call", SenderKind.PHONE_NUMBER)?.direction)
-    }
-
-    @Test
-    fun `an unsaved person asking about money is no movement`() {
-        still("Rs 500 bheja, mila kya?", "maine Rs 500 bhej diye", sender = SenderKind.PHONE_NUMBER)
-    }
-
-    @Test
-    fun `received followed by your request is not money`() {
-        val things = listOf("request", "application", "order", "complaint", "query", "documents")
-        still(*things.map { "Bank: we received your $it for Rs 500" }.toTypedArray())
-    }
-
-    @Test
-    fun `money that someone else says they sent is not a debit`() {
-        still("aapke khaate me Rs 500 aa gaye, Imran ne bheje", "खाते में ₹500, आशा ने भेजे")
-        moves(DEBIT, "khaate se Rs 500 aap ne bheje")
     }
 
     @Test

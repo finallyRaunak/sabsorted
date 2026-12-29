@@ -95,9 +95,7 @@ class PracticeMoneyTest {
     }
 
     private companion object {
-        // Wordings outside the lists of RULE-27 and RULE-28, and amounts written without a currency marker.
-        val KNOWN_MISSES =
-            listOf(11, 13, 17, 18, 21, 25, 26, 27, 28, 29, 32, 33, 34, 36, 37, 42, 43, 51, 52, 53, 59)
-                .map { "practice-money-" + it.toString().padStart(3, '0') }
+        // A card terminal line with no movement word.
+        val KNOWN_MISSES = listOf("practice-money-027")
     }
 }

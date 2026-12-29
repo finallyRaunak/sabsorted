@@ -214,4 +214,45 @@ class BillFinderTest {
         bodies.forEach { find(it) }
         assertTrue(System.nanoTime() - started < 2_000_000_000L)
     }
+
+    @Test
+    fun `the day a bill was made is not its due date`() {
+        val due = LocalDate.of(2026, 12, 15)
+        assertEquals(due, find("Bill generated on 01-12-26 for Rs 500, due date 15-12-26")?.dueDate)
+        assertEquals(due, find("Your bill generated on 1 Dec. Due date 15 Dec")?.dueDate)
+        assertEquals(due, find("Bill of Rs 500 dated 01-12-26 is ready, due 15-12-26")?.dueDate)
+        assertEquals(due, find("Your bill is ready. Rs 500 by 15 Dec")?.dueDate)
+        assertEquals(due, find("Bill generated 2 Dec, Rs 500, pay by 15 Dec")?.dueDate)
+        assertEquals(due, find("आपका बिल बन गया है 2 दिसंबर, अंतिम तारीख 15 दिसंबर")?.dueDate)
+        assertNull(find("Your bill generated on 1 Dec for Rs 500")?.dueDate)
+    }
+
+    @Test
+    fun `a debit that will be made is a due word`() {
+        bills("आपके खाते से EMI ₹500 डेबिट किया जाएगा", "Mandate: Rs 500 debit kiya jayega", "EMI Rs 500 kategi")
+        none("आपके खाते से ₹500 डेबिट किया जाएगा")
+    }
+
+    @Test
+    fun `wider due words make a bill`() {
+        val words = listOf("dues", "payable by", "payable on", "minimum due", "total due", "min due")
+        bills(*words.map { "Card $it Rs 500" }.toTypedArray())
+        assertEquals(2_311_000L, paise("CARD 7781 DUES 23,110.00 PAYABLE BY 2026-12-08"))
+    }
+
+    @Test
+    fun `an advert to borrow or buy is not a bill`() {
+        none(
+            "Loan EMI due, apply now Rs 500",
+            "Loan EMI Rs 500 due, apply karein",
+            "लोन की किस्त ₹500 देय, अभी अप्लाई करें",
+            "Pre-approved loan, EMI Rs 500 due later",
+            "A loan of Rs 5,00,000 is waiting for you, pay by 5 Jan",
+            "Recharge offers expires today Rs 500",
+            "Recharge sales ends soon Rs 500",
+            "Plan discounts expiring Rs 500",
+            "Bill Rs 500 payable on delivery",
+        )
+        bills("Loan of Rs 500: EMI due. Thank you. More for you soon")
+    }
 }
