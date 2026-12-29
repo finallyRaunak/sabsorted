@@ -1,0 +1,92 @@
+// SabSorted: SMS Organizer
+// Copyright (C) 2026 The SabSorted authors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package com.itoolverse.sabsorted.parser.money
+
+import com.itoolverse.sabsorted.parser.MoneyDirection.CREDIT
+import com.itoolverse.sabsorted.parser.MoneyDirection.DEBIT
+import com.itoolverse.sabsorted.parser.SenderKind
+import org.junit.jupiter.api.Test
+
+class BankAdvertTest {
+    @Test
+    fun `a wider word in a sentence that sells something moves nothing`() {
+        still(
+            "Make a purchase of Rs 500 with your card and get a gift",
+            "Make a purchase of Rs 500 with your card",
+            "Purchase of Rs 999 or more with your card wins a gift",
+            "Shop using your card for Rs 2000 and save Rs 200",
+            "Using your card for Rs 2000 or more? Enjoy lounge access",
+            "Kharcha kam karein, card se Rs 100 bachayein",
+            "कार्ड से ₹100 का खर्च करके ₹10 बचाएं",
+        )
+        val talk =
+            listOf("off", "10%", "get", "offer", "cashback", "win", "wins", "gift", "save", "enjoy", "or more")
+        val wordings =
+            listOf(
+                "Purchase of Rs 500 on card",
+                "Txn of Rs 500 on card",
+                "Transaction of Rs 500 on card",
+                "Using your card for Rs 500",
+                "card use hua Rs 500",
+                "card se Rs 500 ka kharcha",
+            )
+        still(*wordings.flatMap { wording -> talk.map { "$wording $it" } }.toTypedArray())
+    }
+
+    @Test
+    fun `an advert in the next sentence leaves the alert a movement`() {
+        moves(
+            DEBIT,
+            "Purchase of Rs 900 on card XX4821. Get 5% cashback next time",
+            "Txn of Rs 900 on card XX4821. Win a gift",
+            "card se Rs 900 ka kharcha hua. Offer dekhein",
+        )
+    }
+
+    @Test
+    fun `a withdrawal that was only asked for moved nothing`() {
+        still("Your withdrawal request of Rs 500 from a/c XX4821", "WDL request Rs 500 a/c XX4821")
+    }
+
+    @Test
+    fun `an unsuccessful payment moved nothing`() {
+        val words =
+            listOf(
+                "was unsuccessful",
+                "was not successful",
+                "could not be processed",
+                "was not processed",
+                "असफल",
+                "विफल",
+                "fail hua",
+                "fail हुआ",
+                "फेल",
+            )
+        still(*words.map { "Your transaction of Rs 500 on card XX4821 $it" }.toTypedArray())
+    }
+
+    @Test
+    fun `a purchase or withdrawal from a phone number is not counted`() {
+        still(
+            "Purchase of Rs 500 on card XX4821",
+            "ATM withdrawal of Rs 500 a/c XX4821",
+            "ATM WDL Rs 500 a/c XX4821",
+            sender = SenderKind.PHONE_NUMBER,
+        )
+    }
+
+    @Test
+    fun `money taken from the reader's account by someone else is a debit`() {
+        moves(
+            DEBIT,
+            "Imran ne aapke account se Rs 500 bheje",
+            "Imran ne aapke bank account se Rs 500 bheje",
+            "Imran ne aapke account XX4821 se Rs 500 bheje",
+            "आशा ने आपके खाते से ₹500 भेजे",
+            "Imran ne Rs 500 from your account bheje",
+        )
+        moves(CREDIT, "Imran ne aapke account me Ravi se le kar Rs 500 bheje")
+    }
+}

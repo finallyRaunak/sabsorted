@@ -54,4 +54,19 @@ class BankAmountsTest {
         paise("bal 1.00 ".repeat(5_000))
         assertEquals(true, System.nanoTime() - started < 2_000_000_000L)
     }
+
+    @Test
+    fun `a counted thing is not money`() {
+        val units =
+            listOf("mb", "GB", "kb", "min", "mins", "sms", "pts", "points", "units", "km", "kg", "ltr", "%", " %")
+        none(*units.map { "Data bal 150.00 $it" }.toTypedArray())
+        none("bal 150.00%")
+        read(15_000, "bal 150.00. Min balance", "bal 150.00, sms STOP")
+    }
+
+    @Test
+    fun `ac names an account only before three digits or more`() {
+        none("AC 15 bal 10.30", "Dr 10.30 AC 2")
+        read(1_030, "AC 003 bal 10.30")
+    }
 }

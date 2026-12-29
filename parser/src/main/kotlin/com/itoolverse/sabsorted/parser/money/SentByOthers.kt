@@ -16,6 +16,7 @@ private val READER = setOf("aap", "आप")
 private val YOURS = setOf("aapke", "aapka", "आपके", "आपका", "your")
 private val ACCOUNTS =
     setOf("account", "a/c", "acct", "ac", "bank", "wallet", "khata", "khate", "khaata", "khaate", "खाता", "खाते")
+private val FROM = setOf("se", "से")
 private const val NAME_REACH = 8
 
 // `your bank account`: one word may stand between.
@@ -26,18 +27,26 @@ internal class SentByOthers(
 ) {
     private val words = text.words
 
-    // The sentences that speak of the reader's own account.
-    private val toReader =
-        words.indices
-            .filter { index -> words[index].text in YOURS && ownsAccount(index) }
-            .map { words[it].sentence }
-            .toSet()
+    // The sentences that speak of the reader's own account, and those where the money left it.
+    private val toReader = HashSet<Int>()
+    private val fromReader = HashSet<Int>()
+
+    init {
+        for (index in words.indices) {
+            val account = if (words[index].text in YOURS) ownedAccount(index) else null
+            if (account != null) {
+                val left = words.getOrNull(index - 1)?.text == "from" || isLeftBy(account)
+                (if (left) fromReader else toReader).add(words[index].sentence)
+            }
+        }
+    }
 
     /** The way the money went for the reader; null when it went between others. */
     fun direction(candidate: Candidate): MoneyDirection? {
         val at = candidate.word.first
         return when {
             SENDING.at(text, at) == null || !isByAnother(at) -> candidate.direction
+            words[at].sentence in fromReader -> MoneyDirection.DEBIT
             words[at].sentence in toReader -> MoneyDirection.CREDIT
             else -> null
         }
@@ -52,6 +61,14 @@ internal class SentByOthers(
                 words.getOrNull(index - 1)?.text !in READER
         }
 
-    private fun ownsAccount(index: Int): Boolean =
-        (index + 1..index + OWNED_REACH).any { words.getOrNull(it)?.text in ACCOUNTS }
+    // The last account word after `your`: `your bank account`.
+    private fun ownedAccount(index: Int): Int? =
+        (index + OWNED_REACH downTo index + 1).firstOrNull { words.getOrNull(it)?.text in ACCOUNTS }
+
+    // `account se`, or `account XX4821 se`.
+    private fun isLeftBy(account: Int): Boolean {
+        val next = words.getOrNull(account + 1)?.text.orEmpty()
+        val numbered = next.startsWith("xx") || next.firstOrNull()?.isDigit() == true
+        return next in FROM || (numbered && words.getOrNull(account + 2)?.text in FROM)
+    }
 }

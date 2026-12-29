@@ -255,4 +255,27 @@ class BillFinderTest {
         )
         bills("Loan of Rs 500: EMI due. Thank you. More for you soon")
     }
+
+    @Test
+    fun `an offer of credit beside a dated bill does not hide it`() {
+        bills(
+            "Your card bill of Rs 12,840 is due on 5 Jan. Convert to EMI, apply now",
+            "EMI of Rs 2,000 due 5 Jan. Pre-approved top-up available",
+        )
+        none(
+            "Loan of Rs 5,00,000 for you, last date 31 Dec. Apply now",
+            "Your card bill of Rs 500 is due. Apply now",
+            "EMI of Rs 500 due 5 Jan, apply now",
+        )
+    }
+
+    @Test
+    fun `having no dues is not having a due`() {
+        none(
+            "Your card has no dues. Rs 500",
+            "Card: nil dues, Rs 500",
+            "Loan account: zero dues as on 5 Jan",
+            "No due on your card, Rs 500",
+        )
+    }
 }

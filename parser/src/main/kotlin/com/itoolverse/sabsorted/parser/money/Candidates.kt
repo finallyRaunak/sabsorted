@@ -29,7 +29,7 @@ internal fun candidates(text: MessageText): List<Candidate> {
     val found = CandidateList(text)
     found.plain()
     found.placed()
-    found.ofCards()
+    found.advertised()
     return found.all.filterNot { it.word.first in cards }.sortedBy { it.word.first }
 }
 
@@ -50,21 +50,12 @@ private class CandidateList(
 
     // Words that count only beside certain other words.
     fun placed() {
-        add(WITHDRAWAL.all(text).filterNot { wordAt(it.last + 1) in NOT_WITHDRAWN }, MoneyDirection.DEBIT)
+        val asked = WITHDRAWAL.all(text).filterNot { wordAt(it.last + 1) in NOT_WITHDRAWN }
+        add(asked, MoneyDirection.DEBIT, bankOnly = true)
         add(MONEY_IN.all(text), MoneyDirection.CREDIT) { match, amount -> isDirectlyAfter(match, amount) }
         add(MONEY_OUT.all(text), MoneyDirection.DEBIT) { match, amount -> isDirectlyAfter(match, amount) }
-        add(TRANSACTION_OF.all(text), MoneyDirection.DEBIT) { match, amount -> amount == match.last + 1 }
-        add(PURCHASE.all(text).filterNot { wordAt(it.first - 1) in ADVERT_BEFORE }, MoneyDirection.DEBIT) { _, amount ->
-            wordAt(amount - 1) in PURCHASE_LINKS
-        }
-        val from = FROM_YOUR.all(text)
-        val taken =
-            TAKEN.all(text).filter { match ->
-                from.any {
-                    it.first > match.last &&
-                        sentence(it) == sentence(match)
-                }
-            }
+        val from = FROM_YOUR.all(text).associate { sentence(it) to it.first }
+        val taken = TAKEN.all(text).filter { (from[sentence(it)] ?: 0) > it.last }
         add(taken, MoneyDirection.DEBIT)
         val transfers = text.sentencesWith(TRANSFER)
         add(WENT_THROUGH.all(text).filter { sentence(it) in transfers }, MoneyDirection.DEBIT, bankOnly = true)
@@ -73,20 +64,26 @@ private class CandidateList(
         add(came, MoneyDirection.CREDIT, bankOnly = true)
     }
 
-    // `using your card for Rs 500` and `card use hua`, unless an offer is being made.
-    fun ofCards() {
-        val offers = text.sentencesWith(OFFER_TALK)
+    // Words that adverts use too: none of them counts in a sentence that sells something.
+    fun advertised() {
+        val adverts = text.sentencesWith(ADVERT_TALK)
+
+        fun told(matches: List<Match>) = matches.filterNot { sentence(it) in adverts }
+
+        add(told(SPEND_WORDS.all(text)), MoneyDirection.DEBIT, bankOnly = true)
+        add(told(TRANSACTION_OF.all(text)), MoneyDirection.DEBIT) { match, amount -> amount == match.last + 1 }
+        val made = MAKE_A_PURCHASE.all(text).map { it.last }.toSet()
+        val bought = PURCHASE.all(text).filterNot { wordAt(it.first - 1) in ADVERT_BEFORE || it.last in made }
+        add(told(bought), MoneyDirection.DEBIT, bankOnly = true) { _, amount -> wordAt(amount - 1) in PURCHASE_LINKS }
+        // `using your card for Rs 500` and `card use hua`.
         val cardAt = CARD.all(text).map { it.first }.toSet()
         val withCard = cardAt.map { text.words[it].sentence }.toSet()
         val using =
             USING.all(text).filter { match ->
                 (match.last + 1..match.last + CARD_AFTER_USING + 1).any { it in cardAt }
             }
-        add(using.filterNot { sentence(it) in offers }, MoneyDirection.DEBIT) { _, amount ->
-            wordAt(amount - 1) == "for"
-        }
-        val used = USED.all(text).filter { sentence(it) in withCard && sentence(it) !in offers }
-        add(used, MoneyDirection.DEBIT)
+        add(told(using), MoneyDirection.DEBIT) { _, amount -> wordAt(amount - 1) == "for" }
+        add(told(USED.all(text).filter { sentence(it) in withCard }), MoneyDirection.DEBIT)
     }
 
     private fun add(

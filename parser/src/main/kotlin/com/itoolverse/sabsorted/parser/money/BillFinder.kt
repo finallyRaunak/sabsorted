@@ -42,7 +42,7 @@ internal fun findBill(
     sender: SenderKind,
     dates: List<DateHit>,
 ): Bill? {
-    val billWords = if (AT_THE_DOOR.isIn(text) || isAdvert(text)) emptyList() else billWords(text)
+    val billWords = if (AT_THE_DOOR.isIn(text) || isLoanOffer(text)) emptyList() else billWords(text)
     val dueWords = if (billWords.isEmpty()) emptyList() else dueWords(text, sender)
     val hasValue = dates.isNotEmpty() || text.words.any { it.amount != null }
     if (dueWords.isEmpty() || !hasValue) return null
@@ -50,19 +50,27 @@ internal fun findBill(
     val date = dueDate(text, dates, dueWords)
     val dueWord = amount?.second ?: date?.second ?: dueWords.first()
     val billWord = billWords.minBy { wordsBetween(it.word, dueWord) }
-    return Bill(kindOf(text, billWord), billWord.word, dueWord, amount?.first, date?.first)
+    val bill = Bill(kindOf(text, billWord), billWord.word, dueWord, amount?.first, date?.first)
+    return bill.takeUnless { isAdvertised(text, dueWords, dated = date != null) }
 }
 
-private fun isAdvert(text: MessageText): Boolean {
-    val forYou = FOR_YOU.all(text)
-    return ADVERT.isIn(text) ||
-        LOAN_OF.all(text).any { loan ->
-            forYou.any {
-                it.first > loan.last &&
-                    wordsBetween(loan, it) <= LOAN_REACH &&
-                    text.words[it.first].sentence == text.words[loan.first].sentence
-            }
+private fun isLoanOffer(text: MessageText): Boolean {
+    val forYou = FOR_YOU.all(text).map { it.first }.toSet()
+    return LOAN_OF.all(text).any { loan ->
+        (loan.last + 1..loan.last + LOAN_REACH + 1).any {
+            it in forYou && text.words[it].sentence == text.words[loan.first].sentence
         }
+    }
+}
+
+// `apply now` beside a dated bill is an extra; in the due word's sentence, or with no date, it is the message.
+private fun isAdvertised(
+    text: MessageText,
+    dueWords: List<Match>,
+    dated: Boolean,
+): Boolean {
+    val adverts = ADVERT.all(text).map { text.words[it.first].sentence }.toSet()
+    return adverts.isNotEmpty() && (!dated || dueWords.any { text.words[it.first].sentence in adverts })
 }
 
 private fun billWords(text: MessageText): List<BillWord> {
@@ -87,7 +95,9 @@ private fun dueWords(
         val dueTo = due.first == due.last && text.words.getOrNull(due.last + 1)?.text == "to"
         val nearOffer = (due.first - OFFER_REACH - 1..due.last + OFFER_REACH + 1).any { it in offers }
         val offerEnds = nearOffer && EXPIRY_WORDS.at(text, due.first) != null
-        (dueTo && text.words[due.first].text == "due") || offerEnds || due.first in over
+        val nothing =
+            text.words[due.first].text in DUE_NOUNS && text.words.getOrNull(due.first - 1)?.text in NOTHING
+        (dueTo && text.words[due.first].text == "due") || offerEnds || nothing || due.first in over
     }
 }
 
@@ -99,8 +109,9 @@ private fun dueDate(
 ): Pair<LocalDate, Match>? {
     val stated = dates.filterNot { isWhenMade(text, it) }
     val asking = dueWords.filter { MADE_WORDS.at(text, it.first) == null }
-    val made = MADE_WORDS.all(text)
-    val others = stated.filterNot { hit -> made.any { hit.words.first - it.last - 1 in 0..MADE_REACH } }
+    val made = MADE_WORDS.all(text).map { it.last }.toSet()
+    val others =
+        stated.filterNot { hit -> (hit.words.first - MADE_REACH - 1 until hit.words.first).any { it in made } }
     return date(others, asking) ?: date(stated, dueWords)
 }
 

@@ -38,7 +38,21 @@ private const val DENIAL_REACH = 3
 // `जमा कर दीजिए` asks for money as much as `जमा करें` does.
 private val MAKE = setOf("कर", "kar")
 private val PLEASE = Phrases("{dein}")
-private val FAILURES = Phrases("failed", "declined", "requested", "विफल", "fail ho")
+private val FAILURES =
+    Phrases(
+        "failed",
+        "declined",
+        "requested",
+        "unsuccessful",
+        "not successful",
+        "could not be processed",
+        "not processed",
+        "विफल",
+        "असफल",
+        "फेल",
+        "fail ho",
+        "fail {hua}",
+    )
 private val TALKERS =
     Phrases("i", "i've", "hum", "हम", "maine", "मैंने", "mene", "मैने", "mai ne", "main ne")
 private val WE = Phrases("we")

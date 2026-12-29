@@ -41,9 +41,6 @@ internal val DEBIT_WORDS =
 // Words that a person also uses for their own cash.
 internal val BANK_DEBIT_WORDS =
     Phrases(
-        "kharch",
-        "kharcha",
-        "खर्च",
         "nikl{past}",
         "निकल{past}",
         "transfer {hua}",
@@ -51,6 +48,10 @@ internal val BANK_DEBIT_WORDS =
         "ट्रांसफर {hua}",
         "ट्रांसफर हो {gaya}",
     )
+
+// Also how adverts speak of spending.
+internal val SPEND_WORDS = Phrases("kharch", "kharcha", "खर्च")
+
 internal val CREDIT_WORDS =
     Phrases(
         "credited",
@@ -81,7 +82,7 @@ internal val MONEY_IN = Phrases("money in")
 internal val MONEY_OUT = Phrases("money out")
 internal val TRANSACTION_OF = Phrases("txn of", "transaction of")
 internal val WITHDRAWAL = Phrases("withdrawal", "wdl")
-internal val NOT_WITHDRAWN = setOf("limit", "charge", "charges", "fee")
+internal val NOT_WITHDRAWN = setOf("limit", "charge", "charges", "fee", "request")
 internal val PURCHASE = Phrases("purchase")
 internal val ADVERT_BEFORE = setOf("on", "every", "next", "first", "minimum", "your")
 internal val PURCHASE_LINKS = setOf("of", "for")
@@ -93,4 +94,23 @@ internal val USING = Phrases("using")
 internal val USED = Phrases("use {hua}")
 internal val CARD = Phrases("card", "कार्ड")
 internal const val CARD_AFTER_USING = 4
-internal val OFFER_TALK = Phrases("off", "%", "get", "offer", "cashback")
+
+// A sentence with one of these is selling something, not reporting it.
+internal val ADVERT_TALK =
+    Phrases(
+        "off",
+        "%",
+        "get",
+        "offer",
+        "offers",
+        "cashback",
+        "win",
+        "wins",
+        "gift",
+        "save",
+        "enjoy",
+        "or more",
+        "bachayein",
+        "बचाएं",
+    )
+internal val MAKE_A_PURCHASE = Phrases("make a purchase")

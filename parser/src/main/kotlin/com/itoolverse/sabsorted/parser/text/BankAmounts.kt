@@ -9,6 +9,10 @@ package com.itoolverse.sabsorted.parser.text
 private val LABELS = setOf("dr", "cr", "wdl", "pos", "bal", "lmt", "dues", "limit", "balance")
 private val SHORT_LABELS = setOf("bal", "lmt")
 private const val PAISE_DIGITS = 2
+private const val ACCOUNT_DIGITS = 3
+
+// `Data bal 150.00 MB` counts something that is not money.
+private val UNITS = setOf("mb", "gb", "kb", "min", "mins", "sms", "pts", "points", "units", "km", "kg", "ltr")
 
 // Under this, `Dr 10.30` is more likely a doctor's time than money.
 private const val SMALL_PAISE = 10_000L
@@ -39,8 +43,16 @@ internal class BankAmounts(
         if (label !in LABELS || word(index) != written || !hasPaise(written)) return false
         val allowed = if (label in SHORT_LABELS) " .:" else " :"
         val direct = (spans[index - 1].end until spans[index].start).all { text[it] in allowed }
-        val paise = if (direct) NumberToken.paise(written, 1) else null
+        val paise = if (direct && !isCounted(index)) NumberToken.paise(written, 1) else null
         return paise != null && (paise >= SMALL_PAISE || inAccountSentence(index))
+    }
+
+    // A unit, or a `%`, with nothing but spaces before it.
+    private fun isCounted(index: Int): Boolean {
+        var at = spans[index].end
+        while (text.getOrNull(at) == ' ') at++
+        val unit = spans.getOrNull(index + 1)?.start == at && word(index + 1) in UNITS
+        return unit || text.getOrNull(at) == '%'
     }
 
     private fun inAccountSentence(index: Int): Boolean {
@@ -63,6 +75,7 @@ internal class BankAmounts(
         return word == "a/c" ||
             word.startsWith("**") ||
             (word.startsWith("xx") && word.last().isDigit()) ||
-            (numbered && (word == "ac" || word == "ending" || (word.length > 1 && word.all { it == 'x' })))
+            (word == "ac" && numbered && next.count { it.isDigit() } >= ACCOUNT_DIGITS) ||
+            (numbered && (word == "ending" || (word.length > 1 && word.all { it == 'x' })))
     }
 }

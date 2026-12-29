@@ -66,11 +66,17 @@ internal val DUE_WORDS =
         "total due",
         "min due",
     )
+
+// `no dues` says that nothing is owed.
+internal val DUE_NOUNS = setOf("due", "dues")
+
+internal val NOTHING = setOf("no", "nil", "zero")
 internal val EXPIRY_WORDS = Phrases("expires", "expiring", "ends soon")
 internal val OFFER_WORDS = Phrases("offer", "offers", "sale", "sales", "discount", "discounts", "ऑफ़र")
 
 // A person says their own pack is over; nothing is asked of the reader.
 internal val ALREADY_OVER = Phrases("khatam ho {gaya}", "खत्म हो {gaya}")
+
 internal val AT_THE_DOOR = Phrases("cash on delivery", "cod", "pay on delivery", "payable on delivery")
 
 // In this order when two bill words are as near.
@@ -88,6 +94,7 @@ internal val OWED = Phrases("बकाया", "देय")
 
 // An advert to borrow or buy asks for nothing that is owed.
 internal val ADVERT = Phrases("apply now", "apply karein", "अभी अप्लाई", "pre-approved")
+
 internal val LOAN_OF = Phrases("loan of")
 internal val FOR_YOU = Phrases("for you")
 
