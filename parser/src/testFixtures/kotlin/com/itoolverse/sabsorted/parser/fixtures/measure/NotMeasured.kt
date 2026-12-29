@@ -15,7 +15,7 @@ private val LABELS: List<Pair<String, (Expected) -> Boolean>> =
         "payees" to { it.payee != null },
         "payment dates" to { it.transactionDate != null },
         "due dates" to { it.dueDate != null },
-        "how long a code lasts" to { it.validMinutes != null },
+        "how long a code lasts" to { it.validMinutes != null || it.minutesByCode.isNotEmpty() },
         "spam" to { it.mayBeSpam },
         "warnings" to { it.suspicious || it.warnings.isNotEmpty() },
         "kinds of warning" to { it.warnings.isNotEmpty() },
@@ -33,7 +33,7 @@ internal fun StringBuilder.notMeasured(measured: Measurement) {
         appendLine("  (An amount, payee or date shown for such a set is still counted as wrong.)")
     }
     val coded = expected.count { it.codes.isNotEmpty() }
-    val timed = expected.count { it.validMinutes != null }
+    val timed = expected.count { it.validMinutes != null || it.minutesByCode.isNotEmpty() }
     val unnamed = expected.count { it.suspicious && it.warnings.isEmpty() }
     appendLine("  Code lifetime is labelled in $timed of ${plural(coded, "message")} with a code.")
     appendLine("  Messages that expect a warning of no labelled kind (only its presence is counted): $unnamed")

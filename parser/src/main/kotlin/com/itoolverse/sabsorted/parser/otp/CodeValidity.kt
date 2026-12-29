@@ -67,28 +67,69 @@ private val UNTIL = Phrases("valid till", "valid until", "valid upto", "valid up
 private val UNTIL_AFTER = Phrases("तक मान्य", "तक वैध", "tak valid")
 private const val LONGEST_NUMBER = 6
 
-/** [codeSentences] are those with a code word: a length there wins over one elsewhere. */
-internal fun validityOf(
+/**
+ * One lifetime for each of [codes], in their order. [codeSentences] are those with a code word: a length
+ * there wins over one elsewhere.
+ */
+internal fun validitiesOf(
     text: MessageText,
     receivedAt: Instant,
     zone: ZoneId,
     codeSentences: Set<Int>,
-): CodeValidity {
-    val stated = lengthStated(text, codeSentences)?.let(receivedAt::plus) ?: timeStated(text, receivedAt, zone)
-    return if (stated == null) CodeValidity(receivedAt.plus(UNSTATED), false) else CodeValidity(stated, true)
+    codes: List<Candidate>,
+): List<CodeValidity> {
+    val lengths = lengthsStated(text)
+    val time by lazy { timeStated(text, receivedAt, zone) }
+    return codes.map { code ->
+        val several = codes.size > 1
+        val length = if (several) ownLength(text, lengths, code, codes) else anyLength(text, lengths, codeSentences)
+        val stated = length?.let(receivedAt::plus) ?: time
+        if (stated == null) CodeValidity(receivedAt.plus(UNSTATED), false) else CodeValidity(stated, true)
+    }
 }
 
-private fun lengthStated(
-    text: MessageText,
-    codeSentences: Set<Int>,
-): Duration? {
-    val led = LEADS.all(text).mapNotNull { lead -> durationAt(text, lead.last + 1)?.let { lead.first to it.second } }
+/** A length and the word it is written at. */
+private class Stated(
+    val at: Int,
+    val length: Duration,
+)
+
+private fun lengthsStated(text: MessageText): List<Stated> {
+    val led =
+        LEADS.all(text).mapNotNull { lead ->
+            durationAt(text, lead.last + 1)?.let { Stated(lead.first, it.second) }
+        }
     val tailed =
         text.words.indices.mapNotNull { at ->
-            durationAt(text, at)?.takeIf { TAILS.at(text, it.first) != null }?.let { at to it.second }
+            durationAt(text, at)?.takeIf { TAILS.at(text, it.first) != null }?.let { Stated(at, it.second) }
         }
-    val all = led + tailed
-    return (all.firstOrNull { text.words[it.first].sentence in codeSentences } ?: all.firstOrNull())?.second
+    return led + tailed
+}
+
+private fun anyLength(
+    text: MessageText,
+    lengths: List<Stated>,
+    codeSentences: Set<Int>,
+): Duration? = (lengths.firstOrNull { text.words[it.at].sentence in codeSentences } ?: lengths.firstOrNull())?.length
+
+// Its own sentence first, the length after the code before one in front of it. Without one there, a
+// sentence that names no code: the one after this code and before the next, or else any such.
+private fun ownLength(
+    text: MessageText,
+    lengths: List<Stated>,
+    code: Candidate,
+    codes: List<Candidate>,
+): Duration? {
+    fun sentence(at: Int) = text.words[at].sentence
+    val own = lengths.filter { sentence(it.at) == sentence(code.first) }
+    val apart = lengths.filter { length -> codes.none { sentence(it.first) == sentence(length.at) } }
+    val next = codes.map { it.first }.filter { it > code.last }.minOrNull() ?: text.words.size
+    val found =
+        own.firstOrNull { it.at > code.last }
+            ?: own.firstOrNull()
+            ?: apart.firstOrNull { it.at > code.last && it.at < next }
+            ?: apart.firstOrNull()
+    return found?.length
 }
 
 private val JOINS = setOf("and", "aur", TextFolding.fold("और"), "&")

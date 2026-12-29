@@ -62,6 +62,8 @@ class Expected(
     val codeProtected: Boolean = codes.isNotEmpty(),
     /** How many minutes the message says its code lasts. Null when it states none, or nobody labelled it. */
     val validMinutes: Int? = null,
+    /** The minutes of each code that lasts otherwise than [validMinutes] says. */
+    val minutesByCode: Map<String, Int> = emptyMap(),
     /** The kinds of warning expected. Empty with [suspicious] set when nobody labelled the kind. */
     val warnings: Set<Warning> = emptySet(),
 ) {

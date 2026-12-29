@@ -24,9 +24,9 @@ internal fun findCodes(
     val words = finder.words
     if (chosen.isEmpty()) return CodeResult(emptyList(), words.hasStrong, null)
     val named = words.unwarned.map { text.words[it.match.first].sentence }.toSet()
-    val validity = validityOf(text, receivedAt, zone, named)
+    val validities = validitiesOf(text, receivedAt, zone, named, chosen)
     val codes =
-        chosen.map { code ->
+        chosen.zip(validities) { code, validity ->
             val label = if (chosen.size > 1) labelOf(text, code, words) else null
             FoundCode(code.value, label, validity.expiresAt, validity.stated)
         }

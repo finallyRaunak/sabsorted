@@ -137,6 +137,15 @@ class MeasureTest {
     }
 
     @Test
+    fun `the lifetime of each labelled code is checked`() {
+        val labels = Expected(codes = listOf("1111", "2222"), validMinutes = 10, minutesByCode = mapOf("2222" to 5))
+        val read = result(labelled(expected = labels), codes = listOf("1111", "2222"), minutes = 10)
+
+        assertEquals(listOf(1, 0), counted(read).of("code-time-wrong.all", "code-time-missed.all"))
+        assertEquals(listOf(2, 2), counted(read).possible("code-time-wrong", "code-time-missed"))
+    }
+
+    @Test
     fun `a code lifetime one second longer than labelled is wrong`() {
         val labels = Expected(codes = listOf("1111"), validMinutes = 10)
         val read = result(labelled(expected = labels), codes = listOf("1111"), seconds = 601)
