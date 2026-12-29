@@ -89,7 +89,7 @@ val practiceBanksEnglish: List<Draft> =
             ExpectedCategory.OTP,
             "482913 is the OTP for your Quillstone net banking login. It works for 10 minutes." +
                 " Never tell it to anyone.",
-            Expected(codes = listOf("482913")),
+            Expected(codes = listOf("482913"), validMinutes = 10),
             from = businessSender("DMQUIL", SenderType.SERVICE),
             alert = BankAlert.OTP,
         )
@@ -164,7 +164,12 @@ val practiceBanksEnglish: List<Draft> =
                 ExpectedCategory.OTP,
                 "Use 7304 to approve payment of INR 4,999.00 at ZippyBasket on Copperkite Card ending" +
                     " 5521. OTP expires in 5 min.",
-                Expected(codes = listOf("7304"), amountPaise = paise("4999.00"), payee = "ZippyBasket"),
+                Expected(
+                    codes = listOf("7304"),
+                    amountPaise = paise("4999.00"),
+                    payee = "ZippyBasket",
+                    validMinutes = 5,
+                ),
                 alert = BankAlert.OTP,
             )
         } +
@@ -236,7 +241,7 @@ val practiceBanksEnglish: List<Draft> =
                 3,
                 ExpectedCategory.OTP,
                 "<#> 603915 is your Lotusfern app code. It stops working in 3 minutes.",
-                Expected(codes = listOf("603915")),
+                Expected(codes = listOf("603915"), validMinutes = 3),
                 alert = BankAlert.OTP,
             )
         } +
