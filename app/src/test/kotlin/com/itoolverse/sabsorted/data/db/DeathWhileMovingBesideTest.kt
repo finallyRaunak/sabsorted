@@ -8,7 +8,7 @@ import org.junit.Rule
 import org.junit.Test
 
 class DeathWhileMovingBesideTest {
-    @get:Rule val app = KeeperFixture()
+    @get:Rule val app = KeeperFixture(flush = false)
 
     @Test
     fun aDeathWhileTheFilesBesideAreMovedLosesNoneOfThem() {

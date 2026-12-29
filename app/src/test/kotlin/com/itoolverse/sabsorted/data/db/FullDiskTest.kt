@@ -18,12 +18,16 @@ private const val MOST_STEPS = 1_000
 private const val TOO_LONG_MS = 5_000L
 
 class FullDiskTest {
-    @get:Rule val app = KeeperFixture()
+    @get:Rule val app = KeeperFixture(flush = false)
 
     private fun atEveryStatement(prepare: () -> Unit) {
+        app.clear()
+        prepare()
+        val state = app.phone.state.value
+        val start = app.saved()
         for (n in 1..MOST_STEPS) {
-            app.clear()
-            prepare()
+            app.restore(start)
+            app.phone.state.value = state
             val steps = Steps(n)
             val keeper = app.start(driver = MortalDriver(steps, once = true))
             val name = "full storage at statement $n"
