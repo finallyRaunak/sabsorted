@@ -1,0 +1,57 @@
+// SabSorted: SMS Organizer
+// Copyright (C) 2026 The SabSorted authors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+// A row of the SMS table as a message. Nothing here touches Android.
+
+package com.itoolverse.sabsorted.data.store
+
+import com.itoolverse.sabsorted.data.model.MessageBox
+import com.itoolverse.sabsorted.data.model.MessageKind
+import com.itoolverse.sabsorted.data.model.MessageRef
+import com.itoolverse.sabsorted.data.model.MessageStub
+import com.itoolverse.sabsorted.data.model.Party
+import com.itoolverse.sabsorted.data.model.PartyRole
+import com.itoolverse.sabsorted.data.model.StoredMessage
+import com.itoolverse.sabsorted.data.model.isIncoming
+
+internal val SMS_STUB_COLUMNS = arrayOf("_id", "date", "type", "read")
+
+internal val SMS_COLUMNS = SMS_STUB_COLUMNS + arrayOf("thread_id", "address", "body", "date_sent", "sub_id")
+
+internal val Row.id: Long get() = number("_id") ?: 0
+
+internal val Row.isRead: Boolean get() = number("read") == 1L
+
+internal val Row.subId: Int? get() = number("sub_id")?.takeIf { it >= 0 }?.toInt()
+
+@Suppress("MagicNumber") // Android's own box numbers.
+private fun smsBox(type: Long?) =
+    when (type) {
+        1L -> MessageBox.INBOX
+        2L -> MessageBox.SENT
+        3L -> MessageBox.DRAFT
+        4L -> MessageBox.OUTBOX
+        5L -> MessageBox.FAILED
+        6L -> MessageBox.QUEUED
+        else -> MessageBox.UNKNOWN
+    }
+
+internal fun smsStub(row: Row) =
+    MessageStub(MessageRef(MessageKind.SMS, row.id), row.number("date") ?: 0, smsBox(row.number("type")), row.isRead)
+
+internal fun smsMessage(row: Row): StoredMessage {
+    val stub = smsStub(row)
+    val role = if (stub.box.isIncoming) PartyRole.FROM else PartyRole.TO
+    return StoredMessage(
+        ref = stub.ref,
+        box = stub.box,
+        parties = listOfNotNull(row.text("address")?.let { Party(role, it) }),
+        body = row.text("body").orEmpty(),
+        dateMs = stub.dateMs,
+        dateSentMs = row.number("date_sent")?.takeIf { it > 0 },
+        isRead = stub.isRead,
+        subId = row.subId,
+        threadId = row.number("thread_id"),
+    )
+}

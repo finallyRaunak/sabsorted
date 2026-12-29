@@ -29,6 +29,9 @@ class FakePhone :
     /** The country of each SIM, by subscription id. */
     var countries: Map<Int, String> = emptyMap()
 
+    /** False as when the phone cannot be asked about its SIMs. */
+    var simsKnown = true
+
     var now = MADE_UP_TIME
     var timeZone: ZoneId = ZoneId.of("Asia/Kolkata")
 
@@ -48,7 +51,7 @@ class FakePhone :
 
     override suspend fun countryOf(subId: Int?) = countries[subId]
 
-    override suspend fun anyAbroad() = countries.values.any { it != "IN" }
+    override suspend fun anyAbroad() = if (simsKnown) countries.values.any { it != "IN" } else null
 
     override fun nowMs() = now
 
