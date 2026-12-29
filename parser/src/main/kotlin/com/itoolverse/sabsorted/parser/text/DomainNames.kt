@@ -6,6 +6,9 @@ package com.itoolverse.sabsorted.parser.text
 
 /** Which names are domain names (RULE-9). */
 internal object DomainNames {
+    // `Ref.no`, `emp.id` and the like are written far more often than a bare address with these endings.
+    private val SHORT_ENDINGS = setOf("no", "id")
+
     private const val FILE = "/com/itoolverse/sabsorted/parser/domain-endings.txt"
 
     // RULE-9 also accepts `example`, which the made-up messages use.
@@ -36,9 +39,11 @@ internal object DomainNames {
 
     private fun lengthWithoutGlued(labels: List<String>): Int {
         var kept = labels.size
-        while (kept > 2 && isGlued(labels[kept - 1])) kept--
+        while (kept > 2 && labels[kept - 1][0].isLetter() && isGlued(labels[kept - 1])) kept--
         val rest = labels.subList(0, kept)
-        val found = kept < labels.size && isBareDomain(rest, false)
+        // `no.in` before a glued word is `no.` and `in`, not a name.
+        val numberIn = rest[rest.size - 2].equals("no", ignoreCase = true)
+        val found = kept < labels.size && !numberIn && isBareDomain(rest, false)
         return if (found) rest.sumOf { it.length } + kept - 1 else 0
     }
 
@@ -51,8 +56,12 @@ internal object DomainNames {
     ): Boolean {
         val ending = labels.last()
         val before = labels[labels.size - 2]
-        val codeLike = before.any(Char::isDigit) && before.none(Char::isLowerCase)
-        return ending.lowercase() in endings && !codeLike && (hasPath || !isCapitalised(ending))
+        // Digits alone are a number; digits with capitals are a code unless a path shows an address.
+        val codeLike =
+            before.all(Char::isDigit) ||
+                (!hasPath && before.any(Char::isDigit) && before.none(Char::isLowerCase))
+        val shortForm = !hasPath && ending.lowercase() in SHORT_ENDINGS
+        return ending.lowercase() in endings && !codeLike && !shortForm && (hasPath || !isCapitalised(ending))
     }
 
     private fun isCapitalised(word: String): Boolean = word[0].isUpperCase() && word.any(Char::isLowerCase)

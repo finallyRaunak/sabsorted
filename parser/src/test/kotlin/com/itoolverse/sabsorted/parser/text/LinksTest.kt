@@ -149,6 +149,51 @@ class LinksTest {
     }
 
     @Test
+    fun `numbers written after points and short words are not links`() {
+        val bodies =
+            listOf(
+                "Ref.no.482915",
+                "txn.ref.no.482915773",
+                "order.id.48291",
+                "Consumer no.in.48291",
+                "Ref.no.Please keep",
+                "bill.no.Your copy",
+                "customer.id.Share it",
+                "nila.example.482915",
+            )
+        for (body in bodies) assertEquals(emptyList<String>(), hosts(body), body)
+    }
+
+    @Test
+    fun `a name in capitals with a digit is a link when a path follows`() {
+        assertEquals(listOf("nila24.in"), hosts("NILA24.IN/KYC"))
+        assertEquals(emptyList<String>(), hosts("NILA24.IN today"))
+    }
+
+    @Test
+    fun `a bare name ending in no or id is no link`() {
+        val bodies =
+            listOf(
+                "A/c.no.XX4821",
+                "Ac.no.XX4821",
+                "Cons.no 12345",
+                "emp.id.TS4821",
+                "Ref.no 482915",
+                "txn.id 4829",
+                "Consumer.no: 44",
+                "Mob.no 98",
+                "call PH.NO 98",
+                "see nila.no today",
+                "Consumer no.in.48291",
+                "no.in.Please keep",
+            )
+        for (body in bodies) assertEquals(emptyList<String>(), hosts(body), body)
+        for (body in listOf("https://nila.no", "www.nila.no", "shop.id/offer", "see ref.no/x")) {
+            assertEquals(1, hosts(body).size, body)
+        }
+    }
+
+    @Test
     fun `hostile text is read in little time`() {
         val bodies =
             listOf(

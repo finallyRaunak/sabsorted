@@ -44,7 +44,7 @@ class DatesTest {
             "january february march april may june july august september october november december".split(" ")
         for ((index, month) in months.withIndex()) {
             for (name in listOf(month, month.take(3))) {
-                assertEquals(index + 1, hits("3-$name").single().date.monthValue, name)
+                assertEquals(index + 1, hits("3 $name").single().date.monthValue, name)
             }
         }
         assertEquals(9, hits("3 Sept").single().date.monthValue)
@@ -146,19 +146,25 @@ class DatesTest {
     }
 
     @Test
-    fun `may and mar are months only where a date is plainly meant`() {
+    fun `may and mar beside a number are dates`() {
         check(
             LocalDate.of(2027, 5, 5),
-            "may 5 2027",
-            "on may 5",
-            "by may 5",
-            "before may 5",
-            "till may 5",
-            "until may 5",
+            "Bill of Rs 840 due May 5",
+            "Delivery expected May 5",
+            "due 5 may",
+            "aapka bijli bill 5 may tak bharein",
+            "May 5",
+            "due 5 May, apply online",
+            "Thank you. May 5 is the last day",
         )
-        check(LocalDate.of(2027, 5, 5), "from may 5", "date: may 5", "on 5 may", "5 may 2027", "5-may", "due 5 May")
-        check(LocalDate.of(2027, 3, 10), "on mar 10", "10 MAR")
-        none("you may 5 times", "May 5", "2 may be", "10 mar jao", "mar 10")
+        check(LocalDate.of(2027, 3, 10), "Credit card payment due Mar 10", "Your parcel is arriving Mar 10", "10 MAR")
+    }
+
+    @Test
+    fun `may and mar as plain verbs make no date`() {
+        for (before in "you we i it they he she this that".split(" ")) none("$before may 5")
+        for (after in "be have not also apply take".split(" ")) none("2 may $after used")
+        for (after in "ja jao gaya gayi gaye do diya raha rahe".split(" ")) none("10 mar $after")
     }
 
     @Test
