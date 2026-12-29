@@ -211,6 +211,8 @@ class LightPassTest {
             imported(1, 2)
             world.addNote(sms(2)) { it.copy(binAt = 5, identicalCount = 1) }
             world.addNote(sms(8), providerId = null) { it.copy(starredAt = 5) }
+            // Waits, as the only message equal to it has a note already.
+            world.addNote(sms(2), providerId = null) { it.copy(starredAt = 6) }
             world.catchUp.run()
             world.pass.run()
             val sorts = world.sorted
