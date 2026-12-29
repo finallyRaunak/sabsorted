@@ -74,6 +74,11 @@ class MessageRow(
     @ColumnInfo(name = "word_rule_ids") val wordRuleIds: String,
     /** The newest change of a word rule that sorting knew of. */
     @ColumnInfo(name = "rules_seq") val rulesSeq: Long,
+    /**
+     * Sender rules up to this change do not move the message to Spam: it was showing when it was sorted or
+     * placed again (RULE-51).
+     */
+    @ColumnInfo(name = "held_seq") val heldSeq: Long,
     @ColumnInfo(name = "rule_version") val ruleVersion: Int,
     @ColumnInfo(name = "sorted_at") val sortedAt: Long?,
     val tags: String,

@@ -48,6 +48,13 @@ abstract class UserDao {
         limit: Int,
     ): List<MessageDecisionRow>
 
+    /** Notes with an archive mark, a page after [afterId], which starts at 0. */
+    @Query("SELECT * FROM message_decision WHERE archived_at IS NOT NULL AND id > :afterId ORDER BY id LIMIT :limit")
+    abstract suspend fun archivedNotes(
+        afterId: Long,
+        limit: Int,
+    ): List<MessageDecisionRow>
+
     /** Returns the note's number. Fails when another note names the same message. */
     @Insert
     abstract suspend fun insertNote(note: MessageDecisionRow): Long

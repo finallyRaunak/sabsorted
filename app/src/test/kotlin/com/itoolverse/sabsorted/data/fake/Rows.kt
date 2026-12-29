@@ -52,6 +52,7 @@ fun messageRow(
     codeAlerted = false,
     wordRuleIds = wordRuleIds,
     rulesSeq = rulesSeq,
+    heldSeq = 0,
     ruleVersion = ruleVersion,
     sortedAt = null,
     tags = "",

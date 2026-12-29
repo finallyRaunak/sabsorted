@@ -94,6 +94,12 @@ abstract class DerivedDao {
         warnings: String,
     ): Int
 
+    @Query("UPDATE message SET held_seq = :heldSeq WHERE row_id = :rowId")
+    abstract suspend fun updateHeld(
+        rowId: Long,
+        heldSeq: Long,
+    ): Int
+
     /** What can change in Android's store without the message becoming another one. */
     @Query("UPDATE message SET box = :box, is_read = :isRead WHERE row_id = :rowId")
     abstract suspend fun updateState(
@@ -113,7 +119,7 @@ abstract class DerivedDao {
         putState(SyncKey.APPLIED_CHANGE, "0")
     }
 
-    @Query("UPDATE message SET rules_seq = 0, word_rule_ids = ''")
+    @Query("UPDATE message SET rules_seq = 0, held_seq = 0, word_rule_ids = ''")
     protected abstract suspend fun clearRuleMarks()
 
     /** Returns the row number. Fails when the message already has a row. */
