@@ -83,24 +83,20 @@ class PracticeReadingTest {
         // No currency marker, and no label the amount stands directly after.
         val AMOUNT_MISSES = listOf("practice-money-030", "practice-otp-004")
 
-        // The name follows `for`, `पर`, `par` or a colon, or stands with no word of its own.
+        // The name follows `for` or a colon, or stands with no word of its own.
         val PAYEE_MISSES =
             listOf(
                 "practice-money-009",
                 "practice-money-017",
                 "practice-money-027",
                 "practice-money-042",
-                "practice-money-043",
                 "practice-money-051",
                 "practice-money-058",
-                "practice-money-059",
                 "practice-money-066",
             )
 
         // A card terminal line with no movement word.
         val DATE_MISSES = listOf("practice-money-027")
-
-        // A plan that ends `कल` states a due date the label leaves out.
-        val DUE_MISSES = listOf("practice-money-070")
+        val DUE_MISSES = emptyList<String>()
     }
 }

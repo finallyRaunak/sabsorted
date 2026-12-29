@@ -10,7 +10,6 @@ import com.itoolverse.sabsorted.parser.SenderKind
 import com.itoolverse.sabsorted.parser.text.DateHit
 import com.itoolverse.sabsorted.parser.text.Match
 import com.itoolverse.sabsorted.parser.text.MessageText
-import com.itoolverse.sabsorted.parser.text.RelativeDay
 import com.itoolverse.sabsorted.parser.text.wordsBetween
 import java.time.LocalDate
 
@@ -22,22 +21,11 @@ internal class Bill(
     val dueDate: LocalDate?,
 )
 
-private const val DATE_REACH = 8
 private const val OFFER_REACH = 4
 private const val CARD_REACH = 3
 
 // `loan of Rs 5,00,000 is waiting for you`.
 private const val LOAN_REACH = 8
-
-// `बिल बन गया है 2 दिसंबर`: the day it was made stands this close after.
-private const val MADE_REACH = 2
-
-/** A due date, the due word it stands next to and the word where it starts. */
-private class Dated(
-    val date: LocalDate,
-    val due: Match,
-    val at: Int,
-)
 
 private class BillWord(
     val kind: BillKind,
@@ -117,48 +105,6 @@ private fun saysNone(
 ): Boolean {
     val word = text.words.getOrNull(index)?.text
     return word in NOTHING && !(word == "no" && '.' in text.between(index, index + 1))
-}
-
-// A word that says the bill was made gives the date only when no other due word has one.
-private fun dueDate(
-    text: MessageText,
-    dates: List<DateHit>,
-    dueWords: List<Match>,
-): Dated? {
-    val stated = dates.filterNot { isWhenMade(text, it) }
-    val asking = dueWords.filter { MADE_WORDS.at(text, it.first) == null }
-    val made = MADE_WORDS.all(text).map { it.last }.toSet()
-    val others =
-        stated.filterNot { hit -> (hit.words.first - MADE_REACH - 1 until hit.words.first).any { it in made } }
-    return date(others, asking) ?: date(stated, dueWords)
-}
-
-// `generated on 1 Dec`, `dated 01-12-26`.
-private fun isWhenMade(
-    text: MessageText,
-    hit: DateHit,
-): Boolean {
-    val before = text.words.getOrNull(hit.words.first - 1)?.text
-    val twoBefore = text.words.getOrNull(hit.words.first - 2)?.text
-    return before == "dated" || (before == "on" && twoBefore == "generated")
-}
-
-private fun date(
-    dates: List<DateHit>,
-    dueWords: List<Match>,
-): Dated? {
-    if (dueWords.isEmpty()) return null
-    val dueAt = dueWords.sortedBy { it.first }
-    return dates
-        .map { hit ->
-            val at = Match(hit.words.first, hit.words.last)
-            val due = nearest(dueAt, at.first)
-            // `कल` next to due words is the day after arrival (RULE-36).
-            val day = if (hit.relative == RelativeDay.KAL) hit.date.plusDays(1) else hit.date
-            Dated(day, due, at.first) to wordsBetween(at, due)
-        }.filter { it.second <= DATE_REACH }
-        .minByOrNull { it.second }
-        ?.first
 }
 
 // `card bill` is the card's, though `bill` is the word nearest the due word.

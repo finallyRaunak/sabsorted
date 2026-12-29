@@ -154,8 +154,10 @@ internal class MovementDoubts(
 }
 
 // `Rs 500 received` is money; `your request is received` and `request of Rs 500 received` are not.
-private fun MessageText.isOwnAmount(index: Int): Boolean =
-    words[index].amount != null && words.getOrNull(index - 1)?.text !in REQUESTED
+private fun MessageText.isOwnAmount(index: Int): Boolean {
+    val asked = words.getOrNull(index - 1)?.text in REQUESTED && words.getOrNull(index - 2)?.text == "request"
+    return words[index].amount != null && !asked
+}
 
 /** The sentences that end in a question mark. */
 private fun MessageText.questions(): Set<Int> =

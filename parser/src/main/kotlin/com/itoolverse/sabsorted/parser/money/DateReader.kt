@@ -58,7 +58,11 @@ private val DELIVERY_TALK =
         "aayegi",
         "aayenge",
     )
-private val SENT_OFF = setOf("shipped", "dispatched", "ordered", "placed", "booked")
+private val SENT_OFF = setOf("shipped", "dispatched", "ordered", "placed")
+private val DATE_OF = setOf("dated", "of")
+
+// `against booking dated`, `बुक हुआ था`: the day in such a clause is the day it was asked for.
+private val BOOKED = Phrases("booked", "booking", "बुक", "book {hua}")
 
 // `after 2 pm` is no time to expect it by.
 private val FROM_THEN = setOf("after", "from", "since")
@@ -101,7 +105,8 @@ private fun movedOn(
             .filter { it.date != bill?.dueDate && !isOtherDay(text, it) }
             .filter { hit ->
                 val own = text.words[hit.words.first].sentence in sentences
-                own || (hit.words.first - BEFORE_REACH until hit.words.first).any { wordAt(text, it) in NAMES_A_DATE }
+                own || isOnItsLine(text, hit) ||
+                    (hit.words.first - BEFORE_REACH until hit.words.first).any { wordAt(text, it) in NAMES_A_DATE }
             }.mapNotNull { hit ->
                 val apart = wordsBetween(Match(hit.words.first, hit.words.last), word)
                 val date =
@@ -114,6 +119,18 @@ private fun movedOn(
             }
     // Two different days leave no way to tell which one it was.
     return found.distinct().singleOrNull()
+}
+
+// `On 05/12/26` or the date alone, on a line of its own.
+private fun isOnItsLine(
+    text: MessageText,
+    hit: DateHit,
+): Boolean {
+    val first = hit.words.first
+    val afterOn = wordAt(text, first - 1) == "on" && text.startsLine(first - 1)
+    val end = text.words[hit.words.last].end
+    val alone = text.startsLine(first) && (end == text.cased.length || text.cased[end] == '\n')
+    return afterOn || alone
 }
 
 // Without a movement, `on` a date in a sentence about a payment or a refund that is not still to come.
@@ -164,12 +181,20 @@ private fun delivery(
     val delivered = findDelivery(text, SenderKind.BUSINESS_HEADER)?.delivered == true
     val spoken = DELIVERY_TALK.all(text).map { text.words[it.first].sentence }.toSet()
 
+    val booked = BOOKED.all(text).map { it.first }.toSet()
+
     fun isExpected(first: Int) =
         text.words[first].sentence in spoken &&
             (first - BEFORE_REACH - 1 until first).none { wordAt(text, it) in SENT_OFF }
+
+    // `dated`, `of`, `placed on` and `ordered on` are covered by the word directly before, or by `on`.
+    fun isArrival(hit: DateHit) =
+        isExpected(hit.words.first) &&
+            wordAt(text, hit.words.first - 1) !in DATE_OF &&
+            text.clause(hit.words.first, hit.words.last).none { it in booked }
     val date =
         dates
-            .filter { isExpected(it.words.first) }
+            .filter(::isArrival)
             .map { if (it.relative == RelativeDay.KAL) it.date.plusDays(1) else it.date }
             // Once it has arrived, a later day is for something else.
             .filter { if (delivered) isPast(it, arrival) else it >= arrival }

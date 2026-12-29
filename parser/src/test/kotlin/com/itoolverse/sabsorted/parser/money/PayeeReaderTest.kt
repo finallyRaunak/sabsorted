@@ -4,16 +4,17 @@
 
 package com.itoolverse.sabsorted.parser.money
 
-import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+
+private const val DEBIT = "Rs 500 debited from a/c XX4821"
 
 class PayeeReaderTest {
     private fun names(vararg cases: Pair<String, String>) =
-        cases.forEachIndexed { case, (body, payee) -> assertEquals(payee, money(body).payee, "case $case") }
+        cases.forEachIndexed { case, (body, payee) -> assertTrue(money(body).payee == payee, "case $case") }
 
     private fun unknown(vararg bodies: String) =
-        bodies.forEachIndexed { case, body -> assertNull(money(body).payee, "case $case") }
+        bodies.forEachIndexed { case, body -> assertTrue(money(body).payee == null, "case $case") }
 
     @Test
     fun `a debit names the payee after to, at or towards`() {
@@ -84,6 +85,112 @@ class PayeeReaderTest {
             "आपके खाते XX6001 से ₹150 कटे, बिजली बिल भरने को",
         )
         names("Rs 500 debited from a/c XX4821 to $forty" to forty)
+    }
+
+    @Test
+    fun `an ampersand joins the two parts of a name`() {
+        names(
+            "$DEBIT to M & M Stores on 05-12-26" to "M & M Stores",
+            "$DEBIT to Johnson & Sons. Bal Rs 900" to "Johnson & Sons",
+            "$DEBIT to Gupta & Sons" to "Gupta & Sons",
+            "a/c XX4821 se Rs 500 kat gaye, Gupta & Sons ko" to "Gupta & Sons",
+        )
+    }
+
+    @Test
+    fun `a name ends before a reference, a number or a balance`() {
+        val after =
+            listOf(
+                "Txn No 4555",
+                "transaction 45",
+                "Reference 45",
+                "Ref.No.45",
+                "UTR 45",
+                "RRN 45",
+                "Id 45",
+                "No. 45",
+                "Info 45",
+                "4555",
+                "XX9999",
+                "Avbl Bal Rs 9",
+                "Avail Bal Rs 9",
+                "Available Rs 9",
+                "Avl Rs 9",
+                "Clr Bal Rs 9",
+                "Clear Bal",
+                "Current Bal",
+                "Total Bal",
+                "Updated Bal",
+                "Bal Rs 9",
+                "Balance Rs 9",
+                "Mob 45",
+                "Check app",
+                "Download app",
+                "Not you?",
+                "If not you",
+                "Call us",
+                "SMS BLOCK",
+            )
+        names(*after.map { "$DEBIT to Ramesh $it" to "Ramesh" }.toTypedArray())
+    }
+
+    @Test
+    fun `short company forms keep a name going`() =
+        names(
+            "$DEBIT to Kumar Motors Pvt. Ltd. Bal Rs 900" to "Kumar Motors Pvt. Ltd",
+            "$DEBIT to Kumar Motors Pvt. Ltd." to "Kumar Motors Pvt. Ltd",
+            "$DEBIT to Sharma & Co. on 05-12-26" to "Sharma & Co",
+        )
+
+    @Test
+    fun `a time zone, a clock or a currency marker is no name`() =
+        unknown(
+            "$DEBIT at IST",
+            "$DEBIT at Time",
+            "$DEBIT at Time 14:05:09",
+            "$DEBIT at 14:05 IST",
+            "$DEBIT to Rs.",
+            "$DEBIT to INR",
+        )
+
+    @Test
+    fun `walking back in Hindi stops at words that are no part of a name`() {
+        val stops =
+            listOf("और", "सफलतापूर्वक", "सुबह", "शाम", "अभी", "द्वारा", "आज", "कल", "कुल")
+        names(*stops.map { "आपके खाते XX6001 से ₹150 कटे, $it शर्मा मेडिकल को" to "शर्मा मेडिकल" }.toTypedArray())
+        names("आपके खाते XX6001 से ₹150 कटे शर्मा को" to "शर्मा")
+        names("a/c XX4821 se Rs 500 kat gaye zyada jaankari Ramesh ko" to "Ramesh")
+        unknown("आपके खाते XX6001 से ₹150 कटे, नया शर्मा मेडिकल को")
+    }
+
+    @Test
+    fun `a line that begins with To, At or From names the other side`() {
+        names(
+            "Sent Rs.500\nFrom Demo Bank A/C *4821\nTo RAMESH KUMAR\nOn 05/12/26" to "RAMESH KUMAR",
+            "Rs 500 spent on card XX4821\nAt CineNook\nOn 05/12/26" to "CineNook",
+            "Rs 500 credited to a/c XX4821\nFrom Nila Travels\nBal Rs 900" to "Nila Travels",
+        )
+        unknown(
+            "Rs 500 debited from a/c XX4821\nFrom Nila Travels",
+            "Rs 500 credited to a/c XX4821\nFrom Demo Bank",
+            "Rs 500 debited from a/c XX4821\nTo Block UPI call 1800",
+            "Your statement is ready\nTo Ramesh Kumar",
+        )
+    }
+
+    @Test
+    fun `a card spend names the payee directly before par`() {
+        names(
+            "card XX2207 se Rs 1,899 ka kharcha MunchMitra par hua" to "MunchMitra",
+            "कार्ड XX8876 से ₹999 का खर्च थ्रेडलूम पर" to "थ्रेडलूम",
+        )
+        unknown(
+            "Rs 500 spent on card par",
+            "Rs 500 spent, card XX4821, Demo link par",
+            "Rs 500 spent, card XX4821, Demo number par",
+            "Rs 500 spent, card XX4821, Demo time par",
+            "a/c XX4821 se Rs 500 kat gaye, MunchMitra par",
+        )
     }
 
     @Test

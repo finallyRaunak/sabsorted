@@ -30,7 +30,13 @@ private val ACCOUNT_WORDS =
         "khaate",
     )
 private val BALANCE_LABELS = Phrases("balance", "bal", "avl bal", "बैलेंस", "शेष")
-private val LIMIT_LABELS = Phrases("available limit", "avl lmt", "avl limit", "उपलब्ध सीमा")
+private val LIMIT_LABELS =
+    Phrases("available limit", "avl lmt", "avl limit", "उपलब्ध सीमा", "available credit limit", "limit available")
+
+// `available limit on your card XX4821 is`.
+private val OF_A_CARD = setOf("on", "for")
+private val CARD_WORDS = setOf("your", "credit", "card", "no", "ending", "a/c")
+private const val CARD_PHRASE = 5
 
 // The fewest digits that name an account by its end.
 private const val LAST_DIGITS = 3
@@ -84,17 +90,30 @@ private fun isNumberAfterName(
 }
 
 /** The indices of amounts that a balance or limit label stands directly before. */
-internal fun balanceAmounts(text: MessageText): Set<Int> = labelled(text, BALANCE_LABELS)
+internal fun balanceAmounts(text: MessageText): Set<Int> = labelled(text, BALANCE_LABELS) { _, at -> at }
 
-internal fun limitAmounts(text: MessageText): Set<Int> = labelled(text, LIMIT_LABELS)
+// The word after `on card XX4821`, or [at] when no card is named there.
+private fun pastCard(
+    words: List<Word>,
+    at: Int,
+): Int {
+    if (words.getOrNull(at)?.text !in OF_A_CARD) return at
+    return (at + 1..at + CARD_PHRASE).firstOrNull {
+        val word = words.getOrNull(it)?.text.orEmpty()
+        word !in CARD_WORDS && !(word.any(Char::isDigit) && words.getOrNull(it)?.amount == null)
+    } ?: at
+}
+
+internal fun limitAmounts(text: MessageText): Set<Int> = labelled(text, LIMIT_LABELS, ::pastCard)
 
 private fun labelled(
     text: MessageText,
     labels: Phrases,
+    skip: (List<Word>, Int) -> Int,
 ): Set<Int> {
     val found = HashSet<Int>()
     for (label in labels.all(text)) {
-        var at = label.last + 1
+        var at = skip(text.words, label.last + 1)
         if (text.words.getOrNull(at)?.text in LINKS) at++
         if (text.words.getOrNull(at)?.amount != null) found.add(at)
     }

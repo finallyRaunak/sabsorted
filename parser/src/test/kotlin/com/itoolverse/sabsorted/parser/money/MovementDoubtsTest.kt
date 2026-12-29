@@ -152,6 +152,11 @@ class MovementDoubtsTest {
             "We have your redemption request of Rs 5,000 received for a/c XX4821",
             "Your request for Rs 500 received. a/c XX4821",
         )
-        moves(CREDIT, "As per your request, Rs 500 received in a/c XX4821")
+        moves(
+            CREDIT,
+            "As per your request, Rs 500 received in a/c XX4821",
+            "As per your request, payment of Rs 500 received in a/c XX4821",
+            "Your request has been processed and a sum of Rs 500 received in a/c XX4821",
+        )
     }
 }
