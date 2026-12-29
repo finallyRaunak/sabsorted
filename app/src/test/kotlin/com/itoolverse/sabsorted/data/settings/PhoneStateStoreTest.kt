@@ -40,6 +40,8 @@ class PhoneStateStoreTest {
                 PhoneState(
                     simCountries = mapOf(1 to "IN", 2 to "AE"),
                     ownNumbers = mapOf(1 to "+910000000001", 7 to "+910000000002"),
+                    earlierOwnNumbers = setOf(setOf("+910000000003"), setOf("+910000000003", "+910000000004")),
+                    ownNumbersUnfinished = true,
                     recentSearches = listOf("zebra", "two\nlines", "apple"),
                     confirmedBinLimit = BinLimit.DAYS_90,
                     purgeSuspended = true,
@@ -57,6 +59,11 @@ class PhoneStateStoreTest {
         val state = read()
         assertEquals(mapOf(1 to "IN", 2 to "AE"), state.simCountries)
         assertEquals(mapOf(1 to "+910000000001", 7 to "+910000000002"), state.ownNumbers)
+        assertEquals(
+            setOf(setOf("+910000000003"), setOf("+910000000003", "+910000000004")),
+            state.earlierOwnNumbers,
+        )
+        assertEquals(true, state.ownNumbersUnfinished)
         assertEquals(listOf("zebra", "two\nlines", "apple"), state.recentSearches)
         assertEquals(BinLimit.DAYS_90, state.confirmedBinLimit)
         assertTrue(state.purgeSuspended)

@@ -63,8 +63,9 @@ class DataStartupTest {
 
             val result = world.startup.run()
 
-            assertTrue(result.isComplete)
+            assertEquals(emptySet<StartStep>(), result.failed)
             assertTrue(result.isImportDue)
+            assertFalse(result.isComplete)
             assertEquals(1, world.imports.starts)
             assertEquals("not run in here", emptyList<Any>(), world.rows())
             assertNull(state(SyncKey.IMPORT_FINISHED))
@@ -86,6 +87,18 @@ class DataStartupTest {
             assertEquals(listOf(1L, 2L, 4L), world.rows().map { it.providerId }.sorted())
             assertEquals(List(3) { RULE_VERSION }, world.rows().map { it.ruleVersion })
             assertNull(state(SyncKey.INDEX_CLEANUP_DUE))
+        }
+
+    @Test
+    fun `an index replaced while the start runs is imported, and the start is not complete`() =
+        runBlocking<Unit> {
+            readIn()
+            world.phone.onContactsRead = { world.replaceDerived() }
+
+            val result = world.startup.run()
+
+            assertTrue(result.isImportDue)
+            assertFalse(result.isComplete)
         }
 
     @Test
@@ -125,7 +138,7 @@ class DataStartupTest {
         }
 
     @Test
-    fun `while a changed own number is not done, rows are neither walked nor sorted`() =
+    fun `a changed own number that is not done is said, and the other steps run`() =
         runBlocking<Unit> {
             makeWorkDue()
             world.reported = mapOf(1 to phoneSender(9))
@@ -133,9 +146,9 @@ class DataStartupTest {
 
             val result = world.startup.run()
 
-            assertEquals(setOf(StartStep.OWN_NUMBERS, StartStep.LIGHT_PASS, StartStep.REBUILD), result.failed)
+            assertEquals(setOf(StartStep.OWN_NUMBERS), result.failed)
+            assertFalse(result.isComplete)
             assertEquals(MessagePlace.BLOCKED, world.rowOf(ref(1)).placement)
-            assertEquals(listOf(1L, 2L, 3L), world.rows().map { it.providerId }.sorted())
         }
 
     @Test

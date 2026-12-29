@@ -11,6 +11,7 @@ import com.itoolverse.sabsorted.data.derived.MessageRow
 import com.itoolverse.sabsorted.data.derived.SearchRow
 import com.itoolverse.sabsorted.data.identity.OwnNumbers
 import com.itoolverse.sabsorted.data.identity.Prints
+import com.itoolverse.sabsorted.data.identity.isExactPrintOf
 import com.itoolverse.sabsorted.data.identity.printsOf
 import com.itoolverse.sabsorted.data.model.MessageBox
 import com.itoolverse.sabsorted.data.model.MessageKind
@@ -87,7 +88,7 @@ class MessageSorting(
         // Read only for a page that has something to sort.
         var lookup: SenderLookup? = null
         return messages.map { message ->
-            val prints = printsOf(message, own)
+            val prints = keptPrints(message, earlier[message.ref], own)
             val before =
                 earlier[message.ref]?.takeIf { it.exactPrint == prints.exact && it.ruleCategory != null }
             if (before != null && before.ruleVersion == RULE_VERSION) {
@@ -289,3 +290,15 @@ private inline fun <T> guarded(
     } catch (ignored: StackOverflowError) {
         otherwise()
     }
+
+// A row keeps the print it has where that is of the message as it is read now, also one made while other
+// numbers were this phone's: a note beside it holds the same one.
+private fun keptPrints(
+    message: StoredMessage,
+    row: MessageRow?,
+    own: OwnNumbers,
+): Prints {
+    val now = printsOf(message, own)
+    val had = row?.exactPrint?.takeIf { it != now.exact && isExactPrintOf(it, message, own) }
+    return had?.let { Prints(now.fingerprint, it) } ?: now
+}

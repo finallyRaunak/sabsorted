@@ -44,11 +44,17 @@ import java.io.File
 
 class FakePhoneState : PhoneStateRepository {
     var writable = true
+
+    /** Saves allowed before one fails; then saving works again. */
+    var savesBeforeFailure = Int.MAX_VALUE
+    var saves = 0
+        private set
     private val values = MutableStateFlow(PhoneState())
     override val state: Flow<PhoneState> = values
 
     fun forgetOwnNumbers() {
-        values.value = values.value.copy(ownNumbers = emptyMap())
+        values.value =
+            values.value.copy(ownNumbers = emptyMap(), earlierOwnNumbers = emptySet(), ownNumbersUnfinished = false)
     }
 
     fun setCountries(countries: Map<Int, String>) {
@@ -56,8 +62,10 @@ class FakePhoneState : PhoneStateRepository {
     }
 
     override suspend fun update(change: (PhoneState) -> PhoneState): Boolean {
-        if (writable) values.value = change(values.value)
-        return writable
+        val isSaved = writable && savesBeforeFailure-- != 0
+        saves++
+        if (isSaved) values.value = change(values.value)
+        return isSaved
     }
 }
 
@@ -185,6 +193,17 @@ class SyncWorld(
         open()
     }
 
+    /** From now on an empty derived.db is handed out, as after a damaged one was replaced. */
+    fun replaceDerived() {
+        derived = openDerived(folder.root.resolve("derived-new.db").path, driver)
+    }
+
+    /** No more faults from the store or the phone state. */
+    fun disarm() {
+        store.onCall = {}
+        phoneState.savesBeforeFailure = Int.MAX_VALUE
+    }
+
     /** derived.db is lost; user.db and the store stay. */
     fun loseDerived() {
         close()
@@ -201,7 +220,7 @@ class SyncWorld(
         catchUp = CatchUp(databases, lock, phone, phone)
         val own: suspend () -> OwnNumbers = {
             val saved = phoneState.state.first()
-            OwnNumbers(saved.ownNumbers.values)
+            saved.toOwnNumbers()
         }
         decisions = DecisionWriter(databases, store, Countries(phoneState, phone), phone, own, phone)
         val countries = Countries(phoneState, phone)
@@ -256,7 +275,6 @@ class SyncWorld(
                 store,
                 databases,
                 lock,
-                catchUp,
                 countries,
                 phone,
             )

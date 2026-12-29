@@ -9,7 +9,7 @@ Three drafts say how the planned parts must behave: [requirements](requirements-
 - Two Gradle modules, `:app` and `:parser`.
 - The app opens one screen with its name and tagline, in English and Hindi, light and dark.
 - Hilt is wired into the application and its activity.
-- The [data layer](#data-layer): the two databases, Android's message store, the person's decisions, first import, sync, search and damage handling. No screen or start-up code uses it yet, and there is no ViewModel, receiving or sending.
+- The [data layer](#data-layer): the two databases, Android's message store, the person's decisions, first import, sync, sorting again, search and damage handling. It is brought up to date while the app is open. No screen shows it yet, and there is no ViewModel, receiving or sending.
 - A debug-only Lab of experiments. Release builds leave it out.
 - `:parser` sorts a message: category, codes and how long they are valid, amounts, payee, dates, warnings (the "Possible scam" mark among them), the person's own spam rules and the brand of a sender. It is a library with tests; in the app only the data layer calls it.
 - `:parser` also holds test data: a helper to make up messages, a practice set of labelled made-up messages, and a second set held back to measure the rules (see [building](building.md)).
@@ -67,7 +67,7 @@ The packages of `:app` under `data/`:
 | `settings` | The two DataStore files |
 | `identity` | Fingerprints, exact prints, sender and chat keys |
 | `decisions` | Writing the person's decisions and applying them |
-| `sync` | First import, staying in step, matching notes, writing rows |
+| `sync` | First import, staying in step, sorting again, what is done at a start, matching notes, writing rows |
 | `search` | Preparing text for the index and typed words for a look-up |
 | `repository` | The interfaces screens will use: lists, decisions, search |
 

@@ -27,15 +27,14 @@ class StartResult(
     /** The first import was asked for, and runs on its own: until it ends derived.db is not complete. */
     val isImportDue: Boolean,
 ) {
-    val isComplete: Boolean get() = hadAccess && failed.isEmpty()
+    val isComplete: Boolean get() = hadAccess && failed.isEmpty() && !isImportDue
 }
 
 /**
  * Brings all data up to date. The one function that starting code calls: at every start of the app, and again
  * when the SMS role or a permission came back. Nothing on the way of a received message waits for it.
  *
- * Each step can fail alone. Where a changed own number is not done to the end, rows are neither walked nor
- * sorted: they would be read by the old number while notes hold the new one.
+ * Each step can fail alone.
  *
  * A damaged or lost derived.db is new and empty here. It is imported again, not sorted again.
  */
@@ -59,13 +58,13 @@ class DataStartup(
     private var last: StartResult? = null
 
     /**
-     * One run at a time. A call made while a run goes on takes its result, unless that run did not do all, as
-     * when access came back meanwhile: then it runs again. Throws only when cancelled.
+     * One run at a time. A call made while a run goes on takes its result, unless a step of that run failed or
+     * it had no access, which may have come back meanwhile: then it runs again. Throws only when cancelled.
      */
     suspend fun run(): StartResult {
         val before = ended.get()
         return turn.withLock {
-            last?.takeIf { ended.get() != before && it.isComplete }
+            last?.takeIf { ended.get() != before && it.hadAccess && it.failed.isEmpty() }
                 ?: Start().all().also {
                     last = it
                     ended.incrementAndGet()
@@ -84,51 +83,51 @@ class DataStartup(
                 val user = databases.user { it.dao().info() }
                 user != null && databases.derived { it.dao().count() } != null
             }
-            val isRenamed = !hadAccess || step(StartStep.OWN_NUMBERS) { ownNumbers.run() == PassEnd.CLEAN }
+            if (hadAccess) step(StartStep.OWN_NUMBERS) { ownNumbers.run() == PassEnd.CLEAN }
             step(StartStep.CATCH_UP) { catchUp.run() }
             if (hadAccess) {
-                takeIn(isRenamed)
-                sortStale(isRenamed)
+                takeIn()
+                step(StartStep.REBUILD) { rebuild.run() == PassEnd.CLEAN }
                 step(StartStep.INDEX_CLEAN) { lock.withLock { cleaner.run() } }
+                importIfReplaced()
             }
             return StartResult(failed, hadAccess, isImportDue)
         }
 
         // What is new in the store and in the contacts.
-        private suspend fun takeIn(isRenamed: Boolean) {
+        private suspend fun takeIn() {
             var isImported = false
             val isKnown =
                 step(StartStep.IMPORT) {
                     isImported = databases.requireDerived { it.dao().state(SyncKey.IMPORT_FINISHED) != null }
                     true
                 }
-            if (isImported) {
-                if (isRenamed) {
-                    step(StartStep.LIGHT_PASS) { sync.passAlone() == PassEnd.CLEAN }
-                } else {
-                    failed += StartStep.LIGHT_PASS
-                }
-            }
+            if (isImported) step(StartStep.LIGHT_PASS) { sync.passAlone() == PassEnd.CLEAN }
             step(StartStep.CONTACTS) {
                 contacts.run()
                 true
             }
             // After the contacts: they are saved while there is no row to mark for them.
-            if (isKnown && !isImported) {
-                isImportDue =
-                    step(StartStep.IMPORT) {
-                        imports.start()
-                        true
-                    }
-            }
+            if (isKnown && !isImported) askForImport()
         }
 
-        private suspend fun sortStale(isRenamed: Boolean) {
-            if (isRenamed) {
-                step(StartStep.REBUILD) { rebuild.run() == PassEnd.CLEAN }
-            } else {
-                failed += StartStep.REBUILD
+        // derived.db may have been found damaged and replaced after it was asked about.
+        private suspend fun importIfReplaced() {
+            if (isImportDue) return
+            var isEmpty = false
+            step(StartStep.IMPORT) {
+                isEmpty = databases.requireDerived { it.dao().state(SyncKey.IMPORT_FINISHED) == null }
+                true
             }
+            if (isEmpty) askForImport()
+        }
+
+        private suspend fun askForImport() {
+            isImportDue =
+                step(StartStep.IMPORT) {
+                    imports.start()
+                    true
+                }
         }
 
         @Suppress("TooGenericExceptionCaught", "SwallowedException") // What was thrown may quote a message.

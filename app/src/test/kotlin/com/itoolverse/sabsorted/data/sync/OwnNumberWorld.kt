@@ -54,10 +54,8 @@ internal class Group(
     val before = chatKey(binned, emptyList())
     val after = chatKey(binned, listOf(OWN))
 
-    fun exact(
-        message: StoredMessage,
-        own: List<String> = listOf(OWN),
-    ) = printsOf(message, OwnNumbers(own)).exact
+    /** The print made before the number was known, which what is stored keeps. */
+    fun exact(message: StoredMessage) = printsOf(message, OwnNumbers()).exact
 
     suspend fun fill() {
         listOf(binned, starred, plain, sms).forEach { world.store.add(it) }

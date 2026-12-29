@@ -7,7 +7,7 @@
 package com.itoolverse.sabsorted.data.sync
 
 import com.itoolverse.sabsorted.data.identity.OwnNumbers
-import com.itoolverse.sabsorted.data.identity.printsOf
+import com.itoolverse.sabsorted.data.identity.isExactPrintOf
 import com.itoolverse.sabsorted.data.model.Party
 import com.itoolverse.sabsorted.data.model.StoredMessage
 import com.itoolverse.sabsorted.data.store.NumberFormatter
@@ -43,7 +43,7 @@ internal fun isCompatible(
     return addresses.any { written ->
         val parties = message.parties.map { Party(it.role, written(it.address) ?: it.address) }
         subjects.any { subject ->
-            printsOf(message.written(parties, note.dateMs, subject), own).exact == note.exactPrint
+            isExactPrintOf(note.exactPrint, message.written(parties, note.dateMs, subject), own)
         }
     }
 }

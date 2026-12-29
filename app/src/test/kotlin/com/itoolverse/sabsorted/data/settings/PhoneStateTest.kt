@@ -16,6 +16,8 @@ class PhoneStateTest {
 
         assertEquals(emptyMap<Int, String>(), state.simCountries)
         assertEquals(emptyMap<Int, String>(), state.ownNumbers)
+        assertEquals(emptySet<Set<String>>(), state.earlierOwnNumbers)
+        assertEquals(false, state.ownNumbersUnfinished)
         assertEquals(emptyList<String>(), state.recentSearches)
         assertNull(state.confirmedBinLimit)
         assertFalse(state.purgeSuspended)

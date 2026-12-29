@@ -8,8 +8,8 @@ Parts of this page are built:
 
 | State | Parts |
 |-------|-------|
-| Built, with tests. No screen or start-up code uses it yet | The two databases, reading and writing [Android's store](#keeping-in-step-with-androids-store), the person's decisions, first import, sync, rebuilding a lost or damaged `derived.db`, search, and handling a damaged database |
-| Not built | The job that sorts old results again after a rule update (`DATA-24`), [operations](#operations), [receiving](#receiving), [sending](#sending), [download of picture messages](#downloading-a-picture-message), [removal from the recycle bin](#recycle-bin-and-delete-forever), [backup](#backup-file), [restore](#restore) and [XML](#xml-import-and-export) |
+| Built, with tests. It runs while the app is open; no screen shows it yet | The two databases, reading and writing [Android's store](#keeping-in-step-with-androids-store), the person's decisions, first import, sync, rebuilding a lost or damaged `derived.db`, sorting old results again after a rule update or a changed contact (`DATA-24`), what is done at a start, search, and handling a damaged database |
+| Not built | [Operations](#operations), [receiving](#receiving), [sending](#sending), [download of picture messages](#downloading-a-picture-message), [removal from the recycle bin](#recycle-bin-and-delete-forever), [backup](#backup-file), [restore](#restore) and [XML](#xml-import-and-export) |
 
 What is not yet proven is listed under [To be proven in Phase 2](#to-be-proven-in-phase-2). Choices marked **(Proposed)** are collected in [Proposed choices](#proposed-choices). Jobs and rules carry `DATA-number` ids, which are never reused.
 
@@ -59,14 +59,14 @@ There are five kinds. They differ in who may delete them and what a repair may d
 | Derived data | Category, reason, tags, warnings, extracted values, sender match, search index | `derived.db` | The app, at any time | Delete it all and rebuild | Migrate, or delete and rebuild |
 | User decisions | Star, archive, pin, mute, correction, bin entry, "Not spam", blocked and trusted senders, spam rules, category order, settings | `user.db`, and DataStore for settings and category order | Only the person | Never delete. A damaged file is set aside and kept | Migrate only |
 | Operations | Work in progress, drafts, held incoming messages | `user.db`, and small files | The app, when the work is finished | Never delete unfinished work | Migrate only |
-| Phone-only state | Consent, app lock switch, backup folder grant, wrapped backup key, import position, SIM choice per chat, confirmed bin limit, last seen time, whether the app has been the default before, `jump_seen_at`, `purge_suspended`, `sim_country`, `own_number`, `recent_searches`, a copy of the alert floor | DataStore file `phone_state`, `user.db` (SIM choice), `derived.db` (import position) | The app, or the person | Fall back to the safe value: consent not given, ask again | Migrate |
+| Phone-only state | Consent, app lock switch, backup folder grant, wrapped backup key, import position, SIM choice per chat, confirmed bin limit, last seen time, whether the app has been the default before, `jump_seen_at`, `purge_suspended`, `sim_country`, `own_number` with the sets of numbers there were before, `recent_searches`, a copy of the alert floor | DataStore file `phone_state`, `user.db` (SIM choice), `derived.db` (import position) | The app, or the person | Fall back to the safe value: consent not given, ask again | Migrate |
 
 Message text also sits in the search index, in drafts and in a held incoming message. Those copies are deleted with the message.
 
 Two things in `phone_state` are personal and stay on the phone: they are not in backups and never logged.
 
 - `recent_searches`: what the person typed into search. The person can clear it.
-- `own_number`, one per SIM: needed to tell who the others are in a group picture message. It is read [from the SIM](https://developer.android.com/reference/android/telephony/SubscriptionManager) where Android allows it and gives one, or typed by the person, and shown so it can be checked.
+- `own_number`, one per SIM: needed to tell who the others are in a group picture message. It is read [from the SIM](https://developer.android.com/reference/android/telephony/SubscriptionManager) where Android allows it and gives one, or typed by the person, and shown so it can be checked. An app that may read SMS [may read it](https://android.googlesource.com/platform/frameworks/base/+/refs/heads/android17-release/telephony/common/com/android/internal/telephony/TelephonyPermissions.java) without a further permission.
 
 ## Message identity
 
@@ -101,7 +101,7 @@ Each field is written with its length in front, so that two different messages c
 
 ### Is it the same message? (`DATA-42`)
 
-`exact_print` is made like the fingerprint, with a recipe version, from: `kind`, direction, every address **as stored**, `date` as stored (SMS in milliseconds), the text, and for a picture message also the subject, all other participants with their roles, and its parts in order. For a picture message not yet downloaded: also its transaction id, content location and size. This phone's own number among the participants is left out, because tools write it in different ways. SIM, `date_sent`, box, read state and ids are left out: a transfer can lose them.
+`exact_print` is made like the fingerprint, with a recipe version, from: `kind`, direction, every address **as stored**, `date` as stored (SMS in milliseconds), the text, and for a picture message also the subject, all other participants with their roles, and its parts in order. For a picture message not yet downloaded: also its transaction id, content location and size. This phone's own number among the participants is left out, because tools write it in different ways. When that number becomes known or changes, stored prints are not made again: a print made by any set of own numbers this phone ever had is accepted as the same message, so a change that is cut short takes no note from its message. SIM, `date_sent`, box, read state and ids are left out: a transfer can lose them.
 
 **A picture message part that cannot be read** (neither its text nor its bytes) proves nothing, so `exact_print` then also holds the message's id: such a message equals only itself. When the part can be read, the note keeps its link and takes the new `fingerprint` and `exact_print`. When a part that was readable cannot be read now, the note stays linked but is not applied until the part can be read again.
 
@@ -167,7 +167,7 @@ A key starts with its sender kind ([sorting rules](sorting-rules.md#3-senders)),
 
 | `chat_key` | Used by |
 |------------|---------|
-| The keys of all other parties of the chat, sorted. A business header is kept whole. Messages with no sender share one fixed value, the chat "Unknown sender". `own_number` is left out; when it first becomes known, stored keys that hold it are rewritten without it | Grouping messages into chats, archive, pin, group mute, SIM choice, drafts, alert grouping |
+| The keys of all other parties of the chat, sorted. A business header is kept whole. Messages with no sender share one fixed value, the chat "Unknown sender". `own_number` is left out; when it becomes known or changes, stored keys are rewritten, and pins and group mutes move to the new key. The new number is saved first with a mark that this is not finished, and each start goes on until it is | Grouping messages into chats, archive, pin, group mute, SIM choice, drafts, alert grouping |
 
 **A chat is all messages with the same `chat_key`, never Android's thread id**, also when another app opens one. Android [matches numbers loosely](https://android.googlesource.com/platform/packages/providers/TelephonyProvider/+/refs/heads/android17-release/src/com/android/providers/telephony/MmsSmsProvider.java), so two people can share a thread and a reply could go to the wrong one; it is also not portable. A business name with other operator letters is a separate chat; block, trust and mute still cover both.
 
@@ -336,13 +336,12 @@ An operation is a piece of work that must not be half done. It is written to `us
 | `DELETE_FOREVER` | all | Check identity again, then continue |
 | `RESTORE` | all | Count again, add only what is missing |
 | `BACKUP` | all | Throw away the unverified file, start again |
-| `REBUILD` | all | Continue with rows still on the old version |
 
 States are `WAITING`, `RUNNING`, `PAUSED`, `DONE`, `FAILED`. A `RUNNING` operation found at start was interrupted and is resumed as the tables below say.
 
 **When is "the next start"?** The next time the app's process starts: for an SMS or MMS, when the person opens the app, after a phone restart or an app update, or for a scheduled job. Until then, interrupted work waits. While the process is alive, its own workers carry on and recovery does not run again, except that opening the app tries held messages (`DATA-36`).
 
-Only one unfinished `RESTORE`, `BACKUP` or `REBUILD` exists at a time; asking again joins the one there is. The [first import](#first-import-and-rebuild) has no operation row.
+Only one unfinished `RESTORE` or `BACKUP` exists at a time; asking again joins the one there is. The [first import and the rebuild](#first-import-and-rebuild) have no operation row.
 
 A restore from **another file** is the exception. Once the person confirms, the unfinished one is ended (`FAILED`, after removing any half-written message of its own) and a new one starts. Messages it already added stay, and pairing keeps the new one from adding them twice. A `PAUSED` restore never blocks a new one.
 
@@ -655,17 +654,19 @@ The import runs as unique background work and keeps its position in `sync_state`
 
 A message that cannot be sorted is stored with `GENERAL` and `SORTING_FAILED`, and the import goes on. The inbox shows messages not yet imported straight from Android's store, grouped by a `chat_key` worked out as they are read.
 
-### Rebuild after a rule update (`DATA-24`, `REBUILD`)
+### Rebuild after a rule update (`DATA-24`)
+
+Rows that a changed contact marked are sorted again in the same way. No position is saved: what is left is what still has an older `rule_version`.
 
 | Step | Saved before it | If the app dies here | Next start |
 |------|-----------------|----------------------|------------|
-| Select rows with an older `rule_version`, newest first by `list_date_ms`, a batch at a time | the operation | Nothing changed | Select again |
+| Select rows with an older `rule_version`, newest first by `list_date_ms`, a batch at a time | nothing | Nothing changed | Select again |
 | Sort the batch | `rule_version` on each row | Old results stay | Select again |
 | Under the writer lock, in one transaction: read the decisions, then replace each row's result, extracted values and index with decisions applied | the old rows | Rows not replaced keep the old result | The rest are still on the old version |
 
 The old result stays visible until the new one replaces it. A rebuild never alerts and never writes to Android's store. **A rebuild never hides a message that was showing** (RULE-51). A `POSSIBLE_SCAM` warning hides nothing, so sorting again may add or remove it. `code_protected` is never taken away, by a rebuild, a contact change or a restore. Only a new act of the person can move such a row to Spam.
 
-**When `derived.db` was lost**, nobody knows what was showing. For messages that arrived before the loss, only the person's direct acts then hide a message: its own spam mark, the bin, archive and the blocked list. Spam rules are not applied to them **(Proposed)**. So old spam may show in the inbox again, but no real message disappears. `derived_lost_at` keeps this true for every later recalculation (`DATA-12`).
+**When `derived.db` was lost**, nobody knows what was showing. For messages that arrived before the loss, only the person's direct acts then hide a message: its own spam mark, the bin, archive and the blocked list. Spam rules made before the loss are not applied to them. So old spam may show in the inbox again, but no real message disappears. `derived_lost_at` keeps this true for every later recalculation (`DATA-12`).
 
 ## Search index
 
@@ -966,7 +967,6 @@ The fields below follow that page. Whether real files from other tools read well
 | Restored bin entries | Days counted from when they are written to this phone; an entry matched again starts anew |
 | Doubt whether two messages are the same | Restore skips a message only if it is exact, or the only one that fits and nothing contradicts; only an exact match may hide or delete |
 | No room for a held message | A reserve file made in advance |
-| Lost `derived.db` | Spam rules not applied to messages from before the loss |
 | Damaged file | Partial restore only on request, messages only |
 | Hostile file limits | As in the table above |
 | Contact names in XML export | Left out |
