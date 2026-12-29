@@ -12,7 +12,7 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Rule
 import org.junit.Test
 
-private const val SHARES = 4
+private const val SHARES = 6
 
 /**
  * Damage in user.db at each statement an act asks of it, one at a time: the act answers that it is done exactly
@@ -99,3 +99,7 @@ class DecisionsOverUserDamageSecondTest : DecisionsOverUserDamage(share = 1)
 class DecisionsOverUserDamageThirdTest : DecisionsOverUserDamage(share = 2)
 
 class DecisionsOverUserDamageFourthTest : DecisionsOverUserDamage(share = 3)
+
+class DecisionsOverUserDamageFifthTest : DecisionsOverUserDamage(share = 4)
+
+class DecisionsOverUserDamageSixthTest : DecisionsOverUserDamage(share = 5)
