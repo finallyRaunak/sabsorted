@@ -20,6 +20,7 @@ internal class AmountJoiner private constructor(
     private val choice = MarkerChoice(text, spans)
     private val bank = BankAmounts(text, spans)
     private var next = 0
+    private val asksForCode by lazy { spans.indices.any { word(it) in CODE_NOUNS } }
 
     private fun run(): List<Span> {
         while (next < spans.size) {
@@ -71,9 +72,20 @@ internal class AmountJoiner private constructor(
         val marked =
             markerStart != null || tail.marked || followsMovement(index, written) || bank.follows(index, written)
         val doubtful = startsWithPoint(text, numberStart) || mayBeCrore(text, tail.end, written, tail.scale)
-        val isMoney = marked && !doubtful
+        val isMoney = marked && !doubtful && !keepsCode(written, markerStart, Span(numberStart, numberEnd), tail.end)
         val paise = if (isMoney) NumberToken.paise(written, tail.scale) else null
         return paise?.let { Found(Span(markerStart ?: span.start, tail.end, Amount(it)), tail.next) }
+    }
+
+    // A longer spelling of rupees beside what may be the message's code leaves it a plain number.
+    private fun keepsCode(
+        written: String,
+        markerStart: Int?,
+        number: Span,
+        end: Int,
+    ): Boolean {
+        val before = text.substring(markerStart ?: number.start, number.start)
+        return mayBeCode(written, before, text.substring(number.end, end)) && asksForCode
     }
 
     // Where the marker starts that stands before the number, or null.
@@ -108,7 +120,7 @@ internal class AmountJoiner private constructor(
         var end = if (direction) numberEnd else spans[index].end
         var following = index + 1
         var scale = SCALES[glued]
-        if (glued.isEmpty() && scaleFollows(index)) {
+        if (glued.isEmpty() && text.scaleFollows(spans, index, word(index + 1))) {
             scale = SCALES[word(following)]
             end = spans[following].end
             following++
@@ -122,9 +134,6 @@ internal class AmountJoiner private constructor(
         }
         return Tail(end, following, scale ?: 1L, marked)
     }
-
-    private fun scaleFollows(index: Int): Boolean =
-        word(index + 1) in SCALES && text.onlyBetween(spans[index].end, spans[index + 1].start)
 
     // The end of a `/-`, or of a marker that belongs to this number, that follows offset [from].
     private fun suffixAfter(
@@ -184,3 +193,9 @@ private fun String.onlyBetween(
     to: Int,
     allowed: String = "",
 ): Boolean = (from until to).all { this[it] == ' ' || this[it] in allowed }
+
+private fun String.scaleFollows(
+    spans: List<Span>,
+    index: Int,
+    next: String,
+): Boolean = next in SCALES && onlyBetween(spans[index].end, spans[index + 1].start)

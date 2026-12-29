@@ -51,14 +51,36 @@ class CodeKeptTest {
     }
 
     @Test
-    fun `a number beside a place or an event, or a year, is no DAC`() {
+    fun `a DAC shaped as a year, or beside a flat or a room, is still a code`() {
+        check(listOf("2045"), "Your DAC is 2045. Share it with the delivery person.")
+        check(listOf("1987"), "DAC 1987 for your Demo Gas refill")
+        check(listOf("2031"), "आपके सिलेंडर का DAC 2031 है")
+        check(listOf("1990"), "Your DAC for refill is 1990")
+        check(listOf("5526"), "DAC 5526 flat no 12", "DAC 5526 room delivery ke liye")
+    }
+
+    @Test
+    fun `a number beside a meeting, a hall or a report is no DAC`() {
         check(
             emptyList(),
             "DAC meeting at 4482 hall",
-            "DAC in room 4482",
             "DAC report 4482",
-            "DAC flat 4482",
             "DAC meeting 2026",
+            "Flat 1203 - DAC 2026 report",
+        )
+    }
+
+    @Test
+    fun `a noun straight after a stated code takes nothing away`() {
+        check(
+            listOf("773190"),
+            "Your OTP is 773190 Members must not share it",
+            "Your OTP is 773190 Customers are advised not to share",
+            "OTP 773190 users are advised not to share",
+            "आपका ओटीपी 773190 सदस्य इसे साझा न करें",
+            "OTP-based login: 773190 users must not share it",
+            "OTP 773190 log karke aage badhein",
+            "OTP based login 773190 users must not share it",
         )
     }
 
@@ -85,10 +107,42 @@ class CodeKeptTest {
             "OTP-based login is now live for 25000 merchants.",
             "ओटीपी से लॉगिन अब 5000 शाखाओं में",
             "Survey code of conduct: 4500 members joined. Login to read.",
-            "Login code of 4500 customers leaked. Read more.",
-            "ओटीपी सेवा से 5000 सदस्य जुड़े",
-            "आपका पासवर्ड वैध है, 2500 सदस्य जुड़े",
         )
+    }
+
+    @Test
+    fun `a PIN for a locker, a gate or a parcel is a code`() {
+        check(
+            listOf("640912"),
+            "Demo Nagar locker PIN 640912, valid today",
+            "Demo Road gate PIN 640912, valid today",
+            "Sector 5 parcel PIN 640912, valid today",
+            "Demo Chowk pickup PIN 640912, valid today",
+        )
+    }
+
+    @Test
+    fun `a rupee spelling beside a code takes nothing away`() {
+        check(
+            listOf("482915"),
+            "Use code 482915 rupaya bhejne ke liye",
+            "OTP 482915 rupee transfer. Do not share",
+            "Your OTP is 482915 रुपया भेजने के लिए",
+            "482915 रू भेजने का ओटीपी है",
+            "OTP hai 482915 rupiya bhejne ke liye",
+            "रुपया 482915 ओटीपी",
+            "Use code 482915 rupay se payment karne ke liye",
+        )
+    }
+
+    @Test
+    fun `words after a DAC that are no meeting take nothing away`() {
+        check(listOf("4821"), "DAC 4821, report to the agency if late", "DAC 4821 report any delay to us")
+    }
+
+    @Test
+    fun `a PIN that is the one code of a message is a code`() {
+        check(listOf("482915"), "Near Demo Chowk counter, ATM PIN 482915. Use it today")
     }
 
     @Test

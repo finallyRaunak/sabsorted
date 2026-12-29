@@ -16,6 +16,22 @@ private val MONEY_WORDS =
             "withdrawn transferred cashback refund recharge fee rent charge charges price off salary emi kist"
     ).split(' ').toSet()
 
+internal val CODE_NOUNS =
+    setOf("otp", "otps", "code", "codes", "pin", "password", "passcode", "dac", "ओटीपी", "कोड", "पिन", "पासवर्ड")
+private const val SHORTEST_CODE = 4
+private const val LONGEST_CODE = 8
+private val CODE_LENGTHS = SHORTEST_CODE..LONGEST_CODE
+
+/** Whether [written] has the shape of a code and one of the longer spellings stands [before] or [after] it. */
+internal fun mayBeCode(
+    written: String,
+    before: String,
+    after: String,
+): Boolean {
+    val shaped = written.length in CODE_LENGTHS && written.all(Char::isDigit)
+    return shaped && listOf(before, after).any { it.trim(' ', '.', ':') in LONGER_SPELLINGS }
+}
+
 // A bound, so that a long run without a full stop is not read over and over.
 private const val SENTENCE_REACH = 160
 private const val ENDS = ".!?\n।"

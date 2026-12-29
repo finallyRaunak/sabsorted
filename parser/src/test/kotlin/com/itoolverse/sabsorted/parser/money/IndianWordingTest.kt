@@ -88,6 +88,12 @@ class IndianWordingTest {
     fun `money taken as the charge for a failed auto-debit is a debit`() {
         moved("charge", MoneyDirection.DEBIT, "Auto-debit failed, Rs 590 debited from a/c XX4821 as charges")
         moved("penalty", MoneyDirection.DEBIT, "ECS mandate failed, Rs 590 debited from a/c XX4821 as a penalty")
+        moved("towards", MoneyDirection.DEBIT, "Auto-debit failed, Rs 590 debited towards charges from a/c XX4821")
+        moved(
+            "bounce",
+            MoneyDirection.DEBIT,
+            "Auto-debit failed, Rs 590 debited from a/c XX4821 towards bounce charges",
+        )
         moved("no charge named", null, "Auto-debit failed, Rs 590 debited from a/c XX4821")
         moved("same clause", null, "Auto-debit of Rs 590 debited from a/c XX4821 failed")
     }

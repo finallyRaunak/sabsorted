@@ -6,6 +6,10 @@ package com.itoolverse.sabsorted.parser.text
 
 import java.math.BigDecimal
 
+// Where one of these stands beside a number that could be a code, a message with a code word keeps the number.
+internal val LONGER_SPELLINGS =
+    setOf("rupee", "rupye", "rupaiye", "rupaya", "rupiya", "rupiye", "रूपये", "रूपए", "रुपया", "रूपया", "रू", "rupay")
+
 /** Markers that are words of their own, written after the number as often as before it. */
 internal val SPELLED_MARKERS =
     listOf("rupees", "rupee", "rupaye", "rupye", "rupaiye", "rupaya", "rupiya", "rupiye") +

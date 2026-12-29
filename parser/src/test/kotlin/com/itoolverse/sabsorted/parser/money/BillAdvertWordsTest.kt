@@ -1,0 +1,69 @@
+// SabSorted: SMS Organizer
+// Copyright (C) 2026 The SabSorted authors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package com.itoolverse.sabsorted.parser.money
+
+import com.itoolverse.sabsorted.parser.MoneyDirection
+import com.itoolverse.sabsorted.parser.sorting.LISTED
+import com.itoolverse.sabsorted.parser.sorting.sorted
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Test
+
+/** A bill keeps its amount when the same sentence also advertises something. */
+class BillAdvertWordsTest {
+    private fun read(body: String) = sorted(LISTED, body)
+
+    private fun amounts(
+        paise: Long?,
+        vararg bodies: String,
+    ) = bodies.forEachIndexed { at, body -> assertEquals(paise, read(body).money.amountPaise, "case $at") }
+
+    @Test
+    fun `an advert word away from the amount leaves it`() {
+        amounts(79_900, "Pay Rs 799 by 15 Dec and win exciting prizes. Your bill is due.")
+        amounts(79_900, "Your mobile bill of Rs 799 is due on 15 Jan. Pay now and win a scooter")
+        amounts(64_900, "Your broadband bill Rs 649 is due on 5 Jan, pay via UPI to win cashback")
+        amounts(64_900, "Your bill of Rs 649 is due on 5 Jan. No offer applies.")
+        amounts(250_000, "EMI of Rs 2,500 due on 5 Jan for your Demo offer loan")
+        amounts(50_000, "Pay your bill of Rs 500 by 5 Jan to unlock uninterrupted service")
+        amounts(300_000, "Your pre-approved credit card bill of Rs 3,000 is due on 5 Jan")
+        amounts(79_900, "आपका बिल रु 799 है, 5 जनवरी तक भरें और इनाम जीतें, ऑफ़र सीमित")
+        amounts(79_900, "Pay Rs 799 by 15 Dec and get a free gift. Bill due")
+        amounts(450_000, "Your loan account XX12 has Rs 4,500 due on 5 Jan. Apply now for a top up loan")
+        amounts(210_000, "Your Gold Loan interest of Rs 2,100 is due on 5 Jan. Apply now for top up")
+        amounts(450_000, "Personal Loan XX12: payment of Rs 4,500 due 5 Jan. Apply now for more")
+    }
+
+    @Test
+    fun `an amount tied to an advert word is not the bill's`() {
+        amounts(
+            null,
+            "Your bill is due on 5 Jan. Win Rs 500 today",
+            "Your bill is due on 5 Jan. Unlock flat Rs 500",
+            "Your bill is due on 5 Jan. Take a loan of Rs 500",
+            "Your bill is due on 5 Jan. Rs 500 cashback waits",
+            "Your bill is due on 5 Jan. Rs 500 off today",
+            "Your bill is due on 5 Jan. Save Rs 500",
+        )
+    }
+
+    @Test
+    fun `nothing owed is said without a due tag`() {
+        listOf(
+            "आपके बिल का रु 640 भुगतान मिल गया। आपके बिल पर अब कोई बकाया नहीं रहा",
+            "रु 640 मिल गए। बिल पर कोई बकाया नहीं बचा है",
+            "Bill payment of Rs 640 mila. Ab koi bakaya nahi raha",
+        ).forEachIndexed { at, body ->
+            assertEquals(false, read(body).tags.any { it.name == "DUE" }, "case $at")
+        }
+    }
+
+    @Test
+    fun `money debited but not completed with nothing else named did not move`() {
+        assertNull(read("Rs 500 debited from a/c XX4821 but could not be completed").money.direction)
+        val recharge = read("Rs 299 debited from a/c XX4821 but your recharge could not be completed.")
+        assertEquals(MoneyDirection.DEBIT, recharge.money.direction)
+    }
+}

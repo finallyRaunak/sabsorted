@@ -4,7 +4,6 @@
 
 package com.itoolverse.sabsorted.parser.otp
 
-import com.itoolverse.sabsorted.parser.text.MARKERS
 import com.itoolverse.sabsorted.parser.text.MessageText
 import com.itoolverse.sabsorted.parser.text.TextFolding
 import com.itoolverse.sabsorted.parser.text.callBackNumbersIn
@@ -17,7 +16,9 @@ private fun words(list: String): Set<String> = list.split(' ').map(TextFolding::
 
 private val MOVEMENTS = words("debited credited")
 private val BY_WITH = words("by with")
-private val AMOUNT_MARKERS = words(MARKERS.joinToString(" "))
+
+// The longer spellings count only where the number was joined to them as money.
+private val AMOUNT_MARKERS = words("rs inr rupees rupaye रु रुपये रुपए")
 private val TIME_UNITS = words("seconds sec secs minutes mins min hours hrs days सेकंड मिनट घंटे दिन")
 private val SEND_WORDS = words("block call dial sms to helpline कॉल")
 private val MONTHS =
@@ -38,7 +39,7 @@ private val YEAR_WORDS = words("year")
 internal class CodeExclusions(
     private val text: MessageText,
     arrival: LocalDate,
-    codeWords: CodeWords,
+    private val codeWords: CodeWords,
 ) {
     private val labelled = LabelledNumbers(text, codeWords.hasStrong)
     private val onlyDac = codeWords.onlyDac
@@ -75,9 +76,9 @@ internal class CodeExclusions(
             isDuration(code) ||
             followsSendWord(code) ||
             (!hasUseWord && isPostalPin(text, code)) ||
-            closesAddress(text, code) ||
+            closesAddress(text, code, codeWords) ||
             countsSomething(text, code) ||
-            (onlyDac && isPlaceOrYear(text, code)) ||
+            (onlyDac && isAtEvent(text, code)) ||
             labelled.excludes(code) ||
             isInAddress(code)
 

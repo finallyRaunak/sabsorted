@@ -102,7 +102,10 @@ internal val UNTIL = setOf("तक", "tak")
 internal val VALIDITY_WORDS = Phrases("validity ends", "validity expires")
 internal val WENT_WELL =
     setOf("successful", "successfully", "done", "complete", "completed", "activated", "safal", "सफल")
-internal val IS_SO = setOf("है", "हैं", "hai", "hain")
+
+// How the words for paying begin, and how soon after `बकाया नहीं` one of them comes.
+internal val PAYING = listOf("भर", "चुका", "जमा", "bhar", "chuka", "jama")
+internal const val PAYING_REACH = 3
 internal val YOU = setOf("you", "u")
 
 // From a phone number these are a person's words for what a friend owes.
@@ -164,3 +167,7 @@ internal val FOR_YOU = Phrases("for you")
 
 // These say that a bill was made, so a date beside them is not when it is due.
 internal val MADE_WORDS = Phrases("bill generated", "bill is ready", "bill ban {gaya}", "बिल बन {gaya}")
+
+internal val LOAN_WORDS = Phrases("loan", "लोन")
+internal val INSTALMENT_WORDS =
+    Phrases("emi", "instalment", "installment", "repayment", "interest", "account", "kist", "kisht", "किस्त", "ईएमआई")

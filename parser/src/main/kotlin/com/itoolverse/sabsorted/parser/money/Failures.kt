@@ -38,8 +38,8 @@ private val FAILURES =
 private val CHARGES = setOf("charge", "charges", "charged", "fee", "penalty", "शुल्क")
 private val PAID_FOR = setOf("for", "towards")
 
-// `failed, Rs 590 debited as charges`: the money paid for the failure.
-private val AS = setOf("as")
+// `failed, Rs 590 debited as charges`, `towards bounce charges`: the money paid for the failure.
+private val AS = setOf("as", "towards")
 private const val AS_REACH = 2
 
 // These may speak of what the money was for: `debited, but your recharge could not be completed`.
@@ -117,7 +117,7 @@ internal class Failures(
         failure: Match,
     ): Boolean =
         OF_SOMETHING_ELSE.at(text, failure.first) != null &&
-            text.words[failure.first - 1].text !in PAYMENTS &&
+            text.words[failure.first - 1].text !in PAYMENTS + TURNS &&
             (movement.last + 1 until failure.first).any { text.words[it].text in TURNS }
 
     private fun isCharge(index: Int): Boolean =

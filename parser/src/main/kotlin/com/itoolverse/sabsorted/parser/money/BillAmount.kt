@@ -53,35 +53,57 @@ private val DEPOSIT_KINDS =
 // `without late fee` labels the amount that is asked for.
 private val LEFT_OUT = setOf("without", "excluding", "excl", "bina", "बिना")
 
-// In a sentence with one of these an amount is what is held out to the reader, not what is owed.
-private val LURES = Phrases("pre-approved", "unlock", "offer", "offers", "win", "ऑफ़र")
-private val LOANS = Phrases("loan", "लोन")
-private val INSTALMENTS =
-    Phrases("emi", "instalment", "installment", "kist", "kisht", "किस्त", "किश्त", "ईएमआई")
-private const val INSTALMENT_REACH = 4
+// An amount is what an advert holds out only when one of these is tied to it: before it, with at most one
+// word between, or directly after it.
+private val TIED_BEFORE =
+    Phrases(
+        "win",
+        "get",
+        "unlock",
+        "save",
+        "offer of",
+        "loan of",
+        "loan up to",
+        "loan upto",
+        "pre-approved loan of",
+        "cashback of",
+    )
+private val TIED_AFTER = setOf("loan", "cashback", "off", "लोन", "कैशबैक")
+
+// Beside one of these the amount is owed, whatever else stands there.
+private val OWED_BESIDE = setOf("due", "payable", "bill", "emi", "interest", "repayment")
+private const val LONGEST_TIE = 4
 private const val LONGEST_LABEL = 3
 
 /** The amounts that a label says are not what a bill asks for. */
-internal fun neverBillAmounts(text: MessageText): Set<Int> {
-    fun sentences(phrases: Phrases) = phrases.all(text).map { text.words[it.first].sentence }.toSet()
-    val lures = sentences(LURES)
-    // Beside an advert, a loan is what is offered; `loan EMI Rs 500` is still the reader's instalment.
-    val loans = if (ADVERT.isIn(text)) sentences(LOANS) else emptySet()
-    return text.words.indices
+internal fun neverBillAmounts(text: MessageText): Set<Int> =
+    text.words.indices
         .filter {
-            val sentence = text.words[it].sentence
             text.words[it].amount != null &&
-                (
-                    sentence in lures || (sentence in loans && !isInstalment(text, it)) ||
-                        isLabelledBefore(text, it) || isLabelledAfter(text, it)
-                )
+                (isHeldOut(text, it) || isLabelledBefore(text, it) || isLabelledAfter(text, it))
         }.toSet()
-}
 
-private fun isInstalment(
+private fun isHeldOut(
     text: MessageText,
     amount: Int,
-): Boolean = (amount - INSTALMENT_REACH until amount).any { INSTALMENTS.at(text, it) != null }
+): Boolean {
+    val sentence = text.words[amount].sentence
+
+    fun word(at: Int) =
+        text.words
+            .getOrNull(at)
+            ?.takeIf { it.sentence == sentence }
+            ?.text
+    val before = if (word(amount - 1) in LABEL_LINKS) amount - 2 else amount - 1
+    val owed = word(before) in OWED_BESIDE || word(amount + 1) in OWED_BESIDE
+    val tiedBefore =
+        (amount - 2..amount - 1).any { end ->
+            (end downTo end - LONGEST_TIE + 1).any { start ->
+                word(start) != null && word(end) != null && TIED_BEFORE.at(text, start)?.last == end
+            }
+        }
+    return !owed && (tiedBefore || word(amount + 1) in TIED_AFTER)
+}
 
 private fun isLabelledBefore(
     text: MessageText,

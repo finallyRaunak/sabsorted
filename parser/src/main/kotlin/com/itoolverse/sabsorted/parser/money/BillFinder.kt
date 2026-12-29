@@ -72,7 +72,7 @@ private fun isAdvertised(
     if (date == null) {
         val asking = text.words[dueWord.first].sentence
         val own = OWN_BILL.all(text).any { text.words[it.first].sentence == asking }
-        val stated = owed != null && text.words[owed].sentence == asking
+        val stated = owed != null && text.words[owed].sentence == asking && !offersLoan(text, asking)
         return adverts.any { !own || !stated || text.words[it.first].sentence <= asking }
     }
     val asked = text.words[date.due.first].sentence
@@ -80,6 +80,15 @@ private fun isAdvertised(
         text.words[it.first].sentence == asked && it.first < date.due.first && it.first < date.at
     }
 }
+
+// `Get a loan with easy EMI`, but not `your loan EMI`.
+private fun offersLoan(
+    text: MessageText,
+    sentence: Int,
+): Boolean =
+    LOAN_WORDS.all(text).any {
+        text.words[it.first].sentence == sentence && INSTALMENT_WORDS.at(text, it.last + 1) == null
+    }
 
 private fun billWords(text: MessageText): List<BillWord> {
     val found = BILL_WORDS.flatMap { (kind, words) -> words.all(text).map { BillWord(kind, it) } }
@@ -110,36 +119,6 @@ private fun dueWords(
             isSaidInPassing(text, due, sender)
     }
 }
-
-private fun isDenied(
-    text: MessageText,
-    due: Match,
-): Boolean {
-    val denying = due.last + 1
-    val denied = text.words[due.first].text in DENIED_AFTER && text.words.getOrNull(denying)?.text in DENYING
-    // `बकाया नहीं भरने पर` says that it is not yet paid, so the clause has to end here, or with `है`.
-    return denied &&
-        text.words.getOrNull(denying + 1).let { next ->
-            next == null || next.sentence != text.words[denying].sentence || next.text in IS_SO ||
-                ',' in text.between(denying, denying + 1)
-        }
-}
-
-// A friend's `bakaya`, and `Pay before you fly!`, ask for no bill.
-private fun isSaidInPassing(
-    text: MessageText,
-    due: Match,
-    sender: SenderKind,
-): Boolean {
-    val word = text.words[due.first].text
-    val friend = sender == SenderKind.PHONE_NUMBER && word in FRIENDS_OWE
-    return friend || (word == "pay" && text.words.getOrNull(due.last + 1)?.text in YOU)
-}
-
-private fun isUpTo(
-    text: MessageText,
-    index: Int,
-): Boolean = text.words[index].text in UNTIL && text.words.getOrNull(index - 1)?.amount != null
 
 // `no due` owes nothing; `no.` is short for number.
 private fun saysNone(
