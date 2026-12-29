@@ -41,8 +41,8 @@ private val JOURNEY_WORDS =
         "प्लेटफ़ॉर्म",
         "रवाना",
     )
-private val TRAINERS = setOf("we", "i", "to", "will", "can", "you", "they")
-private val TRAINED = setOf("your", "our", "you", "my", "their", "the", "them", "us")
+private val TRAINERS = setOf("we", "i")
+private val TRAINED = setOf("your", "our", "staff", "team")
 private val ROAD = Phrases("bus", "buses", "cab", "coach", "बस", "बसें", "बसों")
 private val TICKET_OR_SEAT = Phrases("ticket", "tickets", "seat", "seats", "टिकट~", "सीट~")
 private val TICKETS = Phrases("ticket", "tickets", "टिकट~")
@@ -79,7 +79,7 @@ private fun together(
     return nearestPair(carriers, words.all(text))?.let { quoted(text, it) }
 }
 
-// `train your staff` and `we train you` run on no rails.
+// `train your staff` and `we train you` run on no rails; `we hope train 12951` does.
 private fun isTraining(
     text: MessageText,
     at: Int,
@@ -89,7 +89,9 @@ private fun isTraining(
             .getOrNull(index)
             ?.takeIf { it.sentence == text.words[at].sentence }
             ?.text
-    return word(at) == "train" && (word(at - 1) in TRAINERS || word(at + 1) in TRAINED)
+    val next = word(at + 1)
+    val numbered = next != null && next.any { it.isDigit() }
+    return word(at) == "train" && (next in TRAINED || (word(at - 1) in TRAINERS && !numbered))
 }
 
 // A ticket alone may be for a film or a complaint: it needs a seat number or a departure time.

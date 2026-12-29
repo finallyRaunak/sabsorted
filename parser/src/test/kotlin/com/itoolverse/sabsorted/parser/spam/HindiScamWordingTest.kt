@@ -14,20 +14,35 @@ import org.junit.jupiter.api.Test
 class HindiScamWordingTest {
     private val call = "Call ${phoneSender(n = 1)}"
     private val link = "nila-kyc.example/a"
+    private val link2 = "nila.example/a"
 
     @Test
-    fun `an account threat is read in every spelling`() {
+    fun `an added spelling of an account threat needs both a KYC word and a link`() {
         matches(
             SpamFinding.ACCOUNT_THREAT,
-            "Apka account block ho jayega. $link",
-            "Aapke khate ko band kar diya jayega. $link",
-            "आपके खाते को ब्लॉक कर दिया जाएगा। $link",
-            "आपका वॉलेट बंद हो जाएगा। $link",
-            "Your net banking will be blocked today. $link",
-            "Aapka netbanking aaj band ho jayega. $link",
-            "आपका नेट बैंकिंग बंद हो जाएगा। $link",
-            // Money owed and a link is still a threat.
-            "Aapka account band ho jayega, KYC baaki hai. $call",
+            "Apka account block ho jayega, KYC karein $link",
+            "Aapke khate ko band kar diya jayega, KYC update karein $link",
+            "आपके खाते को ब्लॉक कर दिया जाएगा, केवाईसी करें $link",
+            "आपका वॉलेट बंद हो जाएगा, केवाईसी करें $link",
+            "Your net banking will be blocked today, update KYC $link",
+            "Aapka netbanking aaj band ho jayega, KYC karein $link",
+            "आपका नेट बैंकिंग बंद हो जाएगा, केवाईसी करें $link",
+        )
+        noMatch(
+            "आपका अकाउंट बंद हो जाएगा, केवाईसी के लिए फोटो लेकर आएं। CSC केंद्र $call",
+            "Aapka khata band kar diya jayega agar KYC nahi karaya, CSP centre $call",
+            "Aapke khate band ho jayenge, KYC ke liye bank aaiye $call",
+            "Apka khata band ho jayega, photo yahan bhejein $link2",
+            "आपका वॉलेट बंद हो जाएगा। $link2",
+            "Your net banking will be blocked today. $link2",
+        )
+    }
+
+    @Test
+    fun `what was read before the added spellings is read still`() {
+        matches(
+            SpamFinding.ACCOUNT_THREAT,
+            "आपका बैंक खाता आज रात बंद कर दिया जाएगा। तुरंत कॉल करें $call",
         )
     }
 
@@ -43,50 +58,43 @@ class HindiScamWordingTest {
     }
 
     @Test
-    fun `light counts only as the reader's supply`() {
-        matches(
-            SpamFinding.POWER_CUT,
+    fun `the added words for a light that is cut are not read`() {
+        noMatch(
             "Aapki light aaj raat kat jayegi, bill update nahi hua. $call",
-            "Dear customer your light cut ho jayegi tonight, previous month bill not updated. $call",
-            "आपकी लाइट आज रात कट जाएगी, बिल जमा नहीं है। $call",
-        )
-        noMatch(
-            "Your light bag was not paid for, it will be cut from today's list. $call",
-            "Aapki gali mein light cut hogi, line ka kaam hai, bill baaki wale aaj dekhein. $call",
-            "आपकी लाइट आज कट जाएगी, लाइन का काम है, बकाया नहीं। $call",
+            "Apki light aaj raat kat jayegi, line repair hai. Lineman $call",
+            "Aapke building ki light cut ho jayegi aaj raat, bakaya wale bhar dein. $call",
+            "Apke yahan bijli katega 5 pm, jama nahin kiya to. Padosi $call",
+            "आपके इलाके में आज रात बिजली कट हो जाएगी, बकाया वालों की। $call",
         )
     }
 
     @Test
-    fun `a winner and an amount without a rupee sign are a prize claim`() {
-        matches(
-            SpamFinding.PRIZE,
-            "You are the winner of 25 lakh. Claim now $link",
-            "आप विजेता हैं, 25 लाख क्लेम करें $link",
-        )
+    fun `a sum in lakh with no rupee sign is no prize`() {
         noMatch(
-            "You are the winner of 25 points. Claim at the desk $link",
-            "Our lakh bangles winner photo $link",
-            "आप विजेता हैं, ₹5000 क्लेम करें $call",
-            "लकी ड्रॉ में गुप्ता जी ने ₹5000 जीते $link",
-            "Lucky draw winner! 2 crore. $link",
-            "You are the winner of the school quiz, claim Rs 1500. $link",
+            "You are the winner of 25 lakh. Claim now $link2",
+            "आप विजेता हैं, 25 लाख क्लेम करें $link2",
+            "Lucky draw winner announced at Navratri, prize 1 lakh, claim from committee stall $call",
         )
     }
 
     @Test
-    fun `daily money for nothing is read with get too`() {
-        matches(
-            SpamFinding.EASY_MONEY,
+    fun `a daily sum to get is no easy money`() {
+        noMatch(
             "Part time: get Rs 3000 per day from your phone. Msg ${phoneSender(n = 2)}",
+            "Part time tuition, get Rs 2000 per day. WhatsApp ${phoneSender(n = 2)}",
+            "Part time drivers get Rs 2500 per day for wedding season. WhatsApp ${phoneSender(n = 2)}",
+            "घर बैठे टिफ़िन लें, message करें, get ₹2000 per day off on bulk $call",
         )
-        noMatch(
-            "You will get Rs 3000 per day for the painting job. $call",
-            "Room rent: we get Rs 2500 per day in season. $call",
-            "Get Rs 800 per day for the helper job. $call",
-            "Get Rs 3000 per day from your phone. $call",
-            "Part time: get Rs 3000 per day from your phone. $call",
+    }
+
+    @Test
+    fun `a Hindi card game needs money or a link beside its bonus`() {
+        matches(
+            SpamFinding.BETTING,
+            "तीन पत्ती खेलें, ₹100 बोनस, join करें $call",
+            "तीन पत्ती खेलें, बोनस पाएं, join करें $link2",
         )
+        noMatch("तीन पत्ती रात, बोनस मिठाई, join karo $call")
     }
 
     @Test

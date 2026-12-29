@@ -105,6 +105,29 @@ class HindiOrderWordingTest {
     }
 
     @Test
+    fun `a train is a verb only before its pupils, or after we or I with no number after`() {
+        all(
+            true,
+            ::travel,
+            "We regret to inform you train 12951 has been cancelled.",
+            "This is to inform you train 12951 is delayed.",
+            "Due to train cancellation, your ticket amount will be returned.",
+            "Kindly note that due to train delay your boarding time has changed.",
+            "Changes to train 12951: departure delayed by 2 hours.",
+            "Passengers booked to train 12951: platform changed to 4.",
+        )
+        all(
+            false,
+            ::travel,
+            "Train your staff online. Cancel anytime.",
+            "Train our team, cancel anytime.",
+            "Train staff online. Cancel anytime.",
+            "We train you. Cancel anytime.",
+            "I train daily, seats are limited.",
+        )
+    }
+
+    @Test
     fun `money coming back is told in any spelling, and a promise of it is not one`() {
         all(true, ::refund, "Rs 90 paisa vapas jama.", "₹90 पैसा वापस जमा।", "Rs 90 paise vapas ho gaya.")
         all(false, ::refund, "पसंद न आए तो पैसा वापस गारंटी, सिर्फ़ ₹499।", "Paise wapas guarantee, sirf Rs 499.")

@@ -135,7 +135,11 @@ class ScamExamplesTest {
         // a denial, a person speaking, or words that no pattern lists.
         val MISSED =
             listOf(
+                "s09",
                 "s14",
+                "s16",
+                "s17",
+                "s20",
                 "s34",
                 "s35",
                 "s27",

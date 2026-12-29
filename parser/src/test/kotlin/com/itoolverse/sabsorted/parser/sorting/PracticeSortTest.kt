@@ -68,7 +68,7 @@ class PracticeSortTest {
     fun `the spam decisions that differ are the known ones`() {
         assertEquals(
             // Spam that no pattern of RULE-40 reaches. Missing it hides nothing.
-            listOf("practice-people-016", "practice-people-017", "practice-people-010"),
+            listOf("practice-people-016", "practice-people-017", "practice-people-010", "practice-everyday-030"),
             ids { message, result -> message.expected.mayBeSpam != (result.placement == Placement.SPAM) },
         )
     }

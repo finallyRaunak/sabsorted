@@ -13,13 +13,10 @@ import com.itoolverse.sabsorted.parser.text.Phrases
 private val STOPPED = Phrases("blocked", "suspended", "deactivated", "frozen", "ब्लॉक", "block ho")
 private val EXPIRED = Phrases("expire", "expired")
 private const val STOPPED_REACH = 5
-private val CLOSED =
-    Phrases("बंद हो", "बंद कर", "बंद {hoga}", "बंद {wala}", "band ho", "band {hoga}", "band {wala}")
+private val CLOSED = Phrases("बंद हो", "बंद कर", "बंद {hoga}", "बंद {wala}", "band ho", "band {hoga}", "band {wala}")
 
-// Shopkeepers say these of a khata, so they count only with a link or KYC.
+// Shopkeepers say these of a khata, so they count only with a KYC word and a link.
 private val CLOSED_TO_COME = Phrases("band kar diya {jayega}", "band kar di {jayega}")
-private val CLOSED_WITH_PROOF =
-    Phrases("बंद कर दिया {jayega}", "बंद कर दी {jayega}", "बंद कर दिए {jayega}")
 private const val CLOSED_REACH = 3
 
 // English says when in the words before; the Hindi and Hinglish forms say it themselves.
@@ -59,13 +56,13 @@ internal class Threats(
             .toSet()
     private val today = TODAY.all(text).map { text.words[it.first].sentence }.toSet()
 
-    /** Whether a threat to come follows the thing at [at] in its sentence. [proven] by a link or KYC. */
+    /** Whether a threat to come follows the thing at [at] in its sentence. [proven] by a KYC word and a link. */
     fun follows(
         at: Int,
         proven: Boolean,
     ): Boolean =
         follows(at, STOPPED, STOPPED_REACH) ||
-            follows(at, CLOSED, CLOSED_REACH, unless = CLOSED_WITH_PROOF.takeUnless { proven }) ||
+            follows(at, CLOSED, CLOSED_REACH) ||
             (proven && follows(at, CLOSED_TO_COME, CLOSED_REACH)) ||
             (text.words[at].text == "kyc" && follows(at, EXPIRED, STOPPED_REACH))
 
@@ -73,10 +70,9 @@ internal class Threats(
         thing: Int,
         phrases: Phrases,
         reach: Int,
-        unless: Phrases? = null,
     ): Boolean =
         (thing + 1..thing + reach + 1).any {
-            val found = phrases.at(text, it)?.takeIf { _ -> unless?.at(text, it) == null }
+            val found = phrases.at(text, it)
             found != null && text.words[it].sentence == text.words[thing].sentence && isToCome(thing, found)
         }
 
@@ -153,6 +149,5 @@ private fun wordIn(
 /** A threat word of SCAM-1 anywhere in the text that is not denied, for the sender warning. */
 internal fun hasThreatWord(text: MessageText): Boolean {
     fun said(phrases: Phrases) = phrases.all(text).any { !isDenied(text, it) }
-    return said(STOPPED) || said(CLOSED) ||
-        (said(EXPIRED) && text.words.any { it.text == "kyc" })
+    return said(STOPPED) || said(CLOSED) || (said(EXPIRED) && text.words.any { it.text == "kyc" })
 }

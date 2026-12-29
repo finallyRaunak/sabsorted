@@ -20,7 +20,10 @@ internal val BULK_PATTERNS =
     )
 
 // BULK-1
-private val GAMES = Phrases("rummy", "casino", "betting", "satta", "teen patti", "तीन पत्ती", "सट्टा", "रमी")
+private val GAMES = Phrases("rummy", "casino", "betting", "satta", "teen patti", "सट्टा", "रमी")
+
+// A card night with sweets has a bonus too: this name needs money or a link beside it.
+private val TEEN_PATTI = Phrases("तीन पत्ती")
 private val BONUS = Phrases("bonus", "बोनस", "win cash")
 private val WIN = Phrases("win")
 private val JOINING =
@@ -44,7 +47,7 @@ private fun isBetting(input: PatternInput): Boolean {
     // `win-back` wins nothing.
     fun winsMoney() = input.hasAmount && WIN.all(text).any { text.words.getOrNull(it.last + 1)?.text != "back" }
     return input.hasLinkOrNumber &&
-        GAMES.isIn(text) &&
+        (GAMES.isIn(text) || ((input.hasAmount || input.hasLink) && TEEN_PATTI.isIn(text))) &&
         JOINING.isIn(text) &&
         (BONUS.isIn(text) || winsMoney())
 }

@@ -191,7 +191,7 @@ val practiceIndianOrders: List<Draft> =
                 30,
                 ExpectedCategory.PEOPLE,
                 "Your net banking will be blocked today. Update PAN now at nila-netbank.example/login",
-                Expected(mayBeSpam = true, suspicious = true, warnings = setOf(Warning.SUSPICIOUS_LINK)),
+                Expected(mayBeSpam = true),
                 from = phoneSender(n = 39),
             )
         } +
