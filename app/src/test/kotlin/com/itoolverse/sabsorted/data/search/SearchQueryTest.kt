@@ -37,11 +37,34 @@ class SearchQueryTest {
 
     @Test
     fun aTypedPhoneNumberOrMaskIsCutToWhatEveryWritingOfItHolds() {
-        assertEquals("9876543210*", parseQuery("+91 98765-43210").match)
-        assertEquals("9876543210*", parseQuery("98765 43210").match)
-        assertEquals("9876543210*", parseQuery("919876543210").match)
+        assertEquals("9876543210*", parseQuery("+91 98765-43210").anyOf.single().first())
+        assertEquals("9876543210*", parseQuery("98765 43210").anyOf.single().first())
+        assertEquals("9876543210*", parseQuery("919876543210").anyOf.single().first())
         assertEquals("1234*", parseQuery("XXXX1234").match)
         assertEquals("the start of a long number stays", "12345678901*", parseQuery("12345678901").match)
+    }
+
+    @Test
+    fun aTypedRunThatMayBeOneNumberOrTwoIsLookedUpBothWays() {
+        fun ways(typed: String) = parseQuery(typed).anyOf.singleOrNull()
+
+        assertEquals(listOf("9999123456*", "9999* 123456*"), ways("9999 123456"))
+        assertEquals(listOf("18001234567*", "1800* 123* 4567*"), ways("1800 123 4567"))
+        assertEquals(listOf("9876543210*", "919876543210*"), ways("919876543210"))
+    }
+
+    @Test
+    fun aMonthIsAlsoLookedUpInItsOtherSpellings() {
+        fun ways(typed: String) =
+            parseQuery(typed)
+                .months
+                .single()
+                .matches
+                .toSet()
+
+        assertEquals(setOf("march*", "mar"), ways("march"))
+        assertEquals(setOf("दिसम्बर*", "दिसंबर", "दिस"), ways("दिसम्बर"))
+        assertEquals(setOf("mar* 2026*", "march 2026*"), ways("mar 2026"))
     }
 
     @Test
@@ -54,7 +77,9 @@ class SearchQueryTest {
         assertEquals(listOf(3 to 2026), months("2026 march"))
         assertEquals(listOf(3 to 2026), months("rent march 2026"))
         assertEquals("rent*", parseQuery("rent march 2026").match)
-        assertEquals("march* 2026*", parseQuery("march 2026").months.single().match)
+        val withYear = parseQuery("march 2026").months.single()
+
+        assertEquals("march* 2026*", withYear.matches.first())
         assertEquals("a word that starts like a month is not one", emptyList<Any>(), months("marc"))
     }
 

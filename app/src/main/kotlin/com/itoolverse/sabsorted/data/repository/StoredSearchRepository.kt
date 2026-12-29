@@ -4,7 +4,7 @@
 
 package com.itoolverse.sabsorted.data.repository
 
-import com.itoolverse.sabsorted.data.derived.DatedOrHolding
+import com.itoolverse.sabsorted.data.derived.AnyOf
 import com.itoolverse.sabsorted.data.derived.DerivedDatabase
 import com.itoolverse.sabsorted.data.derived.HitFilter
 import com.itoolverse.sabsorted.data.derived.MessageRow
@@ -23,8 +23,27 @@ import com.itoolverse.sabsorted.data.store.StoreAnswer
 import com.itoolverse.sabsorted.data.user.MessageDecisionRow
 import com.itoolverse.sabsorted.parser.Tag
 import com.itoolverse.sabsorted.parser.Warning
+import java.time.ZoneId
 
 private const val MAX_PAGE = 500
+
+/** What [query] and [filter] ask of the index, where [listDates] are those of the oldest and newest row. */
+internal fun hitFilter(
+    query: SearchQuery,
+    filter: SearchFilter,
+    after: SearchPosition?,
+    zone: ZoneId,
+    listDates: LongRange,
+) = HitFilter(
+    match = query.match,
+    anyOf =
+        query.anyOf.map { AnyOf(emptyList(), it) } +
+            query.months.map { AnyOf(it.ranges(zone, listDates.first, listDates.last), it.matches) },
+    category = filter.category,
+    within = filter.month?.let { timesOf(it, zone) },
+    afterDateMs = after?.listDateMs ?: Long.MAX_VALUE,
+    afterRow = after?.rowId ?: Long.MAX_VALUE,
+)
 
 /** Rows the index found, and whether it holds every message there was to read in. */
 class IndexHits(
@@ -62,7 +81,8 @@ class StoredSearchRepository(
             if (hits == null) {
                 // What was not looked at is never passed off as not there.
                 isComplete = false
-                mayBeMore = found.isNotEmpty()
+                // The place is kept, so that the caller can go on from it.
+                mayBeMore = true
                 break
             }
             isComplete = isComplete && hits.indexComplete
@@ -91,15 +111,7 @@ class StoredSearchRepository(
         val zone = clock.zone()
         val oldest = dao.oldestListDate() ?: 0
         val newest = dao.newestListDate() ?: 0
-        val wanted =
-            HitFilter(
-                match = query.match,
-                datedOrHolding = query.months.map { DatedOrHolding(it.ranges(zone, oldest, newest), it.match) },
-                category = filter.category,
-                within = filter.month?.let { timesOf(it, zone) },
-                afterDateMs = after?.listDateMs ?: Long.MAX_VALUE,
-                afterRow = after?.rowId ?: Long.MAX_VALUE,
-            )
+        val wanted = hitFilter(query, filter, after, zone, oldest..newest)
         return IndexHits(dao.hits(wanted, limit), isComplete)
     }
 
