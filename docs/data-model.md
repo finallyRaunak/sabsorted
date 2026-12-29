@@ -137,8 +137,8 @@ A key starts with its sender kind ([sorting rules](sorting-rules.md#3-senders)),
 | Phone number that starts with `+` | `+` and its digits |
 | Phone number without a country code | The full international form, made by [`formatNumberToE164`](https://developer.android.com/reference/android/telephony/PhoneNumberUtils) with the country chosen below |
 | A number Android says is not valid for that country, and every short code | The digits as they are, with no country added |
-| `BUSINESS_HEADER` | The two operator letters and their hyphen are dropped and the ending is kept, upper-cased, so a rule follows a business across operators but blocking its `-P` messages does not block its `-T` messages |
-| Anything else | Trimmed and upper-cased |
+| `BUSINESS_HEADER` | The two operator letters and their hyphen are dropped and the ending is kept, with `a` to `z` upper-cased, so a rule follows a business across operators but blocking its `-P` messages does not block its `-T` messages |
+| Anything else | Trimmed, with `a` to `z` upper-cased |
 
 **Which country**, first that applies:
 
