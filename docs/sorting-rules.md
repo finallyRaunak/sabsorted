@@ -554,7 +554,7 @@ A trusted sender is never caught by any rule (Proposed). Between "Not spam" and 
 
 **RULE-53.** Broken characters are replaced in the working copy and never cause an error. An empty body, unreadable sender or unfamiliar script ends at `NOTHING_MATCHED` or the step its sender gives.
 
-**RULE-54.** Full sorting has a time limit of 2 seconds per message (Proposed, to be proven in Phase 2), and patterns must run in time proportional to the text. The clock is read between the steps of sorting; a result that is complete is kept even if late. Loading the word lists is not counted: it happens once, in a warm-up run on a made-up message, started by the app or by the first sort. The quick check never waits for it.
+**RULE-54.** Full sorting has a time limit of 2 seconds per message (Proposed, to be measured on real phones), and patterns must run in time proportional to the text. The clock is read between the steps of sorting; a result that is complete is kept even if late. Loading the word lists is not counted: it happens once, in a warm-up run on a made-up message, started by the app or by the first sort. The quick check never waits for it.
 
 On a time-out or any error: `GENERAL` (or the category you moved it to), `SORTING_FAILED`, and a code already found by the quick check is kept. Placement is `INBOX`, unless the blocked list, your spam mark or your sender rule says otherwise. Word rules are not applied, and if no code could be looked for, nothing goes to Spam. There are no warnings, amounts or dates. If it was the quick check that failed and full sorting finds a code, the alert follows the [data model](data-model.md#sms-steps-data-16). It is tried again at the next rule version, not in a loop. Errors never contain message text.
 
