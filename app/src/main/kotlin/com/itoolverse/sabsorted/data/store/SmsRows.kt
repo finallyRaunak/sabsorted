@@ -17,7 +17,9 @@ import com.itoolverse.sabsorted.data.model.isIncoming
 
 internal val SMS_STUB_COLUMNS = arrayOf("_id", "date", "type", "read", "thread_id")
 
-internal val SMS_COLUMNS = SMS_STUB_COLUMNS + arrayOf("address", "body", "date_sent", "sub_id")
+internal val SMS_PARTY_COLUMNS = SMS_STUB_COLUMNS + arrayOf("address", "date_sent", "sub_id")
+
+internal val SMS_COLUMNS = SMS_PARTY_COLUMNS + "body"
 
 internal val Row.id: Long get() = number("_id") ?: 0
 
@@ -46,14 +48,22 @@ internal fun smsStub(row: Row) =
         row.number("thread_id"),
     )
 
-internal fun smsMessage(row: Row): StoredMessage {
+internal fun smsMessage(row: Row) = smsMessageOf(row, row.text("body").orEmpty())
+
+/** As [smsMessage] without the text, which the row need not hold. */
+internal fun smsParties(row: Row) = smsMessageOf(row, "")
+
+private fun smsMessageOf(
+    row: Row,
+    body: String,
+): StoredMessage {
     val stub = smsStub(row)
     val role = if (stub.box.isIncoming) PartyRole.FROM else PartyRole.TO
     return StoredMessage(
         ref = stub.ref,
         box = stub.box,
         parties = listOfNotNull(row.text("address")?.let { Party(role, it) }),
-        body = row.text("body").orEmpty(),
+        body = body,
         dateMs = stub.dateMs,
         dateSentMs = row.number("date_sent")?.takeIf { it > 0 },
         isRead = stub.isRead,

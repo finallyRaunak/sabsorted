@@ -157,6 +157,37 @@ class AndroidMessageStoreTest {
         }
 
     @Test
+    fun partiesAreThoseOfTheWholeReadWithNoText() =
+        runBlocking {
+            val date = BASE_MS + 9_000 * SECOND
+            val sms = MessageRef(MessageKind.SMS, sms(date, sender = phoneSender(6)))
+            val group = mms(date, subject = HINDI_SUBJECT)
+            address(group, 137, phoneSender(7))
+            address(group, 151, phoneSender(8))
+            address(group, 151, "insert-address-token")
+            part(group, 0, "text/plain", text = HINDI_TEXT)
+            val mms = MessageRef(MessageKind.MMS, group)
+            val gone = MessageRef(MessageKind.SMS, Long.MAX_VALUE)
+
+            val light = store.readParties(listOf(sms, mms, gone)).rows().associateBy { it.ref }
+            val whole = store.read(listOf(sms, mms)).rows()
+
+            assertEquals(setOf(sms, mms), light.keys)
+            whole.forEach { message ->
+                val header = light.getValue(message.ref)
+                assertTrue("text", header.body.isEmpty() && header.subject == null && header.parts.isEmpty())
+                assertEquals(
+                    message.parties.map { it.role to it.address },
+                    header.parties.map { it.role to it.address },
+                )
+                assertEquals(
+                    listOf(message.box, message.dateMs, message.dateSentMs, message.subId, message.threadId),
+                    listOf(header.box, header.dateMs, header.dateSentMs, header.subId, header.threadId),
+                )
+            }
+        }
+
+    @Test
     fun aRowWithATextDateAndBytesForTextIsStillListed() =
         runBlocking {
             val values =

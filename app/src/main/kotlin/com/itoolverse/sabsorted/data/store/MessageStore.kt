@@ -100,6 +100,12 @@ interface MessageStore {
     /** Those of [refs] that exist, in no set order. */
     suspend fun read(refs: Collection<MessageRef>): StoreAnswer<List<StoredMessage>>
 
+    /**
+     * Who those of [refs] that exist are from or to, with their box, times and SIM, and no text, subject or
+     * part, for much less than [read] costs. In no set order. One that could not be read is left out.
+     */
+    suspend fun readParties(refs: Collection<MessageRef>): StoreAnswer<List<StoredMessage>>
+
     suspend fun highestIds(): StoreAnswer<HighestIds>
 
     suspend fun count(): StoreAnswer<Int>
