@@ -75,6 +75,27 @@ adb uninstall com.itoolverse.sabsorted
 
 Otherwise Gradle can report success although the install failed and no test ran.
 
+**Database code** is tested on the computer with real SQLite, no device needed. The build unpacks the SQLite library for macOS, Windows or Linux into `app/build/host-sqlite`.
+
+**Device tests** of the data layer are in `app/src/androidTest/.../data/`. Some make SabSorted the SMS app for the length of one test and grant its permissions. They do this on an emulator only and are skipped on a real phone. Run one class at a time, as above, on an emulator whose messages you do not need to keep.
+
+## Permissions
+
+Each variant's permissions are listed in `config/permissions/`, and CI fails when a built app differs.
+
+| File | Permissions |
+|------|-------------|
+| `foss.txt` | Read SMS, contacts and phone state; wake lock, network state, start at boot and foreground service (the last four come from WorkManager); one private permission of the app's own. No internet permission |
+| `play.txt` | The same, and internet and the install referrer, for Firebase |
+| `foss-debug-extra.txt` | Added by the Lab to `foss` debug builds: receive and send SMS and MMS, read phone numbers, notifications, internet, and storage up to Android 9 |
+
+## Database schemas
+
+The schema of each database is written to `app/schemas/` when the app is built, and is committed. A released schema is never changed in place:
+
+- A change to `user.db` raises `USER_VERSION` and adds a migration to `userMigrations` in `db/Databases.kt` that keeps every row. There is no destructive fallback.
+- A change to `derived.db` raises `DERIVED_VERSION`. It may be migrated, or deleted and built again from Android's store.
+
 For made-up messages in tests, use the `madeUpSms { }` builder from `parser/src/testFixtures`.
 
 The same folder holds a labelled set of made-up messages to write sorting rules against. A second set in `parser/src/heldOut` is kept back to measure them: read [its rules](../parser/src/heldOut/kotlin/com/itoolverse/sabsorted/parser/heldout/README.md) before opening it. Its tests run on their own:

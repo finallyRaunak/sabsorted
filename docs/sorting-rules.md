@@ -125,7 +125,7 @@ Any other `PHONE_NUMBER` has no sender check result.
 
 **RULE-14. Brand match.** A brand name or logo is shown only when the whole sender is a `BUSINESS_HEADER` and its code equals a code in our bundled list exactly, letter case included (Proposed). The prefix and ending do not choose the brand. A `PHONE_NUMBER`, `SHORT_CODE`, `UNRECOGNISED_HEADER` or `UNKNOWN` sender never gets a brand, whatever the text says. No look-alike matching. Without a match: initials. A logo is shipped only with a recorded source and terms.
 
-The bundled list holds a code, brand name, source and default category (Money, Orders or none) per entry. A government sender (`-G`) gets no category from the list. Entries are recorded one by one with a source; the regulator's header list is not bundled (Proposed). The list is short, so many banks are not on it.
+The bundled list holds a code, brand name, source and default category (Money, Orders or none) per entry. A government sender (`-G`) gets no category from the list. Entries are recorded one by one with a source: the company's own page, the regulator's public list of headers of June 2020, or `received`. From that list only codes of listed brands are taken; a code is left out when the name on it is not the brand's or one of its own services', or its registered owner differs. The list is not bundled whole (Proposed). A code from 2020 may have changed hands since. The list does not cover every business.
 
 ## 4. Order of decisions
 
@@ -322,7 +322,11 @@ It does not count when:
 - it is denied (`not`, `never`, `नहीं`, `nahi` just before or after it);
 - the same sentence says the payment failed (`failed`, `declined`, `unsuccessful`, `not processed`, `विफल`, `fail ho`, `bounced`, `dishonoured`, `returned unpaid`, `rejected`, `did not go through` and similar; "as requested" does not count). One list of these words serves money and offers (RULE-33). For the words from `bounced` on, the movement stays when `as`, `since`, `because` or `due to` stands between it and the failure (`credited as your booking was rejected`), when the failure is only supposed (`in case of`, `agar`, `यदि`), and in `without fail`. A charge taken for a failed payment still counts when the message marks it as a charge (`Rs 590 charged to a/c XX4821 for unsuccessful auto-debit`, `debited for your cheque returned unpaid`);
 - it is only a request or its receipt (`received your request`, `withdrawal request`);
-- a code is asked for it: `purchase`, `txn`, `transaction`, `withdrawal`, `transfer`, `payment`, `debit` or `credit` with `for`, `to` or `of` before it, after a code word in the same sentence (`OTP for purchase of Rs 500`). So too in a message with a code word where the sentence asks to `approve`, `authorise`, `confirm` or `complete` the payment, `to pay` or `to make` it (`पुष्टि`, `मंजूरी`, `पूरा करने`, `pura karne` alike, not where `ho`, `hua` or `kiya` follows), or where a code word and `using` or `via` a card stand together and nothing says it went through (`successful`, `completed`, `verified`, `approved`). Then the amount, the payee and the code are read, but there is no direction, no `DEBIT` or `CREDIT` tag and no transaction date, as nothing has moved. A past form, such as `debited` or `spent`, still counts;
+- a code is asked for it: `purchase`, `txn`, `transaction`, `withdrawal`, `transfer`, `payment`, `debit` or `credit` with `for`, `to` or `of` before it, after a code word in the same sentence (`OTP for purchase of Rs 500`). So too in a message with a code word where the sentence asks to `approve`, `authorise`, `confirm` or `complete` the payment, `to pay` or `to make` it (`पुष्टि`, `मंजूरी`, `पूरा करने`, `pura karne` alike, not where `ho`, `hua` or `kiya` follows), or where a code word and `using` or `via` a card stand together and nothing says it went through (`successful`, `completed`, `verified`, `approved`). Then the amount, the payee and the code are read, but there is no direction, no `DEBIT` or `CREDIT` tag and no transaction date, as nothing has moved. A past form, such as `debited` or `spent`, still counts. Four wordings are exceptions, each only when the whole shape fits; otherwise the rule above stands:
+  1. a receipt: a sentence ending `card XX4821, auth code 482915` (also `approval`, `authorisation`), in a message with no word that asks, or tells to type, send or use anything. It is no code that is asked for;
+  2. a PIN typed at a terminal: `using` or `via` a card `and PIN` or `with PIN`, ending the sentence (`at ATM` and a date may follow), under the same condition;
+  3. advice: `Keep your PIN safe`, `अपना पिन बदलते रहें` and the like ending a sentence, in a message with no use word and no request to confirm, approve, authorise or reply. `secure` or `secret` before a code word is part of its name;
+  4. a stated code beside a bare payment leaves it open: `445566 is your OTP. Purchase of Rs 500 at Kartly on card XX4821.` The number is bound to a strong code word; the other sentence only names a `purchase`, `txn`, `transaction`, `withdrawal`, `transfer` or `payment` of an amount, with where, what with and when; and nothing else is said but not to share the code or how long it is valid. Any further word leaves the payment as made;
 - it is a card's name (`debit card`, `credit limit`, `क्रेडिट कार्ड`);
 - it reads as an advert: `purchase`, `txn of`, `using … card` or `kharch` beside `off`, `get`, `offer`, `cashback`, `win` and the like.
 
@@ -600,7 +604,7 @@ A phone with an unlisted bank, or without access to contacts, behaves like run B
 |---|---|
 | RULE-1 | a sent message is `PEOPLE` with no reason |
 | RULE-10 | 8 or fewer digits is a short code |
-| RULE-14 | brand codes match letter case exactly; sender list recorded entry by entry, regulator's list not bundled |
+| RULE-14 | brand codes match letter case exactly; sender list recorded entry by entry with a source, the regulator's list not bundled whole |
 | step 21 | offer wording does not move a phone number's message to Offers |
 | RULE-19, RULE-20 | each code word speaks of one number; other numbers are not offered |
 | RULE-33 | a failed payment is never an offer |
