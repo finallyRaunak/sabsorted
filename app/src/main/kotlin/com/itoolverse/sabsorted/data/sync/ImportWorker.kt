@@ -13,6 +13,9 @@ import java.util.concurrent.TimeUnit
 /** Implemented by the application: how a worker, which is made by WorkManager, gets the import. */
 interface ImportSource {
     suspend fun firstImport(): FirstImport
+
+    /** Sorts again what was marked for it while the import ran. */
+    suspend fun rebuild(): Rebuild
 }
 
 /** Below the ten minutes a worker is given, so that it ends between two pages. */
@@ -26,7 +29,10 @@ class ImportWorker(
     override suspend fun doWork(): Result {
         val source = applicationContext as? ImportSource ?: return Result.failure()
         val from = System.nanoTime()
-        return resultOf(source.firstImport().run { System.nanoTime() - from > TimeUnit.MINUTES.toNanos(RUN_MINUTES) })
+        val end = source.firstImport().run { System.nanoTime() - from > TimeUnit.MINUTES.toNanos(RUN_MINUTES) }
+        // What it leaves is done at the next start.
+        if (end == ImportEnd.FINISHED) source.rebuild().run()
+        return resultOf(end)
     }
 }
 

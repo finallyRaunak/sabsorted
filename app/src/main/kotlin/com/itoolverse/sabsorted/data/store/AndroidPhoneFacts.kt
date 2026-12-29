@@ -15,6 +15,7 @@ import android.provider.Telephony
 import android.telephony.PhoneNumberUtils
 import android.telephony.SubscriptionInfo
 import android.telephony.SubscriptionManager
+import android.telephony.TelephonyManager
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -69,6 +70,29 @@ class AndroidPhoneFacts(
 
     override suspend fun anyAbroad(): Boolean? =
         withContext(dispatcher) { orNull { anyAbroadOf(activeSims()?.map { it.countryIso }) } }
+
+    /**
+     * This phone's numbers by SIM; a SIM that does not tell its number is left out. Null when the SIMs cannot
+     * be asked about. An app that may read SMS may read them too, without a permission of its own.
+     */
+    suspend fun ownNumbers(): Map<Int, String>? =
+        withContext(dispatcher) {
+            activeSims()
+                ?.mapNotNull { sim -> numberOf(sim.subscriptionId)?.let { sim.subscriptionId to it } }
+                ?.toMap()
+        }
+
+    // What replaced it since Android 13 asks for a further permission.
+    @Suppress("DEPRECATION")
+    @SuppressLint("MissingPermission")
+    private fun numberOf(subId: Int): String? =
+        orNull {
+            context
+                .getSystemService(TelephonyManager::class.java)
+                ?.createForSubscriptionId(subId)
+                ?.line1Number
+                ?.takeIf { it.isNotBlank() }
+        }
 
     override fun nowMs(): Long = System.currentTimeMillis()
 
