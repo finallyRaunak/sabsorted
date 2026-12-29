@@ -281,6 +281,15 @@ class RowReadsTest {
         assertEquals(WHOLE, read(1, 2, 3).values())
     }
 
+    @Test
+    fun aStubOfEitherKindCarriesTheThreadOfItsMessage() {
+        val row = CellRow(Values(mapOf("_id" to 1L, "date" to 1L, "thread_id" to 7L)))
+
+        listOf(SMS_STUB_COLUMNS to ::smsStub, MMS_STUB_COLUMNS to ::mmsStub).forEach { (columns, stub) ->
+            assertEquals(7L, stub(row.copied(columns)).threadId)
+        }
+    }
+
     private fun number(value: Any?) = CellRow(Values(mapOf("c" to value))).copied(arrayOf("c")).number("c")
 
     @Test

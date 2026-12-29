@@ -81,4 +81,6 @@ data class MessageStub(
     val dateMs: Long,
     val box: MessageBox,
     val isRead: Boolean,
+    /** Null when the store gives none. */
+    val threadId: Long? = null,
 )

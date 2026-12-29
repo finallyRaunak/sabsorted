@@ -182,7 +182,8 @@ class FakeMessageStore : MessageStore {
         return changed
     }
 
-    private fun stubOf(message: StoredMessage) = MessageStub(message.ref, message.dateMs, message.box, message.isRead)
+    private fun stubOf(message: StoredMessage) =
+        MessageStub(message.ref, message.dateMs, message.box, message.isRead, message.threadId)
 
     private fun <T> answer(
         method: String,
