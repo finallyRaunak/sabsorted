@@ -5,6 +5,7 @@
 package com.itoolverse.sabsorted.parser.brand
 
 import com.itoolverse.sabsorted.parser.Category
+import com.itoolverse.sabsorted.parser.fixtures.phoneSender
 import com.itoolverse.sabsorted.parser.sender.readSender
 import com.itoolverse.sabsorted.parser.text.MessageText
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -95,6 +96,26 @@ class BrandFileTest {
         assertEquals("EXMPLB", code.code)
         assertNull(code.category)
         assertEquals("https://bank.example/sms", code.source)
+    }
+
+    @Test
+    fun `a code seen in a real message is listed with the word received`() {
+        assertEquals("received", codes("EXMPLB\texample_bank\t-\treceived").single().source)
+        for (source in listOf("Received", "received by me", "receive")) {
+            assertEquals("sender-codes.tsv line 3", codeError("EXMPLC\texample_bank\tMONEY\t$source"), source)
+        }
+    }
+
+    @Test
+    fun `the bundled State Bank of India codes name the bank, and nothing that only looks like one`() {
+        val directory = BrandDirectory.bundled
+        val senders = listOf("AD-SBIMFD-S", "VK-SBICRD-T", "BP-SBICGV-S", "AX-SBIBNK-S", "BT-SBIPSG-T")
+        for (sender in senders) {
+            assertEquals("State Bank of India", directory.match(readSender(sender))?.brand?.name, sender)
+        }
+        for (sender in listOf("AD-SBIMFB-S", "AD-SBIBNKX-S", "AD-sbimfd-S", "SBIBNK", phoneSender(n = 1))) {
+            assertNull(directory.match(readSender(sender)), sender)
+        }
     }
 
     @Test

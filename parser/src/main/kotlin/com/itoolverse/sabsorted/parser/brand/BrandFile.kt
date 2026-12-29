@@ -13,6 +13,9 @@ private const val RESOURCES = "/com/itoolverse/sabsorted/parser/"
 private const val NOT_FOR_TEXT = "!"
 private const val NO_CATEGORY = "-"
 private const val SOURCE_START = "https://"
+
+// For a code with no public page, seen by a maintainer in a real message.
+private const val SEEN_IN_A_MESSAGE = "received"
 private val BRAND_ID = Regex("[a-z0-9_]+")
 private val CODE = Regex("[A-Za-z0-9]{3,11}")
 private const val FIELDS_WITHOUT_OTHER_NAMES = 2
@@ -24,6 +27,9 @@ private fun madeOfWords(name: String): Boolean {
     val words = MessageText.of(name).words
     return words.isNotEmpty() && words.all { it.amount == null && it.sentence == 0 }
 }
+
+private fun isSource(source: String): Boolean =
+    source == SEEN_IN_A_MESSAGE || (source.startsWith(SOURCE_START) && source.length > SOURCE_START.length)
 
 /**
  * Reads the two brand files: one entry to a line, parts separated by tabs, `#` for comments.
@@ -94,8 +100,7 @@ internal object BrandFile {
         val right =
             CODE.matches(code) &&
                 (listed != null || category == NO_CATEGORY) &&
-                source.startsWith(SOURCE_START) &&
-                source.length > SOURCE_START.length
+                isSource(source)
         return if (right) SenderCode(code, brandId, listed, source) else null
     }
 
