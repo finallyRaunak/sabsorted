@@ -54,13 +54,16 @@ internal fun MessageText.onlyJoiners(
 internal fun MessageText.withListed(
     numbers: List<Candidate>,
     paired: Set<Candidate>,
+    weak: WeakNumbers,
 ): List<Candidate> {
     val taken = BooleanArray(numbers.size) { numbers[it] in paired }
+    // A list adds no number that the message would have to state.
+    val offerable = BooleanArray(numbers.size) { !weak.needsStatement(numbers[it]) }
     for (at in 1 until numbers.size) {
-        taken[at] = taken[at] || (taken[at - 1] && listed(numbers[at - 1], numbers[at], numbers[at]))
+        taken[at] = taken[at] || (taken[at - 1] && listed(numbers[at - 1], numbers[at]) && offerable[at])
     }
     for (at in numbers.size - 2 downTo 0) {
-        taken[at] = taken[at] || (taken[at + 1] && listed(numbers[at], numbers[at + 1], numbers[at]))
+        taken[at] = taken[at] || (taken[at + 1] && listed(numbers[at], numbers[at + 1]) && offerable[at])
     }
     return numbers.filterIndexed { at, _ -> taken[at] }
 }
@@ -68,7 +71,6 @@ internal fun MessageText.withListed(
 private fun MessageText.listed(
     left: Candidate,
     right: Candidate,
-    added: Candidate,
 ): Boolean {
     val sentence = words[left.first].sentence
     val plural =
@@ -76,5 +78,5 @@ private fun MessageText.listed(
             .asSequence()
             .takeWhile { words[it].sentence == sentence }
             .any { words[it].text in PLURALS }
-    return onlyJoiners(left.last, right.first, commas = plural) && !needsStatement(this, added)
+    return onlyJoiners(left.last, right.first, commas = plural)
 }

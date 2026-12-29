@@ -10,9 +10,12 @@ import com.itoolverse.sabsorted.parser.WordSpamRule
 import com.itoolverse.sabsorted.parser.fixtures.SenderType
 import com.itoolverse.sabsorted.parser.fixtures.businessSender
 import com.itoolverse.sabsorted.parser.fixtures.phoneSender
+import com.itoolverse.sabsorted.parser.sorting.ruleHits
 import com.itoolverse.sabsorted.parser.text.MessageText
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertTimeoutPreemptively
 import org.junit.jupiter.api.Test
+import java.time.Duration
 import java.time.Instant
 
 class SpamRulesTest {
@@ -75,6 +78,23 @@ class SpamRulesTest {
         listOf(money, government).forEachIndexed { case, guards ->
             assertEquals(false, caught(words("hello"), "Hello", guards = guards), "case $case")
             assertEquals(true, caught(from(phoneSender(n = 1)), "Hello", guards = guards), "case $case")
+        }
+    }
+
+    // Cut to what is read of a message, such an entry would be another and much shorter one.
+    @Test
+    fun `an entry too long to be read whole matches nothing`() {
+        assertEquals(false, caught(words("hello " + "x".repeat(10_000)), "Hello there"))
+        assertEquals(false, caught(words("x".repeat(10_000)), "Hello there"))
+        assertEquals(true, caught(words("x".repeat(10_000), "hello"), "Hello there"))
+    }
+
+    @Test
+    fun `the sender is read once, however many sender rules there are`() {
+        val rules = List(10_000) { from(phoneSender(n = it)) }
+        val sender = "n".repeat(200_000)
+        assertTimeoutPreemptively(Duration.ofSeconds(2)) {
+            assertEquals(0, ruleHits(rules, sender, MessageText.of("Hello"), open).size)
         }
     }
 }
