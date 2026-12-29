@@ -53,8 +53,8 @@ private val ADVICE =
             "|(?:pin|password) (?:badalte rahein|safe rakhein|surakshit rakhein))",
     )
 
-// An asking sentence that says to answer with no code.
-private val BY_REPLY_OR_CALL = Phrases("reply", "replying", "call", "कॉल")
+// Beside the asking words, these also ask the person to answer.
+private val ANSWERS = Phrases("reply", "replying")
 
 internal class CodeAsides(
     private val text: MessageText,
@@ -67,8 +67,8 @@ internal class CodeAsides(
     private val used by lazy { USE.isIn(text) }
     private val told by lazy { used || TELLS.isIn(text) }
 
-    // Whether each asking sentence, if there is one, says to answer with no code.
-    private val answeredWithoutCode by lazy { sentencesWith(BY_REPLY_OR_CALL).containsAll(asking) }
+    // Nobody is asked to confirm, approve or answer.
+    private val nothingAsked by lazy { asking.isEmpty() && !ANSWERS.isIn(text) }
 
     /** A receipt number or a PIN typed at a terminal, beside which a card was simply used. */
     fun isFromTheCardUse(word: CodeWord): Boolean {
@@ -77,8 +77,7 @@ internal class CodeAsides(
     }
 
     /** Advice about a PIN or password, in a message that asks for none. */
-    fun isAdvice(word: CodeWord): Boolean =
-        !word.strong && !used && answeredWithoutCode && ADVICE.matches(shapeOf(word))
+    fun isAdvice(word: CodeWord): Boolean = !word.strong && !used && nothingAsked && ADVICE.matches(shapeOf(word))
 
     private fun shapeOf(word: CodeWord): String = shapes.getValue(text.words[word.match.first].sentence)
 

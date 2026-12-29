@@ -56,6 +56,24 @@ class AskedPaymentShapeTest {
         )
 
     @Test
+    fun `advice after a request to approve changes nothing`() =
+        assertOpen(
+            "Please confirm the transaction of Rs 500 on card XX3456 by replying YES or NO. Keep your PIN safe.",
+            "Confirm the purchase of Rs 500 on card XX3456 by replying YES. Keep your PIN safe.",
+            "To confirm the withdrawal of Rs 500 from a/c XX3456, call 18001234. Keep your PIN safe.",
+            "Reply YES to approve the purchase of Rs 500 on card XX3456. Change your PIN regularly.",
+            "Purchase of Rs 500 on card XX3456 is on hold, confirm by replying YES. Keep your PIN safe.",
+        )
+
+    @Test
+    fun `advice alone beside a card that was used leaves a debit`() =
+        assertDebit(
+            "Purchase of Rs 500 using card XX3456, keep your PIN safe.",
+            "Purchase of Rs 500 using card XX3456, change your PIN regularly",
+            "Purchase of Rs 500 using card XX3456, अपना पिन बदलते रहें",
+        )
+
+    @Test
     fun `a receipt code stands after the card and ends its sentence`() =
         assertOpen(
             "Type approval code 445566 for the purchase of Rs 500 on card XX3456.",

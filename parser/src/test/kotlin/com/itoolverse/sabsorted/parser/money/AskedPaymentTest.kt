@@ -104,8 +104,6 @@ class AskedPaymentTest {
             "Purchase of INR 500 using card XX3456, auth code 482915",
             "Purchase of Rs 500 at KARTLY using card XX3456, approval code 482915",
             "Withdrawal of Rs 500 using card XX3456 and PIN at ATM",
-            "Purchase of Rs 500 on card XX3456 at KARTLY, confirm by replying YES. Keep your PIN safe",
-            "खाते XX4821 से ₹500 डेबिट, पुष्टि के लिए 1800 पर कॉल करें। अपना पिन बदलते रहें",
         )
         // Here the receipt number is also read as a code.
         assertRead(
@@ -127,6 +125,8 @@ class AskedPaymentTest {
             "PIN sent by SMS. Enter it to complete the transaction of Rs 500 on card XX3456.",
             "Purchase of Rs 500 using card XX3456 with code sent to you.",
             "Keep your PIN ready to approve the payment of Rs 500.",
+            "Purchase of Rs 500 on card XX3456 at KARTLY, confirm by replying YES. Keep your PIN safe",
+            "खाते XX4821 से ₹500 डेबिट, पुष्टि के लिए 1800 पर कॉल करें। अपना पिन बदलते रहें",
             "Keep the code ready. Confirm the transaction of Rs 500 on card XX3456.",
             "Your authorisation code for transaction of Rs 500 on card XX3456 is 445566.",
         )
