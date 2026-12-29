@@ -73,6 +73,17 @@ internal val DUE_DATES: List<Wording> =
             "Rs 799 debited from a/c XX4821 for Airtel bill via AutoPay on 08-12-26",
             "Rs 5,000 paid towards your card outstanding on 08-12-26.",
             "You paid Rs 799 for your overdue bill on 08-12-26",
+            "We have received your payment of Rs 500 for your bill on 04-12-26. Next bill due soon",
+            "Payment of Rs 1,450 has been received on your card XX4821 on 04-12-26. Total due Rs 0",
+            "Aapka Rs 500 ka payment mila on 04-12-26. Agla bill due",
+            "आपका बिल भुगतान 04-12-26 को प्राप्त हुआ। Next bill due soon",
+            "आपका Rs 500 का भुगतान 04-12-26 को मिला। अगला बिल due",
+            "You paid Rs 899 towards your due bill on 03-12-26",
+            "We have received payment of Rs 1,450 towards your total amount due on 04-12-26.",
+        ) +
+        each(
+            "2026-12-10",
+            "We have received your order. Your bill of Rs 500 is due on 10-12-26",
         ) +
         each(
             "2026-12-25",
@@ -100,6 +111,12 @@ internal val DELIVERY_DATES: List<Wording> =
         "Delivery for your booking of 12-12-26",
         "Delivery of your parcel of 12-12-26",
         "Order placed 05 Dec has been delivered",
+        "Your delivery has been rescheduled from 12 Dec to 14 Dec",
+        "Your order will be delivered between 12 Dec and 15 Dec",
+        "Your order will be delivered on 12 Dec or 13 Dec",
+        "Delivery date changed from 12 Dec to 14 Dec",
+        "Expected delivery: 12 Dec - 15 Dec",
+        "Your parcel will arrive between 12-12-26 and 15-12-26",
         "Your order ordered 05 Dec is delivered",
         "Your order placed on Mon, 05 Dec has been delivered",
     ) +

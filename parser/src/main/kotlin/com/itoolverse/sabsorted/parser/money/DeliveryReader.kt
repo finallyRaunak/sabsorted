@@ -73,25 +73,6 @@ private fun isDayAsked(
     return on || of || asked
 }
 
-// Of several days, the one that follows a delivery word most closely.
-private fun nearestAfter(
-    text: MessageText,
-    found: List<Pair<Int, LocalDate>>,
-    coming: Set<Int>,
-): LocalDate? {
-    val gaps =
-        found.mapNotNull { (first, day) ->
-            val word = coming.filter { it < first && text.words[it].sentence == text.words[first].sentence }.maxOrNull()
-            word?.let { first - it to day }
-        }
-    val closest = gaps.minOfOrNull { it.first }
-    return gaps
-        .filter { it.first == closest }
-        .map { it.second }
-        .distinct()
-        .singleOrNull()
-}
-
 internal fun readDelivery(
     text: MessageText,
     dates: List<DateHit>,
@@ -113,13 +94,15 @@ internal fun readDelivery(
         val onlyBooked = clause.any { it in booked } && clause.none { it in coming }
         return isExpected(hit.words.first) && !isDayAsked(text, hit, coming) && !onlyBooked
     }
-    val found =
+    // Two different days, such as a range or a change of day, leave none to show.
+    val date =
         dates
             .filter(::isArrival)
-            .map { it.words.first to if (it.relative == RelativeDay.KAL) it.date.plusDays(1) else it.date }
+            .map { if (it.relative == RelativeDay.KAL) it.date.plusDays(1) else it.date }
             // Once it has arrived, a later day is for something else.
-            .filter { (_, day) -> if (delivered) isPast(day, arrival) else day >= arrival }
-    val date = found.map { it.second }.distinct().singleOrNull() ?: nearestAfter(text, found, coming)
+            .filter { if (delivered) isPast(it, arrival) else it >= arrival }
+            .distinct()
+            .singleOrNull()
     val time =
         timesIn(text)
             .filter { !delivered && isExpected(it.words.first) && wordAt(text, it.words.first - 1) !in FROM_THEN }

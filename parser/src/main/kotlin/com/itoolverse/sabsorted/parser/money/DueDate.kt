@@ -22,10 +22,15 @@ private const val LONGEST_DUE = 5
 
 // `will be auto debited` is still to come.
 private const val NOT_DONE_REACH = 2
-private val PAID = setOf("paid", "debited", "recharged", "successful")
+private val RECEIVED = setOf("received", "mila", "मिला", "प्राप्त")
+private val PAID = setOf("paid", "debited", "recharged", "successful") + RECEIVED
 private val NOT_DONE = setOf("be", "being", "not", "get", "gets")
 private val DATE_INTRO =
-    Phrases("due", "last date", "pay by", "payable by", "expires", "expiring", "देय", "अंतिम तिथि", "तक", "tak")
+    Phrases("last date", "pay by", "payable by", "expires", "expiring", "देय", "अंतिम तिथि", "तक", "tak")
+
+// What may stand between `due` and its date when money was already paid.
+private val DUE_TO_DATE = setOf("on", "by", "date", "is")
+private val AFTER_DATE = setOf("को", "ko")
 
 // `बिल बन गया है 2 दिसंबर`: the day it was made stands this close after.
 private const val MADE_REACH = 2
@@ -51,19 +56,42 @@ internal fun dueDate(
     return date(text, others, asking) ?: date(text, stated, dueWords)
 }
 
-// `successful on 8 Dec`: the day money was already paid is no deadline. Words between them that bring in
-// a date make it one after all: `post paid bill is due on 15 Dec`.
+// `successful on 8 Dec`, `4 Dec को प्राप्त`: the day money was already paid is no deadline. Words between
+// them that bring in a date make it one after all: `post paid bill is due on 15 Dec`.
 private fun isWhenPaid(
     text: MessageText,
     hit: DateHit,
 ): Boolean {
-    if (text.words.getOrNull(hit.words.first - 1)?.text != "on") return false
+    val on = wordAt(text, hit.words.first - 1) == "on"
+    val ko = wordAt(text, hit.words.last + 1) in AFTER_DATE
+    if (!on && !ko) return false
     val clause = text.clause(hit.words.first, hit.words.last)
     return clause.any { at ->
-        val before = (at - NOT_DONE_REACH until at).mapNotNull { text.words.getOrNull(it)?.text }
-        val paid = text.words[at].text in PAID && before.none { it in NOT_DONE }
-        val between = minOf(at, hit.words.first)..maxOf(at, hit.words.first)
-        paid && DATE_INTRO.all(text).none { it.first in between }
+        val word = text.words[at].text
+        // Before `ko` only a receipt tells: `10-12 ko debited hoga` is still to come.
+        val done = word in if (on) PAID else RECEIVED
+        val before = (at - NOT_DONE_REACH until at).mapNotNull { wordAt(text, it) }
+        done && before.none { it in NOT_DONE } && !isBroughtIn(text, at, hit.words.first)
+    }
+}
+
+// Whether the words between the paid word at [paid] and the date at [date] make the date a deadline.
+private fun isBroughtIn(
+    text: MessageText,
+    paid: Int,
+    date: Int,
+): Boolean {
+    val between = minOf(paid, date)..maxOf(paid, date)
+    if (DATE_INTRO.all(text).any { it.first in between }) return true
+    return between.any { at ->
+        // After the paid word, `due` counts only next to the date and not as what was paid towards.
+        val pointsAtDate =
+            paid > date ||
+                (
+                    (at + 1 until date).all { wordAt(text, it) in DUE_TO_DATE } &&
+                        (paid until at).none { wordAt(text, it) == "towards" }
+                )
+        wordAt(text, at) == "due" && pointsAtDate
     }
 }
 
