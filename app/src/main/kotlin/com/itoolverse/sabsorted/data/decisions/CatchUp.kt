@@ -18,6 +18,9 @@ import com.itoolverse.sabsorted.data.user.UserDatabase
 /** Rows or notes read and written at a time. */
 internal const val PAGE = 500
 
+/** Before the stored answer for a foreign SIM while the rows are being placed by it. */
+private const val PASS_PENDING = "pending:"
+
 /**
  * Brings the placement columns of derived.db up to the person's decisions in user.db (DATA-11). Doing a
  * change twice is harmless, so a death at any point only means it is done again.
@@ -49,16 +52,15 @@ class CatchUp(
             placeAllAgain(user.snapshot(anyAbroad()))
         }
 
-    // Not known leaves the stored answer in force; with none stored, false.
-    private suspend fun anyAbroad(): Boolean {
-        val known: Boolean? = sims.anyAbroad()
-        return known ?: (derived.dao().state(SyncKey.ANY_ABROAD) == true.toString())
-    }
+    // Not known leaves the last known answer in force, also one a pass was placing with; with none, false.
+    private suspend fun anyAbroad(): Boolean =
+        sims.anyAbroad()
+            ?: (derived.dao().state(SyncKey.ANY_ABROAD)?.removePrefix(PASS_PENDING) == true.toString())
 
     // Every row, with no act of the person behind it: nothing that is showing moves to Spam (RULE-51). The
-    // stored answer is emptied first, so that after a death inside every row is placed again.
+    // answer is stored as pending first, so that after a death inside every row is placed again.
     private suspend fun placeAllAgain(decisions: DecisionSnapshot) {
-        derived.dao().putState(SyncKey.ANY_ABROAD, "")
+        derived.dao().putState(SyncKey.ANY_ABROAD, PASS_PENDING + decisions.anyAbroad)
         val applied = appliedChange()
         placePages(decisions, holdAt = applied) { derived.dao().allRows(it, PAGE) }
         derived.dao().putState(SyncKey.ANY_ABROAD, decisions.anyAbroad.toString())
@@ -204,5 +206,3 @@ class CatchUp(
         )
     }
 }
-
-private val MessagePlace.isShowing get() = this == MessagePlace.INBOX || this == MessagePlace.ARCHIVE

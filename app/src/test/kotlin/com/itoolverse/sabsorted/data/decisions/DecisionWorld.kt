@@ -8,6 +8,7 @@ import com.itoolverse.sabsorted.data.db.openDerived
 import com.itoolverse.sabsorted.data.db.openUser
 import com.itoolverse.sabsorted.data.derived.DerivedDatabase
 import com.itoolverse.sabsorted.data.derived.MessageRow
+import com.itoolverse.sabsorted.data.derived.SyncKey
 import com.itoolverse.sabsorted.data.fake.CrashingDriver
 import com.itoolverse.sabsorted.data.fake.FakeMessageStore
 import com.itoolverse.sabsorted.data.fake.FakePhone
@@ -97,7 +98,7 @@ class DecisionWorld : ExternalResource() {
         derived = openDerived(folder.root.resolve("derived.db").path, driver)
         val sims =
             object : SimCards by phone {
-                override suspend fun anyAbroad(): Boolean {
+                override suspend fun anyAbroad(): Boolean? {
                     check(!catchUpFails) { "made-up failure" }
                     return phone.anyAbroad()
                 }
@@ -193,7 +194,9 @@ class DecisionWorld : ExternalResource() {
     suspend fun arrive(message: StoredMessage): MessageRef {
         val ref = receive(message)
         val row = rowOf(ref)
-        val placed = placeRewritten(row, 0, noteAt(ref), user.snapshot(phone.anyAbroad()))
+        // Not known: the stored answer, else false, as catch-up takes it.
+        val abroad = phone.anyAbroad() ?: (derived.dao().state(SyncKey.ANY_ABROAD)?.endsWith("true") == true)
+        val placed = placeRewritten(row, 0, noteAt(ref), user.snapshot(abroad))
         derived.dao().updatePlacement(
             row.rowId,
             placed.effect.category,

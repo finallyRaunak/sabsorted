@@ -114,6 +114,73 @@ class HeldRowsTest {
             assertEquals(MessagePlace.SPAM, world.placeOf(later))
         }
 
+    /** The row written anew, as after a rule update. */
+    private suspend fun rewrite(ref: MessageRef) {
+        val row = world.rowOf(ref)
+        val placed = placeRewritten(row, row.heldSeq, world.noteAt(ref), world.user.snapshot(false))
+        world.derived.dao().updatePlacement(
+            row.rowId,
+            placed.effect.category,
+            placed.effect.reason,
+            placed.effect.placement,
+            warningsText(placed.effect.warnings),
+        )
+        world.derived.dao().updateHeld(row.rowId, placed.heldSeq)
+    }
+
+    @Test
+    fun aMessageInSpamThatIsBinnedRewrittenAndRestoredIsInSpamAgain() =
+        runBlocking {
+            ready()
+            repo.markSpam(chatOf(world.arrive(sms(1))))
+            val later = world.arrive(sms(2))
+            assertEquals(MessagePlace.SPAM, world.placeOf(later))
+            repo.moveToBin(listOf(world.handle(later)))
+            rewrite(later)
+
+            repo.takeOutOfBin(listOf(world.handle(later)))
+
+            assertEquals(MessagePlace.SPAM, world.placeOf(later))
+        }
+
+    @Test
+    fun aDeathInThePassKeepsTheLastKnownAnswerForASimThatCannotBeRead() =
+        runBlocking {
+            ready(home)
+            (1L..MANY).forEach { world.receive(sms(it)) }
+            block(checkNotNull(world.rows().first().senderKey))
+            world.catchUp.run()
+            assertEquals(MANY, blocked())
+
+            diesThenSimUnread { world.catchUp.run() }
+        }
+
+    @Test
+    fun aDeathInRecomputingAllKeepsTheLastKnownAnswerToo() =
+        runBlocking {
+            ready(home)
+            (1L..MANY).forEach { world.receive(sms(it)) }
+            block(checkNotNull(world.rows().first().senderKey))
+            world.catchUp.run()
+
+            diesThenSimUnread { world.catchUp.recomputeAll() }
+        }
+
+    // A foreign SIM goes in, [pass] dies inside, and the SIM then cannot be read.
+    private suspend fun diesThenSimUnread(pass: suspend () -> Unit) {
+        world.phone.countries = abroad
+        world.driver.dieAt = world.driver.steps + 700
+        assertTrue(runCatching { pass() }.exceptionOrNull() is Died)
+        world.restart()
+        assertTrue("some rows are still blocked", blocked() in 1 until MANY)
+        world.phone.simsKnown = false
+
+        world.catchUp.run()
+
+        assertEquals("a block does not act on an assumed key", 0, blocked())
+        assertEquals("true", world.derived.dao().state(SyncKey.ANY_ABROAD))
+    }
+
     private suspend fun trustedWithARule(): MessageRef {
         ready()
         val first = world.arrive(sms(1))

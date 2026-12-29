@@ -373,6 +373,30 @@ class PlacerTest {
     }
 
     @Test
+    fun aRewrittenRowIsHeldOnlyWhereItShows() {
+        val spam = listOf(ruleOfChange(4))
+
+        fun heldAfter(
+            note: MessageDecisionRow?,
+            senders: List<SenderRuleRow> = emptyList(),
+        ) = placeRewritten(row(), 3, note, DecisionSnapshot(9, senders, emptyList(), spam, null, false))
+
+        val binned = heldAfter(note(binAt = 5))
+        val blocked = heldAfter(null, listOf(listed(SenderList.BLOCKED)))
+        val archived =
+            placeRewritten(
+                row(),
+                4,
+                note(archivedAt = 5),
+                DecisionSnapshot(9, emptyList(), emptyList(), spam, null, false),
+            )
+
+        assertEquals(MessagePlace.BIN to 3L, binned.effect.placement to binned.heldSeq)
+        assertEquals(MessagePlace.BLOCKED to 3L, blocked.effect.placement to blocked.heldSeq)
+        assertEquals(MessagePlace.ARCHIVE to 9L, archived.effect.placement to archived.heldSeq)
+    }
+
+    @Test
     fun thePossibleScamMarkIsTakenAwayByTrustAndByNotSpam() {
         val row = row(ruleWarnings = "SUSPICIOUS_LINK,POSSIBLE_SCAM,", scamFinding = SpamFinding.PRIZE)
         val both = setOf(Warning.SUSPICIOUS_LINK, Warning.POSSIBLE_SCAM)

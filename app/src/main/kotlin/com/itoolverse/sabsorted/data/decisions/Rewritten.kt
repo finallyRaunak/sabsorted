@@ -17,7 +17,8 @@ class Rewritten(
 /**
  * For a row that is written anew, by the writer of pages. [oldHeldSeq] is the `held_seq` of the row it
  * replaces, 0 for a new message, for one sorted for the first time and for another message at the same id.
- * The `held_seq` of [row] is not read. A result that shows holds the row against every sender rule of now.
+ * The `held_seq` of [row] is not read. A result in the
+ * inbox or archive holds the row against every sender rule of now; any other keeps [oldHeldSeq].
  */
 fun placeRewritten(
     row: MessageRow,
@@ -26,5 +27,8 @@ fun placeRewritten(
     decisions: DecisionSnapshot,
 ): Rewritten {
     val effect = placeHeld(row, oldHeldSeq, note, decisions)
-    return Rewritten(effect, if (effect.placement == MessagePlace.SPAM) oldHeldSeq else decisions.lastChange)
+    return Rewritten(effect, if (effect.placement.isShowing) decisions.lastChange else oldHeldSeq)
 }
+
+/** Listed where the person reads messages: what RULE-51 does not move to Spam. */
+internal val MessagePlace.isShowing get() = this == MessagePlace.INBOX || this == MessagePlace.ARCHIVE
