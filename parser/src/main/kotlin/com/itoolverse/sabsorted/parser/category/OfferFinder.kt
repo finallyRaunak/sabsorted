@@ -23,6 +23,8 @@ private val ENOUGH_ALONE =
         "for the price of",
         "flat ₹ off",
         "₹ flat off",
+        "flat ₹ instant off",
+        "free trial",
         "pre-approved",
     )
 private val FREE = Phrases("free", "मुफ़्त", "muft")
@@ -47,23 +49,139 @@ private val SIGNALS =
     )
 
 // Jobs and land, where `offer` and `sale` sell nothing to the reader.
-private val OTHER_SENSES = Phrases("offer letter", "job offer", "offer you the", "sale deed", "offer code")
+private val OTHER_SENSES =
+    Phrases("offer letter", "job offer", "offer you the", "sale deed", "offer code", "ऑफ़र लेटर", "सेल डीड")
 
-internal fun findOffer(text: MessageText): Match? = ENOUGH_ALONE.first(text) ?: free(text) ?: withSignal(text)
+/** Words that are another sense only when one of [objects] follows soon after. */
+private class SenseBefore(
+    val words: Phrases,
+    val objects: Set<String>,
+)
+
+private val SENSES_BEFORE =
+    listOf(
+        SenseBefore(
+            Phrases("offer you a", "offer a"),
+            setOf("job", "position", "role", "salary", "seat", "admission"),
+        ),
+        SenseBefore(Phrases("sale of"), setOf("plot", "flat", "house", "property", "land", "shares", "units")),
+    )
+private const val OBJECT_REACH = 3
+
+// `feel free` and `toll free` give nothing away.
+private val NOT_A_GIFT = setOf("feel", "toll")
+private val PERIODS = setOf("day", "days", "month", "months")
+
+// The places of the number and the period after `free`, as in `free for 30 days`.
+private const val COUNT_AT = 2
+private const val PERIOD_AT = 3
+
+// A payment that failed, or a loan paid out, is news of the reader's money and never an offer.
+private val FAILURES =
+    Phrases(
+        "failed",
+        "fail",
+        "declined",
+        "bounced",
+        "rejected",
+        "unsuccessful",
+        "returned unpaid",
+        "असफल",
+        "विफल",
+        "अस्वीकार",
+        "फेल",
+    )
+private val PAYMENTS =
+    Phrases(
+        "payment",
+        "transaction",
+        "txn",
+        "upi",
+        "cheque",
+        "debit",
+        "transfer",
+        "mandate",
+        "भुगतान",
+        "लेनदेन",
+        "चेक",
+    )
+private val PAID_OUT = Phrases("disbursed", "sanctioned")
+
+internal fun findOffer(text: MessageText): Match? {
+    if (isAboutMoneyOwned(text)) return null
+    return ENOUGH_ALONE.first(text)
+        ?: spacedPercentOff(text)
+        ?: freeForAPeriod(text)
+        ?: free(text)
+        ?: withSignal(text)
+}
+
+private fun isAboutMoneyOwned(text: MessageText): Boolean {
+    val failed = FAILURES.isIn(text) && PAYMENTS.isIn(text)
+    return failed || (PAID_OUT.isIn(text) && text.words.indices.any { isMasked(text, it) })
+}
+
+// `XX4821`, `**4821`, `XX 4821` or `ending 4821`.
+private fun isMasked(
+    text: MessageText,
+    index: Int,
+): Boolean {
+    val word = text.words[index].text
+    val numberNext =
+        text.words
+            .getOrNull(index + 1)
+            ?.text
+            ?.first()
+            ?.isDigit() == true
+    val named = word == "ending" || (word.length > 1 && word.all { it == 'x' })
+    val joined = word.startsWith("**") || (word.startsWith("xx") && word.last().isDigit())
+    return joined || (named && numberNext)
+}
+
+// `50 % off`, where the space keeps the sign out of the number.
+private fun spacedPercentOff(text: MessageText): Match? =
+    (1 until text.words.size)
+        .firstOrNull {
+            text.words[it].text == "off" &&
+                text.words[it - 1].text.all { char -> char.isDigit() || char == '.' } &&
+                text.between(it - 1, it).trim() == "%"
+        }?.let { Match(it - 1, it) }
+
+private fun gifts(text: MessageText): List<Match> =
+    FREE.all(text).filterNot { text.words.getOrNull(it.first - 1)?.text in NOT_A_GIFT }
+
+private fun freeForAPeriod(text: MessageText): Match? =
+    gifts(text).firstNotNullOfOrNull { gift ->
+        fun word(at: Int) = text.words.getOrNull(at)?.text
+        val period =
+            word(gift.last + 1) == "for" &&
+                word(gift.last + COUNT_AT)?.all { it.isDigit() } == true &&
+                word(gift.last + PERIOD_AT) in PERIODS
+        if (period) Match(gift.first, gift.last + PERIOD_AT) else null
+    }
 
 private fun free(text: MessageText): Match? =
-    nearestPair(FREE.all(text), GETTING.all(text))
+    nearestPair(gifts(text), GETTING.all(text))
         ?.takeIf { it.apart <= FREE_REACH && sameSentence(text, it) }
         ?.let { quoted(text, it) }
 
 private fun withSignal(text: MessageText): Match? {
-    val excluded = OTHER_SENSES.all(text).flatMap { it.first..it.last }.toSet()
+    val excluded = otherSenses(text)
     val words = NEEDS_SIGNAL.all(text).filterNot { it.first in excluded }
     // The word that names the offer is what is quoted, so it is the second of the pair.
     return nearestPair(SIGNALS.all(text), words)?.let { quoted(text, it) }
 }
 
-private fun sameSentence(
-    text: MessageText,
-    pair: WordPair,
-): Boolean = text.words[pair.thing.first].sentence == text.words[pair.state.first].sentence
+// The words of the message that are used in another sense.
+private fun otherSenses(text: MessageText): Set<Int> {
+    val fixed = OTHER_SENSES.all(text).flatMap { it.first..it.last }
+    val byObject =
+        SENSES_BEFORE.flatMap { sense ->
+            sense.words
+                .all(text)
+                .filter { match ->
+                    (match.last + 1..match.last + OBJECT_REACH).any { text.words.getOrNull(it)?.text in sense.objects }
+                }.map { it.first }
+        }
+    return (fixed + byObject).toSet()
+}

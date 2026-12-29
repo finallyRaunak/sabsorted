@@ -16,21 +16,28 @@ private val NAMES = Phrases("order", "booking", "tracking", "awb", "pnr", "เค‘เค
 private val LABELS = setOf("id", "no", "number")
 private const val JOINERS = " #:.-"
 
-internal fun hasReference(text: MessageText): Boolean = NAMES.all(text).any { referenceAfter(text, it.last) }
+internal fun hasReference(text: MessageText): Boolean = NAMES.all(text).any { referenceEnd(text, it.last) != null }
 
-private fun referenceAfter(
+/** The last word of the reference that follows the word at [name], if one does. */
+internal fun referenceEnd(
     text: MessageText,
     name: Int,
-): Boolean {
+): Int? {
     var at = name + 1
     while (at <= name + LABELS_AT_MOST && text.words.getOrNull(at)?.text in LABELS) at++
-    val word = text.words.getOrNull(at) ?: return false
+    val word = text.words.getOrNull(at) ?: return null
     val joined =
         word.sentence == text.words[name].sentence &&
             (name until at).all { left -> text.between(left, left + 1).all { it in JOINERS } }
-    return joined &&
-        word.amount == null &&
-        word.text.length >= MINIMUM_LENGTH &&
-        word.text.all { it.isLetterOrDigit() } &&
-        word.text.count { it.isDigit() } >= MINIMUM_DIGITS
+    // `405-1234567` is one number in two groups.
+    val next = text.words.getOrNull(at + 1)?.takeIf { it.sentence == word.sentence && it.amount == null }
+    val second = next?.takeIf { text.between(at, at + 1) == "-" }
+    val number = word.text + second?.text.orEmpty()
+    val isReference =
+        joined &&
+            word.amount == null &&
+            number.length >= MINIMUM_LENGTH &&
+            number.all { it.isLetterOrDigit() } &&
+            number.count { it.isDigit() } >= MINIMUM_DIGITS
+    return if (isReference) at + (if (second == null) 0 else 1) else null
 }

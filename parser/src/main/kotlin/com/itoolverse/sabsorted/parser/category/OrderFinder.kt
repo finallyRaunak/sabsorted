@@ -51,7 +51,7 @@ internal fun findOrder(
 ): Match? {
     // A person speaking of a ticket is not a shop speaking of an order.
     val tickets = if (sender == SenderKind.PHONE_NUMBER) emptyList() else TICKET_THINGS.all(text)
-    val things = (THINGS.all(text).filterNot { isPurpose(text, it) } + tickets).sortedBy { it.first }
+    val things = (THINGS.all(text).filterNot { isNoOrder(text, it) } + tickets).sortedBy { it.first }
     if (things.isEmpty()) return null
     val invitations = INVITATION.all(text).map { it.first }.toSet()
     val states = STATES.all(text).filterNot { it.first in invitations }

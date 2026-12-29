@@ -4,6 +4,7 @@
 
 package com.itoolverse.sabsorted.parser.category
 
+import com.itoolverse.sabsorted.parser.SenderKind
 import com.itoolverse.sabsorted.parser.text.MessageText
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
@@ -11,7 +12,10 @@ import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Test
 
 class DeliveryFinderTest {
-    private fun find(body: String) = findDelivery(MessageText.of(body))
+    private fun find(
+        body: String,
+        sender: SenderKind = SenderKind.BUSINESS_HEADER,
+    ) = findDelivery(MessageText.of(body), sender)
 
     private fun deliveries(vararg bodies: String) =
         bodies.forEachIndexed { case, body -> assertNotNull(find(body), "case $case") }
@@ -38,6 +42,9 @@ class DeliveryFinderTest {
             "deliver ho gaya",
             "deliver hua",
             "deliver hoga",
+            "deliver kar diya",
+            "delivery kar di",
+            "delivery kar diye",
             "Your Kartly parcel is out for delivery and will arrive today by 7 pm.",
             "आपका ऑर्डर 7714 डिलीवर कर दिया गया है।",
         )
@@ -123,5 +130,86 @@ class DeliveryFinderTest {
     @Test
     fun `cash on delivery alone is not a delivery`() {
         none("Pay by cash on delivery", "Your parcel is undelivered")
+    }
+
+    @Test
+    fun `a denial, a question or a time still to come is not delivered`() {
+        delivered(
+            false,
+            "आपका पार्सल डिलीवर कर दिया जाएगा",
+            "आपका पार्सल डिलीवर कर दी जाएगी",
+            "parcel deliver hua nahi",
+            "पार्सल डिलीवर हुआ नहीं",
+            "Parcel deliver hua kya?",
+            "Was your parcel delivered?",
+            "Delivered: No",
+            "Your order is being delivered today",
+            "It can be delivered after 6 pm",
+            "It may be delivered today",
+            "Get your order delivered in 10 minutes",
+            "Once delivered, rate us",
+            "only when your order is delivered",
+            "until the parcel is delivered",
+            "till your parcel is delivered",
+            "after your parcel is delivered",
+            "Parcel never delivered",
+            "Parcel was to have been delivered",
+            "parcel deliver kar diya jayega",
+            "delivery kar di jayegi",
+        )
+    }
+
+    @Test
+    fun `what has happened stays delivered`() {
+        delivered(
+            true,
+            "Your parcel has been delivered",
+            "Your parcel was delivered",
+            "Parcel delivered to the wrong address",
+            "parcel deliver kar diya",
+            "parcel deliver kar di",
+            "delivery kar diye",
+        )
+    }
+
+    @Test
+    fun `a person's own words are not a delivery`() {
+        val talk =
+            listOf(
+                "Please order food, I will arrive by 9",
+                "Khana order kar do, mehmaan aa rahe hain",
+                "Order mat karna, main aa raha hoon",
+                "बाहर से ऑर्डर मत करना, पापा आ रहे हैं",
+                "Did you order the cake? Mom is arriving tomorrow.",
+                "Parcel aaya kya? Main raaste me hoon",
+                "Law and order situation is bad, police reached late",
+                "I delivered the talk",
+                "Aunty delivered a baby girl",
+                "I shipped it",
+            )
+        talk.forEachIndexed { case, body -> assertNull(find(body, SenderKind.PHONE_NUMBER), "case $case") }
+    }
+
+    @Test
+    fun `a parcel told of by a phone number is a delivery`() {
+        val told = listOf("Your order 7714 is on the way", "Parcel delivered at the gate", "Out for delivery")
+        told.forEachIndexed { case, body -> assertNotNull(find(body, SenderKind.PHONE_NUMBER), "case $case") }
+        assertEquals(true, find("Parcel delivered at the gate", SenderKind.PHONE_NUMBER)?.delivered)
+    }
+
+    @Test
+    fun `law and order is no order from any sender`() {
+        none("Law and order situation is bad, police reached late")
+    }
+
+    @Test
+    fun `the quoted words run from the first that decides to the second`() {
+        fun quoted(
+            body: String,
+            sender: SenderKind = SenderKind.BUSINESS_HEADER,
+        ) = requireNotNull(find(body, sender)).words.let { it.first to it.last }
+        assertEquals(1 to 13, quoted("Your parcel with the blue box and two small bags is on the way"))
+        assertEquals(2 to 4, quoted("Your parcel. On the way"))
+        assertEquals(0 to 1, quoted("Parcel delivered at the gate", SenderKind.PHONE_NUMBER))
     }
 }

@@ -6,15 +6,20 @@ package com.itoolverse.sabsorted.parser.category
 
 import com.itoolverse.sabsorted.parser.SenderKind
 import com.itoolverse.sabsorted.parser.money.findMovement
+import com.itoolverse.sabsorted.parser.text.Match
 import com.itoolverse.sabsorted.parser.text.MessageText
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Test
 
 class RefundFinderTest {
-    private fun find(body: String): Any? {
+    private fun find(
+        body: String,
+        sender: SenderKind = SenderKind.BUSINESS_HEADER,
+    ): Match? {
         val text = MessageText.of(body)
-        return findRefund(text, findMovement(text, SenderKind.BUSINESS_HEADER))
+        return findRefund(text, findMovement(text, sender), sender)
     }
 
     private fun refunds(vararg bodies: String) =
@@ -69,5 +74,52 @@ class RefundFinderTest {
             "Refund policy updated",
         )
         refunds("Your refund of Rs 500 will be issued soon")
+    }
+
+    @Test
+    fun `a person asking for money back is no refund`() {
+        assertNull(find("Send my 500 rs back, I want a refund", SenderKind.PHONE_NUMBER))
+    }
+
+    @Test
+    fun `talk about refunds is no refund`() {
+        none(
+            "Flat Rs 200 off, full refund within 7 days",
+            "Flat Rs 200 off, refund within 7 days",
+            "Non-refundable ticket. No refund",
+            "Rs 500 debited from a/c XX4821. For refund queries call 1800 000 0000",
+            "Rs 500 debited from a/c XX4821. If failed it will automatically be reversed",
+            "Rs 500 debited from a/c XX4821. It will automatically be reversed",
+            "Rs 500 debited from a/c XX4821. Amount to automatically be reversed",
+            "No refund on Rs 500",
+            "Not eligible: not a refund of Rs 500",
+            "100% refund on Rs 500",
+            "Full refund on Rs 500",
+            "Easy refund, Rs 500",
+            "Get a refund of Rs 500",
+            "Refund policy for Rs 500",
+            "Refund query on Rs 500",
+            "Refund related help, Rs 500",
+            "Refund on cancellation of Rs 500",
+        )
+    }
+
+    @Test
+    fun `a refund that is under way, failed or rejected stays a refund`() {
+        refunds(
+            "Full refund of Rs 500 initiated",
+            "No action needed, refund processed",
+            "Refund of Rs 500 will be credited within 7 days",
+            "Refund within 7 days of Rs 500",
+            "Your refund of Rs 500 has failed",
+            "Your refund has been rejected",
+            "Full refund failed",
+        )
+    }
+
+    @Test
+    fun `the quoted word is the refund word`() {
+        val match = requireNotNull(find("Your refund of Rs 500 is initiated"))
+        assertEquals(1 to 1, match.first to match.last)
     }
 }

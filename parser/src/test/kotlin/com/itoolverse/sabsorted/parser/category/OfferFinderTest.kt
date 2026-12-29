@@ -5,6 +5,7 @@
 package com.itoolverse.sabsorted.parser.category
 
 import com.itoolverse.sabsorted.parser.text.MessageText
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Test
@@ -83,5 +84,63 @@ class OfferFinderTest {
             "Sale deed is ready, fee Rs 500",
             "Your offer code is 10%",
         )
+    }
+
+    @Test
+    fun `a failed or lent payment is never an offer`() {
+        none(
+            "Your UPI payment of Rs 500 to Bazaar Deal failed",
+            "Txn of Rs 500 on card XX4821 at Deal Mart failed",
+            "Aapka transaction Rs 500 card XX4821 par fail hua. Sale",
+            "Your cheque of Rs 500 for sale of plot bounced",
+            "Your loan is pre-approved and disbursed to a/c XX4821",
+            "Loan sanctioned, card ending 4821. Get 10% off",
+            "Rs 500 debit from a/c XX4821 declined. Get 10% off",
+            "Cheque returned unpaid. Sale Rs 500",
+            "Transfer rejected. Flat 10% off",
+            "Mandate unsuccessful, 10% off",
+            "भुगतान असफल, 10% off",
+            "लेनदेन विफल, 10% off",
+            "चेक अस्वीकार, 10% off",
+            "भुगतान फेल, 10% off",
+        )
+        offers("Pre-approved loan, money disbursed in minutes", "Never fail to shop: 10% off")
+    }
+
+    @Test
+    fun `other uses of free, offer and sale`() {
+        none(
+            "Feel free to get in touch",
+            "Call our toll free number to get your statement",
+            "We are pleased to offer you a salary of Rs 50,000",
+            "We offer a full time position, apply now",
+            "We offer you a seat, last day",
+            "आपका ऑफ़र लेटर, वेतन Rs 500",
+            "आपका ऑफर लेटर, वेतन Rs 500",
+            "सेल डीड तैयार है, फ़ीस Rs 500",
+            "Sale of plot for Rs 500",
+            "Sale of your shares, Rs 500",
+            "Toll free for 30 days",
+        )
+        offers("Get it free of cost", "We offer a gift, last day")
+    }
+
+    @Test
+    fun `more wordings that are enough alone`() {
+        offers(
+            "Add caller tunes free for 30 days.",
+            "free for 1 month",
+            "Start your free trial",
+            "50 % off today",
+            "flat Rs 200 instant off",
+        )
+    }
+
+    @Test
+    fun `the quoted words run from the first that decides to the second`() {
+        val one = requireNotNull(find("Big sale on all the winter coats at 40%"))
+        assertEquals(1 to 8, one.first to one.last)
+        val two = requireNotNull(find("Big sale. Shop now"))
+        assertEquals(1 to 1, two.first to two.last)
     }
 }

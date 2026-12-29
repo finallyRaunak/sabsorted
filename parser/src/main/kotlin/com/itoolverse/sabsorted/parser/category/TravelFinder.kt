@@ -4,6 +4,7 @@
 
 package com.itoolverse.sabsorted.parser.category
 
+import com.itoolverse.sabsorted.parser.SenderKind
 import com.itoolverse.sabsorted.parser.text.Match
 import com.itoolverse.sabsorted.parser.text.MessageText
 import com.itoolverse.sabsorted.parser.text.Phrases
@@ -40,11 +41,20 @@ private val SEATS = Phrases("seat", "seats", "सीट~")
 private val NUMBER_LABELS = setOf("no", "number", "नंबर")
 private val LEAVING = Phrases("departs", "departure", "dep", "boarding", "प्रस्थान", "रवाना")
 
-internal fun findTravel(text: MessageText): Match? =
-    PNR.first(text)
+internal fun findTravel(
+    text: MessageText,
+    sender: SenderKind,
+): Match? {
+    // People talk of trains and seats; only a ticket's own number is told apart from that.
+    if (sender == SenderKind.PHONE_NUMBER) return numberedPnr(text)
+    return PNR.first(text)
         ?: together(text, RAIL_OR_AIR, JOURNEY_WORDS)
         ?: together(text, ROAD, TICKET_OR_SEAT)
         ?: ticket(text)
+}
+
+private fun numberedPnr(text: MessageText): Match? =
+    PNR.all(text).firstNotNullOfOrNull { pnr -> referenceEnd(text, pnr.last)?.let { Match(pnr.first, it) } }
 
 private fun together(
     text: MessageText,

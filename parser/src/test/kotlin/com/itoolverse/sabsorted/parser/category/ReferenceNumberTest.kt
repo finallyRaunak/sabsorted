@@ -36,6 +36,8 @@ class ReferenceNumberTest {
             "order number: 4821",
             "order #4821",
             "PNR:4821",
+            "Order 405-1234567",
+            "tracking PP-881204",
             "booking id no 4821",
         )
     }
@@ -52,6 +54,7 @@ class ReferenceNumberTest {
             "ticket 4821",
             "your order",
             "order, 4821 left",
+            "order 4-5",
         )
     }
 }

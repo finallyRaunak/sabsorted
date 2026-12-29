@@ -18,9 +18,9 @@ class PracticeCategoryTest {
     private fun inOrders(message: LabelledSms): Boolean {
         val text = MessageText.of(message.sms.body)
         val sender = readSender(message.sms.sender).kind
-        return findRefund(text, findMovement(text, sender)) != null ||
-            findTravel(text) != null ||
-            findDelivery(text) != null ||
+        return findRefund(text, findMovement(text, sender), sender) != null ||
+            findTravel(text, sender) != null ||
+            findDelivery(text, sender) != null ||
             findOrder(text, sender) != null
     }
 
@@ -30,8 +30,9 @@ class PracticeCategoryTest {
     ) = PracticeSet.all.filter { it.category == category && wrong(it) }.map { it.id }
 
     @Test
-    fun `every order of the practice set is claimed`() {
-        assertEquals(emptyList<String>(), ids(ExpectedCategory.ORDERS) { !inOrders(it) })
+    fun `every order of the practice set is claimed, apart from known senders`() {
+        // A bus ticket from a phone number has no PNR, so the message stays with its sender.
+        assertEquals(listOf("practice-orders-009"), ids(ExpectedCategory.ORDERS) { !inOrders(it) })
     }
 
     @Test
@@ -40,13 +41,12 @@ class PracticeCategoryTest {
     }
 
     @Test
-    fun `every offer has offer wording or a promotional ending, apart from known wordings`() {
+    fun `every offer has offer wording or a promotional ending`() {
         val missed =
             ids(ExpectedCategory.OFFERS) {
                 findOffer(MessageText.of(it.sms.body)) == null &&
                     readSender(it.sms.sender).type != MessageType.PROMOTIONAL
             }
-        // Free for a period, with no word for getting it (RULE-33).
-        assertEquals(listOf("practice-offers-004"), missed)
+        assertEquals(emptyList<String>(), missed)
     }
 }

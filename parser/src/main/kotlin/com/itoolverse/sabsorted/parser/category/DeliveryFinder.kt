@@ -5,6 +5,7 @@
 
 package com.itoolverse.sabsorted.parser.category
 
+import com.itoolverse.sabsorted.parser.SenderKind
 import com.itoolverse.sabsorted.parser.text.Match
 import com.itoolverse.sabsorted.parser.text.MessageText
 import com.itoolverse.sabsorted.parser.text.Phrases
@@ -17,7 +18,14 @@ internal class Delivery(
 
 private const val NEGATION_REACH = 4
 
+private const val FOLLOWING_REACH = 2
+private const val CLOSE = 2
+
 // RULE-31.
+private val OUT_FOR_DELIVERY = Phrases("out for delivery")
+
+// A person may deliver a speech or a baby: in their message these need a parcel beside them.
+private val PARCEL_WORDS = Phrases("parcel", "package", "shipment", "courier", "order", "पार्सल", "ऑर्डर")
 private val ENOUGH_ALONE =
     Phrases(
         "out for delivery",
@@ -31,6 +39,12 @@ private val ENOUGH_ALONE =
         "deliver ho",
         "deliver {hua}",
         "deliver {hoga}",
+        "deliver kar diya",
+        "deliver kar di",
+        "deliver kar diye",
+        "delivery kar diya",
+        "delivery kar di",
+        "delivery kar diye",
     )
 
 /** Words that make a delivery only when said of one of [things]. */
@@ -94,6 +108,12 @@ private val HAS_ARRIVED =
         "डिलीवर {hua}",
         "deliver ho {gaya}",
         "deliver {hua}",
+        "deliver kar diya",
+        "deliver kar di",
+        "deliver kar diye",
+        "delivery kar diya",
+        "delivery kar di",
+        "delivery kar diye",
     )
 private val NOT_HAPPENED =
     Phrases(
@@ -110,33 +130,84 @@ private val NOT_HAPPENED =
         "नहीं",
         "nahi",
         "nahin",
+        "being",
+        "can be",
+        "may be",
+        "never",
+        "once",
+        "when",
+        "until",
+        "till",
+        "after",
+        "get",
+        "to have been",
     )
+
+// Said just after: still to come, denied or asked.
+private val TAKEN_BACK = Phrases("{jayega}", "नहीं", "nahi", "nahin", "no", "kya", "क्या")
 private val CONDITIONS = Phrases("if", "अगर", "यदि", "agar")
 
-internal fun findDelivery(text: MessageText): Delivery? {
-    val arrived = arrived(text)
-    val words = arrived ?: ENOUGH_ALONE.first(text) ?: moving(text)
+internal fun findDelivery(
+    text: MessageText,
+    sender: SenderKind,
+): Delivery? {
+    val person = sender == SenderKind.PHONE_NUMBER
+    val parcels = if (person) PARCEL_WORDS.all(text).filterNot { isNoOrder(text, it) } else null
+    val arrived = told(text, arrivals(text), parcels)
+    val words = arrived ?: told(text, ENOUGH_ALONE.all(text), parcels) ?: moving(text, person)
     return words?.let { Delivery(it, delivered = arrived != null) }
 }
 
-private fun moving(text: MessageText): Match? =
+// [parcels] is null for a business, whose wording needs nothing beside it.
+private fun told(
+    text: MessageText,
+    found: List<Match>,
+    parcels: List<Match>?,
+): Match? {
+    if (parcels == null) return found.firstOrNull()
+    return found.firstOrNull { OUT_FOR_DELIVERY.at(text, it.first) != null }
+        ?: nearestPair(parcels, found) { sameSentence(text, it) }?.let { quoted(text, it) }
+}
+
+private fun moving(
+    text: MessageText,
+    person: Boolean,
+): Match? =
     MOVING.firstNotNullOfOrNull { group ->
-        val things = group.things.all(text).filterNot { isPurpose(text, it) }
-        nearestPair(things, group.states.all(text))?.let { quoted(text, it) }
+        val things = group.things.all(text).filterNot { isNoOrder(text, it) }
+        val pair =
+            nearestPair(things, group.states.all(text)) {
+                !person || (it.apart <= CLOSE && sameSentence(text, it))
+            }
+        pair?.let { quoted(text, it) }
     }
 
-// The first wording of arrival that is neither denied, still to come nor conditional.
-private fun arrived(text: MessageText): Match? {
+// The wordings of arrival that are not denied, asked, still to come or conditional.
+private fun arrivals(text: MessageText): List<Match> {
     val found = HAS_ARRIVED.all(text)
-    if (found.isEmpty()) return null
+    if (found.isEmpty()) return found
     val conditional = CONDITIONS.all(text).map { text.words[it.first].sentence }.toSet()
     val denials = NOT_HAPPENED.all(text).map { it.last }.toSet()
-    return found.firstOrNull { match ->
+    val takenBack = TAKEN_BACK.all(text).map { it.first }.toSet()
+    val asked = askedSentences(text)
+    return found.filterNot { match ->
         val sentence = text.words[match.first].sentence
-        val denied =
-            (match.first - NEGATION_REACH - 1 until match.first).any {
-                it in denials && text.words[it].sentence == sentence
-            }
-        sentence !in conditional && !denied
+
+        fun sameAs(at: Int) = text.words.getOrNull(at)?.sentence == sentence
+        val before = match.first - NEGATION_REACH - 1 until match.first
+        val after = match.last + 1..match.last + FOLLOWING_REACH
+        sentence in conditional ||
+            sentence in asked ||
+            before.any { it in denials && sameAs(it) } ||
+            after.any { it in takenBack && sameAs(it) }
     }
 }
+
+private fun askedSentences(text: MessageText): Set<Int> =
+    text.words.indices
+        .filter { index ->
+            val next = text.words.getOrNull(index + 1)
+            val end = next?.start ?: text.cased.length
+            next?.sentence != text.words[index].sentence && '?' in text.cased.substring(text.words[index].end, end)
+        }.map { text.words[it].sentence }
+        .toSet()

@@ -6,6 +6,7 @@ package com.itoolverse.sabsorted.parser.category
 
 import com.itoolverse.sabsorted.parser.SenderKind
 import com.itoolverse.sabsorted.parser.text.MessageText
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Test
@@ -79,5 +80,18 @@ class OrderFinderTest {
     fun `a ticket from a phone number does not count`() {
         none("ticket booked", "tickets confirmed", "टिकट बुक", sender = SenderKind.PHONE_NUMBER)
         assertNotNull(find("Your room booking is confirmed", SenderKind.PHONE_NUMBER))
+    }
+
+    @Test
+    fun `law and order is no order`() {
+        none("Law and order meeting confirmed")
+    }
+
+    @Test
+    fun `the quoted words run from the first that decides to the second`() {
+        val one = requireNotNull(find("Your order 4821 has been placed"))
+        assertEquals(1 to 5, one.first to one.last)
+        val two = requireNotNull(find("Your order. Placed today"))
+        assertEquals(2 to 2, two.first to two.last)
     }
 }

@@ -4,13 +4,18 @@
 
 package com.itoolverse.sabsorted.parser.category
 
+import com.itoolverse.sabsorted.parser.SenderKind
 import com.itoolverse.sabsorted.parser.text.MessageText
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Test
 
 class TravelFinderTest {
-    private fun find(body: String) = findTravel(MessageText.of(body))
+    private fun find(
+        body: String,
+        sender: SenderKind = SenderKind.BUSINESS_HEADER,
+    ) = findTravel(MessageText.of(body), sender)
 
     private fun travel(vararg bodies: String) =
         bodies.forEachIndexed { case, body -> assertNotNull(find(body), "case $case") }
@@ -77,5 +82,30 @@ class TravelFinderTest {
             "Ticket departure 18:25",
         )
         none("Ticket raised, we will call", "Movie ticket for the 18:25 show", "Ticket seats from Rs 200")
+    }
+
+    @Test
+    fun `from a phone number only a pnr with its number counts`() {
+        val talk =
+            listOf(
+                "Gate band hai, train se aaunga",
+                "Coach said keep your seat",
+                "Bus me seat nahi mili",
+                "Train ticket seat 14, departs 06:40",
+                "PNR bhej do",
+            )
+        talk.forEachIndexed { case, body -> assertNull(find(body, SenderKind.PHONE_NUMBER), "case $case") }
+        assertNotNull(find("PNR: DX40817, coach B2", SenderKind.PHONE_NUMBER))
+    }
+
+    @Test
+    fun `the quoted words run from the first that decides to the second`() {
+        val body = "Your flight to Test Pur is delayed"
+        val match = requireNotNull(find(body))
+        assertEquals(1 to 6, match.first to match.last)
+        val apart = requireNotNull(find("Your flight. It is delayed"))
+        assertEquals(4 to 4, apart.first to apart.last)
+        val person = requireNotNull(find("PNR: DX40817", SenderKind.PHONE_NUMBER))
+        assertEquals(0 to 1, person.first to person.last)
     }
 }
