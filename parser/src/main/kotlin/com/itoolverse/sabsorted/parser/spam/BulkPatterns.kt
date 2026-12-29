@@ -103,10 +103,14 @@ private val ON_SALE =
         "बिक्री शुरू",
     )
 
+private val RENTING = Phrases("rent", "lease", "किराया", "किराये", "kiraya", "kiraye")
 private const val SALE_GAP = 4
 
 private fun isProperty(input: PatternInput): Boolean =
-    input.hasLinkOrNumber && input.hasAmount && sellsProperty(input.text)
+    input.hasLinkOrNumber &&
+        input.hasAmount &&
+        !RENTING.isIn(input.text) &&
+        sellsProperty(input.text)
 
 // A property word and the sale wording close together in one sentence, which books nothing else.
 private fun sellsProperty(text: MessageText): Boolean {

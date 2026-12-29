@@ -33,44 +33,66 @@ private const val ASKING_REACH = 4
 
 // `not yet been blocked`, `ब्लॉक नहीं`: a denial is no threat, but `नहीं तो` means `or else`.
 private val DENIALS = setOf("not", "never")
-private val MAY_STAND_BETWEEN = setOf("be", "been", "being", "get", "yet")
+private val MAY_STAND_BETWEEN = setOf("be", "been", "being", "get", "yet", "currently", "actually")
+
+// Read backwards from the threat word.
+private val GOING_TO_BE = listOf("be", "to", "going")
 private val DENIALS_AFTER = setOf("नहीं", "nahi", "nahin", "मत", "mat")
 private val OR_ELSE = setOf("तो", "to", "toh")
 
-/** Whether a threat to come follows the thing at [at] in its sentence. */
-internal fun isThreatened(
-    text: MessageText,
-    at: Int,
-): Boolean {
-    fun follows(
+/** The threats of one message. What the whole text says about them all is read once. */
+internal class Threats(
+    private val text: MessageText,
+) {
+    private val firstLost = LOST.first(text)?.first ?: text.words.size
+    private val restored = RESTORED.isIn(text)
+    private val past =
+        text.words
+            .filter { it.text in PAST }
+            .map { it.sentence }
+            .toSet()
+    private val today = TODAY.all(text).map { text.words[it.first].sentence }.toSet()
+
+    /** Whether a threat to come follows the thing at [at] in its sentence. */
+    fun follows(at: Int): Boolean =
+        follows(at, STOPPED, STOPPED_REACH) ||
+            follows(at, CLOSED, CLOSED_REACH) ||
+            (text.words[at].text == "kyc" && follows(at, EXPIRED, STOPPED_REACH))
+
+    private fun follows(
+        thing: Int,
         phrases: Phrases,
         reach: Int,
-    ) = (at + 1..at + reach + 1).any {
-        val found = phrases.at(text, it)
-        found != null && text.words[it].sentence == text.words[at].sentence && isToCome(text, at, found)
+    ): Boolean =
+        (thing + 1..thing + reach + 1).any {
+            val found = phrases.at(text, it)
+            found != null && text.words[it].sentence == text.words[thing].sentence && isToCome(thing, found)
+        }
+
+    private fun isToCome(
+        thing: Int,
+        threat: Match,
+    ): Boolean =
+        !isDenied(text, threat) &&
+            !restored &&
+            text.words[threat.first].sentence !in past &&
+            !isAskedFor(text, threat) &&
+            firstLost >= threat.first &&
+            saysWhen(thing, threat)
+
+    private fun saysWhen(
+        thing: Int,
+        threat: Match,
+    ): Boolean {
+        val word = text.words[threat.first].text
+        if (word !in ENGLISH || threat.first == thing + 1) return true
+        val between = thing + 1 until threat.first
+
+        fun holds(phrases: Phrases) = between.any { at -> phrases.at(text, at)?.let { it.last < threat.first } == true }
+        return holds(NOW) ||
+            (word in EXPIRY && holds(NOW_FOR_EXPIRY)) ||
+            text.words[threat.first].sentence in today
     }
-    return follows(STOPPED, STOPPED_REACH) ||
-        follows(CLOSED, CLOSED_REACH) ||
-        (text.words[at].text == "kyc" && follows(EXPIRED, STOPPED_REACH))
-}
-
-private fun isToCome(
-    text: MessageText,
-    thing: Int,
-    threat: Match,
-): Boolean =
-    !isDenied(text, threat) &&
-        !isNewsOfThePast(text, threat) &&
-        !isAskedFor(text, threat) &&
-        LOST.all(text).none { it.first < threat.first } &&
-        saysWhen(text, thing, threat)
-
-private fun isNewsOfThePast(
-    text: MessageText,
-    threat: Match,
-): Boolean {
-    val sentence = text.words[threat.first].sentence
-    return RESTORED.isIn(text) || text.words.any { it.sentence == sentence && it.text in PAST }
 }
 
 private fun isAskedFor(
@@ -85,29 +107,21 @@ private fun isAskedFor(
             !(at == threat.first - 1 && wordIn(text, at - 1, threat.first) == "will")
     }
 
-private fun saysWhen(
-    text: MessageText,
-    thing: Int,
-    threat: Match,
-): Boolean {
-    val word = text.words[threat.first].text
-    if (word !in ENGLISH || threat.first == thing + 1) return true
-    val between = thing + 1 until threat.first
-
-    fun holds(phrases: Phrases) = between.any { at -> phrases.at(text, at)?.let { it.last < threat.first } == true }
-    val sentence = text.words[threat.first].sentence
-    return holds(NOW) ||
-        (word in EXPIRY && holds(NOW_FOR_EXPIRY)) ||
-        TODAY.all(text).any { text.words[it.first].sentence == sentence }
-}
-
 /** Whether `not` or the like is said of the threat word itself. */
 internal fun isDenied(
     text: MessageText,
     threat: Match,
 ): Boolean {
     var at = threat.first - 1
-    while (wordIn(text, at, threat.first) in MAY_STAND_BETWEEN) at--
+    while (true) {
+        val step =
+            when {
+                GOING_TO_BE.indices.all { wordIn(text, at - it, threat.first) == GOING_TO_BE[it] } -> GOING_TO_BE.size
+                wordIn(text, at, threat.first) in MAY_STAND_BETWEEN -> 1
+                else -> break
+            }
+        at -= step
+    }
     val before = wordIn(text, at, threat.first)
     val after = wordIn(text, threat.last + 1, threat.first)
     return (before != null && (before in DENIALS || before.endsWith("n't"))) ||

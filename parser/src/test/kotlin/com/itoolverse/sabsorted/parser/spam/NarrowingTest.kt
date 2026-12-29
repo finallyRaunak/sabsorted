@@ -201,6 +201,67 @@ class NarrowingTest {
         )
 
     @Test
+    fun `talk of a lost card or asking for the block is no account threat`() {
+        stops(
+            SpamFinding.ACCOUNT_THREAT,
+            threat,
+            "खो गया",
+            "खो गई",
+            "खो गयी",
+            "खो जाए",
+            "गुम",
+            "चोरी",
+            "kho gaya",
+            "kho gayi",
+            "kho jaye",
+            "gum",
+            "chori",
+            "ब्लॉक करवाएं",
+            "ब्लॉक करवा लें",
+            "ब्लॉक कराएं",
+            "ब्लॉक करायें",
+            "block karwa lijiye",
+            "block karao",
+        )
+    }
+
+    @Test
+    fun `a denial may have currently, actually or going to be before the threat`() {
+        noMatch(
+            "Your account is not currently blocked. $call",
+            "Your account is not actually blocked. $call",
+            "Your account is not going to be blocked. $call",
+        )
+        matches(SpamFinding.ACCOUNT_THREAT, "Your account not updated, going to be blocked. $call")
+    }
+
+    @Test
+    fun `talk of rent is no power cut`() {
+        val cut = "Your electricity will be disconnected, bill unpaid. $call."
+        val words =
+            arrayOf("rent", "Landlord", "tenant", "किराया", "किराये", "मकान मालिक", "makan malik", "kiraya", "kiraye")
+        stops(SpamFinding.POWER_CUT, cut, *words)
+    }
+
+    @Test
+    fun `renting is no property sale`() {
+        val sale = "2 BHK flats for sale Rs 45 lakh. $call."
+        val words = arrayOf("rent", "For rent", "On rent", "किराया", "किराये", "kiraya", "kiraye", "lease")
+        stops(SpamFinding.PROPERTY, sale, *words)
+    }
+
+    @Test
+    fun `places of worship, groups and more local places stop a pattern`() {
+        val places =
+            "मंदिर मस्जिद गुरुद्वारा चर्च gurudwara भंडारा भंडारे mandal मंडल समिति samiti trust ngo garage auction hospital अस्पताल"
+        stops(SpamFinding.ACCOUNT_THREAT, threat, *places.split(" ").toTypedArray())
+    }
+
+    @Test
+    fun `interest and deposits are no easy money`() =
+        stops(SpamFinding.EASY_MONEY, earning, "Interest.", "Deposit.", "ब्याज")
+
+    @Test
     fun `a denied threat gives no warning`() =
         assertEquals(emptySet<Warning>(), warningsOf("Your account is not blocked."))
 

@@ -47,10 +47,34 @@ private val CARD_KINDS =
     )
 private val NOT_A_CARD = setOf("payment", "machine", "holder", "reader")
 
-private fun isAccountThreat(input: PatternInput): Boolean =
-    input.hasLinkOrNumber &&
-        input.text.words.indices
-            .any { isOwned(input.text, it) && isThreatened(input.text, it) }
+// Advice about a lost card, or a block that the reader is told to ask for.
+private val CARD_ADVICE =
+    Phrases(
+        "खो गया",
+        "खो गई",
+        "खो गयी",
+        "खो जाए",
+        "गुम",
+        "चोरी",
+        "kho gaya",
+        "kho gayi",
+        "kho jaye",
+        "gum",
+        "chori",
+        "ब्लॉक करवा~",
+        "ब्लॉक करा~",
+        "ब्लॉक करवायें",
+        "ब्लॉक करायें",
+        "block karwa~",
+        "block kara~",
+    )
+
+private fun isAccountThreat(input: PatternInput): Boolean {
+    val text = input.text
+    if (!input.hasLinkOrNumber || CARD_ADVICE.isIn(text)) return false
+    val threats = Threats(text)
+    return text.words.indices.any { isOwned(text, it) && threats.follows(it) }
+}
 
 // Whether the word at [at] is one of the things, with `your` or the like shortly before.
 private fun isOwned(
@@ -117,6 +141,10 @@ private val AT_YOU_NOW =
     )
 private val NOTICE = Phrases("no disconnection", "planned", "our lane", "two flats")
 
+// Between a tenant and a landlord a cut is talk about their own house.
+private val TENANCY =
+    Phrases("rent", "landlord", "tenant", "किराया", "किराये", "मकान मालिक", "makan malik", "kiraya", "kiraye")
+
 private fun isPowerCut(input: PatternInput): Boolean {
     val text = input.text
     return input.hasLinkOrNumber &&
@@ -124,7 +152,8 @@ private fun isPowerCut(input: PatternInput): Boolean {
         DISCONNECTION.all(text).any { !isDenied(text, it) } &&
         UNPAID.isIn(text) &&
         (AT_YOU_NOW.isIn(text) || timesIn(text).isNotEmpty()) &&
-        !NOTICE.isIn(text)
+        !NOTICE.isIn(text) &&
+        !TENANCY.isIn(text)
 }
 
 // SCAM-3
@@ -161,8 +190,14 @@ private const val EARNING_REACH = 6
 private val OFTEN =
     Phrases("daily", "per day", "a day", "रोज़", "roz", "part time", "work from home", "घर बैठे", "ghar baithe")
 
+// Money that grows on money put in is a saving scheme's talk, not this pattern.
+private val SAVING = Phrases("interest", "deposit", "ब्याज")
+
 private fun isEasyMoney(input: PatternInput): Boolean =
-    input.hasLinkOrNumber && OFTEN.isIn(input.text) && offersEarnings(input.text)
+    input.hasLinkOrNumber &&
+        !SAVING.isIn(input.text) &&
+        OFTEN.isIn(input.text) &&
+        offersEarnings(input.text)
 
 // An earning word with an amount near it, unless it tells what somebody earns: `I earn`, `they now earn`.
 private fun offersEarnings(text: MessageText): Boolean {
