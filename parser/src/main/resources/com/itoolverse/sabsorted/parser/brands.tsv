@@ -1,0 +1,42 @@
+# SabSorted: SMS Organizer
+# Copyright (C) 2026 The SabSorted authors
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Brands: one per line, tab-separated.
+# Columns: id <tab> name <tab> other names separated by | (may be left out)
+# A ! before a name: it is also an ordinary word or everyday talk, so it is never looked for in message text.
+sbi	State Bank of India	SBI|SBI Card|SBI Mutual Fund|SBI Life
+hdfc	HDFC Bank	HDFC
+icici	ICICI Bank	ICICI
+axis	Axis Bank	!Axis
+kotak	Kotak Mahindra Bank	Kotak Bank|!Kotak
+pnb	Punjab National Bank	PNB
+bob	Bank of Baroda	!BOB
+canara	Canara Bank	!Canara
+union_bank	Union Bank of India	Union Bank
+indian_bank	!Indian Bank
+idfc_first	IDFC FIRST Bank	IDFC
+indusind	IndusInd Bank	IndusInd
+yes_bank	Yes Bank
+rbl	RBL Bank	RBL
+bajaj_finance	Bajaj Finance	Bajaj Finserv
+paytm	!Paytm
+phonepe	!PhonePe
+airtel	!Airtel	Airtel Payments Bank
+jio	!Jio	Reliance Jio
+vi	!Vi	Vodafone Idea|Vodafone
+bsnl	BSNL
+irctc	IRCTC
+amazon	!Amazon	Amazon Pay
+flipkart	!Flipkart
+india_post	India Post
+lic	LIC	Life Insurance Corporation of India
+epfo	EPFO	Employees Provident Fund Organisation
+uidai	UIDAI	!Aadhaar
+income_tax	Income Tax Department
+rbi	Reserve Bank of India	RBI
+bses_rajdhani	BSES Rajdhani	BRPL
+bses_yamuna	BSES Yamuna	BYPL
+msedcl	MSEDCL	Mahavitaran
+kseb	KSEB	KSEBL
+wbsedcl	WBSEDCL
