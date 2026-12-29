@@ -29,7 +29,7 @@ private const val MONTH = "(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)"
 // Where, with what and on which day; nothing that tells how it ended.
 private const val DETAIL =
     "(?: (?:at|to) \\p{L}+| (?:on|from|with|using) (?:your )?(?:(?:debit|credit) )?(?:card|a/c) (?:ending )?(?:acc|n)" +
-        "| on [0-9]{1,2} $MONTH(?: n)?)*"
+        "| on [0-9]{1,2} $MONTH(?: n)?){0,6}"
 private val NAMED_PAYMENT = shape("(?:a )?$NOUN of ₹$DETAIL")
 
 /** The sentences with a payment that a stated code leaves open. */

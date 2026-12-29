@@ -40,7 +40,7 @@ private val RECEIPT =
 // `... using card XX3456 and PIN at ATM on 28 Dec`
 private val PIN_AT_TERMINAL =
     shape(
-        ".*(?:using|via) (?:(?:your|debit|credit) )*$CARD_NUMBER (?:and|with) pin(?: at (?:atm|pos))?" +
+        ".*(?:using|via) (?:(?:your|debit|credit) ){0,2}$CARD_NUMBER (?:and|with) pin(?: at (?:atm|pos))?" +
             "(?: on [0-9]{1,2} [a-z]{3}(?: n)?)?",
     )
 
@@ -64,7 +64,11 @@ internal class CodeAsides(
     private val asking by lazy { sentencesWith(asks) }
 
     // Somebody is asked to do something with a code, or may be.
-    private val told by lazy { TELLS.isIn(text) || USE.isIn(text) }
+    private val used by lazy { USE.isIn(text) }
+    private val told by lazy { used || TELLS.isIn(text) }
+
+    // Whether each asking sentence, if there is one, says to answer with no code.
+    private val answeredWithoutCode by lazy { sentencesWith(BY_REPLY_OR_CALL).containsAll(asking) }
 
     /** A receipt number or a PIN typed at a terminal, beside which a card was simply used. */
     fun isFromTheCardUse(word: CodeWord): Boolean {
@@ -73,14 +77,14 @@ internal class CodeAsides(
     }
 
     /** Advice about a PIN or password, in a message that asks for none. */
-    fun isAdvice(word: CodeWord): Boolean {
-        val answered = sentencesWith(BY_REPLY_OR_CALL)
-        val enteredNowhere = !USE.isIn(text) && answered.containsAll(asking)
-        return !word.strong && enteredNowhere && ADVICE.matches(shapeOf(word))
-    }
+    fun isAdvice(word: CodeWord): Boolean =
+        !word.strong && !used && answeredWithoutCode && ADVICE.matches(shapeOf(word))
 
     private fun shapeOf(word: CodeWord): String = shapes.getValue(text.words[word.match.first].sentence)
 
     private fun sentencesWith(phrases: Phrases): Set<Int> =
-        phrases.all(text).map { text.words[it.first].sentence }.toSet()
+        phrases
+            .all(text)
+            .map { text.words[it.first].sentence }
+            .toSet()
 }

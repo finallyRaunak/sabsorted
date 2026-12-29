@@ -124,4 +124,10 @@ class AskedPaymentShapeTest {
             "445566 aapka OTP hai. Transaction of Rs 500 on card XX3456.",
             "Aapka OTP 445566 hai. Purchase of Rs 500 at KARTLY. Kisi ko na batayein.",
         )
+
+    @Test
+    fun `a very long sentence is read without failing`() {
+        val details = " at KARTLY".repeat(350)
+        assertDebit("445566 is your OTP. Purchase of Rs 500 on card XX3456$details.")
+    }
 }
