@@ -158,7 +158,7 @@ class FakeMessageStore : MessageStore {
                 .mapNotNull(messages::get)
                 .also { partiesRead += it.size }
                 .filterNot { it.ref in withoutParties }
-                .map { it.copy(body = "", subject = null, parts = emptyList(), notice = null) }
+                .map(::withoutText)
         }
 
     override suspend fun highestIds(): StoreAnswer<HighestIds> =
@@ -203,6 +203,9 @@ class FakeMessageStore : MessageStore {
         onCall("changes")
         return changed
     }
+
+    private fun withoutText(message: StoredMessage) =
+        with(message) { StoredMessage(ref, box, parties, "", dateMs, dateSentMs, isRead, subId, threadId) }
 
     private fun stubOf(message: StoredMessage) =
         MessageStub(message.ref, message.dateMs, message.box, message.isRead, message.threadId)

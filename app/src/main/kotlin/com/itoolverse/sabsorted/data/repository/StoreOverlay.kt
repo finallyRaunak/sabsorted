@@ -55,6 +55,7 @@ internal class ListSources(
     val formatter: NumberFormatter,
     val countries: Countries,
     val ownNumbers: suspend () -> OwnNumbers,
+    val lights: LightReads,
 )
 
 /** What the index says of itself. */
@@ -106,7 +107,10 @@ private class Known(
 internal class StoreOverlay(
     private val sources: ListSources,
     private val spec: ListSpec,
+    /** Whether a message of this chat, listed then, can change nothing in the list any more. */
+    isSettled: (chatKey: String, listDateMs: Long) -> Boolean = { _, _ -> false },
 ) {
+    private val unrowed = Unrowed(sources, spec, isSettled)
     private var rules = Rules(null)
     private var userAnswered = false
 
@@ -157,19 +161,16 @@ internal class StoreOverlay(
         val known = known(stubs.map { it.ref })
         val sides = mutableListOf<ListEntry>()
         val wanted = mutableListOf<MessageRef>()
+        val bare = mutableListOf<MessageStub>()
+        // These are told by their notes, whatever their parties.
+        val isByNote = spec.starred || (spec.isBin && known.rules.decisions != null)
         stubs.forEach { stub ->
             val row = known.rows[stub.ref]?.takeIf { it.countsFor(stub.dateMs, stub.box, stub.threadId) }
             val effect = row?.let(known::effect)
-            val note = known.notes[stub.ref]
-            val need =
-                if (spec.isBin && known.rules.decisions != null) {
-                    if (note?.binAt != null) Need.READ else Need.SKIP
-                } else {
-                    spec.needs(stub, row, effect, note)
-                }
+            val need = needOf(stub, row, effect, known)
             when (if (readAll && need == Need.SIDE) Need.READ else need) {
                 Need.READ -> {
-                    wanted += stub.ref
+                    if (row == null && !isByNote) bare += stub else wanted += stub.ref
                 }
 
                 Need.SIDE -> {
@@ -183,7 +184,35 @@ internal class StoreOverlay(
                 }
             }
         }
-        return sides + whole(wanted, known)
+        return sides + read(wanted, bare, known)
+    }
+
+    private fun needOf(
+        stub: MessageStub,
+        row: MessageRow?,
+        effect: Effect?,
+        known: Known,
+    ): Need {
+        val note = known.notes[stub.ref]
+        if (!spec.isBin || known.rules.decisions == null) return spec.needs(stub, row, effect, note)
+        return if (note?.binAt != null) Need.READ else Need.SKIP
+    }
+
+    // [bare] have no row: a light read tells which of them are of the list.
+    private suspend fun read(
+        wanted: List<MessageRef>,
+        bare: List<MessageStub>,
+        known: Known,
+    ): List<ListEntry> {
+        val triage = unrowed.triage(bare, known.notes, known.rules.decisions)
+        val first = whole(wanted + triage.first, known)
+        val shownChats = first.mapTo(HashSet()) { it.chatKey }
+        val behind =
+            triage.older
+                .filterKeys { it !in shownChats }
+                .values
+                .flatten()
+        return triage.sides + first + whole(behind, known)
     }
 
     private suspend fun whole(
@@ -219,7 +248,7 @@ internal class StoreOverlay(
             indexed ?: run {
                 val keys = KeyMaker(sources.formatter, own)
                 val ofNow = note?.copy(exactPrint = prints.exact)
-                standIn(message, prints, ofNow, known.rules.decisions, keys, sources.countries)
+                standIn(message, prints, ofNow, known.rules.decisions, keys) { sources.countries.ofSim(it) }
             }
         val effect =
             if (indexed != null) {

@@ -25,6 +25,16 @@ internal class ChatPager(
     private val sides = HashMap<String, Side>()
     private val given = HashSet<String>()
 
+    /** Whether a message of [chatKey] listed at [listDateMs] can show nothing and change nothing here. */
+    fun isSettled(
+        chatKey: String,
+        listDateMs: Long,
+    ): Boolean {
+        val side = sides[chatKey]
+        val isElsewhere = side != null && side.place != place && listDateMs <= side.listDateMs
+        return chatKey in given || isElsewhere
+    }
+
     /** The message [entry] shows its chat with, or null when it shows none. */
     fun newestOfItsChat(entry: ListEntry): ShownMessage? {
         val isUnder = isUnderThisPlace(entry)

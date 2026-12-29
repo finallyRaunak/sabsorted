@@ -9,7 +9,7 @@ import com.itoolverse.sabsorted.data.derived.MessageRow
 import com.itoolverse.sabsorted.data.identity.KeyMaker
 import com.itoolverse.sabsorted.data.identity.Prints
 import com.itoolverse.sabsorted.data.model.StoredMessage
-import com.itoolverse.sabsorted.data.sync.Countries
+import com.itoolverse.sabsorted.data.sync.CountryOfSim
 import com.itoolverse.sabsorted.data.sync.RowSource
 import com.itoolverse.sabsorted.data.sync.SortedFacts
 import com.itoolverse.sabsorted.data.sync.rowFor
@@ -26,7 +26,7 @@ internal suspend fun standIn(
     note: MessageDecisionRow?,
     decisions: DecisionSnapshot?,
     keys: KeyMaker,
-    countries: Countries,
+    countries: CountryOfSim,
 ): MessageRow {
     val markedAt = note?.markedSpamAt
     val notSpamAt = note?.notSpamAt

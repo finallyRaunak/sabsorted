@@ -51,7 +51,8 @@ class StoredMessageRepository(
 ) : MessageRepository {
     private val heads = StoreHeads(store)
     private val candidates = Candidates(databases, heads)
-    private val sources = ListSources(databases, store, heads, sims, formatter, countries, ownNumbers)
+    private val lights = LightReads(store)
+    private val sources = ListSources(databases, store, heads, sims, formatter, countries, ownNumbers, lights)
 
     override fun chats(
         place: MessagePlace,
@@ -65,7 +66,7 @@ class StoredMessageRepository(
                 else -> Listed(reading.listPageSize) { candidates.all() }
             }
         val rows = ChatPager(place, category)
-        return pager(spec, source, rows::newestOfItsChat, ::withPins)
+        return pager(spec, source, rows::newestOfItsChat, ::withPins, rows::isSettled)
     }
 
     override fun chat(chatKey: String): Pager<ShownMessage> =
@@ -78,7 +79,10 @@ class StoredMessageRepository(
         )
 
     override fun changes(): Flow<Unit> =
-        merge(heads.kept.watching(store.changes()), candidates.unrowed.watching(observed.merge())).map { }
+        merge(
+            heads.kept.watching(lights.kept.watching(store.changes())),
+            candidates.unrowed.watching(observed.merge()),
+        ).map { }
 
     private fun messages(
         spec: ListSpec,
@@ -90,8 +94,9 @@ class StoredMessageRepository(
         source: StubSource,
         take: (ListEntry) -> ShownMessage?,
         finish: suspend (List<ShownMessage>) -> List<T>,
+        isSettled: (String, Long) -> Boolean = { _, _ -> false },
     ): Pager<T> {
-        val overlay = StoreOverlay(sources, spec)
+        val overlay = StoreOverlay(sources, spec, isSettled)
         return ListPager(ListWalk(overlay, databases, source, reading), overlay, spec, reading, take, finish)
     }
 
