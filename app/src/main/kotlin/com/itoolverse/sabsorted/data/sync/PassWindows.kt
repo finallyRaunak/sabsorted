@@ -11,6 +11,7 @@ import com.itoolverse.sabsorted.data.derived.DerivedDatabase
 import com.itoolverse.sabsorted.data.derived.MessageRow
 import com.itoolverse.sabsorted.data.identity.OwnNumbers
 import com.itoolverse.sabsorted.data.identity.PRINT_RECIPE
+import com.itoolverse.sabsorted.data.identity.isPartUnread
 import com.itoolverse.sabsorted.data.identity.isPrintOf
 import com.itoolverse.sabsorted.data.identity.printsOf
 import com.itoolverse.sabsorted.data.model.MessageBox
@@ -42,9 +43,6 @@ internal class Looked(
     val upTo: Long?,
     val findings: Findings = Findings(),
 )
-
-/** A part whose bytes were not read. It says nothing about which message this is. */
-internal fun StoredMessage.isPartUnread(): Boolean = parts.any { it.text == null && it.sha256 == null }
 
 /** Walks the store, the rows and the notes of one kind side by side, by id. */
 internal class PassWindows(

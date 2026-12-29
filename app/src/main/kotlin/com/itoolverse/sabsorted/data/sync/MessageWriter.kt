@@ -18,6 +18,7 @@ import com.itoolverse.sabsorted.data.identity.KeyMaker
 import com.itoolverse.sabsorted.data.identity.OwnNumbers
 import com.itoolverse.sabsorted.data.identity.isLocalNumber
 import com.itoolverse.sabsorted.data.identity.isPrintOf
+import com.itoolverse.sabsorted.data.identity.mayBeUnread
 import com.itoolverse.sabsorted.data.model.MessageBox
 import com.itoolverse.sabsorted.data.model.MessageRef
 import com.itoolverse.sabsorted.data.model.StoredMessage
@@ -242,7 +243,8 @@ class MessageWriter(
                 // Only the note of exactly this message.
                 val note = notes[ref]?.takeIf { it.exactPrint == facts.exactPrint }
                 val country = note?.country ?: ofSim[message.subId]
-                val isOfOld = old[ref]?.let { isPrintOf(it.exactPrint, message, own) } == true
+                val isOfOld =
+                    old[ref]?.let { isPrintOf(it.exactPrint, message, own) || message.mayBeUnread(it.dateMs) } == true
                 val source = RowSource(facts, old[ref], markedStale, note, country, isOfOld)
                 derived.dao().save(rowFor(message, source, keys, decisions), old[ref], one)
             }

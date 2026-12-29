@@ -30,7 +30,7 @@ internal class NoteWrites(
         val links =
             plan.links.flatMap { link ->
                 val note = note(link.noteId)
-                link.ids.filterNot { isHeld(it, note) }.map { MessageRef(note.kind, it) }
+                link.ids.filterNot { it in link.decided || isHeld(it, note) }.map { MessageRef(note.kind, it) }
             }
         val follows =
             plan.follows.mapNotNull { follow ->
@@ -63,7 +63,7 @@ internal class NoteWrites(
         val note = note(link.noteId)
         val tooFew = note.binAt != null && (note.identicalCount ?: Int.MAX_VALUE) > link.ids.size
         if (note.providerId != null || tooFew) return
-        val id = link.ids.firstOrNull { !isHeld(it, note) } ?: return
+        val id = link.ids.firstOrNull { it !in link.decided && !isHeld(it, note) } ?: return
         val holder = at(note.kind, id)
         if (holder != null) unlink(holder)
         update(

@@ -31,7 +31,7 @@ import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
 
-private fun picture(
+internal fun picture(
     hash: String?,
     sender: Int = 1,
     dateMs: Long = MADE_UP_TIME,
@@ -42,8 +42,8 @@ private fun picture(
     parts = listOf(textPart(0, "Made-up caption."), filePart(1, hash, byteLength = if (hash == null) 0 else 100)),
 )
 
-private val UNREAD = picture(null)
-private val READ = picture("made-up-hash")
+internal val UNREAD = picture(null)
+internal val READ = picture("made-up-hash")
 
 class RereadPartTest {
     @get:Rule

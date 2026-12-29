@@ -31,7 +31,7 @@ internal class RowSource(
     val markedStale: Boolean,
     val note: MessageDecisionRow?,
     val country: String?,
-    /** [old] is the row of this message, read with fewer of its parts: what it holds goes on. */
+    /** [old] is the row of this message, read with more or fewer of its parts: what it holds goes on. */
     val isOfOld: Boolean = false,
 )
 
