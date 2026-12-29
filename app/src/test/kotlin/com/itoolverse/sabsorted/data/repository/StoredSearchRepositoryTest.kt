@@ -14,7 +14,9 @@ import com.itoolverse.sabsorted.data.fake.RecordingDriver
 import com.itoolverse.sabsorted.data.fake.TestDatabases
 import com.itoolverse.sabsorted.data.fake.messageRow
 import com.itoolverse.sabsorted.data.fake.note
+import com.itoolverse.sabsorted.data.fake.storedMms
 import com.itoolverse.sabsorted.data.fake.storedSms
+import com.itoolverse.sabsorted.data.fake.textPart
 import com.itoolverse.sabsorted.data.identity.OwnNumbers
 import com.itoolverse.sabsorted.data.identity.printsOf
 import com.itoolverse.sabsorted.data.model.MessageKind
@@ -80,12 +82,13 @@ class StoredSearchRepositoryTest {
         placement: MessagePlace = MessagePlace.INBOX,
         category: Category = Category.GENERAL,
         extra: String = "",
+        message: StoredMessage = storedSms(id = id, body = body, dateMs = dateMs),
     ): StoredMessage {
-        val message = storedSms(id = id, body = body, dateMs = dateMs)
         store.add(message)
         val rowId =
             databases.derived.dao().insertRow(
                 messageRow(
+                    kind = message.ref.kind,
                     providerId = id,
                     listDateMs = dateMs,
                     exactPrint = printsOf(message, OwnNumbers()).exact,
@@ -120,6 +123,19 @@ class StoredSearchRepositoryTest {
             assertEquals(listOf(1L), found("किरा"))
             assertEquals(emptyList<Long>(), found("राया"))
             assertEquals(emptyList<Long>(), found("किराया बाकी"))
+        }
+
+    @Test
+    fun aPictureMessageIsFoundWithItsSubjectAndText() =
+        runBlocking {
+            val parts = listOf(textPart(0, "Made-up lunch plan"))
+            val picture = storedMms(id = 1, dateMs = at("2026-05-10"), subject = "Made-up subject", parts = parts)
+            add(1, "Made-up subject Made-up lunch plan", dateMs = picture.dateMs, message = picture)
+
+            val shown = search("lunch").messages.single()
+
+            assertTrue("subject", "Made-up subject" in shown.body)
+            assertTrue("text", "Made-up lunch plan" in shown.body)
         }
 
     @Test
