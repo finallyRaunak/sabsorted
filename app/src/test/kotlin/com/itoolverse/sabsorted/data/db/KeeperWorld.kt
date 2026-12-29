@@ -8,6 +8,7 @@ import com.itoolverse.sabsorted.data.decisions.CatchUp
 import com.itoolverse.sabsorted.data.decisions.DecisionWriter
 import com.itoolverse.sabsorted.data.decisions.WriterLock
 import com.itoolverse.sabsorted.data.derived.MessageRow
+import com.itoolverse.sabsorted.data.fake.FakeImports
 import com.itoolverse.sabsorted.data.fake.FakeMessageStore
 import com.itoolverse.sabsorted.data.fake.FakePhone
 import com.itoolverse.sabsorted.data.fake.MADE_UP_TIME
@@ -30,6 +31,7 @@ import com.itoolverse.sabsorted.data.store.StoreAnswer
 import com.itoolverse.sabsorted.data.sync.Arrivals
 import com.itoolverse.sabsorted.data.sync.ContactChanges
 import com.itoolverse.sabsorted.data.sync.Countries
+import com.itoolverse.sabsorted.data.sync.DataStartup
 import com.itoolverse.sabsorted.data.sync.FakePhoneState
 import com.itoolverse.sabsorted.data.sync.FirstImport
 import com.itoolverse.sabsorted.data.sync.LightPass
@@ -37,6 +39,7 @@ import com.itoolverse.sabsorted.data.sync.MessageSorting
 import com.itoolverse.sabsorted.data.sync.MessageSync
 import com.itoolverse.sabsorted.data.sync.MessageWriter
 import com.itoolverse.sabsorted.data.sync.Origin
+import com.itoolverse.sabsorted.data.sync.OwnNumberChange
 import com.itoolverse.sabsorted.data.sync.Rebuild
 import com.itoolverse.sabsorted.data.sync.SenderFactsReader
 import com.itoolverse.sabsorted.data.sync.WriteResult
@@ -109,6 +112,9 @@ class KeeperWorld(
         private set
     lateinit var rebuild: Rebuild
         private set
+    lateinit var startup: DataStartup
+        private set
+    val imports = FakeImports()
     lateinit var lists: StoredMessageRepository
         private set
 
@@ -168,6 +174,9 @@ class KeeperWorld(
         val arrivals = Arrivals(store, writer, keeper, lock, contacts, phone)
         val pass = LightPass(store, keeper, writer, arrivals, lock, catchUp, phone, own, phone)
         sync = MessageSync(pass, contacts, arrivals, store, rebuild)
+        val renaming = OwnNumberChange({ null }, settings, store, keeper, lock, catchUp, countries, phone)
+        startup =
+            DataStartup(keeper, access, lock, renaming, catchUp, sync, contacts, imports, rebuild, cleaner)
         lists =
             StoredMessageRepository(
                 keeper,

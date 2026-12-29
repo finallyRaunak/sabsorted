@@ -240,14 +240,11 @@ class SyncWorld(
         contacts = ContactChanges(phone, databases, lock, phone, own)
         arrivals = Arrivals(store, writer, databases, lock, contacts, phone)
         pass = LightPass(store, databases, writer, arrivals, lock, catchUp, phone, own, phone)
-        openUpkeep(countries, own)
+        openUpkeep(countries)
     }
 
     // What brings data up to date: after the parts that write it.
-    private fun openUpkeep(
-        countries: Countries,
-        own: suspend () -> OwnNumbers,
-    ) {
+    private fun openUpkeep(countries: Countries) {
         rebuild = Rebuild(store, databases, writer)
         ownNumbers =
             OwnNumberChange(
