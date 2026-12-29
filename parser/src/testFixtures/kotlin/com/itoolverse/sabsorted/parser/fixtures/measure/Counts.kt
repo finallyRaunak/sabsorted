@@ -43,6 +43,13 @@ internal enum class Mistake(
     SORTING_FAILED("sorting-failed", "Sorting failed"),
 }
 
+internal const val PRACTICE = "practice"
+
+internal fun plural(
+    count: Int,
+    word: String,
+) = if (count == 1) "$count $word" else "$count ${word}s"
+
 internal const val ALL = "all"
 internal const val WRONG = "wrong"
 internal const val MISSED = "missed"
@@ -99,6 +106,7 @@ class Measurement internal constructor(
     val known: Run,
     val unknown: Run,
     val showIds: Boolean,
+    internal val writtenAgainst: Boolean,
 ) {
     internal val runs = listOf(KNOWN to known, UNKNOWN to unknown)
 

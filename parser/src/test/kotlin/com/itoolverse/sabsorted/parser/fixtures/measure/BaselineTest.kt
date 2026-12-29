@@ -80,7 +80,7 @@ class BaselineTest {
         val before = baselineOf(missed())
         val fewer = counted(result(money(1), category(false)))
 
-        assertEquals(listOf("the set has 1 messages, the baseline 3"), problemsAgainst(before, fewer))
+        assertEquals(listOf("the set has 1 message, the baseline 3"), problemsAgainst(before, fewer))
     }
 
     @Test

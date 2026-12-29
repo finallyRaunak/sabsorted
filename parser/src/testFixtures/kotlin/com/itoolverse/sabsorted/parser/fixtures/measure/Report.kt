@@ -37,7 +37,33 @@ private val WORST =
         Mistake.OTHER_IN_OFFERS,
     )
 
-private val SHOWN_FOR_BOTH = WORST + listOf(Mistake.FELL_TO_GENERAL, Mistake.SPAM_MISSED, Mistake.SORTING_FAILED)
+private val SHOWN_FOR_BOTH =
+    WORST +
+        listOf(
+            Mistake.PROTECTION_MISSED,
+            Mistake.PROTECTION_EXTRA,
+            Mistake.BRAND_WRONG_SENDER,
+            Mistake.BRAND_ON_PHONE,
+            Mistake.FELL_TO_GENERAL,
+            Mistake.SPAM_MISSED,
+            Mistake.SORTING_FAILED,
+        )
+
+// These are out of the values shown, so with none shown there is nothing that could be wrong.
+private val SHOWN_VALUES =
+    listOf(
+        Mistake.AMOUNT_WRONG,
+        Mistake.PAYEE_WRONG,
+        Mistake.DATE_WRONG,
+        Mistake.DUE_WRONG,
+        Mistake.CODE_TIME_WRONG,
+    )
+
+private const val MADE_UP = "All messages are made up."
+private const val WRITTEN_AGAINST =
+    "The rules were written against these messages, so a zero here does not mean zero on real messages. " +
+        "The held-back set is the fairer test."
+private const val NOT_WRITTEN_AGAINST = "The rules were not written against these messages."
 
 private val OPENING =
     """
@@ -52,6 +78,10 @@ private val OPENING =
       General: the place for a message the rules could not put anywhere else.
       wrong: put or shown, but it should not have been.
       missed: should have been put or read, but was not.
+      label: the right answer, written down beforehand.
+      OTP: a one-time code.
+      quick check: the fast look that decides the alert.
+      unprotected: a code message that a rule could move to Spam or delete.
       "1 of 20": 1 mistake where 20 could have gone wrong.
     """.trimIndent()
 
@@ -71,7 +101,9 @@ internal fun reportOf(
 ): String =
     buildString {
         val size = measured.messages.size
-        appendLine("Sorting report: ${measured.set} set, $size messages, rule version $RULE_VERSION")
+        appendLine("Sorting report: ${measured.set} set, ${plural(size, "message")}, rule version $RULE_VERSION")
+        appendLine(MADE_UP)
+        appendLine(if (measured.writtenAgainst) WRITTEN_AGAINST else NOT_WRITTEN_AGAINST)
         appendLine()
         appendLine(OPENING)
         appendLine()
@@ -79,7 +111,7 @@ internal fun reportOf(
         measured.runs.forEach { (run, counted) -> categories(RUN_NAMES.getValue(run), counted) }
         languages(measured, KNOWN, Mistake.entries)
         languages(measured, UNKNOWN, SHOWN_FOR_BOTH)
-        appendLine("Everything not shown for run B is shown for run A only.")
+        appendLine("Other counts are given for run A only.")
         appendLine()
         notMeasured(measured)
         if (measured.showIds) behind(measured) else appendLine("Ids are left out of this report.")
@@ -94,9 +126,10 @@ private fun row(
 private fun outOf(
     run: Run,
     name: String,
+    nothing: String = "none to check",
 ): String {
     val possible = run.possible(name)
-    return if (possible == 0) "none to check" else "${run.ids(name).size} of $possible"
+    return if (possible == 0) nothing else "${run.ids(name).size} of $possible"
 }
 
 private fun StringBuilder.worst(measured: Measurement) {
@@ -135,21 +168,23 @@ private fun StringBuilder.languages(
     val sizes =
         LANGUAGES.map { language -> measured.messages.count { it.language == language } } + measured.messages.size
     appendLine(row("Messages", sizes.map { "$it" }))
-    shown.forEach { mistake -> appendLine(row(mistake.title, COLUMNS.map { outOf(run, "${mistake.key}.$it") })) }
+    shown.forEach { mistake ->
+        val nothing = if (mistake in SHOWN_VALUES) "none shown" else "none to check"
+        appendLine(row(mistake.title, COLUMNS.map { outOf(run, "${mistake.key}.$it", nothing) }))
+    }
     val others = measured.messages.count { it.language !in LANGUAGES }
     appendLine("  Messages in another script, counted under All only: $others")
     appendLine()
 }
 
 private fun StringBuilder.behind(measured: Measurement) {
-    val names =
-        Mistake.entries.map { it.title to it.key } +
-            ExpectedCategory.entries.flatMap { category ->
-                listOf(MISSED, WRONG).map {
-                    "${CATEGORY_WORDS.getValue(category)}, $it" to categoryName(category, it)
-                }
-            }
+    val categories =
+        ExpectedCategory.entries.flatMap { category ->
+            listOf(MISSED, WRONG).map { "${CATEGORY_WORDS.getValue(category)}, $it" to categoryName(category, it) }
+        }
     measured.runs.forEach { (run, counted) ->
+        val mistakes = if (run == KNOWN) Mistake.entries else SHOWN_FOR_BOTH
+        val names = mistakes.map { it.title to it.key } + categories
         appendLine("Messages behind the counts, ${RUN_NAMES.getValue(run)} (ids)")
         names.forEach { (title, name) -> listIds(title, counted.ids("$name.$ALL")) }
         appendLine()
@@ -177,7 +212,19 @@ private fun StringBuilder.verdict(
         problems.forEach { appendLine("  $it") }
     }
     val zero = mustBeZero(measured).joinToString { it.title.lowercase() }
-    val compared = if (baseline == null) "not compared with a baseline" else "compared with the baseline"
-    val result = if (problems.isEmpty()) "PASSED" else "FAILED (${problems.size} problems above)"
-    appendLine("$result, $compared. These must be zero in both runs: $zero.")
+    appendLine("These must be zero in both runs: $zero.")
+    appendLine(lastLine(problems.size, compared = baseline != null))
+}
+
+private fun lastLine(
+    problems: Int,
+    compared: Boolean,
+): String {
+    val noEarlierRun = "NO EARLIER RUN to compare with."
+    val failed = "FAILED: ${plural(problems, "problem")}, listed above."
+    return when {
+        problems > 0 -> if (compared) failed else "$failed $noEarlierRun"
+        compared -> "PASSED: nothing is worse than the last accepted run. The mistakes listed above still exist."
+        else -> noEarlierRun
+    }
 }

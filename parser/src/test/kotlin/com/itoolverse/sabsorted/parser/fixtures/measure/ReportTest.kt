@@ -84,26 +84,90 @@ class ReportTest {
         assertTrue("Speed" in notMeasured)
     }
 
-    @Test
-    fun `the last line says what must be zero and whether the run passed`() {
-        val good = counted(result(spammed.message), result(offered.message))
-        val passed =
-            good
-                .report(readBaseline(baselineText(good)))
-                .trimEnd()
-                .lines()
-                .last()
+    private val good = counted(result(spammed.message), result(offered.message))
 
-        assertTrue(passed.startsWith("PASSED"), passed)
-        assertTrue("must be zero" in passed)
-        assertTrue(
-            report
-                .trimEnd()
-                .lines()
-                .last()
-                .startsWith("FAILED"),
+    private fun Measurement.passedReport() = report(readBaseline(baselineText(this)))
+
+    private fun lastLine(text: String) = text.trimEnd().lines().last()
+
+    @Test
+    fun `the last line says passed, failed with how many, or that there is no earlier run`() {
+        assertEquals(
+            "PASSED: nothing is worse than the last accepted run. The mistakes listed above still exist.",
+            lastLine(good.passedReport()),
         )
+        assertEquals("NO EARLIER RUN to compare with.", lastLine(good.report()))
+        val one = counted(spammed, unknown = listOf(result(spammed.message)))
+        assertEquals("FAILED: 1 problem, listed above. NO EARLIER RUN to compare with.", lastLine(one.report()))
+        val two = counted(spammed, result(coded.message))
+        assertTrue(lastLine(two.passedReport()).matches(Regex("FAILED: \\d+ problems, listed above\\.")))
+        assertTrue("These must be zero in both runs: " in good.passedReport())
         assertTrue("known.real-in-spam.all: 1, none is allowed" in report)
+    }
+
+    @Test
+    fun `under the title it says the messages are made up, and whether the rules were written against them`() {
+        fun top(measured: Measurement) =
+            measured
+                .report()
+                .lines()
+                .drop(1)
+                .take(2)
+        val other = result(labelled(set = "other"))
+        val against =
+            "The rules were written against these messages, so a zero here does not mean zero on real " +
+                "messages. The held-back set is the fairer test."
+        val notAgainst = "The rules were not written against these messages."
+
+        assertEquals(listOf("All messages are made up.", against), top(good))
+        assertEquals(listOf("All messages are made up.", notAgainst), top(counted(other)))
+        assertEquals(listOf("All messages are made up.", against), top(counted(other, writtenAgainst = true)))
+        assertEquals(
+            listOf("All messages are made up.", notAgainst),
+            top(counted(result(spammed.message), writtenAgainst = false)),
+        )
+    }
+
+    @Test
+    fun `a wrong value is said to be none shown where none was`() {
+        listOf("Wrong amount shown", "Wrong payee shown", "Wrong code lifetime read").forEach {
+            assertEquals(List(4) { "none shown" }, cells(it), it)
+        }
+    }
+
+    @Test
+    fun `the words of the report are explained`() {
+        val key = report.substringAfter("Words used").substringBefore("The mistakes that matter most")
+
+        listOf("quick check", "unprotected", "OTP", "label").forEach { assertTrue("  $it: " in key, it) }
+    }
+
+    @Test
+    fun `the second run also shows the brand and protection counts`() {
+        val second = report.substringAfter("By language, run B").substringBefore("Other counts are given")
+
+        listOf(
+            "Brand on a wrong sender",
+            "Brand on a phone number",
+            "Code messages left unprotected",
+            "Protected with no code expected",
+        ).forEach { assertTrue(it in second, it) }
+        assertTrue("Other counts are given for run A only." in report)
+    }
+
+    @Test
+    fun `one of a thing is not said in the plural`() {
+        val one = counted(result(labelled()))
+        val before = readBaseline(baselineText(counted(result(labelled(1)), result(labelled(2)))))
+
+        assertTrue(
+            one
+                .report()
+                .lines()
+                .first()
+                .contains(", 1 message, "),
+        )
+        assertEquals(listOf("the set has 1 message, the baseline 2"), problemsAgainst(before, one))
     }
 
     @Test

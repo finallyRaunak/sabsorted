@@ -35,7 +35,7 @@ internal fun StringBuilder.notMeasured(measured: Measurement) {
     val coded = expected.count { it.codes.isNotEmpty() }
     val timed = expected.count { it.validMinutes != null }
     val unnamed = expected.count { it.suspicious && it.warnings.isEmpty() }
-    appendLine("  Code lifetime is labelled in $timed of $coded messages with a code.")
+    appendLine("  Code lifetime is labelled in $timed of ${plural(coded, "message")} with a code.")
     appendLine("  Messages that expect a warning of no labelled kind (only its presence is counted): $unnamed")
     appendLine("  No set has labels for: money in or out, account digits, balance, card limit, delivery date")
     appendLine("  and time, the words shown with a code, the brand's name, tags and the reason shown.")

@@ -6,7 +6,6 @@
 
 package com.itoolverse.sabsorted.parser.fixtures.measure
 
-private const val PRACTICE = "practice"
 private const val MESSAGES = "messages"
 
 // Never allowed, whatever the baseline says (RULE-57, ranks 1 and 5).
@@ -68,7 +67,7 @@ fun problemsAgainst(
         listOfNotNull(
             baseline
                 ?.takeIf { it.messages != size }
-                ?.let { "the set has $size messages, the baseline ${it.messages ?: "no number"}" },
+                ?.let { "the set has ${plural(size, "message")}, the baseline ${it.messages ?: "no number"}" },
         )
     return changed + now.runs.flatMap { (run, counted) -> problemsIn(run, counted, baseline, now) }
 }

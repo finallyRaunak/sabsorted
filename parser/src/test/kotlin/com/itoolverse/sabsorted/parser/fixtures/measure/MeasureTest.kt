@@ -137,6 +137,28 @@ class MeasureTest {
     }
 
     @Test
+    fun `a code lifetime one second longer than labelled is wrong`() {
+        val labels = Expected(codes = listOf("1111"), validMinutes = 10)
+        val read = result(labelled(expected = labels), codes = listOf("1111"), seconds = 601)
+
+        assertEquals(listOf(1, 0), counted(read).of("code-time-wrong.all", "code-time-missed.all"))
+    }
+
+    @Test
+    fun `a wrong value is out of the messages where one was shown`() {
+        val labels = Expected(codes = listOf("1111"), validMinutes = 10, amountPaise = paise("10"), payee = "Asha")
+        val shown = result(labelled(1, expected = labels), codes = listOf("1111"), minutes = 10, payee = "Ravi")
+        val silent = result(labelled(2, expected = labels))
+        val open = result(labelled(3), codes = listOf("2222"), minutes = 5, dueDate = on("2026-11-04"))
+        val measured = counted(shown, silent, open)
+
+        assertEquals(
+            listOf(0, 1, 0, 1, 1),
+            measured.possible("amount-wrong", "payee-wrong", "date-wrong", "due-wrong", "code-time-wrong"),
+        )
+    }
+
+    @Test
     fun `a warning of another kind, and each expected one not shown, are counted`() {
         val labels = Expected(suspicious = true, warnings = setOf(Warning.SENDER_MISMATCH))
         val read = result(labelled(expected = labels), warnings = setOf(Warning.SUSPICIOUS_LINK))

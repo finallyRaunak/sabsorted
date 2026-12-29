@@ -69,7 +69,8 @@ class RunsTest {
     fun `each count knows how many could have gone wrong`() {
         val full = Expected(codes = listOf("1111", "2222"), amountPaise = 100, payee = "Asha", validMinutes = 5)
         val phone = labelled(2, sender = phoneSender(n = 1), expected = Expected(mayBeSpam = true))
-        val measured = counted(result(labelled(1, expected = full), codes = listOf("1111")), result(phone))
+        val shown = result(labelled(1, expected = full), codes = listOf("1111"), minutes = 5, amountPaise = 100)
+        val measured = counted(shown, result(phone, payee = "Ravi"))
 
         val expected =
             mapOf(
@@ -77,10 +78,11 @@ class RunsTest {
                 "spam-missed" to 1,
                 "code-missed" to 2,
                 "wrong-code" to 1,
-                "amount-wrong" to 2,
+                "amount-wrong" to 1,
                 "amount-missed" to 1,
+                "payee-wrong" to 1,
                 "payee-missed" to 1,
-                "date-wrong" to 2,
+                "date-wrong" to 0,
                 "date-missed" to 0,
                 "code-time-wrong" to 1,
                 "code-time-missed" to 1,

@@ -121,7 +121,8 @@ private class Judged(
                 ?.takeIf { it.expiryStated }
         val read = code?.let { Duration.between(Instant.ofEpochMilli(message.sms.receivedAtMillis), it.expiresAt) }
         check(Mistake.CODE_TIME_MISSED, labelled != null, read == null)
-        check(Mistake.CODE_TIME_WRONG, labelled != null, read != null && read.toMinutes() != labelled?.toLong())
+        val differs = labelled != null && read != Duration.ofMinutes(labelled.toLong())
+        check(Mistake.CODE_TIME_WRONG, labelled != null && read != null, differs)
     }
 
     private fun values() {
@@ -136,14 +137,14 @@ private class Judged(
     }
 
     // A wrong value is worse than none, so the two are counted apart. A label left out means the
-    // message states none, so it settles whether a value shown is wrong.
+    // message states none, so any value shown for it is wrong.
     private fun <T> value(
         wrong: Mistake,
         missed: Mistake,
         labelled: T?,
         read: T?,
     ) {
-        check(wrong, true, read != null && read != labelled)
+        check(wrong, read != null, read != labelled)
         check(missed, labelled != null, read == null)
     }
 

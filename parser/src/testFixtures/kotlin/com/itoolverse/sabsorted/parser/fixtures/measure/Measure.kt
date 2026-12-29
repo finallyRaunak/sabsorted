@@ -38,11 +38,14 @@ internal class Sorted(
  * Sorts [messages] twice: with the made-up banks of [brands] listed as money senders and contacts
  * readable, and with the bundled list only and nothing known of any sender. With [showIds] false
  * no id leaves the measurement, for a set whose ids may not be printed.
+ * [writtenAgainst] says whether the rules were written against these messages; left out, that is so
+ * for the practice set only.
  */
 fun measure(
     messages: List<LabelledSms>,
     brands: BrandList,
     showIds: Boolean = true,
+    writtenAgainst: Boolean? = null,
 ): Measurement {
     val named = named(brands)
     // A still clock, so that a slow machine never changes a count.
@@ -54,6 +57,7 @@ fun measure(
         knownCodes = named.associateWith { it },
         unknownCodes = bundledCodes(),
         showIds = showIds,
+        writtenAgainst = writtenAgainst,
     )
 }
 
@@ -102,15 +106,25 @@ private fun facts(message: LabelledSms): SenderFacts {
 }
 
 /** The counts of results already made. The code maps say which brand each sender code may show. */
+@Suppress("LongParameterList") // The two runs, what each may show, and two things only the caller knows.
 internal fun measureResults(
     known: List<Sorted>,
     unknown: List<Sorted>,
     knownCodes: Map<String, String>,
     unknownCodes: Map<String, String>,
     showIds: Boolean,
+    writtenAgainst: Boolean? = null,
 ): Measurement {
     val messages = known.map { it.message }
-    return Measurement(setOf(messages), messages, judge(known, knownCodes), judge(unknown, unknownCodes), showIds)
+    val set = setOf(messages)
+    return Measurement(
+        set = set,
+        messages = messages,
+        known = judge(known, knownCodes),
+        unknown = judge(unknown, unknownCodes),
+        showIds = showIds,
+        writtenAgainst = writtenAgainst ?: (set == PRACTICE),
+    )
 }
 
 // `practice-money-001` belongs to the set `practice`.

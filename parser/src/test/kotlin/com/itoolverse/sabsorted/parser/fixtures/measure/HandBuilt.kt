@@ -53,6 +53,7 @@ internal fun result(
     placement: Placement = Placement.INBOX,
     codes: List<String> = emptyList(),
     minutes: Long? = null,
+    seconds: Long? = minutes?.let { it * 60 },
     amountPaise: Long? = null,
     payee: String? = null,
     transactionDate: LocalDate? = null,
@@ -66,7 +67,7 @@ internal fun result(
 ): Sorted {
     val arrival = Instant.ofEpochMilli(message.sms.receivedAtMillis)
     val found =
-        codes.map { FoundCode(it, null, arrival.plusSeconds((minutes ?: 1_440) * 60), minutes != null) }
+        codes.map { FoundCode(it, null, arrival.plusSeconds(seconds ?: 86_400), seconds != null) }
     val full =
         SortResult(
             category = category,
@@ -93,4 +94,5 @@ internal fun counted(
     vararg known: Sorted,
     unknown: List<Sorted> = known.toList(),
     showIds: Boolean = true,
-) = measureResults(known.toList(), unknown, LISTED_CODES, LISTED_CODES, showIds)
+    writtenAgainst: Boolean? = null,
+) = measureResults(known.toList(), unknown, LISTED_CODES, LISTED_CODES, showIds, writtenAgainst)
