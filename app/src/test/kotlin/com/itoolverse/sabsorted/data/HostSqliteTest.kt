@@ -12,9 +12,12 @@ import androidx.room3.PrimaryKey
 import androidx.room3.Query
 import androidx.room3.Room
 import androidx.room3.RoomDatabase
+import androidx.sqlite.SQLiteException
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -29,6 +32,18 @@ class HostSqliteTest {
             .setDriver(BundledSQLiteDriver())
             .setJournalMode(RoomDatabase.JournalMode.TRUNCATE)
             .build()
+
+    @Test
+    fun anErrorKeepsItsSqliteCode() {
+        val file = folder.root.resolve("not-a-database.db").apply { writeText("made up ".repeat(1_000)) }
+        val connection = BundledSQLiteDriver().open(file.path)
+
+        val error =
+            assertThrows(SQLiteException::class.java) { connection.prepare("SELECT * FROM sqlite_master").step() }
+
+        assertTrue("code 26 expected", error.message.orEmpty().contains("26"))
+        connection.close()
+    }
 
     @Test
     fun aRowIsThereAfterTheDatabaseIsOpenedAgain() =
