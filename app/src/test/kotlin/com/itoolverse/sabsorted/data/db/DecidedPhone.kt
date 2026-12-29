@@ -35,6 +35,8 @@ internal data class Spot(
     val placement: MessagePlace,
     val category: Category?,
     val reason: Reason?,
+    val chatKey: String,
+    val warnings: String,
 )
 
 internal class DecidedPhone(
@@ -111,7 +113,7 @@ internal class DecidedPhone(
 
     private suspend fun spots() =
         world.rows().associate {
-            MessageRef(it.kind, it.providerId) to Spot(it.placement, it.category, it.reason)
+            MessageRef(it.kind, it.providerId) to Spot(it.placement, it.category, it.reason, it.chatKey, it.warnings)
         }
 
     /** Each decision as user.db holds it, without what only counts changes. */
@@ -160,6 +162,8 @@ internal class DecidedPhone(
         before.forEach { (ref, was) ->
             val spot = checkNotNull(now[ref])
             assertEquals("$ref", was.category, spot.category)
+            assertEquals("$ref", was.chatKey, spot.chatKey)
+            assertEquals("$ref", was.warnings, spot.warnings)
             if (was.reason == Reason.USER_SPAM_RULE) {
                 // In the archive where the chat was archived, else in the inbox.
                 assertTrue("$ref", spot.placement == MessagePlace.INBOX || spot.placement == MessagePlace.ARCHIVE)
