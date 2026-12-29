@@ -34,13 +34,11 @@ FORBIDDEN = [
     "sabsorted.lab",
     "lab_",
     "parser/fixtures",
-    # Tink, Bouncy Castle, WorkManager and Navigation 3, as class and as package names.
+    # Tink, Bouncy Castle and Navigation 3, as class and as package names.
     "com/google/crypto/tink",
     "com.google.crypto.tink",
     "org/bouncycastle",
     "org.bouncycastle",
-    "androidx/work",
-    "androidx.work",
     "androidx/navigation3",
     "androidx.navigation3",
 ]
@@ -52,7 +50,6 @@ PACKAGES = [
     "com.itoolverse.sabsorted.parser.fixtures",
     "com.google.crypto.tink",
     "org.bouncycastle",
-    "androidx.work",
     "androidx.navigation3",
 ]
 ORIGINAL = re.compile(r"(?<![\w.$])(?:%s)\.[\w$.]*" % "|".join(map(re.escape, PACKAGES)))

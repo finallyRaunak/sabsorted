@@ -1,0 +1,102 @@
+// SabSorted: SMS Organizer
+// Copyright (C) 2026 The SabSorted authors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package com.itoolverse.sabsorted.data.store
+
+import com.itoolverse.sabsorted.data.model.MessageKind
+import com.itoolverse.sabsorted.data.model.MessageRef
+import com.itoolverse.sabsorted.data.model.MessageStub
+import com.itoolverse.sabsorted.data.model.StoredMessage
+import kotlinx.coroutines.flow.Flow
+
+/** Absence proves nothing unless the answer is [Rows] (DATA-14). */
+sealed interface StoreAnswer<out T> {
+    class Rows<T>(
+        val value: T,
+    ) : StoreAnswer<T>
+
+    /** The SMS role or the permission is missing, before or after the read. */
+    data object NoAccess : StoreAnswer<Nothing>
+
+    /** The query failed or gave no cursor. */
+    data object Failed : StoreAnswer<Nothing>
+}
+
+/** The last message read of each kind in newest-first order, null before the first. Holds times and ids only. */
+data class StorePosition(
+    val sms: At? = null,
+    val mms: At? = null,
+) {
+    data class At(
+        val dateMs: Long,
+        val id: Long,
+    )
+}
+
+/** [next] is where the following page starts; [isLast] is true when nothing is left. */
+class StorePage(
+    val messages: List<StoredMessage>,
+    val next: StorePosition,
+    val isLast: Boolean,
+)
+
+data class HighestIds(
+    val sms: Long,
+    val mms: Long,
+)
+
+/** Values of a received SMS. */
+class NewSms(
+    val sender: String?,
+    val body: String,
+    val arrivedAtMs: Long,
+    val sentAtMs: Long?,
+    val subId: Int?,
+) {
+    override fun toString() = "NewSms(content hidden)"
+}
+
+/**
+ * Android's shared store, the main copy of every message (DATA-1). Every call checks the SMS role and the
+ * permission first. Nothing here deletes a message or changes its text.
+ */
+interface MessageStore {
+    /** Both kinds together, newest first by `date`, then by id. Never more than [limit] messages. */
+    suspend fun newestFirst(
+        after: StorePosition,
+        limit: Int,
+    ): StoreAnswer<StorePage>
+
+    /** By id, starting after [afterId]. An empty list means the end. */
+    suspend fun stubs(
+        kind: MessageKind,
+        afterId: Long,
+        limit: Int,
+    ): StoreAnswer<List<MessageStub>>
+
+    /** Those of [refs] that exist, in no set order. */
+    suspend fun read(refs: Collection<MessageRef>): StoreAnswer<List<StoredMessage>>
+
+    suspend fun highestIds(): StoreAnswer<HighestIds>
+
+    suspend fun count(): StoreAnswer<Int>
+
+    /** The addresses the person has written to, as stored, each once. */
+    suspend fun writtenTo(): StoreAnswer<Set<String>>
+
+    /**
+     * Saves a received SMS, unread and unseen. Returns its id, or 0 when the store refused it (DATA-3).
+     * It takes no lock and opens no database, so that nothing of ours can hold it up.
+     */
+    fun insertIncoming(sms: NewSms): Long
+
+    /** How many rows changed. */
+    suspend fun setRead(
+        refs: Collection<MessageRef>,
+        read: Boolean,
+    ): StoreAnswer<Int>
+
+    /** Emits after any app changed the store, while collected. */
+    fun changes(): Flow<Unit>
+}

@@ -1,0 +1,80 @@
+// SabSorted: SMS Organizer
+// Copyright (C) 2026 The SabSorted authors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+// A message as Android's store holds it. No class here that holds text or an address is a data class:
+// a generated toString would put it into logs.
+
+package com.itoolverse.sabsorted.data.model
+
+/** SMS and MMS are separate tables with separate numbers. */
+enum class MessageKind { SMS, MMS }
+
+/** Android's number for a message. It can be used again after a delete, so it never proves identity alone. */
+data class MessageRef(
+    val kind: MessageKind,
+    val id: Long,
+)
+
+/** [UNKNOWN] is a box number this app does not know. It counts as received, so that it is shown. */
+enum class MessageBox { INBOX, SENT, DRAFT, OUTBOX, FAILED, QUEUED, UNKNOWN }
+
+val MessageBox.isIncoming: Boolean get() = this == MessageBox.INBOX || this == MessageBox.UNKNOWN
+
+enum class PartyRole { FROM, TO, CC, BCC }
+
+/** [address] is exactly as stored. */
+class Party(
+    val role: PartyRole,
+    val address: String,
+)
+
+/** [text] is set for a text part. [sha256] is null when the bytes could not be read. */
+@Suppress("LongParameterList") // One value for each column of a part.
+class StoredPart(
+    val index: Int,
+    val contentType: String,
+    val text: String?,
+    val byteLength: Long,
+    val sha256: String?,
+)
+
+/** What a picture message that is not downloaded yet has in place of content. */
+class PictureNotice(
+    val transactionId: String?,
+    val contentLocation: String?,
+    val size: Long?,
+)
+
+/**
+ * [dateMs] is Android's `date`, of a picture message in whole seconds times 1000. [dateSentMs] is null when
+ * the network gave none. An SMS has one party: its sender ([PartyRole.FROM]) or its recipient, or none.
+ */
+@Suppress("LongParameterList") // One value for each thing the store says about a message.
+class StoredMessage(
+    val ref: MessageRef,
+    val box: MessageBox,
+    val parties: List<Party>,
+    val body: String,
+    val dateMs: Long,
+    val dateSentMs: Long?,
+    val isRead: Boolean,
+    val subId: Int?,
+    val threadId: Long?,
+    val subject: String? = null,
+    val parts: List<StoredPart> = emptyList(),
+    val notice: PictureNotice? = null,
+) {
+    /** The address a received message came from, null when it has none. */
+    val sender: String? get() = parties.firstOrNull { it.role == PartyRole.FROM }?.address
+
+    override fun toString() = "StoredMessage(${ref.kind}, ${ref.id})"
+}
+
+/** The columns a light pass compares. */
+data class MessageStub(
+    val ref: MessageRef,
+    val dateMs: Long,
+    val box: MessageBox,
+    val isRead: Boolean,
+)

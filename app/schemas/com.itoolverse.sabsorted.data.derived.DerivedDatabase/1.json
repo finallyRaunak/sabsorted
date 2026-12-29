@@ -1,0 +1,457 @@
+{
+  "formatVersion": 1,
+  "database": {
+    "version": 1,
+    "identityHash": "498d3f5bd5074ee18bc740b49292ef22",
+    "entities": [
+      {
+        "tableName": "message",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`row_id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `kind` TEXT NOT NULL, `provider_id` INTEGER NOT NULL, `fingerprint` TEXT NOT NULL, `exact_print` TEXT NOT NULL, `recipe` INTEGER NOT NULL, `chat_key` TEXT NOT NULL, `sender_key` TEXT, `key_assumed` INTEGER NOT NULL, `date_ms` INTEGER NOT NULL, `list_date_ms` INTEGER NOT NULL, `box` TEXT NOT NULL, `is_read` INTEGER NOT NULL, `sim_sub_id` INTEGER, `thread_id` INTEGER, `sender_kind` TEXT, `message_type` TEXT, `sender_check` TEXT, `brand_id` TEXT, `rule_category` TEXT, `rule_reason` TEXT, `rule_warnings` TEXT NOT NULL, `scam_finding` TEXT, `code_protected` INTEGER NOT NULL, `code_alerted` INTEGER NOT NULL, `word_rule_at` INTEGER, `rules_seq` INTEGER NOT NULL, `rule_version` INTEGER NOT NULL, `sorted_at` INTEGER, `tags` TEXT NOT NULL, `category` TEXT, `reason` TEXT, `placement` TEXT NOT NULL, `warnings` TEXT NOT NULL)",
+        "fields": [
+          {
+            "fieldPath": "rowId",
+            "columnName": "row_id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "kind",
+            "columnName": "kind",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "providerId",
+            "columnName": "provider_id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "fingerprint",
+            "columnName": "fingerprint",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "exactPrint",
+            "columnName": "exact_print",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "recipe",
+            "columnName": "recipe",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "chatKey",
+            "columnName": "chat_key",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "senderKey",
+            "columnName": "sender_key",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "keyAssumed",
+            "columnName": "key_assumed",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "dateMs",
+            "columnName": "date_ms",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "listDateMs",
+            "columnName": "list_date_ms",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "box",
+            "columnName": "box",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isRead",
+            "columnName": "is_read",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "simSubId",
+            "columnName": "sim_sub_id",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "threadId",
+            "columnName": "thread_id",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "senderKind",
+            "columnName": "sender_kind",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "messageType",
+            "columnName": "message_type",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "senderCheck",
+            "columnName": "sender_check",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "brandId",
+            "columnName": "brand_id",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "ruleCategory",
+            "columnName": "rule_category",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "ruleReason",
+            "columnName": "rule_reason",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "ruleWarnings",
+            "columnName": "rule_warnings",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "scamFinding",
+            "columnName": "scam_finding",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "codeProtected",
+            "columnName": "code_protected",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "codeAlerted",
+            "columnName": "code_alerted",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "wordRuleAt",
+            "columnName": "word_rule_at",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "rulesSeq",
+            "columnName": "rules_seq",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "ruleVersion",
+            "columnName": "rule_version",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sortedAt",
+            "columnName": "sorted_at",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "tags",
+            "columnName": "tags",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "category",
+            "columnName": "category",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "reason",
+            "columnName": "reason",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "placement",
+            "columnName": "placement",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "warnings",
+            "columnName": "warnings",
+            "affinity": "TEXT",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "row_id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_message_kind_provider_id",
+            "unique": true,
+            "columnNames": [
+              "kind",
+              "provider_id"
+            ],
+            "orders": [],
+            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_message_kind_provider_id` ON `${TABLE_NAME}` (`kind`, `provider_id`)"
+          },
+          {
+            "name": "index_message_placement_category_list_date_ms",
+            "unique": false,
+            "columnNames": [
+              "placement",
+              "category",
+              "list_date_ms"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_message_placement_category_list_date_ms` ON `${TABLE_NAME}` (`placement`, `category`, `list_date_ms`)"
+          },
+          {
+            "name": "index_message_placement_chat_key_list_date_ms",
+            "unique": false,
+            "columnNames": [
+              "placement",
+              "chat_key",
+              "list_date_ms"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_message_placement_chat_key_list_date_ms` ON `${TABLE_NAME}` (`placement`, `chat_key`, `list_date_ms`)"
+          },
+          {
+            "name": "index_message_placement_list_date_ms",
+            "unique": false,
+            "columnNames": [
+              "placement",
+              "list_date_ms"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_message_placement_list_date_ms` ON `${TABLE_NAME}` (`placement`, `list_date_ms`)"
+          },
+          {
+            "name": "index_message_list_date_ms",
+            "unique": false,
+            "columnNames": [
+              "list_date_ms"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_message_list_date_ms` ON `${TABLE_NAME}` (`list_date_ms`)"
+          },
+          {
+            "name": "index_message_fingerprint",
+            "unique": false,
+            "columnNames": [
+              "fingerprint"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_message_fingerprint` ON `${TABLE_NAME}` (`fingerprint`)"
+          },
+          {
+            "name": "index_message_sender_key",
+            "unique": false,
+            "columnNames": [
+              "sender_key"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_message_sender_key` ON `${TABLE_NAME}` (`sender_key`)"
+          },
+          {
+            "name": "index_message_chat_key",
+            "unique": false,
+            "columnNames": [
+              "chat_key"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_message_chat_key` ON `${TABLE_NAME}` (`chat_key`)"
+          },
+          {
+            "name": "index_message_rule_version_list_date_ms",
+            "unique": false,
+            "columnNames": [
+              "rule_version",
+              "list_date_ms"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_message_rule_version_list_date_ms` ON `${TABLE_NAME}` (`rule_version`, `list_date_ms`)"
+          },
+          {
+            "name": "index_message_rules_seq",
+            "unique": false,
+            "columnNames": [
+              "rules_seq"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_message_rules_seq` ON `${TABLE_NAME}` (`rules_seq`)"
+          }
+        ]
+      },
+      {
+        "tableName": "extracted_value",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`row_id` INTEGER NOT NULL, `name` TEXT NOT NULL, `position` INTEGER NOT NULL, `text_value` TEXT, `number_value` INTEGER, `time_ms` INTEGER, `expires_at` INTEGER, PRIMARY KEY(`row_id`, `name`, `position`))",
+        "fields": [
+          {
+            "fieldPath": "rowId",
+            "columnName": "row_id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "name",
+            "columnName": "name",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "position",
+            "columnName": "position",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "textValue",
+            "columnName": "text_value",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "numberValue",
+            "columnName": "number_value",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "timeMs",
+            "columnName": "time_ms",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "expiresAt",
+            "columnName": "expires_at",
+            "affinity": "INTEGER"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "row_id",
+            "name",
+            "position"
+          ]
+        }
+      },
+      {
+        "tableName": "search_index",
+        "createSql": "CREATE VIRTUAL TABLE IF NOT EXISTS `${TABLE_NAME}` USING FTS4(`body` TEXT NOT NULL, `sender` TEXT NOT NULL, `extra` TEXT NOT NULL)",
+        "fields": [
+          {
+            "fieldPath": "body",
+            "columnName": "body",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sender",
+            "columnName": "sender",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "extra",
+            "columnName": "extra",
+            "affinity": "TEXT",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "rowid"
+          ]
+        },
+        "ftsVersion": "FTS4",
+        "ftsOptions": {
+          "tokenizer": "simple",
+          "tokenizerArgs": [],
+          "contentTable": "",
+          "languageIdColumnName": "",
+          "matchInfo": "FTS4",
+          "notIndexedColumns": [],
+          "prefixSizes": [],
+          "preferredOrder": "ASC"
+        },
+        "contentSyncTriggers": []
+      },
+      {
+        "tableName": "known_contact",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`sender_key` TEXT NOT NULL, `name` TEXT NOT NULL, PRIMARY KEY(`sender_key`, `name`))",
+        "fields": [
+          {
+            "fieldPath": "senderKey",
+            "columnName": "sender_key",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "name",
+            "columnName": "name",
+            "affinity": "TEXT",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "sender_key",
+            "name"
+          ]
+        }
+      },
+      {
+        "tableName": "sync_state",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`key` TEXT NOT NULL, `value` TEXT NOT NULL, PRIMARY KEY(`key`))",
+        "fields": [
+          {
+            "fieldPath": "key",
+            "columnName": "key",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "value",
+            "columnName": "value",
+            "affinity": "TEXT",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "key"
+          ]
+        }
+      }
+    ],
+    "setupQueries": [
+      "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '498d3f5bd5074ee18bc740b49292ef22')"
+    ]
+  }
+}
