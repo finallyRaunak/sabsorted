@@ -29,7 +29,7 @@ In short: Android keeps the messages, SabSorted keeps notes about them, and when
 | `DATA-6` | Message text never goes into logs, crash reports, exception messages, navigation routes, WorkManager inputs or `toString()`. Only ids are passed |
 | `DATA-7` | All times are stored in UTC milliseconds. "Today" is worked out from the phone's time zone when shown |
 | `DATA-8` | Missing is not zero. An unknown value is stored as empty (null), never `0` or a text fragment |
-| `DATA-34` | **One writer.** The app runs in one process **(Proposed)**. Applying decisions, sync, import, restore and rebuild write to `derived.db` under one lock, reading the decisions inside it. Each operation type has one worker under its own lock. The store write of an incoming message takes no lock |
+| `DATA-34` | **One writer.** The app runs in one process **(Proposed)**. Applying decisions, sync, import, restore and rebuild write to `derived.db` under one lock, reading the decisions inside it. Each operation type has one worker under its own lock. The store write of an incoming message takes no lock. Whoever takes more than one of these takes them in this order: the writer lock, then `user.db`, then `derived.db`, never the other way round |
 | `DATA-35` | **A state changes only from the state expected.** Every change to an operation or message state names the old state in its condition. If no row changed, someone else got there first and the step stops |
 | `DATA-36` | **Recovery runs once per process start**, in the background, after any incoming message has been stored. It leaves alone a message in hand (`DATA-18`): one whose alert is not yet confirmed. It touches only work this process does not own, and first claims it by writing its own process mark over the old one. In the tables below, "next start" means this. Held messages (`DATA-19`) are also tried, by their own worker, each time the app is opened, or one held while the process lives would wait until Android ends it |
 | `DATA-37` | **The clock is not trusted after a jump.** Waits are measured with [time since boot](https://developer.android.com/reference/android/os/SystemClock). "Last seen" is the last wall-clock time the app saw; see [The clock](#the-clock). An alert floor later than now is set to now, but never past an unread, unseen row, not older than 24 hours, that is not another app's (`DATA-18`) |
@@ -83,7 +83,7 @@ SabSorted needs to know which of its notes belongs to which message. Android giv
 
 ### Fingerprint fields (`DATA-9`)
 
-Each field is written with its length in front, so that two different messages cannot produce the same bytes. A recipe version comes first and is stored beside every fingerprint, so the recipe can change later: a stored fingerprint is then recalculated from the message, never compared across versions.
+Each field is written with its length in front, so that two different messages cannot produce the same bytes. A recipe version comes first and is stored beside every fingerprint, so the recipe can change later: a stored fingerprint is then recalculated from the message, never compared across versions. That recalculation is not built. Until it is, the recipe version is not raised: a note made with an older one could not be matched to any message.
 
 | Field | SMS | MMS |
 |-------|-----|-----|
@@ -102,6 +102,8 @@ Each field is written with its length in front, so that two different messages c
 ### Is it the same message? (`DATA-42`)
 
 `exact_print` is made like the fingerprint, with a recipe version, from: `kind`, direction, every address **as stored**, `date` as stored (SMS in milliseconds), the text, and for a picture message also the subject, all other participants with their roles, and its parts in order. For a picture message not yet downloaded: also its transaction id, content location and size. This phone's own number among the participants is left out, because tools write it in different ways. SIM, `date_sent`, box, read state and ids are left out: a transfer can lose them.
+
+**A picture message part that cannot be read** (neither its text nor its bytes) proves nothing, so `exact_print` then also holds the message's id: such a message equals only itself. When the part can be read, the note keeps its link and takes the new `fingerprint` and `exact_print`. When a part that was readable cannot be read now, the note stays linked but is not applied until the part can be read again.
 
 Two messages with the same fingerprint are then one of three things:
 
@@ -126,6 +128,8 @@ Two messages with the same fingerprint are then one of three things:
 When id and content disagree, **no delete runs** in that pass, for that message. The note is re-pointed and waits.
 
 **Every read and write of a decision by id also compares `exact_print`.** If the person acts on a message whose id still belongs to an older note of another message, the older note is first unlinked (its `provider_id` emptied) and a new one is made. Two notes are never merged.
+
+**Two notes for one message:** the newest decision holds. A message whose note already records a decision keeps that note, and an older note that fits it too stays unlinked and waits.
 
 **A bin entry is matched more strictly**, because it can lead to a delete. It stores `identical_count`, the number of messages with its `exact_print` when it was binned, and it is counted again whenever another such message is added. It is re-pointed only to an exact match, and only if at least that many still exist. With fewer, the missing one may be the binned one, so the entry stays unmatched and nothing is hidden or deleted. **An entry that was unmatched and is matched again counts its days from that moment** **(Proposed)**, so a message that comes back is never deleted at once.
 
@@ -182,18 +186,22 @@ The cost of two databases: the effective category and placement are copied into 
 | `row_id` | Primary key, also the search index row |
 | `kind`, `provider_id` | Unique together |
 | `fingerprint`, `exact_print` | As above |
+| `recipe` | The recipe version of the two |
 | `chat_key`, `sender_key`, `key_assumed` | Grouping |
 | `date_ms`, `box`, `is_read`, `sim_sub_id`, `thread_id` | Copied from Android's store. `thread_id` never groups anything |
 | `list_date_ms` | The time a person sees and every order they see: `date_ms`, or the sent time ([a message's time](#a-messages-time)) |
 | `sender_kind`, `message_type`, `sender_check`, `brand_id` | Sender match |
-| `rule_category`, `rule_reason` | What the rules said |
+| `rule_category`, `rule_reason`, `rule_warnings` | What the rules said |
 | `scam_finding` | What a pattern matched when `warnings` has `POSSIBLE_SCAM` ([RULE-40](sorting-rules.md#8-possible-scam-and-warnings)); empty otherwise |
 | `code_protected`, `code_alerted` | A code, or a clear code word ([RULE-63](sorting-rules.md#5-codes)); whether the codes channel has alerted it |
 | `category`, `reason`, `placement` | The effective result after user decisions. `category` is empty until sorted |
 | `tags`, `warnings` | Names from [sorting-rules.md](sorting-rules.md) |
+| `word_rule_ids` | The person's word rules that catch this message |
+| `rules_seq` | The `change_seq` of the newest word rule that sorting knew of, so that rows a newer one has not tried can be found |
+| `held_seq` | Sender rules up to this `change_seq` do not move the message to Spam: it was showing when it was sorted or placed again without an act of the person ([RULE-51](sorting-rules.md#12-rule-version)) |
 | `rule_version`, `sorted_at` | Which rules made this |
 
-Indexes: unique (`kind`, `provider_id`); (`placement`, `category`, `list_date_ms`); (`placement`, `chat_key`, `list_date_ms`); (`fingerprint`); (`sender_key`); (`placement`, `list_date_ms`); (`list_date_ms`); (`rule_version`, `list_date_ms`).
+Indexes: unique (`kind`, `provider_id`); (`placement`, `category`, `list_date_ms`); (`placement`, `chat_key`, `list_date_ms`); (`fingerprint`); (`sender_key`); (`placement`, `list_date_ms`); (`list_date_ms`); (`rule_version`, `list_date_ms`); (`chat_key`); (`rules_seq`).
 
 **`extracted_value`**: codes, amounts, payees and dates found in a message.
 
@@ -205,11 +213,17 @@ Indexes: unique (`kind`, `provider_id`); (`placement`, `category`, `list_date_ms
 
 **`search_index`**: full-text table, see [Search index](#search-index).
 
-**`sync_state`**: `key`, `value`. Highest ids seen, import position and whether import finished, `applied_change`, and the `generation_id` of the `user.db` it was built against.
+**`sync_state`**: `key`, `value`. Highest ids seen, import position and whether import finished, `applied_change`, and the `generation_id` of the `user.db` it was built against. Also:
+
+- whether a SIM of another country was in the phone when rows were last placed. It is marked pending while every row is being placed again, so that a death half way means they are all placed again;
+- how many times rows have been marked stale (to be sorted again), so that a write under way notices;
+- whether the search index still has to be cleaned of removed words.
+
+**`known_contact`**: `sender_key` and name, the contacts as they were when last compared, to find those that changed.
 
 ### `user.db`
 
-Rows in the decision tables are cleared or marked removed, not deleted, when the person undoes something. Each write takes the next number in `change_seq`, so the copy in `derived.db` can catch up (`DATA-11`):
+Rows in the decision tables are cleared or marked removed, not deleted, when the person undoes something. Each write takes the next number in `change_seq` (the last one given is `db_info.last_change`), so the copy in `derived.db` can catch up (`DATA-11`):
 
 - At start, apply every change above `applied_change`.
 - Whenever a `message` row is inserted (receive, sync, import, restore, XML import, rebuild), apply its decisions in the same step. A recorded `country` is a decision too: applying it remakes the keys.
@@ -222,14 +236,16 @@ Room then gives `user.db` [one connection](https://dl.google.com/dl/android/mave
 
 [`secure_delete`](https://www.sqlite.org/pragma.html#pragma_secure_delete) is also set on every connection of both databases, by wrapping the driver so that each connection it opens runs it. The pinned SQLite library already has it on by default; setting it stays as a guard.
 
+The database holds `message_decision`, `chat_decision`, `sender_rule`, `sender_correction`, `spam_rule` and `db_info`. The other tables below, and any other table for work that is not built, are added by a migration when that work is built.
+
 | Table | Columns | Key and indexes |
 |-------|---------|-----------------|
-| `message_decision` | `id` (never reused), `kind`, `provider_id` (empty when unmatched), `fingerprint`, `exact_print`, `recipe`, `date_ms`, `starred_at`, `archived_at`, `bin_at`, `identical_count`, `corrected_category`, `country`, `not_spam_at`, `marked_spam_at`, `decided_at`, `kept_at`, `unmatched_since`, `change_seq` | key `id`; unique (`kind`, `provider_id`); index `fingerprint`, `bin_at`, `change_seq` |
+| `message_decision` | `id` (never reused), `kind`, `provider_id` (empty when unmatched), `fingerprint`, `exact_print`, `recipe`, `date_ms`, `starred_at`, `archived_at`, `bin_at`, `identical_count`, `corrected_category`, `country`, `not_spam_at`, `marked_spam_at`, `decided_at`, `kept_at`, `unmatched_since`, `change_seq` | key `id`; unique (`kind`, `provider_id`); index `fingerprint`, `bin_at`, `starred_at`, `archived_at`, `change_seq` |
 | `chat_decision` | `chat_key`, `pinned_at`, `muted_at` (group chats only), `change_seq` | key `chat_key` |
 | `sender_rule` | `sender_key`, `list` (`BLOCKED`, `TRUSTED`, `MUTED`, `NOT_SPAM`), `created_at`, `removed_at`, `change_seq` | key (`sender_key`, `list`) |
 | `sender_correction` | `sender_key`, `category`, `created_at`, `removed_at`, `change_seq` | key (`sender_key`, `created_at`). A new choice adds a row and sets `removed_at` on the one before |
 | `spam_rule` | `id`, `rule_type` (`SENDER` for "Mark as spam"), `value`, `created_at`, `removed_at`, `change_seq` | key `id`; unique (`rule_type`, `value`) |
-| `db_info` | `generation_id`, `imported_at`, `derived_lost_at` | one row |
+| `db_info` | `generation_id`, `last_change`, `imported_at`, `derived_lost_at` | one row |
 | `operation` | `id`, `type`, `state`, `owner` (the process that runs it), `created_at`, `updated_at`, `attempts`, `next_try_at`, `error_code` | key `id`; index (`state`, `type`) |
 | `send` | `id`, `operation_id`, `chat_key`, `recipient`, `kind`, `provider_id`, `fingerprint`, `exact_print`, `body`, `attachment_files`, `transaction_id`, `message_date_ms`, `sim_slot`, `sim_sub_id`, `state`, `attempt`, `part_count`, `undo_until`, `handed_at`, `handed_elapsed`, `boot_count`, `pdu_file` | key `id`; index `state`, (`kind`, `provider_id`) |
 | `send_part` | `send_id`, `attempt`, `part_index`, `sent_result`, `sent_error`, `delivery_result` | key (`send_id`, `attempt`, `part_index`) |
@@ -264,7 +280,7 @@ One placement per message, first match wins:
 - No pattern places a message. A match only adds `POSSIBLE_SCAM` to `warnings`, and is never added while contacts or earlier sent messages cannot be checked. Trusting the sender, or "Not spam" on the message or on one of the sender's messages, takes the warning and `scam_finding` away when the decision is applied (`DATA-11`).
 - **Groups.** Blocking works on senders only: a group is never blocked, and a blocked member's messages in it get `BLOCKED`. "Mark as spam" in a group marks its messages and makes no sender rule, so no member is marked for what another sent.
 - Muting a single sender is a `sender_rule`. Muting a group chat is `chat_decision.muted_at` and mutes only that group.
-- Archiving a chat marks each message now in it. A chat is listed under Archive only when its newest message (by `list_date_ms`) in `INBOX` or `ARCHIVE` is archived; otherwise the whole chat shows in the inbox, archived messages included. A message newly received or sent by the person always brings the chat back, decided by its arrival, never by `list_date_ms`. `archived_at` is then cleared on all its messages, so binning the newest one cannot send the chat back to Archive **(Proposed)**.
+- Archiving a chat marks each message now in it. A chat is listed under Archive only when its newest message (by `list_date_ms`) in `INBOX` or `ARCHIVE` is archived; otherwise the whole chat shows in the inbox, archived messages included. A message newly received or sent by the person brings the chat back when its arrival (`date_ms`, never `list_date_ms`) is later than the newest archive mark in the chat; a mark later than now was made while the clock was wrong and does not count. A message read in by the first import does not do this. `archived_at` is then cleared on all the chat's messages, so binning the newest one cannot send the chat back to Archive. The marks go before the new message's row is written, so a death in between leaves a row still to be written, never a half archived chat **(Proposed)**.
 
 ## Keeping in step with Android's store
 
@@ -286,11 +302,20 @@ Other apps, and Android, can change messages while SabSorted is not running. The
 | Row gone | Same pass | Delete its `message`, extracted values and index rows. Decisions stay, unlinked and marked unmatched |
 | Not yet sorted | A `message` row whose `category` is empty | Sort it |
 
-A `message` row is used for a store row only if their dates match. Otherwise the message shows as not yet sorted, so what was known about an earlier message with that id never hides it.
+A `message` row is used for a store row only if it fits it ([lists](#lists-data-43)). Otherwise the message shows as not yet sorted, so what was known about an earlier message with that id never hides it.
 
 The new-row marker alone is not enough, because a reused id can sit below it. The light pass runs after an outside change and when the app is opened **(Proposed)**.
 
 **`DATA-14`: absence proves nothing without the role.** Nothing is removed from any table if the role is not held, a query failed, or it returned no cursor. Without the role Android hides drafts, failed and waiting messages ([source](https://android.googlesource.com/platform/packages/providers/TelephonyProvider/+/refs/heads/android17-release/src/com/android/providers/telephony/ProviderUtil.java)), and Android 17 [delays one-time codes](https://developer.android.com/about/versions/17/behavior-changes-17) from most apps other than the default one for three hours.
+
+### Lists (`DATA-43`)
+
+- **Android's store decides which messages there are.** Text is shown from the store only.
+- All in the inbox goes down the store by date, newest first, and shows its first page at once. Messages listed by their sent time ([a message's time](#a-messages-time)) are asked of `derived.db` besides.
+- Starred and the recycle bin go through the notes. One chat goes through its rows and the messages that have none.
+- The other lists (Archive, Spam, Blocked and the category tabs) use one pass over the ids and dates of all messages, as Android's SMS table has [no index on date alone](https://android.googlesource.com/platform/packages/providers/TelephonyProvider/+/refs/heads/android17-release/src/com/android/providers/telephony/MmsSmsDatabaseHelper.java). The result is kept in memory only while changes to the store are watched, and is read again after one.
+- A message is shown with what its row says only when kind, id, date, box, thread (where both are known) and `exact_print` agree (`DATA-42`). Otherwise it shows as not yet sorted, with the notes of exactly that message. A list leaves a message out on the word of its row alone only when the thread is known and agrees too.
+- **A list that cannot be worked out says so.** It is never shown as empty.
 
 ### Role lost and regained
 
