@@ -439,7 +439,7 @@ Limit: a Hindi name of three words shows "Unknown" (`रमेश कुमा�
 
 ## 8. Possible scam and warnings
 
-**RULE-40. Possible scam.** No pattern ever moves a message to Spam. A match gives the warning `POSSIBLE_SCAM`: the message stays where it is, in the inbox unless your own mark or rules place it elsewhere, with the mark "Possible scam". Its links and numbers cannot be tapped, and one tap moves it to Spam. The result says what matched, for "Why is this marked?". The mark is given only when all of these are true. For 2 and 3 the check is wider than for showing a contact's name: a number with the same last 10 digits also counts as that contact, or as written to.
+**RULE-40. Possible scam.** No pattern ever moves a message to Spam. A match gives the warning `POSSIBLE_SCAM`: the message stays where it is, in the inbox unless your own mark or rules place it elsewhere, with the mark "Possible scam". Its links and numbers cannot be tapped, and one tap on "Mark as spam" (SPAM-5) moves it to Spam. The result says what matched, for "Why is this marked?". The mark is given only when all of these are true. For 2 and 3 the check is wider than for showing a contact's name: a number with the same last 10 digits also counts as that contact, or as written to.
 1. the sender is a `PHONE_NUMBER`;
 2. it is known not to be a saved contact;
 3. it is known that you never wrote to it;
