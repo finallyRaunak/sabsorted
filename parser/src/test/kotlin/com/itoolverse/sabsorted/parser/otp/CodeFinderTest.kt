@@ -5,7 +5,6 @@
 package com.itoolverse.sabsorted.parser.otp
 
 import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
@@ -14,7 +13,7 @@ class CodeFinderTest {
     fun `codes are ordered direct form first, then after is, then nearest`() =
         assertCodes(
             "OTP box 7712 opens. Pickup code 3812" to "3812",
-            "OTP box 7712 and the other is 9047" to "9047 7712",
+            "OTP box 7712 and the other is 9047" to "9047",
             "Locker 5566 for the OTP holder, desk 7788" to "5566 7788",
             "Pickup code 1111, delivery code 2222, collection code 3333" to "1111 2222 3333",
         )
@@ -23,7 +22,7 @@ class CodeFinderTest {
     fun `several codes are labelled by the words before their code word`() {
         val result = found("Pickup code 3812 and delivery OTP 9047 for your parcel.")
         assertTrue(result.codes.map { it.label } == listOf("Pickup", "delivery"), "labels")
-        assertNull(found("Pickup code 3812 for your parcel.").codes.single().label)
+        assertTrue(found("Pickup code 3812 for your parcel.").codes.single().label == null, "no label")
     }
 
     @Test

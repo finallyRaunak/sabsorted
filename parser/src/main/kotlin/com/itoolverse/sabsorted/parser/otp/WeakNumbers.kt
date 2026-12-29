@@ -20,6 +20,10 @@ private val LABELS =
     )
 private val LABEL_PAIRS = listOf("up" to "to", "more" to "than")
 
+private val ADDRESS_LABELS = words("flat tower house plot floor फ्लैट")
+private val ACCOUNT_TALK = words("account a/c acct card खाता bal balance avl बैलेंस शेष")
+private const val PIN_CODE_FIGURES = 6
+
 private const val FIRST_YEAR = 1900
 private const val LAST_YEAR = 2099
 private const val YEAR_FIGURES = 4
@@ -28,11 +32,42 @@ private const val YEAR_FIGURES = 4
 internal fun isYearLike(digits: String): Boolean =
     digits.length == YEAR_FIGURES && digits.toIntOrNull() in FIRST_YEAR..LAST_YEAR
 
-/** A year, or a number after a word such as `parcel` or `flat`. */
+/** A year, a number after a word such as `parcel` or `flat`, or what reads as a postal code. */
 internal fun needsStatement(
     text: MessageText,
     code: Candidate,
-): Boolean = isYearLike(code.value) || isLabelled(text, code.first)
+): Boolean = isYearLike(code.value) || isLabelled(text, code.first) || isPostalCode(text, code)
+
+/** Whether the sentence of [code] speaks of an account or a balance. */
+internal fun speaksOfAccount(
+    text: MessageText,
+    code: Candidate,
+): Boolean {
+    val sentence = text.words[code.first].sentence
+    return text.words.any { it.sentence == sentence && it.text in ACCOUNT_TALK }
+}
+
+// Six digits in a sentence with a flat, tower, house, plot or floor number.
+private fun isPostalCode(
+    text: MessageText,
+    code: Candidate,
+): Boolean {
+    if (code.value.length != PIN_CODE_FIGURES) return false
+    val sentence = text.words[code.first].sentence
+    return text.words.indices.any { at ->
+        val word = text.words[at]
+        word.sentence == sentence && at != code.first && word.text.any(Char::isDigit) && addressLabelled(text, at)
+    }
+}
+
+private fun addressLabelled(
+    text: MessageText,
+    at: Int,
+): Boolean {
+    var label = at
+    while (at - label < LONGEST_ID && text.wordBefore(label) in ID_MARKERS) label--
+    return text.wordBefore(label) in ADDRESS_LABELS
+}
 
 private fun isLabelled(
     text: MessageText,

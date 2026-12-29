@@ -16,6 +16,7 @@ internal class CodeChoice(
     private val exclusions = CodeExclusions(text, arrival, words.hasStrong)
     private val strengths = CodeStrength(text, words)
     private val strong = words.all.filter { it.strong && !it.warned }
+    private val offering = offerSentences(text)
 
     fun choose(): List<Candidate> {
         // Words from the cut on still count as words, but their numbers are never offered.
@@ -35,8 +36,10 @@ internal class CodeChoice(
             .distinctBy { it.value }
     }
 
+    // Without a strong word, a number beside `win`, `offer` or `sale` needs a direct form.
     private fun mayBeOffered(scored: Scored): Boolean {
-        val reached = scored.strength < ANYWHERE || words.hasStrong
+        val promoted = !words.hasStrong && !scored.direct && text.words[scored.code.first].sentence in offering
+        val reached = !promoted && (scored.strength < ANYWHERE || words.hasStrong)
         val believed = scored.code.shape != Shape.LETTERS || words.hasStrong || scored.direct
         return reached && believed && statedEnough(scored)
     }
@@ -62,7 +65,21 @@ internal class CodeChoice(
             }
         val best = shaped.minOfOrNull { it.strength }
         val chosen = shaped.filter { it.strength == best }
-        return if (best == ANYWHERE) chosen.sortedBy { distanceToStrong(it.code) }.take(1) else chosen
+        if (best ==
+            ANYWHERE
+        ) {
+            return chosen.sortedBy { around(strong, it.code).minOf { word -> gap(it.code, word) } }.take(1)
+        }
+        return if (best == STATED) chosen + withOwnWord(shaped, chosen) else chosen
+    }
+
+    // `3812 is pickup code, delivery OTP is 9047`: a number before a code word of its own.
+    private fun withOwnWord(
+        offerable: List<Scored>,
+        stated: List<Scored>,
+    ): List<Scored> {
+        val claimed = stated.flatMap { it.claims }.toSet()
+        return offerable.filter { it.strength == BEFORE_WORD && it.claims.none(claimed::contains) }
     }
 
     // `Your codes: 4417, 5521`: a number listed beside an offered one is offered too.
@@ -89,11 +106,10 @@ internal class CodeChoice(
     // `Do not share this OTP. 482915`: nothing but warnings, and one number they can mean.
     private fun warnedOfThis(left: List<Candidate>): List<Scored> {
         val only = left.singleOrNull()?.takeIf { words.warnsOfThisCode && !isPromotion(text) } ?: return emptyList()
-        val offered = only.shape.plain && !needsStatement(text, only) && exclusions.bareReference(only) == null
+        val named = needsStatement(text, only) || speaksOfAccount(text, only)
+        val offered = only.shape.plain && !named && exclusions.bareReference(only) == null
         return if (offered) listOf(strengths.score(only)) else emptyList()
     }
-
-    private fun distanceToStrong(code: Candidate): Int = around(strong, code).minOf { gap(code, it) }
 
     // RULE-19: alone, it is a code only after a strong word, with `txn` or a colon.
     private fun mayBeCode(

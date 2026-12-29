@@ -14,6 +14,15 @@ private val REFERENCE_WORDS = words("order ref txn booking application ticket in
 private val GLUED_REFERENCES = words("orderid refno txnid")
 private val TRACKING_WORDS = words("pnr awb tracking")
 internal val ID_MARKERS = words("id no number आईडी नंबर संख्या")
+
+// With the kinds of RULE-58, the words that make `X code 4821` something else.
+private val NAMED_CODES =
+    OTHER_CODE_KINDS +
+        words(
+            "dress qr bar country std isd swift micr bank item service dealer course scheme hsn sac short dial " +
+                "store vehicle train station tax gift voucher client consumer tracking scrip agent member centre " +
+                "center sort flight model batch प्रोमो कूपन कर्मचारी ग्राहक",
+        )
 private const val PLATE_DISTRICT = 2
 private const val PLATE_SERIES = 3
 private const val LONGEST_LEAD = 4
@@ -114,7 +123,7 @@ internal class LabelledNumbers(
     private fun isOtherKindOfCode(code: Candidate): Boolean {
         val lead = leadOf(code)
         val word = lead.word
-        return word == "pincode" || (word in CODE_WORDS && text.wordBefore(lead.at) in OTHER_CODE_KINDS)
+        return word == "pincode" || (word in CODE_WORDS && text.wordBefore(lead.at) in NAMED_CODES)
     }
 
     /**
@@ -126,7 +135,7 @@ internal class LabelledNumbers(
 
     private companion object {
         val ENDING_JOINS = words("with in")
-        val CODE_WORDS = words("code कोड")
+        val CODE_WORDS = words("code codes कोड")
     }
 }
 

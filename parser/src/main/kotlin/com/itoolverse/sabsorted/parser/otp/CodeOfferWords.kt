@@ -43,7 +43,11 @@ private val SIGNALS =
         "आज आखिरी दिन",
         "aaj aakhri din",
     )
-private val SIGNS = Phrases("%", "coupon", "cashback", "discount", "win", "offer", "sale")
+private val SIGNS = Phrases("%", "coupon", "cashback", "discount")
+
+// These count only in the sentence of the number, as an app or a letter may be offered anywhere.
+private val SENTENCE_SIGNS = Phrases("win", "offer", "sale")
+private val NOT_SIGNS = Phrases("offer letter", "job offer", "your offer")
 private val FLAT = Phrases("flat")
 private val OFF = Phrases("off")
 private val AMOUNT = Phrases("₹")
@@ -56,8 +60,18 @@ internal fun hasOfferWording(text: MessageText): Boolean {
     return worded && SIGNALS.isIn(text)
 }
 
-/** A percentage, an amount with `off`, or a word such as `coupon` or `sale` (RULE-58). */
+/** A percentage, an amount with `off`, or a coupon, cashback or discount (RULE-58). */
 internal fun hasOfferSignal(text: MessageText): Boolean = SIGNS.isIn(text) || (AMOUNT.isIn(text) && OFF.isIn(text))
+
+/** The sentences that speak of winning, an offer or a sale. */
+internal fun offerSentences(text: MessageText): Set<Int> {
+    val excluded = NOT_SIGNS.all(text)
+    return SENTENCE_SIGNS
+        .all(text)
+        .filter { word -> excluded.none { overlaps(it, word) } }
+        .map { text.words[it.first].sentence }
+        .toSet()
+}
 
 private fun flatOff(text: MessageText): Boolean = FLAT.isIn(text) && AMOUNT.isIn(text) && OFF.isIn(text)
 

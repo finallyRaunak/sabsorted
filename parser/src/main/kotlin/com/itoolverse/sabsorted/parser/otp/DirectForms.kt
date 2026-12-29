@@ -13,11 +13,12 @@ private fun words(list: String): Set<String> = list.split(' ').map(TextFolding::
 private val NOUNS = words("code codes pin password otp passcode कोड पिन पासवर्ड ओटीपी")
 private val PLAIN_NOUNS = words("code codes कोड")
 
-// Besides the kinds of RULE-58, what makes `code 4821` something else.
-private val NOT_PLAIN =
+// The words after which `code 4821` is enough alone.
+private val PLAIN_LEADS =
     words(
-        "error dress qr bar country std isd ifsc swift micr bank item service dealer course scheme hsn sac " +
-            "short dial store vehicle train station tax gift voucher पिन प्रोमो कूपन",
+        "your the this gate door entry exit access start stop end ride trip visitor guest locker unlock " +
+            "registration activation confirmation authorisation authorization handover return boarding " +
+            "aapka आपका पंजीकरण गेट एंट्री",
     )
 private val USE_OR_ENTER = words("use enter")
 private val SHORT_NOUNS = words("code otp pin")
@@ -68,23 +69,45 @@ private fun MessageText.isNoun(
     return word in NOUNS && before !in OTHER_CODE_KINDS && !postal
 }
 
-// Where the noun would stand: directly before the code, or before the `is` that leads to it.
+// Where the noun would stand: directly before the code, or before the `is` or `codes are` that leads to it.
 private fun MessageText.nounBefore(code: Candidate): Int {
     val before = code.first - 1
-    return if (at(before, code) in LINK_WORDS) before - 1 else before
+    val word = at(before, code)
+    val plural = word == "are" && at(before - 1, code) == "codes"
+    return if (word in LINK_WORDS || plural) before - 1 else before
 }
+
+private fun MessageText.leadsPlain(
+    noun: Int,
+    code: Candidate,
+): Boolean {
+    val lead = at(noun - 1, code)
+    val checkIn = lead == "in" && at(noun - 2, code) == "check"
+    return lead == null || lead in PLAIN_LEADS || checkIn
+}
+
+private fun MessageText.leads(
+    phrase: Phrases,
+    code: Candidate,
+): Boolean =
+    (code.first - LONGEST_LEAD until code.first).any { phrase.at(this, it)?.last == code.first - 1 } &&
+        at(code.first - 1, code) != null
 
 /** The forms of RULE-58, which are enough alone to make a number a code. All stay within one sentence. */
 internal class DirectForms(
     private val text: MessageText,
 ) {
-    private val offers = hasOfferSignal(text)
+    private val offersAnywhere = hasOfferSignal(text)
+    private val offering = offerSentences(text)
+
+    private fun offers(code: Candidate): Boolean = offersAnywhere || text.words[code.first].sentence in offering
 
     fun holds(code: Candidate): Boolean =
         isYourCode(code) ||
             yourCodeIs(code) ||
             useTo(code) ||
             kindOfCode(code) ||
+            isKindOfCode(code) ||
             plainCode(code) ||
             aapkaCodeHai(code) ||
             enterToVerify(code)
@@ -113,17 +136,26 @@ internal class DirectForms(
         val named = before in SHORT_NOUNS && text.at(code.first - 2, code) in USE_OR_ENTER
         return when {
             before in USE_OR_ENTER -> {
-                VERIFY_VERBS.at(text, code.last + 2) != null || (!offers && ACT_VERBS.at(text, code.last + 2) != null)
+                VERIFY_VERBS.at(text, code.last + 2) != null ||
+                    (!offers(code) && ACT_VERBS.at(text, code.last + 2) != null)
             }
 
             named -> {
-                !offers && text.isNoun(code.first - 1, code) && text.at(code.last + 2, code) != null
+                !offers(code) && text.isNoun(code.first - 1, code) && text.at(code.last + 2, code) != null
             }
 
             else -> {
                 false
             }
         }
+    }
+
+    // `N is pickup code`, `N is your delivery OTP`.
+    private fun isKindOfCode(code: Candidate): Boolean {
+        if (text.at(code.last + 1, code) != "is") return false
+        var kind = code.last + 2
+        if (text.at(kind, code) in YOUR) kind++
+        return text.at(kind, code) in DELIVERY_KINDS && text.isNoun(kind + 1, code)
     }
 
     // `pickup code N`, also with `pin`, `password` or `otp`.
@@ -134,11 +166,11 @@ internal class DirectForms(
         return text.isNoun(noun, code) && (kind in DELIVERY_KINDS || pickUp)
     }
 
-    // `code N`, `code: N` and `code is N`.
+    // `code N`, `code: N` and `code is N`, at the start of a sentence or after a few words.
     private fun plainCode(code: Candidate): Boolean {
         val noun = text.nounBefore(code)
         val named = text.at(noun, code) in PLAIN_NOUNS && text.isNoun(noun, code)
-        return named && code.shape != Shape.LETTERS && !offers && text.at(noun - 1, code) !in NOT_PLAIN
+        return named && code.shape != Shape.LETTERS && text.leadsPlain(noun, code) && !offers(code)
     }
 
     // `आपका … कोड N है` and `N आपका … कोड है`, also in Latin letters.
@@ -160,15 +192,8 @@ internal class DirectForms(
 
     // `सत्यापन के लिए N दर्ज करें` and `verify karne ke liye N daalein`.
     private fun enterToVerify(code: Candidate): Boolean =
-        (leads(VERIFY_HINDI, code) && ENTER_HINDI.at(text, code.last + 1) != null) ||
-            (leads(VERIFY_HINGLISH, code) && ENTER_HINGLISH.at(text, code.last + 1) != null)
-
-    private fun leads(
-        phrase: Phrases,
-        code: Candidate,
-    ): Boolean =
-        (code.first - LONGEST_LEAD until code.first).any { phrase.at(text, it)?.last == code.first - 1 } &&
-            text.at(code.first - 1, code) != null
+        (text.leads(VERIFY_HINDI, code) && ENTER_HINDI.at(text, code.last + 1) != null) ||
+            (text.leads(VERIFY_HINGLISH, code) && ENTER_HINGLISH.at(text, code.last + 1) != null)
 
     private companion object {
         val HAI = words("hai है")

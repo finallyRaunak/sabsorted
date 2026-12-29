@@ -40,11 +40,13 @@ class CodeWordingTest {
             "Parcel 66120 lene ke liye OTP 9925 dein" to "9925",
             "Apna OTP 3306 share karein sirf delivery boy ke saath" to "3306",
             "OTP for booking #88120 is 450917" to "450917",
+            "Your codes are 1180 and 2291 for the two lockers." to "1180 2291",
         )
 
     @Test
     fun `messages without a code`() =
         assertCodes(
+            "Demo Bank never calls for OTP. Branch timings 1000 to 1600." to "",
             "Your OTP request limit is over. Try after 24 hours." to "",
             "OTP sent to mobile ending 4417. Check your inbox." to "",
             "Link your PAN to keep getting OTP. Visit branch 0042 before 31-12-2026." to "",
@@ -64,15 +66,5 @@ class CodeWordingTest {
             "Aapka complaint number 77812 register ho gaya hai" to "",
             "Kal 1500 baje milte hain, gate ka code bhool gaya" to "",
             "Meter reading 48213 units recorded. Bill follows." to "",
-        )
-
-    // What the rules give today, though a reader would say otherwise.
-    @Test
-    fun `known limits of the rules`() =
-        assertCodes(
-            // `codes are` is no direct form, and the message has no use word.
-            "Your codes are 1180 and 2291 for the two lockers." to "",
-            // A strong word and a number in the next sentence: the number is taken for the code.
-            "Demo Bank never calls for OTP. Branch timings 1000 to 1600." to "1000",
         )
 }

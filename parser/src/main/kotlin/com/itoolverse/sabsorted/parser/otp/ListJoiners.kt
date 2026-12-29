@@ -15,11 +15,23 @@ private fun MessageText.joinedToNext(at: Int): Boolean =
         words[at].text in CONJUNCTIONS ||
         words[at + 1].text in CONJUNCTIONS
 
-/** Whether each word from [from] to [to] is joined to the next as the items of a list are. */
+// `UPI`, `net banking`: what may name the last item of a list.
+private const val QUALIFIERS = 2
+
+/**
+ * Whether the words from [from] to [to] read as one list: each joined to the next, except that up
+ * to two words without a digit may stand between the last joiner and [to].
+ */
 internal fun MessageText.isList(
     from: Int,
     to: Int,
-): Boolean = words[from].sentence == words[to].sentence && (from until to).all { joinedToNext(it) }
+): Boolean {
+    if (words[from].sentence != words[to].sentence) return false
+    var joined = from
+    while (joined < to && joinedToNext(joined)) joined++
+    val named = joined > from && to - joined <= QUALIFIERS
+    return joined == to || (named && (joined until to).none { at -> words[at].text.any(Char::isDigit) })
+}
 
 /** Whether nothing but commas, slashes and words such as `or` stands between the words [left] and [right]. */
 internal fun MessageText.onlyJoiners(

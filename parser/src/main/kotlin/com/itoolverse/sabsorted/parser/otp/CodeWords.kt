@@ -65,6 +65,12 @@ private val WARNS_AHEAD =
         "do not tell",
         "will not ask for",
         "not ask for a",
+        "never calls for",
+        "never call for",
+        "never calls asking for",
+        "never ask for",
+        "never asks for",
+        "will never ask",
     )
 
 // A warning that stands after the code word.

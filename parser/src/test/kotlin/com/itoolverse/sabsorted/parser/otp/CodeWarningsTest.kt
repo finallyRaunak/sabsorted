@@ -47,6 +47,15 @@ class CodeWarningsTest {
         val bodies =
             listOf(
                 "Do not share OTP, CVV or PIN with anyone. Demo Bank 2026",
+                "Never share your OTP or UPI PIN. Sent from 56161 to protect you.",
+                "Do not share OTP or ATM PIN with anyone. -Demo Bank 56161",
+                "Never share your OTP or net banking password. Branch 48215",
+                "Demo Bank never calls for OTP. Branch timings 1000 to 1600",
+                "We never call for OTP. Branch 48215 is open",
+                "Demo Bank never calls asking for OTP. Branch 48215",
+                "We never ask for your OTP. Branch 48215",
+                "Demo never asks for OTP. Branch 48215",
+                "Demo will never ask for your OTP. Branch 48215",
                 "Never share your PIN, password or OTP. Branch 48215",
                 "अपना ओटीपी, पिन या पासवर्ड किसी को न बताएं। शाखा 48215",
             )
@@ -71,6 +80,10 @@ class CodeWarningsTest {
             "Never share your OTP. Helpline 14448" to "",
             "Never share your OTP. 482915" to "",
             "Do not share this OTP. 482915 or 557201" to "",
+            "Do not share this OTP with anyone. A/c bal 12000" to "",
+            "Do not share this OTP. Balance 12000" to "",
+            "Do not share this OTP. Your account was opened 482915" to "",
+            "Do not share this OTP. Flat 4821" to "",
         )
 
     @Test

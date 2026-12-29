@@ -15,13 +15,17 @@ internal const val ANYWHERE = 5
 
 private const val CODE_REACH = 8
 private const val LONGEST_ARTICLE = 2
+private val STATING_WORDS = LINK_WORDS + "are"
 
 /** A candidate with what speaks for it. */
 internal class Scored(
     val code: Candidate,
     val strength: Int,
     val direct: Boolean,
+    /** After `is`, `:` and the like, in a sentence with a strong word before it. */
     val statedAfterIs: Boolean,
+    /** The code words this number is stated by or stands before. */
+    val claims: List<CodeWord>,
     /** Words to the nearest code word. */
     val distance: Int,
 )
@@ -32,11 +36,13 @@ internal class CodeStrength(
     private val words: CodeWords,
 ) {
     private val forms = DirectForms(text)
-    private val strongSentences =
+
+    // The first strong word of each sentence that has one.
+    private val strongBySentence =
         words.all
             .filter { it.strong && !it.warned }
-            .map { text.words[it.match.first].sentence }
-            .toSet()
+            .asReversed()
+            .associateBy { text.words[it.match.first].sentence }
 
     // How many colons stand before each word.
     private val colons =
@@ -53,15 +59,29 @@ internal class CodeStrength(
                 .getOrNull(code.first - 1)
                 ?.takeIf { it.sentence == sentence }
                 ?.text
-        val stated = previous in LINK_WORDS || (code.first > 0 && ':' in text.between(code.first - 1, code.first))
+        val stated = previous in STATING_WORDS || (code.first > 0 && ':' in text.between(code.first - 1, code.first))
+        val strong = strongBySentence[sentence]?.takeIf { it.match.last < code.first }
         val direct = forms.holds(code)
+        val statedAfterStrong = stated && strong != null
         return Scored(
             code = code,
-            strength = strength(code, direct),
+            strength = if (statedAfterStrong) STATED else strength(code, direct),
             direct = direct,
-            statedAfterIs = stated && sentence in strongSentences,
+            statedAfterIs = statedAfterStrong,
+            claims = claims(code, strong),
             distance = around(words.all, code).minOfOrNull { gap(code, it) } ?: Int.MAX_VALUE,
         )
+    }
+
+    // The word it follows or stands before. Without either, the one before it and the strong word.
+    private fun claims(
+        code: Candidate,
+        strong: CodeWord?,
+    ): List<CodeWord> {
+        val sentence = text.words[code.first].sentence
+        val beside = around(words.all, code).filter { text.words[it.match.first].sentence == sentence }
+        val tied = beside.filter { follows(code, it) }.ifEmpty { beside.filter { leads(code, it) } }
+        return tied.ifEmpty { beside.filter { it.match.last < code.first } + listOfNotNull(strong) }
     }
 
     private fun strength(
