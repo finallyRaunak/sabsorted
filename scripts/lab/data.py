@@ -43,6 +43,15 @@ def quarters(samples):
     return max(samples[size // 4 : size // 2]), max(samples[3 * size // 4 :])
 
 
+def live_store_file(bench):
+    """There is a second, empty database of the same name: the store is the one with the most rows."""
+    counts = {}
+    for path in STORE_FILES:
+        out = bench.shell("su 0 sqlite3 %s 'select count(*) from sms' 2>/dev/null || true" % path).strip()
+        counts[path] = int(out) if out.isdigit() else 0
+    return max(counts, key=counts.get)
+
+
 def put_big_text(bench):
     """One SMS with a 3 MB text in the middle, written into the store's own file. Needs root."""
     if not bench.rooted:
@@ -53,7 +62,7 @@ def put_big_text(bench):
             "insert into sms(thread_id,address,date,date_sent,type,read,seen,body) "
             "select thread_id,address,%d,%d,1,1,1,%s from sms order by _id desc limit 1;" % (now, now, BIG_TEXT)
         )
-        path = bench.shell("for f in %s; do su 0 ls $f 2>/dev/null && break; done" % " ".join(STORE_FILES)).strip()
+        path = live_store_file(bench)
         bench.shell('su 0 sqlite3 %s "%s"' % (path, sql), 300)
         size = bench.shell("su 0 sqlite3 %s 'select max(length(body)) from sms'" % path).strip()
         return int(size) >= 3_000_000
