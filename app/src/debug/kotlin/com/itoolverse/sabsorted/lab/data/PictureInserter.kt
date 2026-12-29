@@ -11,6 +11,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.provider.Telephony
+import androidx.core.graphics.createBitmap
 import androidx.core.net.toUri
 import com.itoolverse.sabsorted.lab.insertRow
 import java.io.ByteArrayOutputStream
@@ -97,7 +98,7 @@ internal class PictureInserter(
     }
 
     private fun madeUpPicture(): ByteArray {
-        val bitmap = Bitmap.createBitmap(PICTURE_SIDE, PICTURE_SIDE, Bitmap.Config.ARGB_8888)
+        val bitmap = createBitmap(PICTURE_SIDE, PICTURE_SIDE)
         bitmap.eraseColor(Color.BLUE)
         val bytes = ByteArrayOutputStream()
         bitmap.compress(Bitmap.CompressFormat.PNG, 0, bytes)

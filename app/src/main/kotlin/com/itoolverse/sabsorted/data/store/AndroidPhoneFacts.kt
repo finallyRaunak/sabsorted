@@ -82,9 +82,10 @@ class AndroidPhoneFacts(
                 ?.toMap()
         }
 
-    // What replaced it since Android 13 asks for a further permission.
+    // What replaced it since Android 13 asks for a further permission. The number identifies nobody here: it only
+    // tells which address of a group message is this phone.
     @Suppress("DEPRECATION")
-    @SuppressLint("MissingPermission")
+    @SuppressLint("MissingPermission", "HardwareIds")
     private fun numberOf(subId: Int): String? =
         orNull {
             context

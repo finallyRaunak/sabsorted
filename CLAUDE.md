@@ -59,7 +59,7 @@ Locally, run the tests for the code you touched: the tests you wrote plus the ex
 - Logic and ViewModel tests are plain JVM with fake repositories. Robolectric is for screenshot tests only. `:parser` has no Android code.
 - A unit test class that takes more than 10 seconds is a defect: fix it or move it to the slow tier.
 
-The test class names above are examples; some are not written yet. Lint for touched modules: `./gradlew :<module>:ktlintCheck :<module>:detekt`.
+The test class names above are examples; some are not written yet. Lint for touched modules: `./gradlew :<module>:ktlintCheck :<module>:detekt`. Before a push also `./gradlew :app:lintFossDebug`, which CI runs too.
 
 ## CI and branches
 
