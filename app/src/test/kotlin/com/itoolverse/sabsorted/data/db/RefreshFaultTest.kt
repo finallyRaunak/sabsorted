@@ -14,7 +14,9 @@ import kotlinx.coroutines.job
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -82,6 +84,17 @@ class RefreshFaultTest {
             }
         }
         assertNothingEscaped()
+    }
+
+    // Room asks this when it takes a connection back, also from a look for changes that nothing waits for.
+    @Test
+    fun `a connection of a process that ended says that it is in no transaction`() {
+        val driver = MortalDriver(Steps())
+        val connection = driver.open(folder.newFolder().resolve("made-up.db").path)
+        connection.prepare("BEGIN").use { it.step() }
+        assertTrue(connection.inTransaction())
+        driver.drop()
+        assertFalse(connection.inTransaction())
     }
 
     @Test
