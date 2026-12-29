@@ -14,6 +14,7 @@ import com.itoolverse.sabsorted.data.model.MessageKind
 import com.itoolverse.sabsorted.data.model.MessagePlace
 import com.itoolverse.sabsorted.data.model.MessageRef
 import com.itoolverse.sabsorted.data.model.StoredMessage
+import com.itoolverse.sabsorted.data.store.MessageStore
 import com.itoolverse.sabsorted.data.sync.Countries
 import com.itoolverse.sabsorted.data.sync.Origin
 import com.itoolverse.sabsorted.data.sync.SyncWorld
@@ -51,9 +52,10 @@ class ListWorld(
     fun repository(
         reading: ListReading = ListReading(),
         observed: List<Flow<Any?>> = emptyList(),
+        store: MessageStore = sync.store,
     ) = StoredMessageRepository(
         databases = databases,
-        store = sync.store,
+        store = store,
         sims = sync.phone,
         formatter = sync.phone,
         countries = Countries(sync.phoneState, sync.phone),
@@ -80,6 +82,8 @@ class ListWorld(
             dateMs = dateMs,
             box = box,
             dateSentMs = dateSentMs,
+            // As Android does: one thread for each sender.
+            threadId = sender.toLong(),
         ).also { sync.store.add(it) }
 
     fun key(sender: Int) = checkNotNull(KeyMaker(sync.phone, OwnNumbers()).senderKey(phoneSender(sender), "IN")).value
@@ -116,6 +120,24 @@ class ListWorld(
     ): List<Long> = repository().chat(key(sender)).all(limit).map { it.handle.ref.id }
 
     suspend fun starred(limit: Int = FAR): List<Long> = repository().starred().all(limit).map { it.handle.ref.id }
+
+    /** Puts another message under [id], of the same date unless told otherwise. */
+    fun reuse(
+        id: Long,
+        sender: Int,
+        dateMs: Long = MADE_UP_TIME + id * MINUTE,
+        box: MessageBox = MessageBox.INBOX,
+    ) = sync.store.replace(
+        ref(id),
+        storedSms(
+            id = id,
+            address = phoneSender(sender),
+            body = "Another made-up note.",
+            dateMs = dateMs,
+            box = box,
+            threadId = sender.toLong(),
+        ),
+    )
 
     fun ref(id: Long) = MessageRef(MessageKind.SMS, id)
 }

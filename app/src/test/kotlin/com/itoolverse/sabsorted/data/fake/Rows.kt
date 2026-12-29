@@ -31,6 +31,7 @@ fun messageRow(
     box: MessageBox = MessageBox.INBOX,
     threadId: Long? = null,
     ruleCategory: Category? = Category.GENERAL,
+    keyAssumed: Boolean = false,
 ) = MessageRow(
     rowId = rowId,
     kind = kind,
@@ -40,7 +41,7 @@ fun messageRow(
     recipe = 1,
     chatKey = chatKey,
     senderKey = senderKey,
-    keyAssumed = false,
+    keyAssumed = keyAssumed,
     dateMs = dateMs,
     listDateMs = listDateMs,
     box = box,

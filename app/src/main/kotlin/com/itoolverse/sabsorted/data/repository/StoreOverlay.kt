@@ -4,80 +4,77 @@
 
 package com.itoolverse.sabsorted.data.repository
 
+import androidx.room3.withReadTransaction
 import com.itoolverse.sabsorted.data.decisions.DecisionSnapshot
 import com.itoolverse.sabsorted.data.decisions.Effect
 import com.itoolverse.sabsorted.data.decisions.place
-import com.itoolverse.sabsorted.data.decisions.snapshot
 import com.itoolverse.sabsorted.data.decisions.warningsFrom
 import com.itoolverse.sabsorted.data.derived.MessageRow
 import com.itoolverse.sabsorted.data.derived.SyncKey
 import com.itoolverse.sabsorted.data.identity.KeyMaker
 import com.itoolverse.sabsorted.data.identity.OwnNumbers
-import com.itoolverse.sabsorted.data.identity.Prints
 import com.itoolverse.sabsorted.data.identity.printsOf
 import com.itoolverse.sabsorted.data.model.MessageBox
 import com.itoolverse.sabsorted.data.model.MessagePlace
 import com.itoolverse.sabsorted.data.model.MessageRef
+import com.itoolverse.sabsorted.data.model.MessageStub
 import com.itoolverse.sabsorted.data.model.StoredMessage
 import com.itoolverse.sabsorted.data.store.MessageStore
 import com.itoolverse.sabsorted.data.store.NumberFormatter
 import com.itoolverse.sabsorted.data.store.SimCards
 import com.itoolverse.sabsorted.data.store.StoreAnswer
 import com.itoolverse.sabsorted.data.sync.Countries
-import com.itoolverse.sabsorted.data.sync.RowSource
-import com.itoolverse.sabsorted.data.sync.SortedFacts
-import com.itoolverse.sabsorted.data.sync.rowFor
 import com.itoolverse.sabsorted.data.sync.textOf
 import com.itoolverse.sabsorted.data.user.MessageDecisionRow
 import com.itoolverse.sabsorted.data.user.SpamRuleType
+import com.itoolverse.sabsorted.data.user.UserDatabase
 import com.itoolverse.sabsorted.parser.Category
 import com.itoolverse.sabsorted.parser.Tag
 import kotlin.coroutines.cancellation.CancellationException
 
-private val SHOWING = setOf(MessagePlace.INBOX, MessagePlace.ARCHIVE)
+private const val PENDING_PASS = "pending:"
 
-/** Which messages a list is made of, whatever their category. */
-internal class ListSpec(
-    val places: Set<MessagePlace>,
-    private val chatKey: String? = null,
-    val starred: Boolean = false,
-) {
-    fun holds(message: ShownMessage) =
-        message.place in places &&
-            (chatKey == null || message.chatKey == chatKey) &&
-            (!starred || message.isStarred)
+/** A message of a list. [message] is null for one that only settles the side of its chat. */
+internal class ListEntry(
+    val ref: MessageRef,
+    val listDateMs: Long,
+    val chatKey: String,
+    val place: MessagePlace,
+    val message: ShownMessage?,
+)
 
-    /**
-     * Whether a message has to be read from the store. A row that hides, or one beside a note that is not of
-     * it, is checked against the text: it may be of another message that had this id and date.
-     */
-    fun reads(
-        row: MessageRow?,
-        place: MessagePlace?,
-        note: MessageDecisionRow?,
-    ): Boolean =
-        when {
-            starred -> note?.starredAt != null
-            row == null || place == null -> true
-            note != null && note.exactPrint != row.exactPrint -> true
-            else -> place != MessagePlace.INBOX || (place in places && (chatKey == null || row.chatKey == chatKey))
-        }
+private fun ShownMessage.asEntry() = ListEntry(handle.ref, listDateMs, chatKey, place, this)
 
-    companion object {
-        fun chats(place: MessagePlace) = ListSpec(if (place in SHOWING) SHOWING else setOf(place))
+/** What the lists read and ask. */
+@Suppress("LongParameterList") // One for each thing of the outside.
+internal class ListSources(
+    val databases: ListDatabases,
+    val store: MessageStore,
+    val heads: StoreHeads,
+    val sims: SimCards,
+    val formatter: NumberFormatter,
+    val countries: Countries,
+    val ownNumbers: suspend () -> OwnNumbers,
+)
 
-        fun chat(chatKey: String) = ListSpec(SHOWING, chatKey = chatKey)
+/** The person's rules as they were when a page was asked for. */
+private class Rules(
+    /** Null when user.db cannot be read: then the rows say where their messages are. */
+    val decisions: DecisionSnapshot?,
+)
 
-        fun starred() = ListSpec(MessagePlace.entries.toSet() - MessagePlace.BIN, starred = true)
-    }
-}
+// A row stands for the message of its date and box, and of its thread where both are known.
+private fun MessageRow.countsFor(
+    dateMs: Long,
+    box: MessageBox,
+    threadId: Long?,
+) = this.dateMs == dateMs && this.box == box && (this.threadId == null || threadId == null || this.threadId == threadId)
 
 /** What the two databases say about some messages. Each part is empty when its database cannot be read. */
 private class Known(
     val rows: Map<MessageRef, MessageRow>,
     val notes: Map<MessageRef, MessageDecisionRow>,
-    /** Null when user.db cannot be read: then the rows say where their messages are. */
-    val decisions: DecisionSnapshot?,
+    val rules: Rules,
 ) {
     /** The note of exactly the message that [row] is of. */
     fun noteOf(row: MessageRow): MessageDecisionRow? {
@@ -86,49 +83,127 @@ private class Known(
     }
 
     fun effect(row: MessageRow): Effect =
-        decisions?.let { place(row, noteOf(row), it) }
+        rules.decisions?.let { place(row, noteOf(row), it) }
             ?: Effect(row.category, row.reason, row.placement, warningsFrom(row.warnings))
 }
 
-private class Indexed(
-    val rows: List<MessageRow>,
-    val generationId: String?,
-    val anyAbroad: Boolean,
-)
-
 /**
- * Lays what the databases hold over the messages of the store. Text comes from the store alone. A row counts for
- * the message of its kind, id, date and exact print; any other message is shown as not sorted, with the notes
- * of exactly that message. Where a message is listed is worked out from the decisions of now.
+ * Lays what the databases hold over the messages of the store, for one pager. Text comes from the store alone.
+ * A row counts for the message of its kind, id, date, box, thread and exact print; any other message is shown
+ * as not sorted, with the notes of exactly that message. Where a message is listed is worked out from the
+ * decisions of now. The rules are read once for each page asked for, the notes with each batch of messages.
  */
-@Suppress("LongParameterList") // What it reads and asks.
 internal class StoreOverlay(
-    private val databases: ListDatabases,
-    private val store: MessageStore,
-    private val sims: SimCards,
-    private val formatter: NumberFormatter,
-    private val countries: Countries,
-    private val ownNumbers: suspend () -> OwnNumbers,
+    private val sources: ListSources,
+    private val spec: ListSpec,
 ) {
-    /** Those of the store's messages at [dates] (ref to date) that may belong to [spec], in no set order. */
-    suspend fun messages(
-        dates: Map<MessageRef, Long>,
-        spec: ListSpec,
-    ): List<ShownMessage> {
-        val known = known(dates.keys)
-        if (spec.starred && known.decisions == null) throw ListUnavailable()
-        val wanted =
-            dates.filter { (ref, dateMs) ->
-                val row = known.rows[ref]?.takeIf { it.dateMs == dateMs }
-                spec.reads(row, row?.let { known.effect(it).placement }, known.notes[ref])
+    private var rules = Rules(null)
+    private var userAnswered = false
+
+    /** Whether nothing but the rows can say what the person hid. */
+    val isBlind get() = rules.decisions == null
+
+    /** To be called for each page asked for. Throws when this list cannot be worked out now. */
+    suspend fun begin() {
+        val state =
+            readable {
+                sources.databases.derived {
+                    it.dao().state(SyncKey.GENERATION_ID) to it.dao().state(SyncKey.ANY_ABROAD)
+                }
             }
-        if (wanted.isEmpty()) return emptyList()
-        val answer = store.read(wanted.keys) as? StoreAnswer.Rows ?: throw ListUnavailable()
-        val own = ownNumbers()
+        // Without the index no message is sorted, and an empty tab would say that there is none.
+        if (state == null && spec.category != null) throw ListUnavailable()
+        // A key made with a country assumed is not acted on before the rows were placed for the SIMs of now.
+        val placedFor = state?.second.orEmpty()
+        val anyAbroad =
+            sources.sims.anyAbroad() == true ||
+                placedFor == true.toString() ||
+                placedFor.startsWith(PENDING_PASS)
+        val decisions = readable { sources.databases.user { read(it, state?.first, anyAbroad) } }
+        if (decisions == null && (userAnswered || spec.starred)) throw ListUnavailable()
+        userAnswered = userAnswered || decisions != null
+        rules = Rules(decisions)
+    }
+
+    private suspend fun read(
+        user: UserDatabase,
+        indexGeneration: String?,
+        anyAbroad: Boolean,
+    ): DecisionSnapshot =
+        user.withReadTransaction {
+            val dao = user.dao()
+            val info = dao.info()
+            val spamRules = dao.spamRules()
+            DecisionSnapshot(
+                info?.lastChange ?: 0,
+                dao.senderRules(),
+                dao.corrections(),
+                // The word rule numbers in the rows are of another user.db: none of them catches.
+                spamRules.filter { info?.generationId == indexGeneration || it.ruleType == SpamRuleType.SENDER },
+                info?.derivedLostAt,
+                anyAbroad,
+            )
+        }
+
+    /**
+     * What these messages of the store are to the list, in no set order. With [readAll] none is settled by its
+     * row alone, as when the dates of [all] are those of rows.
+     */
+    suspend fun entries(
+        all: List<MessageStub>,
+        readAll: Boolean = false,
+    ): List<ListEntry> {
+        // A draft is in no list, so it says nothing about its chat either.
+        val stubs = all.filter { it.box != MessageBox.DRAFT }
+        if (stubs.isEmpty()) return emptyList()
+        val known = known(stubs.map { it.ref })
+        val sides = mutableListOf<ListEntry>()
+        val wanted = mutableListOf<MessageRef>()
+        stubs.forEach { stub ->
+            val row = known.rows[stub.ref]?.takeIf { it.countsFor(stub.dateMs, stub.box, stub.threadId) }
+            val effect = row?.let(known::effect)
+            val note = known.notes[stub.ref]
+            val need =
+                if (spec.isBin && known.rules.decisions != null) {
+                    if (note?.binAt != null) Need.READ else Need.SKIP
+                } else {
+                    spec.needs(stub, row, effect, note)
+                }
+            when (if (readAll && need == Need.SIDE) Need.READ else need) {
+                Need.READ -> {
+                    wanted += stub.ref
+                }
+
+                Need.SIDE -> {
+                    val counted = checkNotNull(row)
+                    sides +=
+                        ListEntry(stub.ref, counted.listDateMs, counted.chatKey, checkNotNull(effect).placement, null)
+                }
+
+                Need.SKIP -> {
+                    Unit
+                }
+            }
+        }
+        return sides + whole(wanted, known)
+    }
+
+    private suspend fun whole(
+        refs: List<MessageRef>,
+        known: Known,
+    ): List<ListEntry> {
+        if (refs.isEmpty()) return emptyList()
+        val answer = sources.store.read(refs)
+        if (answer !is StoreAnswer.Rows) {
+            sources.heads.kept.changed()
+            throw ListUnavailable()
+        }
+        val own = sources.ownNumbers()
         return answer.value
             .filter { it.box != MessageBox.DRAFT }
             .map { shown(it, known, own) }
             .filter(spec::holds)
+            .map { it.asEntry() }
     }
 
     private suspend fun shown(
@@ -138,9 +213,15 @@ internal class StoreOverlay(
     ): ShownMessage {
         val prints = printsOf(message, own)
         val indexed =
-            known.rows[message.ref]?.takeIf { it.dateMs == message.dateMs && it.exactPrint == prints.exact }
+            known.rows[message.ref]?.takeIf {
+                it.countsFor(message.dateMs, message.box, message.threadId) && it.exactPrint == prints.exact
+            }
         val note = known.notes[message.ref]?.takeIf { it.exactPrint == prints.exact }
-        val row = indexed ?: standIn(message, prints, note, known.decisions, own)
+        val row =
+            indexed ?: run {
+                val keys = KeyMaker(sources.formatter, own)
+                standIn(message, prints, note, known.rules.decisions, keys, sources.countries)
+            }
         val effect = if (indexed != null) known.effect(row) else Effect(null, row.reason, row.placement, emptySet())
         return ShownMessage(
             handle = MessageHandle(message.ref, prints.exact),
@@ -159,83 +240,25 @@ internal class StoreOverlay(
         )
     }
 
-    // The row the writer would make for a message that sorting has not read, placed by the same function. A
-    // rule never moves one to Spam, as it may hold a code; only the person's own mark on it does, which no
-    // message with a code gets. That is said to the placing function as "protected as a code".
-    private suspend fun standIn(
-        message: StoredMessage,
-        prints: Prints,
-        note: MessageDecisionRow?,
-        decisions: DecisionSnapshot?,
-        own: OwnNumbers,
-    ): MessageRow {
-        val markedAt = note?.markedSpamAt
-        val notSpamAt = note?.notSpamAt
-        val marked = markedAt != null && (notSpamAt == null || markedAt > notSpamAt)
-        val facts =
-            SortedFacts(
-                prints.fingerprint,
-                prints.exact,
-                null,
-                null,
-                null,
-                null,
-                Category.GENERAL,
-                null,
-                "",
-                null,
-                !marked,
-                "",
-                0,
-                0,
-                null,
-                "",
-            )
-        val country = note?.country ?: countries.ofSim(message.subId)
-        return rowFor(
-            message,
-            RowSource(facts, old = null, markedStale = false, note = note, country = country),
-            KeyMaker(formatter, own),
-            decisions ?: DecisionSnapshot(0, emptyList(), emptyList(), emptyList(), null, false),
-        )
-    }
-
-    private suspend fun known(refs: Collection<MessageRef>): Known {
+    private suspend fun known(refs: List<MessageRef>): Known {
         val byKind = refs.groupBy({ it.kind }, { it.id })
-        val indexed =
+        val rows =
             readable {
-                databases.derived { derived ->
-                    Indexed(
-                        byKind.flatMap { (kind, ids) -> derived.dao().rowsAt(kind, ids) },
-                        derived.dao().state(SyncKey.GENERATION_ID),
-                        derived.dao().state(SyncKey.ANY_ABROAD)?.endsWith(true.toString()) == true,
-                    )
+                sources.databases.derived { derived ->
+                    byKind.flatMap { (kind, ids) -> derived.dao().rowsAt(kind, ids) }
                 }
             }
-        val anyAbroad = sims.anyAbroad() ?: indexed?.anyAbroad ?: false
-        val decided =
+        if (rows == null && spec.category != null) throw ListUnavailable()
+        val notes =
             readable {
-                databases.user { user ->
-                    var snapshot = user.snapshot(anyAbroad)
-                    // The word rule numbers in the rows are of another user.db: none of them catches.
-                    if (user.dao().info()?.generationId != indexed?.generationId) {
-                        snapshot =
-                            DecisionSnapshot(
-                                snapshot.lastChange,
-                                user.dao().senderRules(),
-                                user.dao().corrections(),
-                                user.dao().spamRules().filter { it.ruleType == SpamRuleType.SENDER },
-                                snapshot.derivedLostAt,
-                                anyAbroad,
-                            )
-                    }
-                    snapshot to byKind.flatMap { (kind, ids) -> user.dao().notesAt(kind, ids) }
-                }
+                sources.databases.user { user -> byKind.flatMap { (kind, ids) -> user.dao().notesAt(kind, ids) } }
             }
+        // The rules answered a moment ago: notes that do not would show what the person hid.
+        if (notes == null && rules.decisions != null) throw ListUnavailable()
         return Known(
-            indexed?.rows.orEmpty().associateBy { MessageRef(it.kind, it.providerId) },
-            decided?.second.orEmpty().associateBy { MessageRef(it.kind, checkNotNull(it.providerId)) },
-            decided?.first,
+            rows.orEmpty().associateBy { MessageRef(it.kind, it.providerId) },
+            notes.orEmpty().associateBy { MessageRef(it.kind, checkNotNull(it.providerId)) },
+            rules,
         )
     }
 }

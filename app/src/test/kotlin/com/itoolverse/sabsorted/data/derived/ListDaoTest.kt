@@ -58,4 +58,25 @@ class ListDaoTest {
             assertTrue(plan.toString(), plan.any { "USING INDEX index_message_list_date_ms (list_date_ms>" in it })
             assertTrue(plan.toString(), plan.none { "TEMP B-TREE" in it })
         }
+
+    @Test
+    fun aChatsRowKeysComeFromTheIndexOfChatKeysAndAllRowKeysInTheOrderOfTheTable() =
+        runBlocking {
+            add(1, 100)
+            add(2, 200)
+            val lists = databases.derived.lists()
+
+            assertEquals(listOf(1L, 2L), lists.chatRowKeys("chat-a", 0, 5).map { it.providerId })
+            assertEquals(listOf(2L), lists.rowKeys(1, 5).map { it.providerId })
+
+            val plans =
+                recorder
+                    .plansOf(databases.derivedFile.path, "message")
+                    .map { it.toString() }
+                    .filter { "SEARCH" in it }
+            println(plans)
+            assertTrue(plans.toString(), plans.any { "index_message_chat_key (chat_key=? AND rowid>?)" in it })
+            assertTrue(plans.toString(), plans.any { "USING INTEGER PRIMARY KEY (rowid>?)" in it })
+            assertTrue(plans.toString(), plans.none { "TEMP B-TREE" in it })
+        }
 }

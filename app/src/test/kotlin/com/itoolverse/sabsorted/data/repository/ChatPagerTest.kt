@@ -6,6 +6,7 @@ package com.itoolverse.sabsorted.data.repository
 
 import com.itoolverse.sabsorted.data.fake.MADE_UP_TIME
 import com.itoolverse.sabsorted.data.fake.messageRow
+import com.itoolverse.sabsorted.data.model.MessageBox
 import com.itoolverse.sabsorted.data.model.MessagePlace
 import com.itoolverse.sabsorted.data.sync.SyncWorld
 import com.itoolverse.sabsorted.parser.Category
@@ -37,6 +38,17 @@ class ChatPagerTest {
             assertEquals(listOf(3L, 2L), world.chats())
             assertEquals(emptyList<Long>(), world.chats(MessagePlace.ARCHIVE))
             assertEquals(listOf(3L, 1L), world.chat(1))
+        }
+
+    @Test
+    fun aDraftNewerThanTheArchivedMessagesDoesNotTakeTheirChatOutOfArchive() =
+        runBlocking {
+            world.message(1, sender = 1)
+            world.archive(1)
+            world.index(world.message(2, sender = 1, box = MessageBox.DRAFT))
+
+            assertEquals(listOf(1L), world.chats(MessagePlace.ARCHIVE))
+            assertEquals(emptyList<Long>(), world.chats())
         }
 
     @Test

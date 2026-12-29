@@ -52,6 +52,9 @@ private class Made(
     val marked: Boolean,
 ) {
     val id = message.ref.id
+
+    /** The category of its row, when it has a row that counts. */
+    var category: Category? = null
 }
 
 // Where each message is, worked out from the whole world and nothing else.
@@ -75,22 +78,25 @@ private class Expected(
             .filter { it.message.box != MessageBox.DRAFT }
             .sortedWith(compareByDescending<Made> { it.listDateMs }.thenByDescending { it.id })
 
-    fun chats(place: MessagePlace): List<Int> {
+    /** The newest message of each chat of [place], of [category] when given, newest first. */
+    fun chats(
+        place: MessagePlace,
+        category: Category? = null,
+    ): List<Pair<Int, Long>> {
         val showing = setOf(MessagePlace.INBOX, MessagePlace.ARCHIVE)
-        val bySender = sorted.groupBy { it.sender }
-        return bySender
+        return sorted
+            .groupBy { it.sender }
             .mapNotNull { (sender, messages) ->
+                val isShowing = place in showing
+                val side = messages.firstOrNull { placeOf(it, blocked) in showing }?.let { placeOf(it, blocked) }
                 val newest =
-                    if (place in showing) {
-                        messages
-                            .firstOrNull { placeOf(it, blocked) in showing }
-                            ?.takeIf { placeOf(it, blocked) == place }
-                    } else {
-                        messages.firstOrNull { placeOf(it, blocked) == place }
-                    }
+                    messages
+                        .filter { if (isShowing) placeOf(it, blocked) in showing else placeOf(it, blocked) == place }
+                        .firstOrNull { category == null || it.category == category }
+                        ?.takeIf { !isShowing || side == place }
                 newest?.let { sender to it }
             }.sortedBy { sorted.indexOf(it.second) }
-            .map { it.first }
+            .map { it.first to it.second.id }
     }
 
     fun chat(sender: Int) =
@@ -148,7 +154,12 @@ class ListPropertyTest {
             ownNumbers = { OwnNumbers() },
             observed = emptyList(),
             importProgress = flowOf(ImportProgress.Finished),
-            reading = ListReading(pageSize = world.random.nextInt(1, 9), pagesPerCall = world.random.nextInt(1, 4)),
+            reading =
+                ListReading(
+                    pageSize = world.random.nextInt(1, 9),
+                    pagesPerCall = world.random.nextInt(1, 4),
+                    listPageSize = world.random.nextInt(1, 9),
+                ),
         )
 
     private fun key(sender: Int) = "PHONE_NUMBER:${phoneSender(sender).replace(" ", "")}"
@@ -175,6 +186,8 @@ class ListPropertyTest {
                 dateMs = dateMs,
                 dateSentMs = if (late) dateMs + 3 * DAY else null,
                 box = box,
+                // As Android gives one for each sender; now and then it is not known.
+                threadId = sender.toLong().takeIf { random.nextInt(8) > 0 },
             )
         store.add(message)
 
@@ -210,25 +223,33 @@ class ListPropertyTest {
         changeSeq = 1,
     )
 
-    // Sometimes of an earlier message with this id, and with any place at all: neither may count. One of
-    // another date may be of any chat; one of the same date is only told apart by the print.
+    // Sometimes of an earlier message with this id, with any place at all: neither may count. Such a row may be
+    // of any chat, except where the date, the box and a known thread agree: then only the print is another.
     private suspend fun World.addRow(
         made: Made,
         exact: String,
     ): Long {
         // A row listed late is looked up by its date, so a stale one of those keeps a date of its own.
-        val stale = if (made.listDateMs == made.message.dateMs) random.nextInt(8) else 2 + random.nextInt(6)
+        val isLate = made.listDateMs != made.message.dateMs
+        val stale = random.nextInt(if (isLate) 2 else 0, 10)
+        val thread = made.message.threadId
+        val isOfAnyChat = stale == 0 || stale == 1 || stale == 2 || (stale == 3 && thread == null)
+        val sender = if (isOfAnyChat) random.nextInt(1, SENDERS + 1) else made.sender
+        val category = Category.entries.random(random)
         val row =
             messageRow(
                 providerId = made.id,
-                chatKey = key(if (stale == 0) random.nextInt(1, SENDERS + 1) else made.sender),
+                chatKey = key(sender),
                 senderKey = key(made.sender),
                 listDateMs = made.listDateMs,
                 dateMs = if (stale == 0) made.message.dateMs - 1 else made.message.dateMs,
-                exactPrint = if (stale <= 1) "old-${made.id}" else exact,
+                box = if (stale == 1) MessageBox.OUTBOX else made.message.box,
+                threadId = if (stale == 2 && thread != null) thread + SENDERS else thread,
+                exactPrint = if (stale <= 3) "old-${made.id}" else exact,
                 placement = MessagePlace.entries.random(random),
-                category = Category.entries.random(random),
+                ruleCategory = category,
             )
+        made.category = category.takeIf { stale > 3 }
         return derived.dao().insertRow(row)
     }
 
@@ -255,7 +276,10 @@ class ListPropertyTest {
         rows.keys
             .filter { made[it]?.let { one -> one.listDateMs == one.message.dateMs } == true }
             .randomOrNull(random)
-            ?.let { id -> derived.dao().deleteRows(listOf(rows.remove(id)!!)) }
+            ?.let { id ->
+                derived.dao().deleteRows(listOf(rows.remove(id)!!))
+                made.getValue(id).category = null
+            }
         if (random.nextBoolean()) {
             val id = (made.keys.maxOrNull() ?: 0) + 1
             add(id, MADE_UP_TIME + (id + random.nextInt(-30, 2)) * MINUTE, decide = false)
@@ -286,9 +310,18 @@ class ListPropertyTest {
             val expected = Expected(world.made.values, world.blocked)
             val lists = repository(world)
             val limit = world.random.nextInt(1, 7)
+            // Every place as All, and one of them as a tab.
+            val tab = MessagePlace.entries.random(world.random)
             for (place in MessagePlace.entries) {
-                val chats = lists.chats(place).all(limit).map { senderOf(it.chatKey) }
-                assertEquals("chats of $place, world $seed", expected.chats(place), chats)
+                val tabs = if (place == tab) listOf(Category.entries.random(world.random)) else emptyList()
+                for (category in listOf(null) + tabs) {
+                    val chats =
+                        lists
+                            .chats(place, category)
+                            .all(limit)
+                            .map { senderOf(it.chatKey) to it.newest.handle.ref.id }
+                    assertEquals("$category chats of $place, world $seed", expected.chats(place, category), chats)
+                }
             }
             val sender = world.random.nextInt(1, SENDERS + 1)
             val chat = lists.chat(key(sender)).all(limit).map { it.handle.ref.id }
@@ -317,11 +350,11 @@ class ListPropertyTest {
             val sender = world.random.nextInt(1, SENDERS + 1)
             val lists = repository(world)
             val chat = lists.chat(key(sender))
-            val chats = lists.chats(MessagePlace.INBOX)
+            val chats = MessagePlace.entries.associateWith { lists.chats(it) }
             val starred = lists.starred()
             val limit = world.random.nextInt(1, 5)
             val firstOfChat = chat.next(limit)
-            val firstChats = chats.next(limit)
+            val firstChats = chats.mapValues { it.value.next(limit) }
             val firstStarred = starred.next(limit)
 
             val touched = world.change()
@@ -335,12 +368,14 @@ class ListPropertyTest {
                 (firstOfChat + chat.all(limit)).map { it.handle.ref.id },
                 (wasChat + Expected(world.made.values, world.blocked).chat(sender)).toSet(),
             )
-            assertNoSkipNoRepeat(
-                "chats, world $seed",
-                was.chats(MessagePlace.INBOX) - disturbed,
-                (firstChats + chats.all(limit)).map { senderOf(it.chatKey) },
-                (before + world.made.values).map { it.sender }.toSet(),
-            )
+            chats.forEach { (place, pager) ->
+                assertNoSkipNoRepeat(
+                    "chats of $place, world $seed",
+                    was.chats(place).map { it.first } - disturbed,
+                    (firstChats.getValue(place) + pager.all(limit)).map { senderOf(it.chatKey) },
+                    (before + world.made.values).map { it.sender }.toSet(),
+                )
+            }
             assertNoSkipNoRepeat(
                 "starred, world $seed",
                 was.starred().filter { it !in touched },

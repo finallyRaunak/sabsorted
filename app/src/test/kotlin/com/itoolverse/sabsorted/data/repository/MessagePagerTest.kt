@@ -53,12 +53,11 @@ class MessagePagerTest {
         runBlocking {
             (1L..50L).forEach { world.message(it) }
             var reads = 0
-            sync.store.onCall = { if (it == "newestStubs") reads++ }
+            sync.store.onCall = { if (it == "read") reads++ }
             val pager = world.repository(ListReading(pageSize = 10)).chat(world.key(1))
 
             assertEquals(5, pager.ids(5).size)
             assertEquals(1, reads)
-            assertEquals(10, sync.store.maxPageAsked)
             assertEquals(5, pager.ids(5).size)
             assertEquals(1, reads)
         }
@@ -100,7 +99,7 @@ class MessagePagerTest {
             (1L..5L).forEach { world.message(it) }
             val pager = world.repository(ListReading(pageSize = 2)).chat(world.key(1))
             var reads = 0
-            sync.store.onCall = { if (it == "newestStubs" && ++reads == 2) sync.store.failNext = 1 }
+            sync.store.onCall = { if (it == "read" && ++reads == 2) sync.store.failNext = 1 }
 
             assertEquals(listOf(5L, 4L), pager.ids(5))
             assertEquals(listOf(3L, 2L, 1L), pager.ids(5))
