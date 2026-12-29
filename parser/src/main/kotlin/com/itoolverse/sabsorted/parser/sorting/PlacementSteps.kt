@@ -13,6 +13,7 @@ import com.itoolverse.sabsorted.parser.Placement
 import com.itoolverse.sabsorted.parser.Reason
 import com.itoolverse.sabsorted.parser.SpamRule
 import com.itoolverse.sabsorted.parser.WordSpamRule
+import com.itoolverse.sabsorted.parser.sender.senderIdentity
 import com.itoolverse.sabsorted.parser.spam.RuleGuards
 import com.itoolverse.sabsorted.parser.spam.SpamHit
 import com.itoolverse.sabsorted.parser.spam.matchesRule
@@ -31,16 +32,18 @@ internal fun ruleHits(
     sender: String?,
     text: MessageText,
     guards: RuleGuards,
-): List<RuleHit> =
-    rules.mapNotNull { rule ->
+): List<RuleHit> {
+    val from = lazy { senderIdentity(sender) }
+    return rules.mapNotNull { rule ->
         if (rule is WordSpamRule) {
             rule.words
-                .firstOrNull { matchesRule(WordSpamRule(listOf(it), rule.createdAt), sender, text, guards) }
+                .firstOrNull { matchesRule(WordSpamRule(listOf(it), rule.createdAt), sender, text, guards, from) }
                 ?.let { RuleHit(rule.createdAt, it) }
         } else {
-            RuleHit(rule.createdAt, null).takeIf { matchesRule(rule, sender, text, guards) }
+            RuleHit(rule.createdAt, null).takeIf { matchesRule(rule, sender, text, guards, from) }
         }
     }
+}
 
 internal class PlacementDecision(
     val placement: Placement,

@@ -26,10 +26,12 @@ internal fun matchesRule(
     sender: String?,
     text: MessageText,
     guards: RuleGuards,
+    // Given by a caller with many rules, so that the sender is read once for all of them.
+    from: Lazy<String?> = lazy { senderIdentity(sender) },
 ): Boolean =
     !guards.codeProtected &&
         when (rule) {
-            is SenderSpamRule -> senderIdentity(rule.sender)?.let { it == senderIdentity(sender) } == true
+            is SenderSpamRule -> senderIdentity(rule.sender)?.let { it == from.value } == true
             is WordSpamRule -> !guards.moneyMoved && !guards.government && rule.words.any { holds(text, it) }
         }
 
@@ -38,9 +40,11 @@ private fun holds(
     text: MessageText,
     entry: String,
 ): Boolean {
-    val wanted = MessageText.of(entry).words
-    // An entry of marks alone has no words and must not match every message.
-    if (wanted.isEmpty()) return false
+    val read = MessageText.of(entry)
+    val wanted = read.words
+    // An entry of marks alone has no words and must not match every message. Neither must the start
+    // of an entry too long to be read whole.
+    if (wanted.isEmpty() || read.cut) return false
     return (0..text.words.size - wanted.size).any { at ->
         wanted.indices.all {
             val word = text.words[at + it]
