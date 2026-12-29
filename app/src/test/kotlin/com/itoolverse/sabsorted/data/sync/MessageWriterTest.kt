@@ -4,6 +4,7 @@
 
 package com.itoolverse.sabsorted.data.sync
 
+import androidx.room3.useWriterConnection
 import com.itoolverse.sabsorted.data.derived.HitFilter
 import com.itoolverse.sabsorted.data.derived.SyncKey
 import com.itoolverse.sabsorted.data.derived.ValueName
@@ -14,7 +15,6 @@ import com.itoolverse.sabsorted.data.model.MessageRef
 import com.itoolverse.sabsorted.data.user.SenderList
 import com.itoolverse.sabsorted.data.user.SpamRuleRow
 import com.itoolverse.sabsorted.data.user.SpamRuleType
-import androidx.room3.useWriterConnection
 import com.itoolverse.sabsorted.parser.Category
 import com.itoolverse.sabsorted.parser.RULE_VERSION
 import com.itoolverse.sabsorted.parser.fixtures.foreignSender
@@ -49,8 +49,19 @@ class MessageWriterTest {
             assertEquals(MessagePlace.INBOX, row.placement)
             assertEquals("PHONE_NUMBER:${phoneSender(1)}", row.senderKey)
             assertEquals(RULE_VERSION, row.ruleVersion)
-            assertTrue(world.derived.dao().values(listOf(row.rowId)).any { it.name == ValueName.CODE })
-            assertEquals(listOf(row.rowId), world.derived.search().hits(HitFilter("482915"), 2).map { it.rowId })
+            assertTrue(
+                world.derived
+                    .dao()
+                    .values(listOf(row.rowId))
+                    .any { it.name == ValueName.CODE },
+            )
+            assertEquals(
+                listOf(row.rowId),
+                world.derived
+                    .search()
+                    .hits(HitFilter("482915"), 2)
+                    .map { it.rowId },
+            )
         }
 
     @Test
@@ -78,7 +89,12 @@ class MessageWriterTest {
             world.write(message.ref)
             assertEquals(1, world.sorted)
             val row = world.rowOf(message.ref)
-            assertTrue(world.derived.dao().values(listOf(row.rowId)).isNotEmpty())
+            assertTrue(
+                world.derived
+                    .dao()
+                    .values(listOf(row.rowId))
+                    .isNotEmpty(),
+            )
 
             world.derived.dao().markStale(listOf(checkNotNull(row.senderKey)))
             world.write(message.ref)
@@ -133,7 +149,12 @@ class MessageWriterTest {
             assertEquals(world.exactOf(new), row.exactPrint)
             assertNull(world.noteAt(new.ref)?.starredAt)
             assertNull(world.allNotes().single { it.starredAt != null }.providerId)
-            assertTrue(world.derived.dao().values(listOf(row.rowId)).none { it.name == ValueName.CODE })
+            assertTrue(
+                world.derived
+                    .dao()
+                    .values(listOf(row.rowId))
+                    .none { it.name == ValueName.CODE },
+            )
             assertNotNull(world.derived.dao().state(SyncKey.INDEX_CLEANUP_DUE))
         }
 

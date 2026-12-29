@@ -40,32 +40,34 @@ internal class NoteWrites(
     // One note to one message: the lowest id that no other decision holds.
     private suspend fun link(link: NotePlan.Link) {
         val note = note(link.noteId)
-        if (note.providerId != null) return
-        if (note.binAt != null && (note.identicalCount ?: Int.MAX_VALUE) > link.ids.size) return
-        for (id in link.ids) {
-            val holder = at(note.kind, id)
-            // A note of another message, or one that records only a country, gives way.
-            if (holder != null && holder.exactPrint == note.exactPrint && holder.decidedAt != null) continue
-            if (holder != null) unlink(holder)
-            update(
-                note.copy(
-                    providerId = id,
-                    unmatchedSince = null,
-                    // The days of a bin entry count from the moment it is matched again.
-                    binAt = note.binAt?.let { nowMs },
-                    country = note.country ?: holder?.takeIf { it.exactPrint == note.exactPrint }?.country,
-                ),
-            )
-            return
-        }
+        val tooFew = note.binAt != null && (note.identicalCount ?: Int.MAX_VALUE) > link.ids.size
+        if (note.providerId != null || tooFew) return
+        val id = link.ids.firstOrNull { !isHeld(it, note.kind, note.exactPrint) } ?: return
+        val holder = at(note.kind, id)
+        if (holder != null) unlink(holder)
+        update(
+            note.copy(
+                providerId = id,
+                unmatchedSince = null,
+                // The days of a bin entry count from the moment it is matched again.
+                binAt = note.binAt?.let { nowMs },
+                country = note.country ?: holder?.takeIf { it.exactPrint == note.exactPrint }?.country,
+            ),
+        )
     }
+
+    // A note of another message, or one that records only a country, gives way.
+    private suspend fun isHeld(
+        id: Long,
+        kind: MessageKind,
+        exactPrint: String,
+    ): Boolean = at(kind, id)?.let { it.exactPrint == exactPrint && it.decidedAt != null } == true
 
     private suspend fun follow(follow: NotePlan.Follow) {
         val note = note(follow.noteId)
-        val holder = at(note.kind, follow.to.id)
-        val claimed = holder != null && holder.exactPrint == follow.exactPrint && holder.decidedAt != null
+        val claimed = isHeld(follow.to.id, note.kind, follow.exactPrint)
         if (note.providerId != null || claimed || !note.mayLetSomethingFollow()) return
-        if (holder != null) unlink(holder)
+        at(note.kind, follow.to.id)?.let { unlink(it) }
         dao.insertNote(
             MessageDecisionRow(
                 kind = note.kind,
@@ -87,9 +89,6 @@ internal class NoteWrites(
             note.copy(starredAt = null, correctedCategory = null, country = null, notSpamAt = null, keptAt = null),
         )
     }
-
-    private fun MessageDecisionRow.mayLetSomethingFollow() =
-        listOf(starredAt, correctedCategory, country, notSpamAt, keptAt).any { it != null }
 
     /** The SIM's country is written once, so that a later change of the setting leaves this key (DATA-41). */
     suspend fun recordCountry(
@@ -123,8 +122,7 @@ internal class NoteWrites(
         id: Long,
     ) = dao.notesAt(kind, listOf(id)).singleOrNull()
 
-    private suspend fun unlink(note: MessageDecisionRow) =
-        update(note.copy(providerId = null, unmatchedSince = nowMs))
+    private suspend fun unlink(note: MessageDecisionRow) = update(note.copy(providerId = null, unmatchedSince = nowMs))
 
     private suspend fun update(note: MessageDecisionRow) {
         dao.updateNote(note.copy(changeSeq = seq))
@@ -136,3 +134,6 @@ internal class NoteWrites(
         wrote = true
     }
 }
+
+private fun MessageDecisionRow.mayLetSomethingFollow() =
+    listOf(starredAt, correctedCategory, country, notSpamAt, keptAt).any { it != null }

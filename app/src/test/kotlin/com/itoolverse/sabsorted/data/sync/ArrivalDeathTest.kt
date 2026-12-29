@@ -1,0 +1,49 @@
+// SabSorted: SMS Organizer
+// Copyright (C) 2026 The SabSorted authors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package com.itoolverse.sabsorted.data.sync
+
+import com.itoolverse.sabsorted.data.fake.storedSms
+import com.itoolverse.sabsorted.data.model.MessagePlace
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Rule
+import org.junit.Test
+
+class ArrivalDeathTest {
+    @get:Rule
+    val world = SyncWorld()
+
+    @Test
+    fun `a death at every step of an arrival into an archived chat is made good by writing it again`() =
+        runBlocking<Unit> {
+            val first = storedSms(id = 1)
+            val later = storedSms(id = 2, body = "A later made-up line.")
+            world.arrive(first)
+            world.decisions.setArchived(world.rowOf(first.ref).chatKey, true)
+            world.catchUp.run()
+            world.store.add(later)
+            world.keep("start")
+
+            var step = 1
+            do {
+                world.back("start")
+                world.driver.dieAt = step
+                runCatching { world.writer.write(listOf(later), Origin.NEW) }
+                val died = world.driver.died
+                world.restart()
+                assertEquals("step $step", WriteResult.WRITTEN, world.writer.write(listOf(later), Origin.NEW))
+                assertEquals("step $step", listOf(1L, 2L), world.rows().map { it.providerId }.sorted())
+                assertNull("step $step", world.noteAt(first.ref)?.archivedAt)
+                assertEquals("step $step", MessagePlace.INBOX, world.rowOf(first.ref).placement)
+                step++
+            } while (died)
+            check(step > MANY_STEPS) { "too few steps: $step" }
+        }
+
+    private companion object {
+        const val MANY_STEPS = 10
+    }
+}

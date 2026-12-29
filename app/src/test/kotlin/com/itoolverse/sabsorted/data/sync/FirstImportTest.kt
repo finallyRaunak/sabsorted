@@ -53,7 +53,12 @@ class FirstImportTest {
             assertEquals("8", world.derived.dao().state(SyncKey.HIGHEST_SMS_ID))
             assertEquals("8", world.derived.dao().state(SyncKey.IMPORT_TOTAL))
             assertNotNull(world.derived.dao().state(SyncKey.IMPORT_FINISHED))
-            assertNotNull(world.user.dao().info()?.importedAt)
+            assertNotNull(
+                world.user
+                    .dao()
+                    .info()
+                    ?.importedAt,
+            )
             assertEquals(ImportProgress.Finished, world.import.progress.first())
         }
 
@@ -146,7 +151,12 @@ class FirstImportTest {
 
             assertEquals(ImportEnd.FINISHED, world.import.run())
 
-            assertNotNull(world.user.dao().info()?.importedAt)
+            assertNotNull(
+                world.user
+                    .dao()
+                    .info()
+                    ?.importedAt,
+            )
         }
 
     @Test
@@ -162,6 +172,7 @@ class FirstImportTest {
                             world.store.remove(MessageRef(MessageKind.SMS, 11))
                             world.store.remove(MessageRef(MessageKind.SMS, 5))
                         }
+
                         3 -> {
                             world.store.replace(MessageRef(MessageKind.SMS, 12), message(12))
                             world.store.replace(MessageRef(MessageKind.SMS, 2), message(2))

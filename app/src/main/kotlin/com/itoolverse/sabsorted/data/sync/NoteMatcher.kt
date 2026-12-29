@@ -148,8 +148,7 @@ internal class NoteMatcher(
                 .filter { note ->
                     note.binAt != null &&
                         ofKind.any { it.exactPrint == note.exactPrint && it.message.ref.id != note.providerId }
-                }
-                .map { note ->
+                }.map { note ->
                     NotePlan.Count(note.id, at(note.kind, note.dateMs).count { it.exactPrint == note.exactPrint })
                 }
 

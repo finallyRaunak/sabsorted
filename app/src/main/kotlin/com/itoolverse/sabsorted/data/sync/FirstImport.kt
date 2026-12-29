@@ -11,6 +11,7 @@ import com.itoolverse.sabsorted.data.repository.ImportProgress
 import com.itoolverse.sabsorted.data.store.MessageStore
 import com.itoolverse.sabsorted.data.store.PhoneClock
 import com.itoolverse.sabsorted.data.store.StoreAnswer
+import com.itoolverse.sabsorted.data.store.StorePage
 import com.itoolverse.sabsorted.data.user.UserDatabase
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
@@ -71,51 +72,83 @@ class FirstImport(
 
     private suspend fun pages(shouldStop: () -> Boolean): ImportEnd {
         val finished = derived.dao().state(SyncKey.IMPORT_FINISHED)
-        if (finished != null) return recordedFinished(finished)
-        val total = derived.dao().state(SyncKey.IMPORT_TOTAL)?.toIntOrNull() ?: start() ?: return notStarted()
+        val total = derived.dao().state(SyncKey.IMPORT_TOTAL)?.toIntOrNull()
+        return when {
+            finished != null -> recordedFinished(finished)
+            total != null -> readFrom(total, shouldStop)
+            else -> start()?.let { readFrom(it, shouldStop) } ?: notStarted()
+        }
+    }
+
+    private suspend fun readFrom(
+        total: Int,
+        shouldStop: () -> Boolean,
+    ): ImportEnd {
         var position = positionFrom(derived.dao().state(SyncKey.IMPORT_POSITION))
-        while (true) {
+        var end: ImportEnd? = null
+        while (end == null) {
             coroutineContext.ensureActive()
-            if (shouldStop()) return ImportEnd.PAUSED
-            now.value = ImportProgress.Running(done(total), total)
-            val answer = store.newestFirst(position, pageSize)
-            if (answer !is StoreAnswer.Rows) return endOf(answer)
-            val page = answer.value
-            val state =
-                buildMap {
-                    put(SyncKey.IMPORT_POSITION, positionText(page.next))
-                    if (page.isLast) put(SyncKey.IMPORT_FINISHED, clock.nowMs().toString())
+            if (shouldStop()) {
+                end = ImportEnd.PAUSED
+            } else {
+                now.value = ImportProgress.Running(done(total), total)
+                when (val answer = store.newestFirst(position, pageSize)) {
+                    is StoreAnswer.Rows -> {
+                        end = write(answer.value)
+                        position = answer.value.next
+                    }
+
+                    StoreAnswer.NoAccess -> {
+                        end = ImportEnd.NO_ACCESS
+                    }
+
+                    StoreAnswer.Failed -> {
+                        end = ImportEnd.FAILED
+                    }
                 }
-            when (writer.write(page.messages, Origin.IMPORT, state)) {
-                WriteResult.NO_ACCESS -> return ImportEnd.NO_ACCESS
-                WriteResult.FAILED -> return ImportEnd.FAILED
-                WriteResult.WRITTEN, WriteResult.UNARCHIVE_PENDING -> position = page.next
             }
-            if (page.isLast) return ImportEnd.FINISHED
+        }
+        return end
+    }
+
+    // Null while there are more pages to read. The page and the place after it are saved together.
+    private suspend fun write(page: StorePage): ImportEnd? {
+        val state =
+            buildMap {
+                put(SyncKey.IMPORT_POSITION, positionText(page.next))
+                if (page.isLast) put(SyncKey.IMPORT_FINISHED, clock.nowMs().toString())
+            }
+        return when (writer.write(page.messages, Origin.IMPORT, state)) {
+            WriteResult.NO_ACCESS -> ImportEnd.NO_ACCESS
+            WriteResult.FAILED -> ImportEnd.FAILED
+            WriteResult.WRITTEN, WriteResult.UNARCHIVE_PENDING -> ImportEnd.FINISHED.takeIf { page.isLast }
         }
     }
 
     // The highest ids are noted before anything is read: what arrives later is above them, and is not missed.
     private suspend fun start(): Int? {
-        val highest = (store.highestIds() as? StoreAnswer.Rows)?.value ?: return null
-        val count = (store.count() as? StoreAnswer.Rows)?.value ?: return null
-        val state =
-            mapOf(
-                SyncKey.HIGHEST_SMS_ID to highest.sms.toString(),
-                SyncKey.HIGHEST_MMS_ID to highest.mms.toString(),
-                SyncKey.IMPORT_TOTAL to count.toString(),
-            )
-        return count.takeIf { writer.write(emptyList(), Origin.IMPORT, state) == WriteResult.WRITTEN }
+        val highest = (store.highestIds() as? StoreAnswer.Rows)?.value
+        val count = (store.count() as? StoreAnswer.Rows)?.value
+        val saved =
+            highest != null &&
+                count != null &&
+                writer.write(
+                    emptyList(),
+                    Origin.IMPORT,
+                    mapOf(
+                        SyncKey.HIGHEST_SMS_ID to highest.sms.toString(),
+                        SyncKey.HIGHEST_MMS_ID to highest.mms.toString(),
+                        SyncKey.IMPORT_TOTAL to count.toString(),
+                    ),
+                ) == WriteResult.WRITTEN
+        return count.takeIf { saved }
     }
 
     private suspend fun notStarted(): ImportEnd =
-        when (val answer = store.count()) {
+        when (store.count()) {
             StoreAnswer.NoAccess -> ImportEnd.NO_ACCESS
             is StoreAnswer.Rows, StoreAnswer.Failed -> ImportEnd.FAILED
         }
-
-    private fun endOf(answer: StoreAnswer<*>) =
-        if (answer is StoreAnswer.NoAccess) ImportEnd.NO_ACCESS else ImportEnd.FAILED
 
     // A user.db that does not know of the finished import is told, so that a loss of derived.db is noticed.
     private suspend fun recordedFinished(finished: String): ImportEnd {
@@ -131,8 +164,12 @@ class FirstImport(
     private suspend fun done(total: Int) = minOf(derived.dao().count(), total)
 
     private suspend fun stored(): ImportProgress {
-        if (derived.dao().state(SyncKey.IMPORT_FINISHED) != null) return ImportProgress.Finished
-        val total = derived.dao().state(SyncKey.IMPORT_TOTAL)?.toIntOrNull() ?: return ImportProgress.NotStarted
-        return ImportProgress.Paused(done(total), total)
+        val finished = derived.dao().state(SyncKey.IMPORT_FINISHED) != null
+        val total = derived.dao().state(SyncKey.IMPORT_TOTAL)?.toIntOrNull()
+        return when {
+            finished -> ImportProgress.Finished
+            total == null -> ImportProgress.NotStarted
+            else -> ImportProgress.Paused(done(total), total)
+        }
     }
 }

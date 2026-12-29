@@ -12,9 +12,7 @@ import com.itoolverse.sabsorted.data.decisions.PAGE
 import com.itoolverse.sabsorted.data.decisions.WriterLock
 import com.itoolverse.sabsorted.data.decisions.snapshot
 import com.itoolverse.sabsorted.data.derived.DerivedDatabase
-import com.itoolverse.sabsorted.data.derived.ExtractedValueRow
 import com.itoolverse.sabsorted.data.derived.MessageRow
-import com.itoolverse.sabsorted.data.derived.SearchRow
 import com.itoolverse.sabsorted.data.derived.SyncKey
 import com.itoolverse.sabsorted.data.identity.KeyMaker
 import com.itoolverse.sabsorted.data.identity.OwnNumbers
@@ -89,7 +87,7 @@ class MessageWriter(
         var page = messages.distinctBy { it.ref }
         while (true) {
             if (!access.isReady()) return WriteResult.NO_ACCESS
-            val before = rowsOf(page)
+            val before = derived.rowsOf(page)
             val lastKnown = derived.dao().state(SyncKey.ANY_ABROAD)?.endsWith(true.toString()) == true
             val seen = user.snapshot(lastKnown)
             val sorted = sorting.sort(page, seen, before)
@@ -140,7 +138,7 @@ class MessageWriter(
         before: Map<MessageRef, MessageRow>,
         own: OwnNumbers,
     ): Attempt? {
-        val now = rowsOf(told.map { it.message })
+        val now = derived.rowsOf(told.map { it.message })
         val notes = notesAt(told.map { it.message.ref })
         val doubted =
             told.filter { one ->
@@ -151,26 +149,43 @@ class MessageWriter(
                     (row != null && row.exactPrint != one.exactPrint) ||
                     (note != null && note.exactPrint != one.exactPrint)
             }
-        if (doubted.isEmpty()) return null
-        val answer = store.read(doubted.map { it.message.ref })
-        if (answer !is StoreAnswer.Rows) {
-            val result = if (answer is StoreAnswer.NoAccess) WriteResult.NO_ACCESS else WriteResult.FAILED
-            return Attempt(result)
-        }
-        val stored = answer.value.associateBy { it.ref }
-        // Gone or another message now; also one whose row went, which has to be sorted anew.
-        val stale =
-            doubted
-                .filter { one ->
-                    val ref = one.message.ref
-                    val fresh = stored[ref]
-                    fresh == null ||
-                        printsOf(fresh, own).exact != one.exactPrint ||
-                        (before[ref] != null && now[ref] == null)
-                }.mapTo(mutableSetOf()) { it.message.ref }
-        if (stale.isEmpty()) return null
-        return Attempt(again = told.mapNotNull { if (it.message.ref in stale) stored[it.message.ref] else it.message })
+        return if (doubted.isEmpty()) null else askedAgain(told, doubted, before, now, own)
     }
+
+    // Null when the store still holds every doubted message as it was read.
+    @Suppress("LongParameterList") // What was read before, and what is there now.
+    private suspend fun askedAgain(
+        told: List<Told>,
+        doubted: List<Told>,
+        before: Map<MessageRef, MessageRow>,
+        now: Map<MessageRef, MessageRow>,
+        own: OwnNumbers,
+    ): Attempt? =
+        when (val answer = store.read(doubted.map { it.message.ref })) {
+            StoreAnswer.NoAccess -> {
+                Attempt(WriteResult.NO_ACCESS)
+            }
+
+            StoreAnswer.Failed -> {
+                Attempt(WriteResult.FAILED)
+            }
+
+            is StoreAnswer.Rows -> {
+                val stored = answer.value.associateBy { it.ref }
+                // Gone or another message now; also one whose row went, which has to be sorted anew.
+                val stale =
+                    doubted
+                        .filter { one ->
+                            val ref = one.message.ref
+                            val fresh = stored[ref]
+                            fresh == null ||
+                                printsOf(fresh, own).exact != one.exactPrint ||
+                                (before[ref] != null && now[ref] == null)
+                        }.mapTo(mutableSetOf()) { it.message.ref }
+                val again = told.mapNotNull { if (it.message.ref in stale) stored[it.message.ref] else it.message }
+                Attempt(again = again).takeIf { stale.isNotEmpty() }
+            }
+        }
 
     // T1 on user.db: the notes of the page, their countries, and when the import that ends here was.
     private suspend fun writeNotes(
@@ -244,7 +259,7 @@ class MessageWriter(
         val ofSim = page.map { it.subId }.distinct().associateWith { countries.ofSim(it) }
         val keys = KeyMaker(formatter, ownNumbers())
         derived.withWriteTransaction {
-            val old = rowsOf(page)
+            val old = derived.rowsOf(page)
             page.zip(sorted).forEach { (message, one) ->
                 val ref = message.ref
                 val was = before[ref]
@@ -258,45 +273,11 @@ class MessageWriter(
                         note = note,
                         country = note?.country ?: ofSim[message.subId],
                     )
-                save(rowFor(message, source, keys, decisions), old[ref], one)
+                derived.dao().save(rowFor(message, source, keys, decisions), old[ref], one)
             }
             state.forEach { (key, value) -> derived.dao().putState(key, value) }
         }
     }
-
-    private suspend fun save(
-        row: MessageRow,
-        old: MessageRow?,
-        sorted: SortedMessage,
-    ) {
-        val dao = derived.dao()
-        val rowId =
-            if (old == null) {
-                dao.insertRow(row)
-            } else {
-                dao.updateRow(row)
-                old.rowId
-            }
-        val values = sorted.values
-        val search = sorted.search
-        if (values == null || search == null) return
-        if (old != null) {
-            dao.deleteValues(listOf(rowId))
-            // Words of another message leave the index file only when it is cleaned (DATA-25).
-            if (old.exactPrint != row.exactPrint) dao.putState(SyncKey.INDEX_CLEANUP_DUE, true.toString())
-        }
-        dao.putValues(values.map { it.at(rowId) })
-        dao.putSearch(listOf(SearchRow(rowId, search.body, search.sender, search.extra)))
-    }
-
-    private fun ExtractedValueRow.at(rowId: Long) =
-        ExtractedValueRow(rowId, name, position, textValue, numberValue, timeMs, expiresAt)
-
-    private suspend fun rowsOf(page: List<StoredMessage>): Map<MessageRef, MessageRow> =
-        page
-            .groupBy { it.ref.kind }
-            .flatMap { (kind, ofKind) -> derived.dao().rowsAt(kind, ofKind.map { it.ref.id }) }
-            .associateBy { MessageRef(it.kind, it.providerId) }
 
     private suspend fun notesAt(refs: List<MessageRef>): Map<MessageRef, MessageDecisionRow> =
         refs

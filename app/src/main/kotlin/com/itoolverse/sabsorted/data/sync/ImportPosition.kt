@@ -23,7 +23,12 @@ internal fun positionFrom(text: String?): StorePosition {
     val parts = text?.split(SEPARATOR).orEmpty()
 
     fun at(index: Int): StorePosition.At? {
-        val values = parts.getOrNull(index)?.split(WITHIN).orEmpty().mapNotNull(String::toLongOrNull)
+        val values =
+            parts
+                .getOrNull(index)
+                ?.split(WITHIN)
+                .orEmpty()
+                .mapNotNull(String::toLongOrNull)
         return if (values.size == 2) StorePosition.At(values[0], values[1]) else null
     }
     return StorePosition(at(0), at(1))

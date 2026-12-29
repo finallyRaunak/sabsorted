@@ -108,7 +108,11 @@ class SyncWorld(
         open()
     }
 
-    private fun files(): List<File> = folder.root.listFiles().orEmpty().filter { it.isFile }
+    private fun files(): List<File> =
+        folder.root
+            .listFiles()
+            .orEmpty()
+            .filter { it.isFile }
 
     /** Both databases as they are now, to come back to. */
     fun keep(name: String) {
@@ -155,7 +159,18 @@ class SyncWorld(
             }
         writer =
             MessageWriter(
-                user, derived, store, phone, lock, catchUp, decisions, sorting, countries, phone, own, phone,
+                user,
+                derived,
+                store,
+                phone,
+                lock,
+                catchUp,
+                decisions,
+                sorting,
+                countries,
+                phone,
+                own,
+                phone,
             )
         import = FirstImport(store, derived, user, writer, phone, pageSize)
     }
