@@ -309,4 +309,13 @@ class BillFinderTest {
     fun `alerts that carry a minimum keep their amount`() {
         assertEquals(2_311_000L, paise("CARD XX4821 TOTAL DUES 23,110.00 MIN DUE 1,155.00 PAYABLE BY 08-12-26"))
     }
+
+    @Test
+    fun `a loan offered after a dated bill does not hide it`() {
+        bills(
+            "Your EMI of Rs 2,000 is due on 5 Jan. Get a top-up loan up to Rs 5,00,000",
+            "Card bill of Rs 12,840 due 5 Jan. Avail loan up to Rs 5 lakh on your card",
+        )
+        none("Personal loan up to Rs 5,00,000, last date 31 Dec, apply now")
+    }
 }

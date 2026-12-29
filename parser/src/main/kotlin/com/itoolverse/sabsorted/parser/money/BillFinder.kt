@@ -63,12 +63,11 @@ internal fun findBill(
 
 private fun isLoanOffer(text: MessageText): Boolean {
     val forYou = FOR_YOU.all(text).map { it.first }.toSet()
-    return LOAN_UP_TO.isIn(text) ||
-        LOAN_OF.all(text).any { loan ->
-            (loan.last + 1..loan.last + LOAN_REACH + 1).any {
-                it in forYou && text.words[it].sentence == text.words[loan.first].sentence
-            }
+    return LOAN_OF.all(text).any { loan ->
+        (loan.last + 1..loan.last + LOAN_REACH + 1).any {
+            it in forYou && text.words[it].sentence == text.words[loan.first].sentence
         }
+    }
 }
 
 // An advert stops a dated bill only when it leads the sentence that asks: `Apply now for a loan, first EMI due`.

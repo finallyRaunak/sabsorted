@@ -218,4 +218,17 @@ class BankAdvertTest {
         still("Your withdrawal request of Rs 500 from your wallet is received")
         moves(CREDIT, "Rs 500 received in a/c XX4821 on your request")
     }
+
+    @Test
+    fun `a request named beside money that came does not stop it`() {
+        moves(
+            CREDIT,
+            "Rs 500 credited to a/c XX4821 against your request registered on 1 Dec",
+            "As per your request, Rs 500 received in a/c XX4821",
+            "Rs 500 deposited in a/c XX4821, request registered",
+            "request registered: a/c XX4821 में ₹500 जमा",
+            "request registered: a/c XX4821 में ₹500 क्रेडिट",
+        )
+        still("Your withdrawal request of Rs 500 from your wallet is received")
+    }
 }

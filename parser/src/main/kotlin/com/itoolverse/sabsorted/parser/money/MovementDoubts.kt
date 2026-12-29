@@ -43,6 +43,9 @@ private val TALKERS =
 private val WE = Phrases("we")
 private val BANK_VOICE = Phrases("dear customer", "प्रिय ग्राहक", "debited")
 private val WAITING = setOf("pending", "registered")
+
+// These say outright that money came: a request that is only `registered` or `received` does not stop them.
+private val CAME = setOf("credited", "deposited", "जमा", "क्रेडिट")
 private val THINGS_RECEIVED = setOf("request", "application", "order", "complaint", "query", "documents")
 
 /** Reads the message once, then answers for each movement word. */
@@ -73,6 +76,11 @@ internal class MovementDoubts(
             .filter { it.text in WAITING }
             .map { it.sentence }
             .toSet()
+    private val pending =
+        text.words
+            .filter { it.text == "pending" }
+            .map { it.sentence }
+            .toSet()
 
     // Sentences in which a person is talking or asking.
     private val talk = if (person) talkSentences() else emptySet()
@@ -92,8 +100,11 @@ internal class MovementDoubts(
     // `your request of Rs 5 is received` takes a request down; no money came.
     private fun isRequestOnly(match: Match): Boolean {
         val asked = requestAt[sentence(match.first)] ?: return false
-        val taken = text.words[match.first].text == "received" && asked < match.first
-        val held = sentence(match.first) in waiting && CREDIT_WORDS.at(text, match.first) != null
+        val word = text.words[match.first].text
+        // `Rs 500 received` is money; `your request is received` is not.
+        val taken = word == "received" && asked < match.first && text.words[match.first - 1].amount == null
+        val stopping = if (word in CAME) pending else waiting
+        val held = sentence(match.first) in stopping && CREDIT_WORDS.at(text, match.first) != null
         return taken || held
     }
 
