@@ -34,13 +34,11 @@ private val BANKS = words("sbi hdfc icici axis kotak pnb bob idfc indusind canar
 // The first word of an instruction, which all capitals would pass off as a name.
 private val NOT_FIRST =
     words(
-        "a an any all unsubscribe avoid stay stop block report know view pay check continue keep get register " +
+        "a an any all unsubscribe avoid stay stop block unblock report raise lodge deactivate disable deregister " +
+            "know view pay check continue keep get register " +
             "enjoy claim update verify apply activate dispute confirm cancel complete recharge renew track see " +
             "manage help prevent secure earn win save",
     )
-
-// `Mob 9876`, `Info 45`: a label and its number, not the end of a name.
-private val NUMBER_LABELS = words("mob info")
 
 // What a card spend is said to be `पर` or `par`, which names no shop.
 private val NOT_SPENT_AT = words("ऑनलाइन emi किस्तों")
@@ -77,8 +75,7 @@ internal object NameWords {
                 lower.joinToString(" ") in BANKS ||
                 lower.any { it in NEVER } ||
                 parts.any { it in NEVER && it.length > 2 } ||
-                lower.any(::isMasked) ||
-                labelsNumber(lower)
+                lower.any(::isMasked)
         return !refused && isWritten(tokens)
     }
 
@@ -87,9 +84,6 @@ internal object NameWords {
         val other = parts.any { it in NOT_SPENT_AT } || parts.last() in NOT_SPENT_AT_LAST
         return !other && !parts.containsAll(COUNTER)
     }
-
-    private fun labelsNumber(lower: List<String>): Boolean =
-        lower.zipWithNext().any { (word, next) -> word in NUMBER_LABELS && next.first().isDigit() }
 
     // An instruction, or a `&` that joins no second name.
     private fun opensBadly(lower: List<String>): Boolean {

@@ -20,6 +20,22 @@ private val ENDING =
 private val BEFORE_BALANCE = words("current clear clr total mob updated available avail")
 private val BALANCE = words("bal balance limit lmt")
 
+// What may stand between one of those and the balance: `Total Avl Bal`.
+private val TOWARDS_BALANCE = words("avl avbl avail available net a/c credit")
+
+// `Avail Rs 9` states what is left as well.
+private val LEFT = words("avail available")
+private val MONEY = words("rs inr ₹ रु")
+
+// These end a name when their number follows, however long it is.
+private val BEFORE_NUMBER = words("mob mobile info ph")
+private val NUMBER_OF = words("no number")
+private val BANKING = words("bkg banking")
+
+// A line that goes on to one of these asks for something, unless the payment's own details, or `Not you?`, come first.
+private val ACTIONS = words("call sms visit click login dial reply")
+private val DETAILS = words("ref refno upi not")
+
 // `in your a/c` ends a name; `in` alone may be part of one.
 private val AFTER_IN = words("your a/c account ac card upi the aapke आपके")
 
@@ -35,11 +51,40 @@ private val LAST_PART = words("ltd")
 private val REFERENCE_LABELS = words("txn ref refno utr rrn id no upi")
 private const val REFERENCE_DIGITS = 4
 
+// Far enough for `Total Avbl Net Bal` and for a label before its number.
+private const val LOOK_AHEAD = 30
+
 private val SPENDING = words("खर्च kharch kharcha")
 
 // No name starts beside `link par` or `number par`.
 private val NEVER_BEFORE_PAR =
     words("card link number time website mobile app sms phone कार्ड लिंक नंबर समय वेबसाइट मोबाइल ऐप")
+
+// The next few words of the line, without their points and colons.
+private fun following(rest: String): List<String> =
+    rest
+        .substringBefore('\n')
+        .take(LOOK_AHEAD)
+        .split(' ', '.', ':')
+        .filter { it.isNotEmpty() }
+        .map(TextFolding::lower)
+
+private fun endsBalance(
+    word: String,
+    following: List<String>,
+): Boolean {
+    val held = following.firstOrNull { it !in TOWARDS_BALANCE }?.trimEnd { !it.isLetter() } in BALANCE
+    val money = following.firstOrNull()?.takeWhile { !it.isDigit() } in MONEY
+    return (word in BEFORE_BALANCE && held) || (word in LEFT && money)
+}
+
+private fun endsBeforeNumber(
+    word: String,
+    following: List<String>,
+): Boolean {
+    val next = following.firstOrNull { it !in NUMBER_OF }.orEmpty()
+    return word in BEFORE_NUMBER && (next in BANKING || next.any(Char::isDigit))
+}
 
 /** Where the words of a name begin and end. */
 internal object NameEnds {
@@ -50,13 +95,20 @@ internal object NameEnds {
         rest: String,
     ): Boolean {
         val word = TextFolding.lower(token)
-        val next = TextFolding.lower(rest.trimStart(' ', ':').takeWhile { it != ' ' })
+        val following = following(rest)
+        val next = following.firstOrNull().orEmpty()
         val dash = token != "&" && (token.startsWith('-') || token.none(Char::isLetterOrDigit))
-        val balance = word in BEFORE_BALANCE && next.trimEnd('.', ':') in BALANCE
         val inAccount = word == "in" && next in AFTER_IN
         // `Info:` labels what follows it.
         val info = word == "info" && rest.startsWith(':')
-        return word in ENDING || dash || balance || inAccount || info || isNumbered(word)
+        val labels = endsBalance(word, following) || endsBeforeNumber(word, following)
+        return word in ENDING || dash || labels || inAccount || info || isNumbered(word)
+    }
+
+    fun asksForAction(rest: String): Boolean {
+        val words = rest.split(' ', ',', '.', ':', '(', ')', ';', '!', '-').map(TextFolding::lower)
+        val first = words.firstOrNull { it in ACTIONS || it in DETAILS || it.any(Char::isDigit) }
+        return first in ACTIONS
     }
 
     // A handle may hold any digits.

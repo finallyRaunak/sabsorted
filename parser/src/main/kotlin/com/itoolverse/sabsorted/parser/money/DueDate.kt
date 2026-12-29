@@ -8,6 +8,7 @@ package com.itoolverse.sabsorted.parser.money
 import com.itoolverse.sabsorted.parser.text.DateHit
 import com.itoolverse.sabsorted.parser.text.Match
 import com.itoolverse.sabsorted.parser.text.MessageText
+import com.itoolverse.sabsorted.parser.text.Phrases
 import com.itoolverse.sabsorted.parser.text.RelativeDay
 import com.itoolverse.sabsorted.parser.text.wordsBetween
 import java.time.LocalDate
@@ -23,6 +24,8 @@ private const val LONGEST_DUE = 5
 private const val NOT_DONE_REACH = 2
 private val PAID = setOf("paid", "debited", "recharged", "successful")
 private val NOT_DONE = setOf("be", "being", "not", "get", "gets")
+private val DATE_INTRO =
+    Phrases("due", "last date", "pay by", "payable by", "expires", "expiring", "देय", "अंतिम तिथि", "तक", "tak")
 
 // `बिल बन गया है 2 दिसंबर`: the day it was made stands this close after.
 private const val MADE_REACH = 2
@@ -40,7 +43,7 @@ internal fun dueDate(
     dates: List<DateHit>,
     dueWords: List<Match>,
 ): Dated? {
-    val stated = dates.filterNot { isWhenMade(text, it) || isWhenPaid(text, it, dueWords) }
+    val stated = dates.filterNot { isWhenMade(text, it) || isWhenPaid(text, it) }
     val asking = dueWords.filter { MADE_WORDS.at(text, it.first) == null }
     val made = MADE_WORDS.all(text).map { it.last }.toSet()
     val others =
@@ -48,19 +51,19 @@ internal fun dueDate(
     return date(text, others, asking) ?: date(text, stated, dueWords)
 }
 
-// `successful on 8 Dec`: the day money was already paid is no deadline. With a due word between them,
-// `paid` says what kind of bill it is: `post paid bill is due on 15 Dec`.
+// `successful on 8 Dec`: the day money was already paid is no deadline. Words between them that bring in
+// a date make it one after all: `post paid bill is due on 15 Dec`.
 private fun isWhenPaid(
     text: MessageText,
     hit: DateHit,
-    dueWords: List<Match>,
 ): Boolean {
     if (text.words.getOrNull(hit.words.first - 1)?.text != "on") return false
     val clause = text.clause(hit.words.first, hit.words.last)
     return clause.any { at ->
         val before = (at - NOT_DONE_REACH until at).mapNotNull { text.words.getOrNull(it)?.text }
         val paid = text.words[at].text in PAID && before.none { it in NOT_DONE }
-        paid && dueWords.none { it.first in minOf(at, hit.words.first)..maxOf(at, hit.words.first) }
+        val between = minOf(at, hit.words.first)..maxOf(at, hit.words.first)
+        paid && DATE_INTRO.all(text).none { it.first in between }
     }
 }
 

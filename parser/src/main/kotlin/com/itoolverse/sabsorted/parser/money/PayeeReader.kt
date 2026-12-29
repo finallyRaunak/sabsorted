@@ -79,8 +79,8 @@ private fun moved(
     val leading = text.words.indices.filter { text.words[it].text in lines && text.startsLine(it) }
     val followed = (own.filter { text.words[it].text in before } + leading).distinct()
     val card = !credit && CARD_SPEND.isIn(text)
-    // A line that begins with the word gives a name only when the name ends the line.
-    return followed.mapNotNull { names.after(it, wholeLine = text.startsLine(it)) } +
+    // A line that begins with the word may as well be an instruction: `To Unblock, call us`.
+    return followed.mapNotNull { names.after(it, opensLine = text.startsLine(it)) } +
         own.filter { text.words[it].text in particles }.mapNotNull(names::before) +
         own.filter { card && text.words[it].text in PAR }.mapNotNull(names::beforePar)
 }
@@ -105,7 +105,7 @@ private class NameReader(
 
     fun after(
         word: Int,
-        wholeLine: Boolean = false,
+        opensLine: Boolean = false,
     ): String? {
         val tokens = ArrayList<IntRange>()
         var at = text.words[word].end
@@ -124,7 +124,7 @@ private class NameReader(
         }
         val name = name(tokens) ?: return null
         val rest = cased.substring(tokens.first().first + name.length).substringBefore('\n')
-        return name.takeIf { !wholeLine || rest.trim(' ', '.').isEmpty() }
+        return name.takeIf { !opensLine || !NameEnds.asksForAction(rest) }
     }
 
     // Adds the run from [at] to [end] to the name, and says whether the name may go on.

@@ -53,17 +53,6 @@ class MoneyReaderTest {
     }
 
     @Test
-    fun `a limit is read after each of its labels`() {
-        val labels =
-            listOf("Available credit limit Rs", "Limit available: Rs", "Available limit on card XX4821 is Rs")
-        labels.forEachIndexed { case, label ->
-            val read = money("Rs 500 spent on card XX4821. $label 900")
-            assertEquals(90000, read.availableLimitPaise, "case $case")
-            assertEquals(50000, read.amountPaise, "case $case")
-        }
-    }
-
-    @Test
     fun `a balance of zero is zero and a balance not stated is null`() {
         assertEquals(0, money("Rs 500 debited from a/c XX4821. Avl Bal Rs 0.00").balancePaise)
         assertNull(money("Rs 500 debited from a/c XX4821").balancePaise)

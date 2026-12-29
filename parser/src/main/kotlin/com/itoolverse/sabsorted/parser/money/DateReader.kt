@@ -5,9 +5,6 @@
 package com.itoolverse.sabsorted.parser.money
 
 import com.itoolverse.sabsorted.parser.DateDetails
-import com.itoolverse.sabsorted.parser.DeliveryDetails
-import com.itoolverse.sabsorted.parser.SenderKind
-import com.itoolverse.sabsorted.parser.category.findDelivery
 import com.itoolverse.sabsorted.parser.text.DateHit
 import com.itoolverse.sabsorted.parser.text.Match
 import com.itoolverse.sabsorted.parser.text.MessageText
@@ -17,7 +14,7 @@ import com.itoolverse.sabsorted.parser.text.timesIn
 import com.itoolverse.sabsorted.parser.text.wordsBetween
 import java.time.LocalDate
 
-// The dates of RULE-36 and RULE-39. A date that two readings are possible for is not stated.
+// The dates of RULE-36. A date that two readings are possible for is not stated.
 
 private const val KAL_REACH = 8
 private const val BEFORE_REACH = 2
@@ -34,42 +31,10 @@ private val PAPERS = setOf("bill", "statement", "invoice", "policy", "order", "d
 private val AS = setOf("on", "of", "at")
 private val NAMES_A_DATE = setOf("date", "dated", "txn", "tareekh", "तारीख")
 private val AFTER_ON = setOf("on", "dated")
-private val AFTER_A_TIME = setOf("", "hrs", "ist")
+private const val ENDS_A_DATE = ".!?।("
+private val ABOUT_THE_PAYMENT = setOf("ref", "refno", "by", "via", "upi")
 private val MONEY_DONE = Phrases("payment", "refund", "txn", "transaction", "रिफंड", "भुगतान")
 private val STILL_TO_COME = Phrases("will", "due", "by", "{hoga}", "{jayega}")
-
-private val DELIVERY_TALK =
-    Phrases(
-        "delivery",
-        "delivered",
-        "deliver~",
-        "arriving",
-        "arrive",
-        "arrives",
-        "expected",
-        "reach",
-        "डिलीवरी",
-        "डिलीवर",
-        "पहुंच~",
-        "आएगा",
-        "आएगी",
-        "आएंगे",
-        "pahunch~",
-        "aayega",
-        "aayegi",
-        "aayenge",
-    )
-private val SENT_OFF = setOf("shipped", "dispatched")
-
-// `placed on`, `booking of`: the word two before the date and the one directly before it.
-private val ASKED_ON = setOf("placed", "ordered", "booked", "booking")
-private val ASKED_OF = setOf("order", "booking", "parcel", "shipment", "package")
-
-// `against booking dated`, `बुक हुआ था`: the day in such a clause is the day it was asked for.
-private val BOOKED = Phrases("booked", "booking", "बुक", "book {hua}")
-
-// `after 2 pm` is no time to expect it by.
-private val FROM_THEN = setOf("after", "from", "since")
 
 @Suppress("LongParameterList") // What was found in the message, each by its own finder.
 internal fun readDates(
@@ -90,7 +55,7 @@ internal fun readDates(
         transactionDate = stated ?: arrival.takeIf { movement != null },
         transactionDateStated = stated != null,
         dueDate = bill?.dueDate,
-        delivery = if (isDelivery) delivery(text, dates, arrival) else null,
+        delivery = if (isDelivery) readDelivery(text, dates, arrival) else null,
     )
 }
 
@@ -143,8 +108,20 @@ private fun endsLine(
     val time = timesIn(text).firstOrNull { it.words.first == last + 1 || it.words.first == last + 2 }
     val joined = time != null && (time.words.first == last + 1 || wordAt(text, last + 1) == "at")
     val end = text.words[if (joined) time.words.last else last].end
-    val rest = text.cased.substring(end).substringBefore('\n')
-    return rest.trim(' ', '.').lowercase() in AFTER_A_TIME
+    val rest =
+        text.cased
+            .substring(end)
+            .substringBefore('\n')
+            .lowercase()
+            .trimStart()
+    return goesNoFurther(rest.removePrefix("hrs").removePrefix("ist").trimStart())
+}
+
+// The line or the sentence ends here, or what follows is about the payment and not about the day.
+private fun goesNoFurther(rest: String): Boolean {
+    val first = rest.firstOrNull() ?: return true
+    val clock = first == ':' && rest.getOrNull(1)?.isDigit() == true
+    return first in ENDS_A_DATE || clock || rest.takeWhile(Char::isLetter) in ABOUT_THE_PAYMENT
 }
 
 // Without a movement, `on` a date in a sentence about a payment or a refund that is not still to come.
@@ -165,7 +142,7 @@ private fun paidOn(
 }
 
 // A day after arrival has not happened; one day is allowed for a clock in another zone.
-private fun isPast(
+internal fun isPast(
     date: LocalDate,
     arrival: LocalDate,
 ): Boolean = date <= arrival.plusDays(1) && date >= arrival.minusDays(OLDEST_DAYS)
@@ -182,57 +159,7 @@ private fun isOtherDay(
     return before in NOT_MOVED_ON || asOn || paper || after == "tak" || after == "तक"
 }
 
-private fun wordAt(
+internal fun wordAt(
     text: MessageText,
     index: Int,
 ): String? = text.words.getOrNull(index)?.text
-
-// The day something was ordered or booked.
-private fun isDayAsked(
-    text: MessageText,
-    hit: DateHit,
-): Boolean {
-    val before = wordAt(text, hit.words.first - 1)
-    val twoBefore = wordAt(text, hit.words.first - 2)
-    val on = before == "on" && twoBefore in ASKED_ON
-    val of = before == "of" && twoBefore in ASKED_OF
-    return before == "dated" || on || of
-}
-
-private fun delivery(
-    text: MessageText,
-    dates: List<DateHit>,
-    arrival: LocalDate,
-): DeliveryDetails {
-    val delivered = findDelivery(text, SenderKind.BUSINESS_HEADER)?.delivered == true
-    val spoken = DELIVERY_TALK.all(text).map { text.words[it.first].sentence }.toSet()
-
-    val booked = BOOKED.all(text).map { it.first }.toSet()
-
-    fun isExpected(first: Int) =
-        text.words[first].sentence in spoken &&
-            (first - BEFORE_REACH - 1 until first).none { wordAt(text, it) in SENT_OFF }
-
-    val coming = DELIVERY_TALK.all(text).map { it.first }.toSet()
-
-    fun isArrival(hit: DateHit): Boolean {
-        val clause = text.clause(hit.words.first, hit.words.last)
-        val onlyBooked = clause.any { it in booked } && clause.none { it in coming }
-        return isExpected(hit.words.first) && !isDayAsked(text, hit) && !onlyBooked
-    }
-    val date =
-        dates
-            .filter(::isArrival)
-            .map { if (it.relative == RelativeDay.KAL) it.date.plusDays(1) else it.date }
-            // Once it has arrived, a later day is for something else.
-            .filter { if (delivered) isPast(it, arrival) else it >= arrival }
-            .distinct()
-            .singleOrNull()
-    val time =
-        timesIn(text)
-            .filter { !delivered && isExpected(it.words.first) && wordAt(text, it.words.first - 1) !in FROM_THEN }
-            .map { it.time }
-            .distinct()
-            .singleOrNull()
-    return DeliveryDetails(date, time, delivered)
-}
