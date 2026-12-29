@@ -2,7 +2,7 @@
 
 Status: draft. Fixed only after the device tests of Phase 2.
 
-This page says what a person sees and can do in version 1, and what happens when something goes wrong. Nothing here is built yet. See the [roadmap](roadmap.md) for when each part arrives.
+This page says what a person sees and can do in version 1, and what happens when something goes wrong. None of it can be used yet; some of what lies underneath is built ([architecture](architecture.md#what-exists-now)). See the [roadmap](roadmap.md) for when each part arrives.
 
 - How data is stored, and how the app recovers from a crash: [data model](data-model.md).
 - How a message is put in a category, and when a warning is shown: [sorting rules](sorting-rules.md).
