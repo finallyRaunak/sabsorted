@@ -5,9 +5,17 @@
 package com.itoolverse.sabsorted.data.decisions
 
 import com.itoolverse.sabsorted.data.derived.SyncKey
+import com.itoolverse.sabsorted.data.fake.filePart
+import com.itoolverse.sabsorted.data.fake.note
+import com.itoolverse.sabsorted.data.fake.storedMms
 import com.itoolverse.sabsorted.data.fake.storedSms
+import com.itoolverse.sabsorted.data.fake.textPart
+import com.itoolverse.sabsorted.data.identity.OwnNumbers
+import com.itoolverse.sabsorted.data.identity.printsOf
+import com.itoolverse.sabsorted.data.model.MessageKind
 import com.itoolverse.sabsorted.data.model.MessagePlace
 import com.itoolverse.sabsorted.data.repository.DecisionOutcome
+import com.itoolverse.sabsorted.data.store.StoreAnswer
 import com.itoolverse.sabsorted.data.user.MessageDecisionRow
 import com.itoolverse.sabsorted.parser.Category
 import com.itoolverse.sabsorted.parser.fixtures.phoneSender
@@ -369,5 +377,36 @@ class MessageActsTest {
             assertEquals(DecisionOutcome.NO_SENDER, refused.outcome)
             assertNull(world.noteAt(ref))
             assertEquals(DecisionOutcome.DONE, repo.moveTo(world.handle(ref), Category.MONEY, false).outcome)
+        }
+
+    @Test
+    fun aNoteGivenItsNewPrintWhileAnActRunsStaysWithItsMessage() =
+        runBlocking {
+            ready()
+            val parts = listOf(textPart(0, "Made-up words."), filePart(1, "made-up-hash"))
+            val ref = world.receive(storedMms(id = 1, parts = parts))
+            val message = (world.store.read(listOf(ref)) as StoreAnswer.Rows).value.single()
+            // Made while the picture could not be read.
+            val unread = storedMms(id = 1, parts = listOf(parts[0], filePart(1, null, byteLength = 0)))
+            val old = printsOf(unread, OwnNumbers()).exact
+            val starred = note(1, kind = MessageKind.MMS, exactPrint = old, starredAt = 1)
+            world.user.dao().insertNote(starred.copy(dateMs = message.dateMs))
+            val shown = world.handle(ref)
+            world.store.onCall = {
+                if (it == "readAt") {
+                    runBlocking {
+                        val kept = checkNotNull(world.noteAt(ref))
+                        val now = printsOf(message, OwnNumbers()).exact
+                        world.user.dao().updateNote(kept.copy(exactPrint = now, changeSeq = world.nextChange()))
+                    }
+                }
+            }
+
+            world.repo.moveToBin(listOf(shown))
+
+            val kept = allNotes().single()
+            assertNotNull(kept.starredAt)
+            assertNotNull(kept.binAt)
+            assertEquals(ref.id, kept.providerId)
         }
 }

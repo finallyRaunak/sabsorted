@@ -41,8 +41,8 @@ internal val PROBES =
         Probe("vowelMarks", "किताब", "यह एक बनावटी किताब है", "यह एक बनावटी कीताब है"),
         Probe("hindiDigits", "78412", "बनावटी पार्सल ७८४१२ आया", "बनावटी पार्सल ७८४१३ आया"),
         Probe("asciiDigits", "५६०९३", "Made-up parcel 56093 arrived", "Made-up parcel 56094 arrived"),
-        Probe("plainAmount", "1240", "Made-up bill of Rs 1240 is due", "Made-up bill of Rs 1241 is due"),
-        Probe("commaAmount", "7,310.00", "Made-up Rs 7,310.00 paid", "Made-up Rs 7,311.00 paid"),
+        Probe("plainAmount", "1240", "Made-up bill of Rs 1,240.00 is due", "Made-up bill of Rs 1,241.00 is due"),
+        Probe("commaAmount", "7,310.00", "Made-up Rs 7310 paid", "Made-up Rs 7311 paid"),
         Probe(
             "month",
             "march",

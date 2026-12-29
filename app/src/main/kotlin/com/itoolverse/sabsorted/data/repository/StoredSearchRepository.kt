@@ -6,6 +6,7 @@ package com.itoolverse.sabsorted.data.repository
 
 import com.itoolverse.sabsorted.data.db.DatabaseAccess
 import com.itoolverse.sabsorted.data.derived.AnyOf
+import com.itoolverse.sabsorted.data.derived.DerivedDao
 import com.itoolverse.sabsorted.data.derived.DerivedDatabase
 import com.itoolverse.sabsorted.data.derived.HitFilter
 import com.itoolverse.sabsorted.data.derived.MessageRow
@@ -20,6 +21,7 @@ import com.itoolverse.sabsorted.data.model.StoredMessage
 import com.itoolverse.sabsorted.data.search.SearchQuery
 import com.itoolverse.sabsorted.data.search.parseQuery
 import com.itoolverse.sabsorted.data.search.timesOf
+import com.itoolverse.sabsorted.data.store.HighestIds
 import com.itoolverse.sabsorted.data.store.MessageStore
 import com.itoolverse.sabsorted.data.store.PhoneClock
 import com.itoolverse.sabsorted.data.store.StoreAnswer
@@ -28,6 +30,7 @@ import com.itoolverse.sabsorted.data.user.MessageDecisionRow
 import com.itoolverse.sabsorted.parser.Tag
 import com.itoolverse.sabsorted.parser.Warning
 import java.time.ZoneId
+import kotlin.coroutines.cancellation.CancellationException
 
 private const val MAX_PAGE = 500
 
@@ -49,11 +52,28 @@ internal fun hitFilter(
     afterRow = after?.rowId ?: Long.MAX_VALUE,
 )
 
-/** Rows the index found, and whether it holds every message there was to read in. */
-class IndexHits(
-    val rows: List<MessageRow>,
-    val indexComplete: Boolean,
+private class Stored(
+    val highest: HighestIds,
+    val count: Int,
 )
+
+// Without a walk: the old messages were read in, the newest of each kind has a row, and there are no fewer rows
+// than messages. A message with no row below the newest is missed while rows of messages that have gone make
+// up the number.
+private suspend fun holdsAll(
+    dao: DerivedDao,
+    stored: Stored,
+): Boolean {
+    suspend fun hasRow(
+        kind: MessageKind,
+        id: Long,
+    ) = id == 0L || dao.rowsAt(kind, listOf(id)).isNotEmpty()
+
+    return dao.state(SyncKey.IMPORT_FINISHED) != null &&
+        hasRow(MessageKind.SMS, stored.highest.sms) &&
+        hasRow(MessageKind.MMS, stored.highest.mms) &&
+        dao.count() >= stored.count
+}
 
 /**
  * The index says which messages; their text comes from Android's store. A hit whose message is gone, is another
@@ -63,9 +83,28 @@ class StoredSearchRepository(
     private val databases: DatabaseAccess,
     private val store: MessageStore,
     private val clock: PhoneClock,
-    private val ownNumbers: suspend () -> OwnNumbers,
+    ownNumbers: suspend () -> OwnNumbers,
 ) : SearchRepository {
+    private val ownNumbers = forReading(ownNumbers)
+
+    @Suppress("TooGenericExceptionCaught", "SwallowedException") // What is thrown may quote a message.
     override suspend fun search(
+        typed: String,
+        filter: SearchFilter,
+        after: SearchPosition?,
+        limit: Int,
+    ): SearchPage =
+        try {
+            pageOf(typed, filter, after, limit)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (unavailable: ListUnavailable) {
+            throw unavailable
+        } catch (failed: Exception) {
+            throw ListUnavailable()
+        }
+
+    private suspend fun pageOf(
         typed: String,
         filter: SearchFilter,
         after: SearchPosition?,
@@ -75,7 +114,10 @@ class StoredSearchRepository(
         val wanted = if (query.isEmpty) 0 else limit.coerceIn(0, MAX_PAGE)
         val found = mutableListOf<ShownMessage>()
         var position = after
-        var isComplete = true
+        // Asked once, before the index is searched, so that what arrives meanwhile is not held against it.
+        val own = ownNumbers()
+        // Unknown numbers can keep a message from being told from its row.
+        var isComplete = !own.isUnknown && holdsAll(stored())
         var mayBeMore: Boolean
         do {
             val hits = databases.derived { read(it, query, filter, position, wanted) }
@@ -86,15 +128,14 @@ class StoredSearchRepository(
                 mayBeMore = true
                 break
             }
-            isComplete = isComplete && hits.indexComplete
-            val shown = shown(hits.rows)
+            val shown = shown(hits, own)
             var taken = 0
-            while (taken < hits.rows.size && found.size < wanted) {
-                val row = hits.rows[taken++]
+            while (taken < hits.size && found.size < wanted) {
+                val row = hits[taken++]
                 position = SearchPosition(row.listDateMs, row.rowId)
                 shown[row.rowId]?.let(found::add)
             }
-            mayBeMore = wanted > 0 && (taken < hits.rows.size || hits.rows.size == wanted)
+            mayBeMore = wanted > 0 && (taken < hits.size || hits.size == wanted)
         } while (mayBeMore && found.size < wanted)
         return SearchPage(found, position.takeIf { mayBeMore }, isComplete)
     }
@@ -105,16 +146,26 @@ class StoredSearchRepository(
         filter: SearchFilter,
         after: SearchPosition?,
         limit: Int,
-    ): IndexHits {
-        val isComplete = database.dao().state(SyncKey.IMPORT_FINISHED) != null
-        if (limit == 0) return IndexHits(emptyList(), isComplete)
+    ): List<MessageRow> {
+        if (limit == 0) return emptyList()
         val dao = database.search()
         val zone = clock.zone()
         val oldest = dao.oldestListDate() ?: 0
         val newest = dao.newestListDate() ?: 0
         val wanted = hitFilter(query, filter, after, zone, oldest..newest)
-        return IndexHits(dao.hits(wanted, limit), isComplete)
+        return dao.hits(wanted, limit)
     }
+
+    /** What the store holds now, or null when it does not say. */
+    private suspend fun stored(): Stored? {
+        val highest = store.highestIds() as? StoreAnswer.Rows
+        val count = store.count() as? StoreAnswer.Rows
+        return if (highest == null || count == null) null else Stored(highest.value, count.value)
+    }
+
+    // False also when derived.db is not available.
+    private suspend fun holdsAll(stored: Stored?): Boolean =
+        stored != null && databases.derived { holdsAll(it.dao(), stored) } == true
 
     /** The person's notes at these ids, none when user.db is not available. */
     private suspend fun notes(
@@ -123,11 +174,13 @@ class StoredSearchRepository(
     ): List<MessageDecisionRow> = databases.user { it.dao().notesAt(kind, ids) }.orEmpty()
 
     /** By row number, those of [rows] that can be shown. */
-    private suspend fun shown(rows: List<MessageRow>): Map<Long, ShownMessage> {
+    private suspend fun shown(
+        rows: List<MessageRow>,
+        own: OwnNumbers,
+    ): Map<Long, ShownMessage> {
         if (rows.isEmpty()) return emptyMap()
         val answer = store.read(rows.map { MessageRef(it.kind, it.providerId) })
         val messages = (answer as? StoreAnswer.Rows ?: throw ListUnavailable()).value.associateBy { it.ref }
-        val own = ownNumbers()
         val noted =
             rows
                 .groupBy({ it.kind }, { it.providerId })

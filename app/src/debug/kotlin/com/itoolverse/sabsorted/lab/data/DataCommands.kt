@@ -11,7 +11,6 @@ import android.content.Context
 import android.os.Bundle
 import android.os.SystemClock
 import androidx.room3.useWriterConnection
-import androidx.sqlite.SQLiteStatement
 import com.itoolverse.sabsorted.data.derived.SyncKey
 import com.itoolverse.sabsorted.data.model.MessageRef
 import com.itoolverse.sabsorted.data.repository.DecisionOutcome
@@ -143,31 +142,12 @@ private suspend fun DataCall.staleAll(): Map<String, Any> {
     return mapOf("marked" to changed)
 }
 
-// So that the files on disk hold everything before the script damages them.
-private suspend fun DataCall.checkpoint(): Map<String, Any> {
-    val busy = mutableListOf<Long>()
-    data.lock().withLock {
-        data.databases().user { user ->
-            user.useWriterConnection { it.usePrepared("PRAGMA wal_checkpoint(TRUNCATE)") { s -> busy += s.first() } }
-        }
-        data.databases().derived { derived ->
-            derived.useWriterConnection { it.usePrepared("PRAGMA wal_checkpoint(TRUNCATE)") { s -> busy += s.first() } }
-        }
-    }
-    return mapOf("busy" to busy.sum(), "databases" to busy.size)
-}
-
-private fun SQLiteStatement.first(): Long {
-    step()
-    return getLong(0)
-}
-
 private suspend fun DataCall.status(): Map<String, Any?> {
     val state = data.phoneState().state.first()
     return stateOf(data) +
         mapOf(
             "access" to data.phone().isReady(),
-            "userSetAside" to (state.userDataSetAsideAt != null),
+            "userDataSetAsideAt" to (state.userDataSetAsideAt ?: 0),
             "derivedLostAt" to (data.databases().user { it.dao().info()?.derivedLostAt ?: 0 }),
             "storeCount" to
                 (data.store().count() as? StoreAnswer.Rows)?.value,
@@ -211,8 +191,12 @@ internal val dataCommands: List<LabCommand> =
         command("data-clean-index") {
             mapOf("clean" to data.lock().withLock { IndexCleaner(data.databases()).run() })
         },
-        command("data-checkpoint") { checkpoint() },
+        command("data-checkpoint") { checkpoint(data) },
+        command("data-word") { mapOf("nodes" to indexNodesWith(data, checkNotNull(args.getString("end")))) },
         command("data-status") { status() },
+        command("data-quick") {
+            quickCompare(data.databases(), AndroidRawStore(context.contentResolver), RULE_VERSION)
+        },
         command("data-decide") { decide(data, seed) },
         command("data-act") {
             if (args.getString("id") != null) {
@@ -228,7 +212,7 @@ internal val dataCommands: List<LabCommand> =
             mapOf("fits" to result.fits, "faults" to result.faults) + result.numbers
         },
         command("data-digest") {
-            val digests = checkNotNull(digestsOf(data.databases()))
+            val digests = checkNotNull(digestsOf(data.databases(), data.store()))
             mapOf("decisions" to digests.decisions, "everything" to digests.everything, "notes" to digests.rows)
         },
         command("data-lists") { timeLists(data) },
@@ -239,4 +223,6 @@ internal val dataCommands: List<LabCommand> =
         command("data-remove-probe") { removeProbe(context) },
         command("data-find") { findProbes(context, data) },
         command("data-twins") { addTwins(context) },
+        command("data-lone") { addLone(context) },
+        command("data-open-chats") { openChats(data, checkNotNull(args.getString("id"))) },
     )

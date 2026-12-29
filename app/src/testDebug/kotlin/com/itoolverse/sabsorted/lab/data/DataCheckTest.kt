@@ -4,10 +4,13 @@
 
 package com.itoolverse.sabsorted.lab.data
 
+import com.itoolverse.sabsorted.data.fake.MADE_UP_TIME
 import com.itoolverse.sabsorted.data.fake.storedSms
 import com.itoolverse.sabsorted.data.model.MessagePlace
 import com.itoolverse.sabsorted.data.model.MessageRef
 import com.itoolverse.sabsorted.data.sync.SyncWorld
+import com.itoolverse.sabsorted.parser.RULE_VERSION
+import com.itoolverse.sabsorted.parser.fixtures.phoneSender
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -186,4 +189,61 @@ class DataCheckTest {
 
     @Test
     fun `a chat in two lists is found`() = assertListFault("chatsInTwoLists") { ListsRead(it.places, 1, it.failed) }
+
+    @Test
+    fun `a read state that differs is found`() =
+        assertFound("readDiffers") {
+            world.change(sms(8), "is_read = 1 - is_read")
+        }
+
+    @Test
+    fun `another thread is found`() = assertFound("threadDiffers") { world.change(sms(8), "thread_id = 999") }
+
+    @Test
+    fun `each listed message is written with its star and category`() =
+        runBlocking {
+            val listed = world.check().listed
+
+            assertTrue(listed.any { it.startsWith("INBOX s2 star=1 ") })
+            assertTrue(listed.any { it.contains("s6 star=0 cat=OFFERS held=-") })
+        }
+
+    @Test
+    fun `a message the lists show as not yet sorted is written without its category`() =
+        runBlocking {
+            val message = storedSms(8, phoneSender(8), "Made-up note 8.", MADE_UP_TIME + 8_000, threadId = 5)
+            syncWorld.store.replace(sms(8), message)
+            world.change(sms(8), "thread_id = 999")
+
+            val listed = world.check().listed
+
+            assertEquals(listOf("INBOX s8 star=0 cat=- held=-"), listed.filter { " s8 " in it })
+        }
+
+    @Test
+    fun `the quick comparison is all nothing when the rows have caught up`() =
+        runBlocking {
+            val numbers = quickCompare(syncWorld.databases, world.raw, RULE_VERSION)
+
+            assertEquals(emptySet<String>(), numbers.filterValues { it != 0L }.keys)
+        }
+
+    @Test
+    fun `the quick comparison finds each way of being behind`() =
+        runBlocking {
+            world.change(sms(8), "is_read = 1 - is_read, thread_id = 999, date_ms = 1, box = 'SENT', rule_version = 0")
+            world.change(sms(7), "provider_id = 700")
+            val numbers = quickCompare(syncWorld.databases, world.raw, RULE_VERSION)
+
+            val behind = "missing extra dateDiffers boxDiffers readDiffers threadDiffers stale".split(' ')
+            assertEquals(behind.toSet(), numbers.filterValues { it != 0L }.keys)
+        }
+
+    @Test
+    fun `the quick comparison counts what it cannot read`() =
+        runBlocking {
+            val numbers = quickCompare(syncWorld.databases, { null }, RULE_VERSION)
+
+            assertEquals(1L, numbers["unread"])
+        }
 }

@@ -19,19 +19,19 @@ class DataDigestTest {
 
     private val world by lazy { CheckWorld(syncWorld) }
 
-    private suspend fun digests() = checkNotNull(digestsOf(syncWorld.databases))
+    private suspend fun digests() = checkNotNull(digestsOf(syncWorld.databases, syncWorld.store))
 
     private suspend fun sql(statement: String) {
         syncWorld.user.useWriterConnection { connection -> connection.usePrepared(statement) { it.step() } }
     }
 
     @Test
-    fun `when and under which id leave the digest of decisions alone`() =
+    fun `when and under which number leave the digest of decisions alone`() =
         runBlocking {
             world.fill()
             val before = digests()
 
-            sql("UPDATE message_decision SET provider_id = provider_id + 100, id = id + 100, change_seq = 99")
+            sql("UPDATE message_decision SET id = id + 100, change_seq = 99")
             sql("UPDATE message_decision SET bin_at = bin_at + 1 WHERE bin_at IS NOT NULL")
             sql("UPDATE db_info SET last_change = 99")
             val after = digests()
@@ -76,6 +76,21 @@ class DataDigestTest {
         runBlocking {
             syncWorld.databases.userThere = false
 
-            assertNull(digestsOf(syncWorld.databases))
+            assertNull(digestsOf(syncWorld.databases, syncWorld.store))
+        }
+
+    @Test
+    fun `a note that moved to another message or came loose changes the digest of decisions`() =
+        runBlocking {
+            world.fill()
+            val before = digests().decisions
+
+            sql("UPDATE message_decision SET provider_id = 8 WHERE bin_at IS NOT NULL")
+            val moved = digests().decisions
+            sql("UPDATE message_decision SET provider_id = NULL WHERE bin_at IS NOT NULL")
+
+            assertNotEquals(before, moved)
+            assertNotEquals(before, digests().decisions)
+            assertNotEquals(moved, digests().decisions)
         }
 }

@@ -29,7 +29,8 @@ internal suspend fun <V> Change.onNote(
                 seen.ref.kind,
                 listOf(seen.ref.id),
             ).singleOrNull()
-            ?.takeIf { it.exactPrint == seen.exactPrint }
+            // Or the note looked up before, given a new print of the same message since then.
+            ?.takeIf { it.exactPrint == seen.exactPrint || (it.id == seen.noteId && it.dateMs == seen.dateMs) }
     val before = if (note != null) field.get(note) else field.blank
     val after = value(before)
     if (after != before) {

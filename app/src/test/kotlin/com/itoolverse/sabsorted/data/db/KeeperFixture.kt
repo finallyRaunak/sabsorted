@@ -83,6 +83,7 @@ class MortalDriver(
     private val inner: SQLiteDriver = GuardedDriver(BundledSQLiteDriver()),
 ) : SQLiteDriver {
     private val held = mutableListOf<AutoCloseable>()
+    private var isDropped = false
 
     /**
      * What the system does for a dead process: its handles on the files are dropped. Room is not asked to close,
@@ -90,6 +91,7 @@ class MortalDriver(
      */
     @Synchronized
     fun drop() {
+        isDropped = true
         held.asReversed().forEach { runCatching { it.close() } }
         held.clear()
     }
@@ -97,8 +99,8 @@ class MortalDriver(
     private fun <T : AutoCloseable> hold(handle: T): T = handle.also { synchronized(this) { held += it } }
 
     // Room looks for changes on a thread that nothing waits for, and rolls back there after an end that failed.
-    // It does not catch what that rollback throws, and a later test would be told of it. A rollback writes
-    // nothing, so a dead process may do it.
+    // It does not catch what that rollback throws, and a later test would be told of it. A dead process may
+    // do it: what it restores from a rollback journal, the next opening would restore too.
     private fun step(sql: String) {
         if (sql.startsWith("ROLLBACK") && Thread.currentThread().name.contains("Room Invalidation")) return
         if (once && steps.dead) return
@@ -108,6 +110,10 @@ class MortalDriver(
     override fun open(fileName: String): SQLiteConnection {
         val connection = hold(inner.open(fileName))
         return object : SQLiteConnection by connection {
+            // Room may be looking for changes on it still, and does not catch what this throws there.
+            override fun inTransaction(): Boolean =
+                synchronized(this@MortalDriver) { !isDropped && connection.inTransaction() }
+
             override fun prepare(sql: String): SQLiteStatement {
                 step(sql)
                 val statement = hold(connection.prepare(sql))

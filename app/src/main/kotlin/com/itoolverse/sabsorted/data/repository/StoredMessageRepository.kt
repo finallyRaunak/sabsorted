@@ -53,7 +53,8 @@ class StoredMessageRepository(
 ) : MessageRepository {
     private val heads = StoreHeads(store)
     private val candidates = Candidates(databases, heads)
-    private val sources = ListSources(databases, store, heads, sims, formatter, countries, ownNumbers)
+    private val sources =
+        ListSources(databases, store, heads, sims, formatter, countries, forReading(ownNumbers))
 
     override fun chats(
         place: MessagePlace,

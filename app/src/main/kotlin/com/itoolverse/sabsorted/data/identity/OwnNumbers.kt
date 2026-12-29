@@ -13,6 +13,9 @@ internal const val OWN_ADDRESS_TOKEN = "insert-address-token"
 private const val COMPARED_DIGITS = 10
 private const val INTERNATIONAL_PREFIX = "00"
 
+/** Up to this many addresses of a message, two of them are also taken as this phone's, for its two SIMs. */
+private const val PAIRS_UP_TO = 8
+
 /**
  * This phone's numbers, each as written in full, with the country code when it is known.
  *
@@ -22,6 +25,8 @@ private const val INTERNATIONAL_PREFIX = "00"
 class OwnNumbers(
     numbers: Collection<String> = emptyList(),
     earlier: Collection<Collection<String>> = emptyList(),
+    /** The numbers could not be read, so that any of a message's addresses may be one of them. */
+    val isUnknown: Boolean = false,
 ) {
     private val own = numbers.mapNotNull(::read)
     private val former by lazy { earlier.map { OwnNumbers(it) } + OwnNumbers() }
@@ -31,8 +36,21 @@ class OwnNumbers(
         sequence {
             yield(this@OwnNumbers)
             val tried = mutableSetOf(leftOut(message))
-            former.forEach { if (tried.add(it.leftOut(message))) yield(it) }
+            val others = if (isUnknown) takenFrom(message) else former.asSequence()
+            others.forEach { if (tried.add(it.leftOut(message))) yield(it) }
         }
+
+    // Each address alone, one try for each, and for a message with few also each two of them. A print holds
+    // every other address, the date and the content, so one that fits is of this message.
+    private fun takenFrom(message: StoredMessage): Sequence<OwnNumbers> {
+        val addresses = message.parties.map { it.address }.distinct()
+        val alone = addresses.asSequence().map { OwnNumbers(listOf(it)) }
+        if (addresses.size > PAIRS_UP_TO) return alone
+        return alone +
+            addresses.indices.asSequence().flatMap { first ->
+                addresses.drop(first + 1).asSequence().map { OwnNumbers(listOf(addresses[first], it)) }
+            }
+    }
 
     private fun leftOut(message: StoredMessage) = message.parties.map { isOwn(it.address) }
 

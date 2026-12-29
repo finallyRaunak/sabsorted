@@ -81,6 +81,18 @@ class SettingsStoreTest {
     }
 
     @Test
+    fun `every choice of the time to undo a send is kept, and it is off until chosen`() {
+        assertEquals(listOf(0, 3, 5, 10), UndoTime.entries.map { it.seconds })
+        assertEquals(UndoTime.OFF, read().undoTime)
+
+        for (choice in UndoTime.entries.reversed()) {
+            assertTrue(update { it.copy(undoTime = choice) })
+            stores.restart()
+            assertEquals(choice, read().undoTime)
+        }
+    }
+
+    @Test
     fun `a size limit set back to the network's is forgotten`() {
         update { it.copy(pictureSizeLimitKb = 300) }
         update { it.copy(pictureSizeLimitKb = null) }

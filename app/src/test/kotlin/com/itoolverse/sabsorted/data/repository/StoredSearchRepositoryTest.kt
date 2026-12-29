@@ -5,6 +5,7 @@
 package com.itoolverse.sabsorted.data.repository
 
 import com.itoolverse.sabsorted.data.db.GuardedDriver
+import com.itoolverse.sabsorted.data.derived.DerivedDatabase
 import com.itoolverse.sabsorted.data.derived.SearchRow
 import com.itoolverse.sabsorted.data.derived.SyncKey
 import com.itoolverse.sabsorted.data.fake.FakeMessageStore
@@ -25,6 +26,7 @@ import com.itoolverse.sabsorted.data.model.MessageRef
 import com.itoolverse.sabsorted.data.model.StoredMessage
 import com.itoolverse.sabsorted.data.search.searchText
 import com.itoolverse.sabsorted.data.user.MessageDecisionRow
+import com.itoolverse.sabsorted.data.user.UserDatabase
 import com.itoolverse.sabsorted.parser.Category
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -320,5 +322,58 @@ class StoredSearchRepositoryTest {
             assertTrue("index of words", plan.any { "VIRTUAL TABLE INDEX" in it })
             assertTrue("list order", plan.any { "index_message_list_date_ms" in it })
             assertTrue("no sort of all hits", plan.none { "TEMP B-TREE" in it })
+        }
+
+    private fun searchFailingAt(
+        derivedFails: Boolean,
+        userFails: Boolean,
+    ): StoredSearchRepository {
+        val failing =
+            object : OpenDatabases({ databases.user }, { databases.derived }) {
+                override suspend fun <T> derived(work: suspend (DerivedDatabase) -> T): T? {
+                    check(!derivedFails) { "made-up failure" }
+                    return super.derived(work)
+                }
+
+                override suspend fun <T> user(work: suspend (UserDatabase) -> T): T? {
+                    check(!userFails) { "made-up failure" }
+                    return super.user(work)
+                }
+            }
+        return StoredSearchRepository(failing, store, phone) { OwnNumbers() }
+    }
+
+    @Test
+    fun aDatabaseThatThrowsIsAListThatCannotBeHad() =
+        runBlocking {
+            add(1, "Made-up lunch")
+
+            listOf(searchFailingAt(true, false), searchFailingAt(false, true)).forEach { failing ->
+                assertThrows(ListUnavailable::class.java) {
+                    runBlocking { failing.search("lunch", SearchFilter(), null, 10) }
+                }
+            }
+        }
+
+    @Test
+    fun aMessageThatArrivedWithoutARowLeavesTheSearchIncomplete() =
+        runBlocking {
+            add(1, "Made-up lunch")
+            imported()
+            assertTrue(search("lunch").complete)
+
+            store.add(storedSms(id = 2, body = "Made-up lunch again"))
+
+            assertEquals(false, search("lunch").complete)
+        }
+
+    @Test
+    fun aMessageWithoutARowBelowTheNewestLeavesTheSearchIncomplete() =
+        runBlocking {
+            store.add(storedSms(id = 1, body = "Made-up lunch"))
+            add(2, "Made-up dinner")
+            imported()
+
+            assertEquals(false, search("lunch").complete)
         }
 }

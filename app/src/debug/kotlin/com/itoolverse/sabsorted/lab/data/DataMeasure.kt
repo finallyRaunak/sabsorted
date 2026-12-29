@@ -11,9 +11,11 @@ import android.os.Debug
 import android.os.SystemClock
 import androidx.room3.useReaderConnection
 import androidx.room3.withWriteTransaction
+import com.itoolverse.sabsorted.data.derived.SyncKey
 import com.itoolverse.sabsorted.data.model.MessagePlace
 import com.itoolverse.sabsorted.data.repository.SearchFilter
 import com.itoolverse.sabsorted.data.store.NewSms
+import com.itoolverse.sabsorted.parser.Category
 import com.itoolverse.sabsorted.parser.MessageSorter
 import com.itoolverse.sabsorted.parser.fixtures.corpus.PracticeSet
 import com.itoolverse.sabsorted.parser.fixtures.phoneSender
@@ -61,7 +63,7 @@ private suspend fun <T> timed(
     return work().also { into += SystemClock.elapsedRealtime() - from }
 }
 
-/** Milliseconds of the first page and of all pages of each list, and of 20 searches. */
+/** Milliseconds of the first page and of all pages of each list, of each tab of the inbox, and of 20 searches. */
 internal suspend fun timeLists(data: DataEntryPoint): Map<String, Any> {
     val answer = LinkedHashMap<String, Any>()
     MessagePlace.entries.forEach { place ->
@@ -71,6 +73,11 @@ internal suspend fun timeLists(data: DataEntryPoint): Map<String, Any> {
         answer["${place.name}firstMs"] = times[0]
         answer["${place.name}allMs"] = times[1]
         answer["${place.name}chats"] = all.size
+    }
+    Category.entries.forEach { category ->
+        val times = mutableListOf<Long>()
+        timed(times) { data.messages().chats(MessagePlace.INBOX, category).next(FIRST_PAGE) }
+        answer["tab${category.name}firstMs"] = times[0]
     }
     val starred = mutableListOf<Long>()
     timed(starred) { everything(data.messages().starred()) }
@@ -99,6 +106,9 @@ private suspend fun wordQueryPlan(data: DataEntryPoint): List<String> =
         },
     )
 
+private suspend fun isImportFinished(data: DataEntryPoint) =
+    data.databases().derived { it.dao().state(SyncKey.IMPORT_FINISHED) != null } == true
+
 /** Holds the writer lock and a write transaction on both databases; the file `held` is there meanwhile. */
 internal suspend fun hold(
     context: Context,
@@ -107,7 +117,9 @@ internal suspend fun hold(
 ): Map<String, Any> {
     val flag = File(dataDirectory(context), HELD)
     var held = false
+    var importFinished = true
     data.lock().withLock {
+        importFinished = isImportFinished(data)
         data.databases().user { user ->
             data.databases().derived { derived ->
                 user.withWriteTransaction {
@@ -124,7 +136,7 @@ internal suspend fun hold(
             }
         }
     }
-    return mapOf("held" to held, "seconds" to seconds)
+    return mapOf("held" to held, "seconds" to seconds, "importFinished" to importFinished)
 }
 
 /** Saves [count] received messages while the hold lasts, with the parser's quick check on each. */
@@ -137,6 +149,7 @@ internal suspend fun wayIn(
     val times = mutableListOf<Long>()
     val ids = mutableListOf<Long>()
     var duringHold = 0
+    val importFinished = isImportFinished(data)
     repeat(count) { index ->
         val source = PracticeSet.all[index % PracticeSet.all.size].sms
         val now = System.currentTimeMillis()
@@ -153,15 +166,20 @@ internal suspend fun wayIn(
         if (wasHeld && flag.exists()) duringHold++
     }
     // Read while the databases may still be held, as a screen would: the first page of the inbox, then the chat.
-    val listing = mutableListOf<Long>()
-    val listed =
-        timed(listing) {
+    val pageTime = mutableListOf<Long>()
+    val chatTime = mutableListOf<Long>()
+    val chats =
+        timed(pageTime) {
             data
                 .messages()
                 .chats(MessagePlace.INBOX)
                 .next(FIRST_PAGE)
                 .map { it.chatKey }
                 .filter { it.endsWith(phoneSender(WAY_IN_NUMBER)) }
+        }
+    val listed =
+        timed(chatTime) {
+            chats
                 .flatMap { data.messages().chat(it).next(SEARCH_PAGE) }
                 .mapTo(HashSet()) { it.handle.ref.id }
         }
@@ -169,11 +187,13 @@ internal suspend fun wayIn(
     File(dataDirectory(context), "filled.txt").appendText(ids.filter { it > 0 }.joinToString("") { "s$it\n" })
     return mapOf(
         "asked" to count,
+        "importFinished" to importFinished,
         "saved" to ids.count { it > 0 },
         "slowestMs" to (times.maxOrNull() ?: -1),
         "duringHold" to duringHold,
         "heldWhenListed" to heldWhenListed,
-        "listedMs" to listing[0],
+        "firstPageMs" to pageTime[0],
+        "chatMs" to chatTime[0],
         "listed" to ids.count { it in listed },
         "ids" to ids.filter { it > 0 }.map { "s$it" },
     )
