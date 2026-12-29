@@ -1,0 +1,354 @@
+// SabSorted: SMS Organizer
+// Copyright (C) 2026 The SabSorted authors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package com.itoolverse.sabsorted.data
+
+import android.content.ContentValues
+import android.net.Uri
+import android.provider.Telephony
+import androidx.core.net.toUri
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.itoolverse.sabsorted.data.model.MessageBox
+import com.itoolverse.sabsorted.data.model.MessageKind
+import com.itoolverse.sabsorted.data.model.MessageRef
+import com.itoolverse.sabsorted.data.model.PartyRole
+import com.itoolverse.sabsorted.data.store.AndroidMessageStore
+import com.itoolverse.sabsorted.data.store.AndroidPhoneFacts
+import com.itoolverse.sabsorted.data.store.NewSms
+import com.itoolverse.sabsorted.data.store.StoreAnswer
+import com.itoolverse.sabsorted.data.store.StorePosition
+import com.itoolverse.sabsorted.lab.SmsRoleRule
+import com.itoolverse.sabsorted.lab.WithoutSmsRole
+import com.itoolverse.sabsorted.parser.fixtures.phoneSender
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.yield
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.security.MessageDigest
+
+private const val HINDI_TEXT = "यह एक बनावटी परीक्षण संदेश है।"
+private const val HINDI_SUBJECT = "बनावटी विषय"
+
+// Dates in 2001, apart from what else the emulator holds. Picture message dates are whole seconds.
+private const val BASE_MS = 1_000_000_000_000L
+private const val SECOND = 1_000L
+
+private const val PAGED_SMS = 1_000
+private const val PAGED_MMS = 203
+private const val SHARED_DATE = 5
+private const val CHANGE_WAIT_MS = 10_000L
+
+/**
+ * The store against Android's own provider. The emulator may hold other messages: every row made here is
+ * removed by its id and date, and no other row.
+ */
+@RunWith(AndroidJUnit4::class)
+class AndroidMessageStoreTest {
+    @get:Rule
+    val role = SmsRoleRule()
+
+    private val context = InstrumentationRegistry.getInstrumentation().targetContext
+    private val resolver = context.contentResolver
+    private val store = AndroidMessageStore(context, AndroidPhoneFacts(context))
+    private val madeSms = mutableListOf<Pair<Long, Long>>()
+    private val madeMms = mutableListOf<Pair<Long, Long>>()
+
+    // Runs inside the rule, so the app still holds the role.
+    @After
+    fun removeWhatWasMade() {
+        madeSms.forEach { (id, date) -> resolver.delete(Telephony.Sms.CONTENT_URI, "_id=$id AND date=$date", null) }
+        madeMms.forEach { (id, date) -> resolver.delete(Telephony.Mms.CONTENT_URI, "_id=$id AND date=$date", null) }
+    }
+
+    @Test
+    fun anSmsAndAPictureMessageWithTheSameIdStayTwo() =
+        runBlocking {
+            val mms = mms(BASE_MS)
+            val sms = sms(BASE_MS, id = mms)
+            assumeTrue("The SMS id is taken", sms == mms)
+
+            val both = store.read(listOf(MessageRef(MessageKind.SMS, sms), MessageRef(MessageKind.MMS, mms))).rows()
+            val page = store.newestFirst(before(BASE_MS + SECOND), 2).rows()
+
+            assertEquals(2, both.map { it.ref }.toSet().size)
+            assertEquals(listOf(MessageKind.SMS, MessageKind.MMS), page.messages.map { it.ref.kind })
+        }
+
+    @Test
+    fun twoEqualSmsStayTwo() =
+        runBlocking {
+            val date = BASE_MS + 100 * SECOND
+            val made = setOf(sms(date), sms(date))
+
+            val found = store.readAt(MessageKind.SMS, date).rows().map { it.ref.id }
+
+            assertEquals(2, made.size)
+            assertTrue(found.containsAll(made))
+        }
+
+    @Test
+    fun pagingGivesEachMessageOnce() =
+        runBlocking {
+            val start = BASE_MS + 1_000 * SECOND
+            // Several messages share each date, of both kinds.
+            val made =
+                List(PAGED_SMS) { MessageRef(MessageKind.SMS, sms(start + it / SHARED_DATE * SECOND)) } +
+                    List(PAGED_MMS) { MessageRef(MessageKind.MMS, mms(start + it / SHARED_DATE * SECOND)) }
+            val end = start + PAGED_SMS * SECOND
+
+            listOf(1, 7, 500).forEach { limit ->
+                var position = before(end)
+                val read = mutableListOf<MessageRef>()
+                do {
+                    val page = store.newestStubs(position, limit).rows()
+                    assertTrue("limit $limit", page.stubs.size <= limit)
+                    read += page.stubs.filter { it.dateMs >= start }.map { it.ref }
+                    position = page.next
+                } while (!page.isLast && page.stubs.lastOrNull()?.let { it.dateMs >= start } == true)
+
+                assertEquals("repeated at limit $limit", read.size, read.toSet().size)
+                assertTrue("missing at limit $limit", read.toSet().containsAll(made))
+            }
+            val whole = store.newestFirst(before(end), 500).rows()
+            assertEquals(500, whole.messages.size)
+
+            val smsIds = made.filter { it.kind == MessageKind.SMS }.map { it.id }
+            val byId = store.stubs(MessageKind.SMS, smsIds.min() - 1, 500).rows().map { it.ref.id }
+            assertEquals(smsIds.sorted().take(500), byId.filter { it in smsIds })
+        }
+
+    @Test
+    fun textSubjectAndPictureAreReadBack() =
+        runBlocking {
+            val date = BASE_MS + 3_000 * SECOND
+            val picture = ByteArray(200_000) { (it % 251).toByte() }
+            val sms = sms(date, body = HINDI_TEXT)
+            val mms = mms(date, subject = HINDI_SUBJECT)
+            address(mms, 137, phoneSender(1))
+            address(mms, 151, "insert-address-token")
+            part(mms, 1, "image/jpeg", bytes = picture)
+            part(mms, 0, "text/plain", text = HINDI_TEXT)
+            val refs = listOf(MessageRef(MessageKind.SMS, sms), MessageRef(MessageKind.MMS, mms))
+
+            val read = store.read(refs).rows().associateBy { it.ref.kind }
+            val again = store.read(refs).rows().associateBy { it.ref.kind }
+
+            val text = read.getValue(MessageKind.SMS)
+            val message = read.getValue(MessageKind.MMS)
+            assertTrue("SMS text", text.body == HINDI_TEXT)
+            assertTrue("subject", message.subject == HINDI_SUBJECT)
+            assertTrue("MMS text", message.body == HINDI_TEXT)
+            assertEquals(listOf(PartyRole.FROM), message.parties.map { it.role })
+            assertEquals(date, message.dateMs)
+            assertEquals(MessageBox.INBOX, message.box)
+            assertEquals(listOf(0, 1), message.parts.map { it.index })
+            assertEquals(picture.size.toLong(), message.parts[1].byteLength)
+            assertEquals(sha(picture), message.parts[1].sha256)
+            assertEquals(message.parts[1].sha256, again.getValue(MessageKind.MMS).parts[1].sha256)
+        }
+
+    @Test
+    fun aNoticeIsReadWithWhatItSays() =
+        runBlocking {
+            val id = mms(BASE_MS + 4_000 * SECOND, type = 130)
+
+            val notice =
+                store
+                    .read(listOf(MessageRef(MessageKind.MMS, id)))
+                    .rows()
+                    .single()
+                    .notice
+
+            assertTrue("transaction", notice?.transactionId == "made-up")
+            assertTrue("location", notice?.contentLocation == "http://mms.example/made-up")
+            assertEquals(300L, notice?.size)
+        }
+
+    @Test
+    fun aReceivedSmsIsSavedUnreadAndCanBeMarkedRead() =
+        runBlocking {
+            val date = BASE_MS + 5_000 * SECOND
+            val before = store.count().rows()
+            val announced = async(start = CoroutineStart.UNDISPATCHED) { store.changes().first() }
+            // Lets the collector register before the change is made.
+            yield()
+            val id = store.insertIncoming(NewSms(phoneSender(2), "Made-up.", date, date - 1, null))
+            assertTrue("refused", id > 0)
+            madeSms += id to date
+            val ref = MessageRef(MessageKind.SMS, id)
+
+            withTimeout(CHANGE_WAIT_MS) { announced.await() }
+            val saved = store.read(listOf(ref)).rows().single()
+            assertTrue(!saved.isRead)
+            assertEquals(date - 1, saved.dateSentMs)
+            assertTrue(store.count().rows() > before)
+            assertTrue(store.highestIds().rows().sms >= id)
+            assertEquals(1, store.setRead(listOf(ref), true).rows())
+            assertEquals(0, store.setRead(listOf(ref), true).rows())
+            assertTrue(
+                store
+                    .read(listOf(ref))
+                    .rows()
+                    .single()
+                    .isRead,
+            )
+        }
+
+    @Test
+    fun whoWasWrittenToIsRead() =
+        runBlocking {
+            val date = BASE_MS + 6_000 * SECOND
+            sms(date, box = Telephony.Sms.MESSAGE_TYPE_SENT, sender = phoneSender(3))
+            val mms = mms(date, box = "sent", type = 128)
+            address(mms, 151, phoneSender(4))
+
+            val written = store.writtenTo().rows()
+
+            assertTrue(written.containsAll(listOf(phoneSender(3), phoneSender(4))))
+        }
+
+    @Test
+    fun aWrongPositionNeverCrashes() =
+        runBlocking {
+            val wrong =
+                listOf(Long.MIN_VALUE, -1L, 0L, 1L, Long.MAX_VALUE).map {
+                    StorePosition(StorePosition.At(it, it), StorePosition.At(it, it))
+                }
+
+            wrong.forEach { position ->
+                assertTrue(store.newestFirst(position, 5) is StoreAnswer.Rows)
+                assertTrue(store.newestStubs(position, 0) is StoreAnswer.Rows)
+            }
+            assertTrue(store.stubs(MessageKind.MMS, Long.MAX_VALUE, -1).rows().isEmpty())
+            assertTrue(store.readAt(MessageKind.MMS, 1).rows().isEmpty())
+            assertTrue(store.read(emptyList()).rows().isEmpty())
+        }
+
+    @Test
+    @WithoutSmsRole
+    fun withoutTheRoleNothingIsAnswered() =
+        runBlocking {
+            assumeTrue(!AndroidPhoneFacts(context).isReady())
+
+            assertTrue(store.newestFirst(StorePosition(), 5) === StoreAnswer.NoAccess)
+            assertTrue(store.count() === StoreAnswer.NoAccess)
+            assertTrue(store.writtenTo() === StoreAnswer.NoAccess)
+            assertEquals(0L, store.insertIncoming(NewSms(phoneSender(1), "Made-up.", BASE_MS, null, null)))
+        }
+
+    private fun <T> StoreAnswer<T>.rows(): T {
+        assertTrue("the store gave no rows", this is StoreAnswer.Rows)
+        return (this as StoreAnswer.Rows<T>).value
+    }
+
+    private fun before(dateMs: Long) = StorePosition(StorePosition.At(dateMs, 0), StorePosition.At(dateMs, 0))
+
+    private fun inserted(
+        uri: Uri,
+        values: ContentValues,
+    ): Long = resolver.insert(uri, values)?.lastPathSegment?.toLongOrNull() ?: 0
+
+    /** The new row's id. With [id] given, 0 when that id is taken. */
+    private fun sms(
+        date: Long,
+        id: Long? = null,
+        body: String = "Made-up test message.",
+        box: Int = Telephony.Sms.MESSAGE_TYPE_INBOX,
+        sender: String = phoneSender(1),
+    ): Long {
+        val values =
+            ContentValues().apply {
+                id?.let { put("_id", it) }
+                put("address", sender)
+                put("body", body)
+                put("date", date)
+                put("type", box)
+                put("read", 1)
+                put("seen", 1)
+            }
+        val made = runCatching { inserted(Telephony.Sms.CONTENT_URI, values) }.getOrDefault(0)
+        if (made > 0) madeSms += made to date
+        if (id == null) assertTrue("The store refused a row", made > 0)
+        return made
+    }
+
+    private fun mms(
+        dateMs: Long,
+        box: String = "inbox",
+        type: Int = 132,
+        subject: String? = null,
+    ): Long {
+        val values =
+            ContentValues().apply {
+                put("m_type", type)
+                put("date", dateMs / SECOND)
+                put("read", 1)
+                put("seen", 1)
+                // The provider keeps a subject as its bytes read one to a character.
+                subject?.let {
+                    put("sub", String(it.toByteArray(), Charsets.ISO_8859_1))
+                    put("sub_cs", 106)
+                }
+                if (type == 130) {
+                    put("tr_id", "made-up")
+                    put("ct_l", "http://mms.example/made-up")
+                    put("m_size", 300)
+                }
+            }
+        val id = inserted("content://mms/$box".toUri(), values)
+        assertTrue("The store refused a picture message", id > 0)
+        madeMms += id to dateMs / SECOND
+        return id
+    }
+
+    private fun address(
+        messageId: Long,
+        type: Int,
+        number: String,
+    ) {
+        val values =
+            ContentValues().apply {
+                put("address", number)
+                put("type", type)
+                put("charset", 106)
+            }
+        assertTrue("address", inserted("content://mms/$messageId/addr".toUri(), values) > 0)
+    }
+
+    private fun part(
+        messageId: Long,
+        sequence: Int,
+        contentType: String,
+        text: String? = null,
+        bytes: ByteArray? = null,
+    ) {
+        val values =
+            ContentValues().apply {
+                put("seq", sequence)
+                put("ct", contentType)
+                text?.let {
+                    put("chset", 106)
+                    put("text", it)
+                }
+            }
+        val id = inserted("content://mms/$messageId/part".toUri(), values)
+        assertTrue("part", id > 0)
+        if (bytes != null) {
+            checkNotNull(resolver.openOutputStream("content://mms/part/$id".toUri())).use { it.write(bytes) }
+        }
+    }
+
+    private fun sha(bytes: ByteArray) =
+        MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+}
