@@ -20,45 +20,20 @@ private val FOLLOWING = words("is for to as valid do never don't kisi किस�
 // `OTP No: 4821`, `code is: 4821`.
 private val LABEL_TAILS = words("no number is hai है")
 
-// Labels that speak of proving who you are. They are no code words of their own.
-private val PROVING =
-    Phrases(
-        "verification",
-        "verify",
-        "login",
-        "log in",
-        "log-in",
-        "sign in",
-        "sign-in",
-        "authentication",
-        "access",
-        "activation",
-        "registration",
-        "password",
-        "सत्यापन",
-        "वेरिफिकेशन",
-        "लॉगिन",
-        "लॉग इन",
-        "साइन इन",
-        "पासवर्ड",
-        "पंजीकरण",
-    )
-private const val LONGEST_PROOF = 2
-
 private val ENTER_AFTER = Phrases("डाल~", "दर्ज", "daal~", "dal~")
 
 internal fun MessageText.beginsSentence(code: Candidate): Boolean =
     code.first == 0 || words[code.first - 1].sentence != words[code.first].sentence
 
 // Alone in its sentence or line, at its start before `is` or `for`, or after `use`, `is` or a colon.
-// With [byProof], for a message with a strong word, a label of proof may stand before the colon.
+// With [byProof], for a message with a strong word, a label of proof or words of use may stand before the colon.
 internal fun MessageText.standsAlone(
     code: Candidate,
     codeWords: List<CodeWord>,
     byProof: Boolean = false,
 ): Boolean {
     val next = words.getOrNull(code.last + 1)?.takeIf { it.sentence == words[code.first].sentence }
-    val colon = code.first > 0 && (afterOwnColon(code, codeWords) || (byProof && afterProof(code)))
+    val colon = code.first > 0 && (afterOwnColon(code, codeWords) || (byProof && afterStatingLabel(code)))
     val placed =
         if (beginsSentence(code)) {
             next == null || next.text in FOLLOWING
@@ -79,14 +54,6 @@ private fun MessageText.afterOwnColon(
     var label = code.first - 1
     if (words[label].text in LABEL_TAILS) label--
     return '\n' in gap || codeWords.any { it.match.last == label }
-}
-
-// `Verification: 482915`, but not `Verification desk: 612233` or `Registration no: 612233`.
-internal fun MessageText.afterProof(code: Candidate): Boolean {
-    if (code.first == 0 || ':' !in between(code.first - 1, code.first)) return false
-    var label = code.first - 1
-    if (words[label].text in LINK_WORDS) label--
-    return (label downTo label - LONGEST_PROOF + 1).any { PROVING.at(this, it)?.last == label }
 }
 
 /** The words between the candidate and the code word. */

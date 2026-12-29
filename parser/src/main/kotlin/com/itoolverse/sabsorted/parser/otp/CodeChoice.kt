@@ -79,7 +79,7 @@ internal class CodeChoice(
         val only =
             numbers
                 .singleOrNull()
-                ?.takeIf { words.meansStated(text.afterProof(it)) && !isPromotion(text) }
+                ?.takeIf { words.meansStated(text.afterStatingLabel(it)) && !isPromotion(text) }
                 ?: return null
         val account = !text.beginsSentence(only) && weak.speaksOfAccount(only)
         val standing = text.standsAlone(only, words.all, byProof = true)

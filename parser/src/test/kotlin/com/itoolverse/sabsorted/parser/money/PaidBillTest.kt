@@ -35,6 +35,9 @@ class PaidBillTest {
             "No payment due on your card XX9012. Statement amount Rs 0.",
             "Your bill for December is Rs 0. Due date 5 Jan.",
             "Thank you for paying Rs 640 towards your bill due on 5 Jan.",
+            "Your bill amount Rs 640 has been paid. Amount due: Rs 0",
+            "Rs 640 debited for your electricity bill. Outstanding: Rs 0. Due date 5 Jan",
+            "आपका बिल ₹640 प्राप्त हुआ। बकाया ₹0",
         )
 
     @Test
@@ -51,4 +54,19 @@ class PaidBillTest {
             "Your bill of Rs 700 is due on 5 Jan and must be cleared.",
             "Minimum due Rs 0, total due Rs 500 on your card bill by 5 Jan.",
         )
+
+    @Test
+    fun `nothing left from before does not empty a bill`() {
+        val cases =
+            listOf(
+                "Electricity bill for Dec: Rs 1,240. Arrears: Rs 0. Due date: 5 Jan",
+                "Water bill Rs 640 generated. Outstanding: Rs 0. Due by 5 Jan",
+                "Bill amount Rs 1,240\nLate fee due Rs 0\nDue date 5 Jan",
+                "School fee of Rs 5,000 for Jan. Previous due Rs 0. Last date 5 Jan",
+                "बिजली बिल ₹1,240। पिछला बकाया ₹0। अंतिम तिथि 5 जनवरी",
+                "Amount Rs 1,240. Previous dues Rs 0. Pay by 5 Jan for your recharge",
+                "Electricity bill Rs 1,240, ignore if already paid. Arrears: Rs 0. Due date: 5 Jan",
+            )
+        wrong(true, *cases.toTypedArray())
+    }
 }
