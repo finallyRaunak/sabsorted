@@ -32,6 +32,7 @@ class BalanceReadingTest {
             "Balance Rs 3,000 बकाया" to listOf(300_000L, null, null),
             "Balance Rs 3,000 bakaya hai" to listOf(300_000L, null, null),
             "Balance Rs 3,000 payable on 5 Jan" to listOf(300_000L, null, null),
+            "Balance on card XX4821 is Rs 5,000. Bill due on 5 Jan" to listOf(500_000L, null, null),
         )
 
     @Test
@@ -44,6 +45,8 @@ class BalanceReadingTest {
             "a/c XX4821: Rs 12,340.55 balance hai" to held,
             "आपके खाते XX4821 में शेष ₹12,340.55" to held,
             "Your prepaid balance is Rs 12,340.55" to held,
+            "Balance on your card XX4821 is Rs 12,340.55" to held,
+            "Balance on your prepaid card XX4821 is Rs 12,340.55. Bill payments are free" to held,
             "Available limit on your card XX4821 is Rs 12,340.55" to listOf(null, null, 1_234_055L),
             "Your credit limit has been increased to Rs 2,00,000" to listOf(null, null, null),
             "Credit limit on card XX4821 raised from Rs 50,000 to Rs 2,00,000" to listOf(null, null, null),

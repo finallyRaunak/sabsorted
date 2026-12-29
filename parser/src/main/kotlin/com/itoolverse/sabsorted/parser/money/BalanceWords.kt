@@ -29,6 +29,9 @@ private val ON = words("on of")
 private val STILL_OWED = words("due payable pending outstanding बकाया bakaya bakaaya")
 private val OWING_BEFORE = words("outstanding due बकाया")
 private val LOANS = words("loan लोन")
+private val CARDS = words("card कार्ड")
+private val HOLDING_CARDS = words("prepaid debit")
+private val BILLS = words("bill बिल")
 private const val BEFORE_REACH = 6
 private const val CLAUSE_BREAKS = ",;|("
 
@@ -151,7 +154,16 @@ internal fun isStillOwed(
             .takeWhile { words[it].sentence == sentence && words[it].amount == null }
             .takeWhile { text.between(it, it + 1).none { mark -> mark in CLAUSE_BREAKS } }
             .any { words[it].text in LOANS }
-    return followed || lent || words.getOrNull(found.label - 1)?.text in OWING_BEFORE
+    return followed || lent || isBilledCard(text, found) || words.getOrNull(found.label - 1)?.text in OWING_BEFORE
+}
+
+// `Balance on card XX4821 is Rs 5. Bill due on 5 Jan`: what a card with a bill holds is owed.
+private fun isBilledCard(
+    text: MessageText,
+    found: Labelled,
+): Boolean {
+    val named = (found.label until found.amount).map { text.words[it].text }
+    return named.any { it in CARDS } && named.none { it in HOLDING_CARDS } && text.words.any { it.text in BILLS }
 }
 
 /** The figures of a raised credit limit, which is neither money nor what is left to spend. */
