@@ -1,0 +1,181 @@
+// SabSorted: SMS Organizer
+// Copyright (C) 2026 The SabSorted authors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package com.itoolverse.sabsorted.data.fake
+
+import com.itoolverse.sabsorted.data.model.MessageBox
+import com.itoolverse.sabsorted.data.model.MessageKind
+import com.itoolverse.sabsorted.data.model.MessageRef
+import com.itoolverse.sabsorted.data.model.MessageStub
+import com.itoolverse.sabsorted.data.model.PartyRole
+import com.itoolverse.sabsorted.data.model.StoredMessage
+import com.itoolverse.sabsorted.data.model.isIncoming
+import com.itoolverse.sabsorted.data.store.HighestIds
+import com.itoolverse.sabsorted.data.store.MessageStore
+import com.itoolverse.sabsorted.data.store.NewSms
+import com.itoolverse.sabsorted.data.store.StoreAnswer
+import com.itoolverse.sabsorted.data.store.StorePage
+import com.itoolverse.sabsorted.data.store.StorePosition
+import com.itoolverse.sabsorted.parser.fixtures.MadeUpSms
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+
+private val NEWEST_FIRST =
+    compareByDescending<StoredMessage> { it.dateMs }.thenByDescending { it.ref.id }.thenBy { it.ref.kind }
+
+/** A store in memory. New ids are the highest plus one, as in the SMS table, so a removed id comes back. */
+class FakeMessageStore : MessageStore {
+    private val messages = LinkedHashMap<MessageRef, StoredMessage>()
+    private val changed =
+        MutableSharedFlow<Unit>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+
+    var ready = true
+
+    /** How many of the next calls fail. */
+    var failNext = 0
+
+    /** Called with the method's name before it answers, to change the store or to end the caller there. */
+    var onCall: (String) -> Unit = {}
+
+    var maxPageAsked = 0
+        private set
+
+    fun add(message: StoredMessage): MessageRef {
+        require(message.ref !in messages) { "A message with this ref is there already" }
+        put(message.ref, message)
+        return message.ref
+    }
+
+    /** A received SMS under the next free id. */
+    fun add(sms: MadeUpSms): MessageRef =
+        add(
+            storedSms(
+                id = highestId(MessageKind.SMS) + 1,
+                address = sms.sender,
+                body = sms.body,
+                dateMs = sms.receivedAtMillis,
+                subId = sms.simSlot,
+            ),
+        )
+
+    fun remove(ref: MessageRef) {
+        if (messages.remove(ref) != null) changed.tryEmit(Unit)
+    }
+
+    /** Puts [message] under [ref], as when another message has been given the same id. */
+    fun replace(
+        ref: MessageRef,
+        message: StoredMessage,
+    ) = put(ref, message.copy(ref = ref))
+
+    override suspend fun newestFirst(
+        after: StorePosition,
+        limit: Int,
+    ): StoreAnswer<StorePage> {
+        maxPageAsked = maxOf(maxPageAsked, limit)
+        return answer("newestFirst") {
+            val left = messages.values.filter { isAfter(it, after) }.sortedWith(NEWEST_FIRST)
+            val page = left.take(limit)
+
+            fun last(
+                kind: MessageKind,
+                before: StorePosition.At?,
+            ) = page.lastOrNull { it.ref.kind == kind }?.let { StorePosition.At(it.dateMs, it.ref.id) } ?: before
+            val next = StorePosition(last(MessageKind.SMS, after.sms), last(MessageKind.MMS, after.mms))
+            StorePage(page, next, isLast = left.size <= limit)
+        }
+    }
+
+    override suspend fun stubs(
+        kind: MessageKind,
+        afterId: Long,
+        limit: Int,
+    ): StoreAnswer<List<MessageStub>> {
+        maxPageAsked = maxOf(maxPageAsked, limit)
+        return answer("stubs") {
+            messages.values
+                .filter { it.ref.kind == kind && it.ref.id > afterId }
+                .sortedBy { it.ref.id }
+                .take(limit)
+                .map { MessageStub(it.ref, it.dateMs, it.box, it.isRead) }
+        }
+    }
+
+    override suspend fun read(refs: Collection<MessageRef>): StoreAnswer<List<StoredMessage>> =
+        answer("read") { refs.distinct().mapNotNull(messages::get) }
+
+    override suspend fun highestIds(): StoreAnswer<HighestIds> =
+        answer("highestIds") { HighestIds(highestId(MessageKind.SMS), highestId(MessageKind.MMS)) }
+
+    override suspend fun count(): StoreAnswer<Int> = answer("count") { messages.size }
+
+    override suspend fun writtenTo(): StoreAnswer<Set<String>> =
+        answer("writtenTo") {
+            messages.values
+                .filterNot { it.box.isIncoming || it.box == MessageBox.DRAFT }
+                .flatMap { message -> message.parties.filter { it.role != PartyRole.FROM } }
+                .mapTo(mutableSetOf()) { it.address }
+        }
+
+    override fun insertIncoming(sms: NewSms): Long {
+        val rows = answer("insertIncoming") { highestId(MessageKind.SMS) + 1 } as? StoreAnswer.Rows ?: return 0
+        add(
+            storedSms(
+                id = rows.value,
+                address = sms.sender,
+                body = sms.body,
+                dateMs = sms.arrivedAtMs,
+                dateSentMs = sms.sentAtMs,
+                subId = sms.subId,
+            ),
+        )
+        return rows.value
+    }
+
+    override suspend fun setRead(
+        refs: Collection<MessageRef>,
+        read: Boolean,
+    ): StoreAnswer<Int> =
+        answer("setRead") {
+            val differing = refs.distinct().mapNotNull(messages::get).filter { it.isRead != read }
+            differing.forEach { put(it.ref, it.copy(isRead = read)) }
+            differing.size
+        }
+
+    override fun changes(): Flow<Unit> {
+        onCall("changes")
+        return changed
+    }
+
+    private fun <T> answer(
+        method: String,
+        value: () -> T,
+    ): StoreAnswer<T> {
+        onCall(method)
+        return when {
+            !ready -> StoreAnswer.NoAccess
+            failNext > 0 -> StoreAnswer.Failed.also { failNext-- }
+            else -> StoreAnswer.Rows(value())
+        }
+    }
+
+    private fun put(
+        ref: MessageRef,
+        message: StoredMessage,
+    ) {
+        messages[ref] = message
+        changed.tryEmit(Unit)
+    }
+
+    private fun highestId(kind: MessageKind): Long = messages.keys.filter { it.kind == kind }.maxOfOrNull { it.id } ?: 0
+
+    private fun isAfter(
+        message: StoredMessage,
+        after: StorePosition,
+    ): Boolean {
+        val at = (if (message.ref.kind == MessageKind.SMS) after.sms else after.mms) ?: return true
+        return message.dateMs < at.dateMs || (message.dateMs == at.dateMs && message.ref.id < at.id)
+    }
+}
