@@ -4,7 +4,7 @@
 
 package com.itoolverse.sabsorted.parser.otp
 
-import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.DynamicTest
 import org.junit.jupiter.api.TestFactory
 
@@ -55,7 +55,7 @@ class CodeExamplesTest {
     fun `the examples of the rules give their codes`(): List<DynamicTest> =
         examples.mapIndexed { at, (body, expected) ->
             DynamicTest.dynamicTest("example ${at + 1}") {
-                assertEquals(expected.split(' ').filter { it.isNotEmpty() }, values(body), "example ${at + 1}")
+                assertTrue(values(body) == expected.split(' ').filter { it.isNotEmpty() }, "example ${at + 1}")
             }
         }
 }

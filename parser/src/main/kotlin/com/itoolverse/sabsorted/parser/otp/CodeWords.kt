@@ -26,7 +26,7 @@ private val STRONG =
         "सत्यापन कोड",
     )
 
-private val WEAK = Phrases("code", "pin", "password", "कोड", "पिन", "पासवर्ड")
+private val WEAK = Phrases("code", "codes", "pin", "password", "कोड", "पिन", "पासवर्ड")
 
 private val USE =
     Phrases(
@@ -95,15 +95,20 @@ private val STATES: Set<String> = listOf("hai", "है").map(TextFolding::fold)
 
 private const val WARNING_REACH = 3
 
-// `OTP, CVV or PIN`: how far apart the words of one warned list may stand.
-private const val LIST_REACH = 2
+// `this OTP`, `ye code`: the warning speaks of the code that was sent.
+private val THIS = listOf("this", "यह", "ये", "ye", "yeh", "इस").map(TextFolding::fold).toSet()
+private val KO = listOf("ko", "को").map(TextFolding::fold).toSet()
 
 /** One code word of a message. A [warned] one stands only in a warning. */
 internal class CodeWord(
     val match: Match,
     val strong: Boolean,
-    val warned: Boolean,
-)
+    /** Stands in a warning that comes before it, or after it. */
+    val warnedAhead: Boolean = false,
+    val warnedBehind: Boolean = false,
+) {
+    val warned: Boolean get() = warnedAhead || warnedBehind
+}
 
 /** The code words of RULE-18, in the order of the text and never overlapping. */
 internal class CodeWords(
@@ -123,6 +128,15 @@ internal class CodeWords(
     /** The code words that only warn. */
     val warnings: List<CodeWord> = all.filter { it.warned }
 
+    /** Every code word only warns, and one warning speaks of `this` code. */
+    val warnsOfThisCode: Boolean = all.isNotEmpty() && all.all { it.warned } && all.any { speaksOfThis(it.match) }
+
+    private fun speaksOfThis(word: Match): Boolean {
+        val before = text.words.getOrNull(word.first - 1)?.text
+        val after = text.words.getOrNull(word.last + 1)?.text
+        return before in THIS || (before == "is" && after in KO)
+    }
+
     private fun find(): List<CodeWord> {
         val strong = STRONG.all(text)
         val weak = WEAK.all(text).filterNot { isOtherKind(it.first) }
@@ -134,31 +148,31 @@ internal class CodeWords(
         for ((match, isStrong) in inOrder) {
             if (match.first <= covered) continue
             covered = match.last
-            found.add(CodeWord(match, isStrong, isWarned(match, ahead, behind)))
+            found.add(
+                CodeWord(match, isStrong, isWarnedAhead(match, ahead), isWarnedBehind(match, behind)),
+            )
         }
         return warnedAsLists(found)
     }
 
-    // A warning about a list covers each code word in it, read forwards and then backwards.
+    // A warning about a list covers each code word in it. It reads backwards only when the
+    // warning stands after the words.
     private fun warnedAsLists(found: List<CodeWord>): List<CodeWord> {
-        val warned = BooleanArray(found.size) { found[it].warned }
+        val ahead = BooleanArray(found.size) { found[it].warnedAhead }
+        val behind = BooleanArray(found.size) { found[it].warnedBehind }
         for (at in 1 until found.size) {
-            warned[at] = warned[at] || (warned[at - 1] && listed(found[at - 1].match, found[at].match))
+            ahead[at] = ahead[at] || (ahead[at - 1] && listed(found[at - 1], found[at]))
         }
         for (at in found.size - 2 downTo 0) {
-            warned[at] = warned[at] || (warned[at + 1] && listed(found[at].match, found[at + 1].match))
+            behind[at] = behind[at] || (behind[at + 1] && listed(found[at], found[at + 1]))
         }
-        return found.mapIndexed { at, word -> CodeWord(word.match, word.strong, warned[at]) }
+        return found.mapIndexed { at, word -> CodeWord(word.match, word.strong, ahead[at], behind[at]) }
     }
 
-    // In one sentence, close together and with no number between.
     private fun listed(
-        left: Match,
-        right: Match,
-    ): Boolean =
-        text.words[left.first].sentence == text.words[right.first].sentence &&
-            wordsBetween(left, right) <= LIST_REACH &&
-            (left.last + 1 until right.first).none { at -> text.words[at].text.any(Char::isDigit) }
+        left: CodeWord,
+        right: CodeWord,
+    ): Boolean = text.isList(left.match.last, right.match.first)
 
     // `pin code` is a postal code, `promo code` an offer: neither word of them is a code word.
     private fun isOtherKind(at: Int): Boolean {
@@ -169,23 +183,29 @@ internal class CodeWords(
         return blocked || (word in PIN && after in CODE)
     }
 
-    private fun isWarned(
+    private fun isWarnedAhead(
         word: Match,
-        ahead: List<Match>,
-        behind: List<Match>,
-    ): Boolean {
-        val sentence = text.words[word.first].sentence
+        phrases: List<Match>,
+    ): Boolean = phrases.any { it.last < word.first && near(it, word) }
 
-        fun near(phrase: Match) =
-            text.words[phrase.first].sentence == sentence && wordsBetween(phrase, word) <= WARNING_REACH
+    private fun isWarnedBehind(
+        word: Match,
+        phrases: List<Match>,
+    ): Boolean {
         val states = text.words.getOrNull(word.last + 1)?.text in STATES
-        return ahead.any { it.last < word.first && near(it) } ||
-            (!states && behind.any { it.first > word.last && near(it) })
+        return !states && phrases.any { it.first > word.last && near(it, word) }
     }
+
+    private fun near(
+        phrase: Match,
+        word: Match,
+    ): Boolean =
+        text.words[phrase.first].sentence == text.words[word.first].sentence &&
+            wordsBetween(phrase, word) <= WARNING_REACH
 
     private companion object {
         val PIN = listOf("pin", "पिन").map(TextFolding::fold).toSet()
-        val CODE = listOf("code", "कोड").map(TextFolding::fold).toSet()
+        val CODE = listOf("code", "codes", "कोड").map(TextFolding::fold).toSet()
         val CODE_NOUNS = CODE + PIN
     }
 }

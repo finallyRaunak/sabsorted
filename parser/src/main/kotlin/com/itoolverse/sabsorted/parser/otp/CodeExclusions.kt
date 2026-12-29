@@ -29,10 +29,6 @@ private val MONTHS =
 // `may` and `mar` are everyday words, so they make a year only when they stand before it.
 private val EVERYDAY_MONTHS = words("may mar")
 private val YEAR_WORDS = words("year")
-private const val FIRST_YEAR = 1900
-private const val LAST_YEAR = 2099
-private val YEARS = FIRST_YEAR..LAST_YEAR
-private const val YEAR_FIGURES = 4
 
 /**
  * What RULE-19 says can never be a code. [hasStrong] says whether the message has a strong code
@@ -95,8 +91,7 @@ internal class CodeExclusions(
     private fun isDateOrTime(code: Candidate): Boolean = dated[code.first] || dated[code.last]
 
     private fun isYear(code: Candidate): Boolean {
-        val year = code.value.length == YEAR_FIGURES && code.value.toIntOrNull() in YEARS
-        if (!year) return false
+        if (!isYearLike(code.value)) return false
         val previous = text.wordBefore(code.first)
         val next = after(code.last)
         return previous in MONTHS || previous in YEAR_WORDS || (next in MONTHS && next !in EVERYDAY_MONTHS)

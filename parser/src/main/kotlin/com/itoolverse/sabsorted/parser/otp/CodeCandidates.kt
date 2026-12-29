@@ -67,7 +67,18 @@ private fun grouped(
         left + 1 < text.words.size &&
         text.words[left].isDigits() &&
         text.words[left + 1].isDigits() &&
-        text.between(left, left + 1) == "-"
+        text.between(left, left + 1) == "-" &&
+        !endsInYear(text, left)
+
+// A code with a year after it is two numbers.
+private fun endsInYear(
+    text: MessageText,
+    left: Int,
+): Boolean {
+    val first = text.words[left].text
+    val second = text.words[left + 1].text
+    return first.length == second.length && isYearLike(second)
+}
 
 private fun halves(
     text: MessageText,
@@ -79,7 +90,7 @@ private fun halves(
     val equal = length in HALF_LENGTHS && right?.text?.length == length && left.isDigits() && right.isDigits()
     // Three or more groups are a card or an identity number.
     val pair =
-        equal && text.between(at, at + 1) in HALF_GAPS &&
+        equal && text.between(at, at + 1) in HALF_GAPS && !endsInYear(text, at) &&
             !continues(text, at - 1, length) && !continues(text, at + 1, length)
     return if (pair) Candidate(at, at + 1, left.text + right?.text, Shape.HALVES) else null
 }

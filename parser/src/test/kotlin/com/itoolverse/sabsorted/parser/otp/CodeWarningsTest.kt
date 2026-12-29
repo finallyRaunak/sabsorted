@@ -55,6 +55,25 @@ class CodeWarningsTest {
     }
 
     @Test
+    fun `a warning that is not about a list leaves the other code word alone`() =
+        assertCodes(
+            "Enter OTP, never share PIN. 482915" to "482915",
+        )
+
+    @Test
+    fun `the only number is the code when the warning speaks of this code`() =
+        assertCodes(
+            "Do not share this OTP. 482915" to "482915",
+            "482915\nDo not share this OTP with anyone" to "482915",
+            "Ye OTP kisi ko na batayein. 482915" to "482915",
+            "यह ओटीपी किसी को न बताएं। 482915" to "482915",
+            "is OTP ko kisi ko mat batana. 482915" to "482915",
+            "Never share your OTP. Helpline 14448" to "",
+            "Never share your OTP. 482915" to "",
+            "Do not share this OTP. 482915 or 557201" to "",
+        )
+
+    @Test
     fun `a number directly after the warned word is a code`() =
         assertCodes(
             "Do not share OTP 482915" to "482915",

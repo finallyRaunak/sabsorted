@@ -43,7 +43,7 @@ private val SIGNALS =
         "आज आखिरी दिन",
         "aaj aakhri din",
     )
-private val PERCENT = Phrases("%", "coupon", "cashback", "discount")
+private val SIGNS = Phrases("%", "coupon", "cashback", "discount", "win", "offer", "sale")
 private val FLAT = Phrases("flat")
 private val OFF = Phrases("off")
 private val AMOUNT = Phrases("₹")
@@ -56,8 +56,8 @@ internal fun hasOfferWording(text: MessageText): Boolean {
     return worded && SIGNALS.isIn(text)
 }
 
-/** A percentage, an amount with `off`, or a coupon, cashback or discount (RULE-58). */
-internal fun hasOfferSignal(text: MessageText): Boolean = PERCENT.isIn(text) || (AMOUNT.isIn(text) && OFF.isIn(text))
+/** A percentage, an amount with `off`, or a word such as `coupon` or `sale` (RULE-58). */
+internal fun hasOfferSignal(text: MessageText): Boolean = SIGNS.isIn(text) || (AMOUNT.isIn(text) && OFF.isIn(text))
 
 private fun flatOff(text: MessageText): Boolean = FLAT.isIn(text) && AMOUNT.isIn(text) && OFF.isIn(text)
 

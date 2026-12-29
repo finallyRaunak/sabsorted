@@ -31,6 +31,9 @@ class CodeValidityTest {
             "Valid for 1800 seconds" to 1800L,
             "Expires in 15 minutes" to 900L,
             "Valid for 10mins" to 600L,
+            "It will expire in 5 minutes" to 300L,
+            "Expire in 5 minutes" to 300L,
+            "Valid for only 5 minutes" to 300L,
         )
 
     @Test
@@ -48,6 +51,8 @@ class CodeValidityTest {
             "Valid till 14:30" to 2 * HOUR + HOUR / 2,
             "Valid till 11:00" to 23 * HOUR,
             "Valid until 2:30 PM" to 2 * HOUR + HOUR / 2,
+            "Not valid after 14:30" to 2 * HOUR + HOUR / 2,
+            "Expires at 14:30" to 2 * HOUR + HOUR / 2,
             "14:30 तक मान्य" to 2 * HOUR + HOUR / 2,
             "14:30 tak valid" to 2 * HOUR + HOUR / 2,
         )

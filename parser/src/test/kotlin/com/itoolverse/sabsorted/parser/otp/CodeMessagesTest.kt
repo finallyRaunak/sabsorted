@@ -71,6 +71,27 @@ class CodeMessagesTest {
         )
 
     @Test
+    fun `further direct forms`() =
+        assertCodes(
+            "Your delivery PIN is with us. Delivery PIN 4821" to "4821",
+            "Pickup password: 4821" to "4821",
+            "पिकअप ओटीपी 4821" to "4821",
+            "Your UPI registration code: 771230" to "771230",
+            "आपका पंजीकरण कोड: 331209" to "331209",
+            "Entry code: 4821" to "4821",
+            "Gate code is 4821" to "4821",
+            "Use 6625 to start your ride" to "6625",
+            "Enter 6625 to unlock the locker" to "6625",
+            "Use 6625 to pay and win a prize" to "",
+            "Use code 9999 before 31 Dec and win" to "",
+            "Sale entry code: 4821" to "",
+            "QR code 4821 printed on the box" to "",
+            "Dress code 2000 onwards" to "",
+            "वाउचर पिन कोड: 331209" to "",
+            "प्रोमो कोड 4821" to "",
+        )
+
+    @Test
     fun `ordinary talk and other numbers give no code`() =
         assertCodes(
             "Flat number 4021, gate code is with the guard" to "",

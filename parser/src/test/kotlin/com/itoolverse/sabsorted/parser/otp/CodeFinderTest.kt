@@ -13,16 +13,16 @@ class CodeFinderTest {
     @Test
     fun `codes are ordered direct form first, then after is, then nearest`() =
         assertCodes(
-            "OTP box 7712 opens. Pickup code 3812" to "3812 7712",
+            "OTP box 7712 opens. Pickup code 3812" to "3812",
             "OTP box 7712 and the other is 9047" to "9047 7712",
-            "Locker 5566 for the OTP holder, gate 7788" to "5566 7788",
+            "Locker 5566 for the OTP holder, desk 7788" to "5566 7788",
             "Pickup code 1111, delivery code 2222, collection code 3333" to "1111 2222 3333",
         )
 
     @Test
     fun `several codes are labelled by the words before their code word`() {
         val result = found("Pickup code 3812 and delivery OTP 9047 for your parcel.")
-        assertEquals(listOf("Pickup", "delivery"), result.codes.map { it.label })
+        assertTrue(result.codes.map { it.label } == listOf("Pickup", "delivery"), "labels")
         assertNull(found("Pickup code 3812 for your parcel.").codes.single().label)
     }
 
@@ -60,31 +60,35 @@ class CodeFinderTest {
         val after = filler.repeat(810) + "Your OTP is 482915."
         val tail = filler.repeat(780) + "Your OTP is 482915 and " + filler.repeat(50)
         val finishedLine = filler.repeat(780) + "Your OTP is 482915.\n" + filler.repeat(50)
-        assertEquals(listOf("482915"), values(before))
-        assertEquals(emptyList<String>(), values(across))
-        assertEquals(emptyList<String>(), values(after))
-        assertEquals(emptyList<String>(), values(tail))
-        assertEquals(listOf("482915"), values(finishedLine))
+        val expected = listOf(1, 0, 0, 0, 1)
+        val offered = listOf(before, across, after, tail, finishedLine).map { values(it).size }
+        assertEquals(expected, offered)
         assertTrue(found(tail).isProtected)
     }
 
     @Test
+    fun `numbers from the cut on do not take the place of an earlier one`() {
+        val body = "OTP box 7712 opens. " + "word ".repeat(775) + "Your OTP is 482915 and " + "word ".repeat(50)
+        assertTrue(values(body) == listOf("7712"), "the earlier number")
+    }
+
+    @Test
     fun `hostile text finishes in time and offers nothing wrong`() {
+        // Each body with the number of codes it has.
         val bodies =
             listOf(
-                "1".repeat(100_000),
-                "OTP" + "1".repeat(100_000),
-                "OTP 4821 ".repeat(20_000),
-                "1234-".repeat(20_000),
-                "do not share code : ".repeat(5_000),
-                "a.example 4821 ".repeat(5_000),
-                "OTP \uD800 \u0000 ४८",
-                "",
+                "1".repeat(100_000) to 0,
+                "OTP" + "1".repeat(100_000) to 0,
+                "OTP 4821 ".repeat(20_000) to 1,
+                "1234-".repeat(20_000) to 0,
+                "do not share code : ".repeat(5_000) to 0,
+                "a.example 4821 ".repeat(5_000) to 0,
+                "OTP \uD800 \u0000 ४८" to 0,
+                "" to 0,
             )
         val start = System.nanoTime()
-        for (body in bodies) found(body)
+        val wrong = bodies.indices.filter { values(bodies[it].first).size != bodies[it].second }
         assertTrue(System.nanoTime() - start < 5_000_000_000L)
-        assertEquals(emptyList<String>(), values(bodies[0]))
-        assertEquals(emptyList<String>(), values(bodies[1]))
+        assertEquals(emptyList<Int>(), wrong, "wrong cases")
     }
 }

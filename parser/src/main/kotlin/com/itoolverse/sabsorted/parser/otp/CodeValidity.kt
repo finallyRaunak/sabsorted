@@ -44,6 +44,8 @@ private val LEADS =
         "valid up to",
         "valid only upto",
         "expires in",
+        "expire in",
+        "valid for only",
     )
 
 // The words that follow the number and its unit.
@@ -57,7 +59,7 @@ private val TAILS =
         "ke liye valid",
     )
 
-private val UNTIL = Phrases("valid till", "valid until", "valid upto", "valid up to")
+private val UNTIL = Phrases("valid till", "valid until", "valid upto", "valid up to", "not valid after", "expires at")
 private val UNTIL_AFTER = Phrases("तक मान्य", "तक वैध", "tak valid")
 private const val LONGEST_NUMBER = 6
 

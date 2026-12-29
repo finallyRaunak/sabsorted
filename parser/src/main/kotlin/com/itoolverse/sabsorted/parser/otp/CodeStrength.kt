@@ -1,0 +1,132 @@
+// SabSorted: SMS Organizer
+// Copyright (C) 2026 The SabSorted authors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package com.itoolverse.sabsorted.parser.otp
+
+import com.itoolverse.sabsorted.parser.text.MessageText
+
+// How strongly a number is linked to the code words; the lowest is the strongest.
+internal const val STATED = 1
+internal const val BEFORE_WORD = 2
+private const val SAME_SENTENCE = 3
+private const val OTHER_SENTENCE = 4
+internal const val ANYWHERE = 5
+
+private const val CODE_REACH = 8
+private const val LONGEST_ARTICLE = 2
+
+/** A candidate with what speaks for it. */
+internal class Scored(
+    val code: Candidate,
+    val strength: Int,
+    val direct: Boolean,
+    val statedAfterIs: Boolean,
+    /** Words to the nearest code word. */
+    val distance: Int,
+)
+
+/** Says what speaks for each candidate of one message. */
+internal class CodeStrength(
+    private val text: MessageText,
+    private val words: CodeWords,
+) {
+    private val forms = DirectForms(text)
+    private val strongSentences =
+        words.all
+            .filter { it.strong && !it.warned }
+            .map { text.words[it.match.first].sentence }
+            .toSet()
+
+    // How many colons stand before each word.
+    private val colons =
+        IntArray(text.words.size).also { counts ->
+            for (at in 1 until counts.size) {
+                counts[at] = counts[at - 1] + if (':' in text.between(at - 1, at)) 1 else 0
+            }
+        }
+
+    fun score(code: Candidate): Scored {
+        val sentence = text.words[code.first].sentence
+        val previous =
+            text.words
+                .getOrNull(code.first - 1)
+                ?.takeIf { it.sentence == sentence }
+                ?.text
+        val stated = previous in LINK_WORDS || (code.first > 0 && ':' in text.between(code.first - 1, code.first))
+        val direct = forms.holds(code)
+        return Scored(
+            code = code,
+            strength = strength(code, direct),
+            direct = direct,
+            statedAfterIs = stated && sentence in strongSentences,
+            distance = around(words.all, code).minOfOrNull { gap(code, it) } ?: Int.MAX_VALUE,
+        )
+    }
+
+    private fun strength(
+        code: Candidate,
+        direct: Boolean,
+    ): Int {
+        val active = around(words.active, code)
+        val near = active.filter { gap(code, it) <= CODE_REACH }
+        return when {
+            direct || isWarnedCode(code) || active.any { follows(code, it) } -> STATED
+            active.any { leads(code, it) } -> BEFORE_WORD
+            near.any { text.words[it.match.first].sentence == text.words[code.first].sentence } -> SAME_SENTENCE
+            near.isNotEmpty() -> OTHER_SENTENCE
+            else -> ANYWHERE
+        }
+    }
+
+    // A warned word makes a code only of the number it states.
+    private fun isWarnedCode(code: Candidate): Boolean {
+        val warned = around(words.warnings, code).firstOrNull { it.match.last < code.first }
+        return warned != null && (follows(code, warned) || afterColon(code, warned))
+    }
+
+    // Directly after the code word, or after `is` and the like that follow it.
+    private fun follows(
+        code: Candidate,
+        word: CodeWord,
+    ): Boolean {
+        val next = word.match.last + 1
+        val joined = code.first == next || (code.first == next + 1 && text.words[next].text in LINK_WORDS)
+        return joined && text.words[code.first].sentence == text.words[word.match.last].sentence
+    }
+
+    // `4821 OTP for`, `4821 is the one time password`.
+    private fun leads(
+        code: Candidate,
+        word: CodeWord,
+    ): Boolean {
+        val next = code.last + 1
+        val stated = word.match.first - next in 0..LONGEST_ARTICLE && text.words[next].text in LINK_WORDS
+        val joined = word.match.first == next || stated
+        return joined && text.words[code.first].sentence == text.words[word.match.first].sentence
+    }
+
+    private fun afterColon(
+        code: Candidate,
+        word: CodeWord,
+    ): Boolean {
+        val sameSentence = text.words[code.first].sentence == text.words[word.match.last].sentence
+        return sameSentence && colons[code.first] > colons[word.match.last]
+    }
+}
+
+/** The words between the candidate and the code word. */
+internal fun gap(
+    code: Candidate,
+    word: CodeWord,
+): Int = maxOf(code.first - word.match.last - 1, word.match.first - code.last - 1, 0)
+
+// The code words on either side of the candidate. They never overlap, so no others can be nearer.
+internal fun around(
+    list: List<CodeWord>,
+    code: Candidate,
+): List<CodeWord> {
+    val found = list.binarySearch { if (it.match.first <= code.first) -1 else 1 }
+    val next = -found - 1
+    return listOfNotNull(list.getOrNull(next - 1), list.getOrNull(next))
+}
