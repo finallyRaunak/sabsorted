@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="lab_app_label">SabSorted लैब</string>
+    <string name="lab_home_not_emulator">यह एम्युलेटर नहीं है, इसलिए लैब के SMS हिस्से बंद हैं।</string>
+    <string name="lab_home_role_held">SabSorted ही SMS ऐप है।</string>
+    <string name="lab_home_role_not_held">SabSorted SMS ऐप नहीं है।</string>
+    <string name="lab_home_role_button">इसे SMS ऐप बनाएँ</string>
+    <string name="lab_home_permissions">दी गई अनुमतियाँ: %2$d में से %1$d</string>
+    <string name="lab_home_permissions_button">अनुमतियाँ दें</string>
+    <string name="lab_home_sims">चालू SIM कार्ड: %1$d</string>
+    <string name="lab_home_sims_unknown">चालू SIM कार्ड: पता नहीं</string>
+    <string name="lab_home_seed">50 बनावटी संदेश जोड़ें</string>
+    <string name="lab_home_show_log">घटनाओं की सूची देखें</string>
+    <string name="lab_home_clear_log">सूची मिटाएँ</string>
+    <string name="lab_home_no_result">अभी कोई नतीजा नहीं है।</string>
+    <string name="lab_home_result">पिछला नतीजा: %1$s, मान %2$d, समय %3$s</string>
+    <string name="lab_log_back">वापस</string>
+    <string name="lab_log_title">घटनाओं की सूची</string>
+    <string name="lab_log_empty">कोई घटना नहीं है।</string>
+    <string name="lab_log_row">%1$s  %2$s %3$s\nid %4$d, मान %5$d, प्रोसेस %6$d</string>
+    <string name="lab_log_newer">नई</string>
+    <string name="lab_log_older">पुरानी</string>
+    <string name="lab_log_page">पेज %2$d में से %1$d</string>
+</resources>

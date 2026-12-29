@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="lab_nav_list_title">Chats (made up)</string>
+    <string name="lab_nav_model">View model %1$d</string>
+    <string name="lab_nav_chat_title">Chat %1$d</string>
+    <string name="lab_nav_chat_open">Open message %1$d</string>
+    <string name="lab_nav_chat_input">Type here</string>
+    <string name="lab_nav_chat_typed_here">Length kept by this screen: %1$d</string>
+    <string name="lab_nav_chat_next">Open the next chat</string>
+    <string name="lab_nav_message_title">Message %1$d in chat %2$d</string>
+    <string name="lab_nav_message_body">This is the made-up text of message %1$d.</string>
+    <string name="lab_nav_list_secure">Block screenshots and recents picture</string>
+    <string name="lab_nav_list_no_picture">Block the recents picture only (Android 13+)</string>
+    <string name="lab_nav_alert_channel">Lab navigation</string>
+    <string name="lab_nav_alert_title">SabSorted Lab %1$d/%2$d</string>
+</resources>

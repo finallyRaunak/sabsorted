@@ -39,8 +39,8 @@ Also not in version 1 **(Proposed)**: choosing an app icon, a true black theme, 
 - **FIRST-3** The default SMS app page says, before the person switches: old messages are kept and any SMS app can show them; they can switch back at any time; RCS chats stay in the app they use for them now.
   - No official way was found for another app to send or receive RCS chats ([Android's IMS classes](https://developer.android.com/reference/android/telephony/ims/ImsRcsManager)). Whether old RCS chats show up here is to be proven in Phase 2, so the app does not promise it.
 - **FIRST-4** If the person says no to being the SMS app, the inbox says "SabSorted is not your SMS app", explains that new messages go to the other app and that sorting, sending and code alerts are off, and offers "Set as SMS app". It shows no messages from the phone, only drafts, unsent messages and any held message marked "Not saved yet" (see `RECV-6`).
-  - If Android will not let a copy installed outside an app store become the SMS app, the screen explains how to allow it. To be proven in Phase 2.
-- **FIRST-5** Contacts access is asked separately and is optional. Android may already give it with the SMS role ([Android's role list](https://android.googlesource.com/platform/packages/modules/Permission/+/refs/heads/android17-release/PermissionController/res/xml/roles.xml); to be proven in Phase 2), and then no second question is shown.
+  - If Android will not let a copy installed outside an app store become the SMS app, the screen explains how to allow it. Seen on an Android 17 emulator: a copy installed from a downloaded file was refused, with "App was denied access to be default SMS app" and a link that explains how to allow it. Phone makers' versions: to be proven in Phase 2.
+- **FIRST-5** Contacts access is asked separately and is optional. Android may already give it with the SMS role ([Android's role list](https://android.googlesource.com/platform/packages/modules/Permission/+/refs/heads/android17-release/PermissionController/res/xml/roles.xml)), and then no second question is shown. It did so on emulators with Android 8, 11 and 17; phone makers' versions are to be proven in Phase 2.
   - If contacts access is refused or turned off, the app works fully: numbers show instead of names, and a new message is written by typing the number.
 - **FIRST-6** Newer Android versions can turn notifications off ([notification permission](https://developer.android.com/develop/ui/views/notifications/notification-permission)). The app asks only if they are not already allowed.
   - If notifications are refused or later turned off, messages still arrive and are sorted. A banner says "Alerts are off, so you will not hear about new messages or codes" and opens the phone's settings.
@@ -67,7 +67,7 @@ Also not in version 1 **(Proposed)**: choosing an app icon, a true black theme, 
   - The app also tries to show one notification: "SabSorted is no longer your SMS app. Its alerts are off." **(Proposed)** It may not be possible: when the app stops being the SMS app, Android can take away its permission to show notifications ([Android's role code](https://android.googlesource.com/platform/packages/modules/Permission/+/refs/heads/android17-release/PermissionController/role-controller/java/com/android/role/controller/model/Role.java)). To be proven in Phase 2. The screen in the app is the sure place to learn it.
 - **ROLE-4** Drafts and unsent messages written in SabSorted are kept, and still show without the role, as do held messages marked "Not saved yet".
   - A message that was in the undo time becomes "Not sent". A message already handed to Android may still go out.
-- **ROLE-5** When the role comes back, the app picks up every message that arrived or was deleted in between. It does not alert again for those messages.
+- **ROLE-5** When the role comes back, the app picks up every message that arrived or was deleted in between. Messages the other app saved do not ring again where the phone reliably says who saved them; elsewhere, one from the last 24 hours may ring once. Messages SabSorted saved before losing the role, and never alerted, still ring. **(Proposed)**
 - **ROLE-6** On Android 17, some codes less than 3 hours old are hidden from apps that are not the SMS app ([Android 17 changes](https://developer.android.com/about/versions/17/behavior-changes-17)). After regaining the role, the app reads again once they are older, so none stay missing.
 
 ## RECV: receiving
@@ -77,21 +77,30 @@ Also not in version 1 **(Proposed)**: choosing an app icon, a true black theme, 
 - **RECV-3** A long message sent in parts appears as one message once all parts are in ([Android's receive code](https://android.googlesource.com/platform/frameworks/opt/telephony/+/refs/heads/android17-release/src/java/com/android/internal/telephony/InboundSmsHandler.java)).
   - If parts are still missing, Android holds the message and the app cannot see it. Android may delete the parts after about 7 days; the app never gets them.
 - **RECV-4** Two genuine messages with the same text are both kept and both alerted. If the sender, text and sent time are all the same, and the network gave a sent time, it is one message delivered twice: both copies are kept, with one alert. Android may itself drop an exact network repeat of one message.
-- **RECV-5** If the phone's storage is full, Android may refuse a message before any app sees it ([Android's receive code](https://android.googlesource.com/platform/frameworks/opt/telephony/+/refs/heads/android17-release/src/java/com/android/internal/telephony/gsm/GsmInboundSmsHandler.java)). Whether the network sends it again is to be proven in Phase 2.
+- **RECV-5** If the phone's storage is full, Android may refuse a message before any app sees it ([Android's receive code](https://android.googlesource.com/platform/frameworks/opt/telephony/+/refs/heads/android17-release/src/java/com/android/internal/telephony/gsm/GsmInboundSmsHandler.java)). Seen on Android 11 and 17 emulators, once Android had noticed that storage was full: the message was not handed to the app. Whether the network sends it again is to be proven in Phase 2.
   - The app shows a low storage warning when space is nearly gone. **(Proposed)**
-- **RECV-6** If the phone's store refuses to save a message that reached the app, the app keeps it itself and alerts. The message shows in All and in its chat, marked "Not saved yet". The app tries again after a growing delay and each time it runs, until the store takes it. The alert follows the usual rules, so a blocked sender stays quiet.
-  - The app keeps a small reserve of space made in advance, so that this works even when the phone is full. **(Proposed)** To be proven in Phase 2.
+  - Android has [an announcement that it refused a message](https://developer.android.com/reference/android/provider/Telephony.Sms.Intents#SMS_REJECTED_ACTION), without its text. Where it reaches the app and gives lack of space as the reason, the app alerts: "A message could not be received. Storage is full." For any other reason it only counts it. **(Proposed)** Whether it reaches the app is to be proven in Phase 2.
+- **RECV-6** If the phone's store refuses to save a message that reached the app, the app keeps it itself and alerts. The message shows in All and in its chat, marked "Not saved yet". The app tries again after a growing delay, each time it starts and each time it is opened, until the store takes it. The alert follows the usual rules, so a blocked sender stays quiet.
+  - The app keeps a small reserve of space, made when it becomes the SMS app and checked each time it starts, so that this works even when the phone is full. **(Proposed)** To be proven in Phase 2.
   - If even that fails, the alert carries the text and is then the last copy, and it says so. A long message needs several alerts, because Android limits their length. It is lost if the alert is cleared or the phone restarts. Opening the alert shows the text while the app is still running. The app never says the text is complete unless it is.
-  - This last-copy alert shows its text even with app lock on, because hiding it could lose the message. **(Proposed)** It is posted even for a blocked sender, then without sound. The text is hidden on the lock screen and readable once the phone is unlocked. If the phone blocks the app's notifications, it cannot be shown.
-- **RECV-7** If the app is closed or crashes **before** the message is saved, Android does not hand it over again, and it can be lost ([Android's receive code](https://android.googlesource.com/platform/frameworks/base/+/refs/heads/android17-release/services/core/java/com/android/server/am/BroadcastQueueImpl.java)). No app can close this gap. SabSorted keeps it as short as it can: it saves the message first, before doing any other work that could go wrong. To be proven in Phase 2.
+  - A second failed try replaces this alert. If the message is saved later, the alert is removed once the message's own alert shows.
+  - This last-copy alert shows its text even with app lock on, because hiding it could lose the message. It is posted even for a blocked sender, then without sound. The text is hidden on the lock screen and readable once the phone is unlocked. If the phone blocks the app's notifications, it cannot be shown. Nor can it, or a new code, if such alerts alone fill Android's limit for one app.
+- **RECV-7** If the app is closed or crashes **before** the message is saved, Android does not deliver it for saving again ([Android's receive code](https://android.googlesource.com/platform/frameworks/base/+/refs/heads/android17-release/services/core/java/com/android/server/am/BroadcastQueueImpl.java)). SabSorted is to save and alert it from a second announcement. On emulators with Android 8, 11 and 17, Android announced the message once more after the app's process was ended, and an experiment app saved it. Nothing of the product is built; for real phones, to be proven in Phase 2.
+  - Android skips an app that is crashing, and one whose "has stopped" box is still open, so messages could be lost after any crash (seen on emulators: a crash before the save lost the message on Android 8 and 11, and a message that came while the box was open was lost on Android 8 and late on Android 17). The app therefore catches its own errors before the save and keeps the message (`RECV-6`). For any other error it first lets a message in hand be saved, then ends itself without that box, and says so once the next time it is opened. If errors keep coming, it opens in a reduced state that still receives, saves and alerts, says that something keeps failing, and shows a plain list of the newest messages. **(Proposed)**
+  - It can still be lost if the app dies both times, crashes in a way it cannot catch, or is force stopped, before the save; or if it comes while Android's box is open after a crash the app could not catch. SabSorted keeps that gap as short as it can: it saves the message first, before doing any other work that could go wrong.
+  - In any doubt it is saved, so it can show twice. An identical message sent in the same second is taken for the same one.
 - **RECV-8** If the app dies **after saving but before the alert**, it notices the saved message the next time it runs. When that will be is not promised. If the app died in the moment between showing an alert and noting that it did, the same alert can show once more, even if it was cleared.
-  - If the message arrived in the last 24 hours, it alerts once then. Older ones stay unread, without a sound. **(Proposed)** Messages from before SabSorted became the SMS app never alert.
-  - More than five missed messages at once give one summary alert, but every message with a code gets its own. **(Proposed)**
-- **RECV-9** If the app dies **after the alert but before sorting**, the message is sorted the next time the app runs, with no second alert, except for a code found only then (`ALERT-4`).
+  - An error of the app between the save and the alert is caught as well, or ends the app instead of crashing, so that Android's second announcement starts it again and the alert comes without delay (`RECV-7`). **(Proposed)**
+  - If the message arrived in the last 24 hours, it alerts once then. Older ones stay unread, without a sound. **(Proposed)** Messages another app saved do not alert where the phone reliably says who saved them; elsewhere, a recent one may alert once. **(Proposed)**
+  - More than five missed messages at once give one summary alert, but every message with a code gets its own, as far as Android's limit allows (`ALERT-7`). **(Proposed)**
+- **RECV-9** If the app dies **after the alert but before sorting**, the message is sorted the next time the app runs, with no second alert, except for a code found only then (`ALERT-4`). If the app cannot tell that a recent unread code already sounded, it may sound once more.
 - **RECV-10** After a restart and before the first unlock, Android holds new messages and shows its own general "new message" notice ([Android's receive code](https://android.googlesource.com/platform/frameworks/opt/telephony/+/refs/heads/android17-release/src/java/com/android/internal/telephony/InboundSmsHandler.java)). SabSorted saves and alerts them after unlock.
 - **RECV-11** Numbers already blocked in the phone's own call or message app are dropped by Android before SabSorted sees them ([blocked numbers](https://developer.android.com/reference/android/provider/BlockedNumberContract)). The Blocked page says this. Some phone makers may keep their own block list. To be proven in Phase 2.
 - **RECV-12** A "flash" message and a message that asks to replace an earlier one are saved and alerted as ordinary new messages. Nothing is overwritten. **(Proposed)**
 - **RECV-13** A message with an empty body, or an old, foreign or odd sender name, is shown like any other and goes to `GENERAL` if nothing else fits.
+  - If no part of a message can be read, the app keeps it as it arrived, alerts "A message could not be read", lists it in All and tries again after an app update. **(Proposed)**
+  - If only some parts can be read, they are saved and shown with a note that a part is missing, and the message is also kept as it arrived. **(Proposed)**
+- **RECV-14** If the phone's clock was more than a day behind the network's time when a message arrived, the list and search show and order it by the network's time, and it still counts as recent for alerts. A wrong future time from the network then puts a message at the top, where it is seen, until a later message shows the phone's clock is right. An unread message that arrived or was sent in the last 24 hours counts as recent too. **(Proposed)**
 
 ## ALERT: notifications
 
@@ -108,7 +117,8 @@ Also not in version 1 **(Proposed)**: choosing an app icon, a true black theme, 
 - **ALERT-6** Tapping an alert opens that exact message.
   - If the message has since been deleted, the chat opens.
 - **ALERT-7** Alerts from several chats are grouped, one entry for each chat.
-- **ALERT-8** An alert offers "Mark read", and "Reply" when the sender can get replies. Android shows [at most three buttons](https://developer.android.com/develop/ui/views/notifications). The order is: "Copy" for the first code, "Copy" for the second, "Reply", "Mark read"; what does not fit is left out. So only an alert with two codes from someone who can get replies has no "Mark read". **(Proposed)** A reply from an alert follows the same send rules as `SEND`, using the SIM of that chat.
+  - Android shows only so many alerts from one app. When there are many, ordinary message alerts give way to one summary first, then the oldest code; all stay unread. The codes showing are always the newest ones: codes received since the app's process started go by when they were received, all others by message time, so a code just received is the newest whatever the phone's clock says. **(Proposed)**
+- **ALERT-8** An alert offers "Mark read", and "Reply" when the sender can get replies. Android shows [at most three buttons](https://developer.android.com/develop/ui/views/notifications). The order is: "Copy" for the first code, "Copy" for the second, "Reply", "Mark read"; what does not fit is left out. So only an alert with two codes from someone who can get replies has no "Mark read". **(Proposed)** A reply from an alert follows the same send rules as `SEND`, using the SIM of that chat. It leaves the chat's draft as it was.
   - On a two-SIM phone the Reply button names the SIM it will use (`SEND-10`). If no SIM is settled, Reply opens the chat.
   - If the reply cannot be sent, a "Not sent" alert appears and the text is kept in the chat.
 - **ALERT-9** By default the lock screen shows the sender but not the message or the code; the person unlocks to see it. **(Proposed)** "Hide content on the lock screen" can be turned off. The phone's own lock screen settings also apply. The last-copy alert of `RECV-6` is always hidden there.
@@ -182,7 +192,9 @@ Also not in version 1 **(Proposed)**: choosing an app icon, a true black theme, 
 - **SEND-4** Unfinished text is kept as a draft, one for each chat. It survives leaving the chat, closing the app and a restart, and the list shows "Draft". Drafts stay visible in SabSorted even when it is not the SMS app.
   - If a draft cannot be saved, the app says so while the text is still on screen.
 - **SEND-5** "Undo before send" is off by default; choices are off, 3, 5 and 10 seconds. **(Proposed)** While it counts, the message says "Sending" with "Undo". Undo returns the text to the box; if something new has been typed there, the returned text goes first and the new text after it. There is no undo after that time.
-  - Leaving the app sends it at once, without waiting out the time. **(Proposed)** A reply from an alert or the call screen goes at once.
+  - Leaving the app, or the screen turning off, stops the count and nothing is sent. The text goes back in the box as a draft, as with Undo, and the list shows "Draft". So a message left behind too early waits there until the person taps Send again.
+  - A see-through window of another app over SabSorted is not leaving: the count goes on. **(Proposed)**
+  - A reply from an alert or the call screen has no undo time and goes at once.
   - If the phone held the timer up by more than 30 seconds, the message shows "Not sent" and nothing goes.
   - If the app dies during the undo time, nothing was sent. The message shows "Not sent" and is never sent by itself.
 - **SEND-6** A sent message shows one of these states.
@@ -193,11 +205,13 @@ Also not in version 1 **(Proposed)**: choosing an app icon, a true black theme, 
   | "Sending" | given to Android, no answer yet | `SENDING` |
   | "Sent" | the network accepted every part | `SENT` |
   | "Delivered" | a delivery report said every part arrived | `DELIVERED` |
-  | "Not sent" | it definitely failed, with "Tap to try again" | `FAILED` |
+  | "Not sent" | it definitely failed, and no earlier try may have gone; with "Tap to try again" | `FAILED` |
   | "Not sure if sent" | no clear answer, with "Send again" | `UNKNOWN` |
 
-- **SEND-7** With no signal or in flight mode, the message shows "Not sent" with the reason "No signal". It is sent again only when the person taps.
+- **SEND-7** With no signal or in flight mode, the message shows "Not sent" with the reason "No signal", or stays "Not sure if sent" if an earlier try may have gone. It is sent again only when the person taps.
 - **SEND-8** If no result comes, the parts disagree, or the phone restarted or the app died while sending, the message shows "Not sure if sent". The app warns that it may have arrived, and **never resends by itself**.
+  - The same if Android's send call itself fails with an error.
+  - A later try that fails leaves it "Not sure if sent" while an earlier try may have gone.
   - If a result arrives later, the state is corrected. If an earlier try turns out to have been sent, the message shows "Sent", even if a later try failed.
   - An unsent message that SabSorted has no record of sending, for example one left by another app, also shows "Not sure if sent" and warns before it is tried again.
   - No other SMS app should send it by itself either; it is saved in the phone's store as not sent.
@@ -206,7 +220,7 @@ Also not in version 1 **(Proposed)**: choosing an app icon, a true black theme, 
   - If a report says it could not be delivered, the message shows "Sent, but the network could not deliver it". It is never sent again by itself.
 - **SEND-10** On a two-SIM phone the chosen SIM is always visible. A new chat uses the phone's default SMS SIM, or asks if the phone has none; after that a chat keeps the SIM last chosen in it. **(Proposed)** The setting "SIM for new chats" offers: the phone's default, SIM 1, SIM 2, or ask each time. **(Proposed)** The app never switches SIM by itself.
 - **SEND-11** If the chosen SIM was removed or turned off, the draft stays and the person chooses again. Nothing goes from another SIM without that choice.
-  - If it is removed after Send was tapped but before the message was given to Android, it shows "Not sent". After that, without a clear answer, it shows "Not sure if sent".
+  - If it is removed after Send was tapped but before the message was given to Android, it shows "Not sent", or stays "Not sure if sent" if an earlier try may have gone. After that, without a clear answer, it shows "Not sure if sent".
 - **SEND-12** A message to several people is sent either as a group picture message or as a separate SMS to each (see `MMS-5`). With separate SMS, each person's copy has its own state.
   - If some people were already sent to and the rest could not be, the rest show "Not sent", each with its own "Tap to try again".
 - **SEND-13** "Forward" opens a new message with the text filled in. Nothing is sent until the person picks who and taps Send.
@@ -217,7 +231,7 @@ Also not in version 1 **(Proposed)**: choosing an app icon, a true black theme, 
   - If Android does not say which SIM and the phone has two, nothing is sent. The text is kept in the chat and an alert asks the person to choose the SIM. **(Proposed)**
   - If it cannot be sent, a "Not sent" alert appears and the text is kept in the chat.
 - **SEND-16** Android may ask the person to confirm a message to a paid short code.
-  - If the person says no, or Android refuses, the message shows "Not sent".
+  - If the person says no, or Android refuses, the message shows "Not sent", unless an earlier try may have gone.
 - **SEND-17** A signature can be added to outgoing messages. It is off by default. **(Proposed)**
 - **SEND-18** If the phone is too full to save a message before sending, it is not sent, the text stays in the box and the app says why.
 - **SEND-19** "Sound when a message is sent" is off by default. **(Proposed)**
@@ -228,9 +242,9 @@ Also not in version 1 **(Proposed)**: choosing an app icon, a true black theme, 
 - **MMS-2** Each mobile network limits the size of a picture message ([carrier settings](https://developer.android.com/reference/android/telephony/CarrierConfigManager)). A large picture is made smaller to fit, and the person sees the result before sending. The "MMS size limit" setting defaults to the network's limit. **(Proposed)**
   - If a file cannot be made small enough, it is not attached and the app says the limit.
 - **MMS-3** Sending uses the states of `SEND-6`.
-  - A definite failure, such as mobile data being off, shows "Not sent" with the reason and "Tap to try again".
+  - A definite failure, such as mobile data being off, shows "Not sent" with the reason and "Tap to try again", unless an earlier try may have gone: then it shows "Not sure if sent".
   - Anything else that is not a clear success, including the app dying while sending, shows "Not sure if sent" until a result comes. It is never resent by itself.
-- **MMS-4** An incoming picture message appears at once with sender and time, even before the content is downloaded. It shows as waiting (`MMS_WAITING`), downloading (`MMS_DOWNLOADING`), ready (`MMS_READY`), failed (`MMS_FAILED`) or expired (`MMS_EXPIRED`).
+- **MMS-4** An incoming picture message appears at once with sender and time, even before the content is downloaded. It shows as waiting (`MMS_WAITING`), downloading (`MMS_DOWNLOADING`), ready (`MMS_READY`), failed (`MMS_FAILED`), expired (`MMS_EXPIRED`) or no longer on the network's server (`MMS_GONE`).
 - **MMS-5** Group messages show one chat with all members and each sender's name. "Group messages" is set to group picture message by default, or separate SMS to each. **(Proposed)**
   - A group message lists everyone in it, including this phone's own number. If the app does not know that number, it cannot tell which one is you, so it asks. To be proven in Phase 2.
   - If the network does not allow group picture messages, the app says so and offers separate SMS.
@@ -238,16 +252,19 @@ Also not in version 1 **(Proposed)**: choosing an app icon, a true black theme, 
 - **MMS-7** While roaming, a waiting message says that downloading may cost money; the person can download it by hand.
 - **MMS-8** If a download fails, the message stays with "Try again". The reason is shown, for example that mobile data is off.
   - If the app dies while downloading, the message is not lost: it goes back to waiting and can be downloaded again.
-  - If the download works but saving fails, for example on a full phone, the message stays as failed.
+  - If the download works but saving fails, for example on a full phone, the message stays as failed. The app keeps what it downloaded, and it tries to save it again, also on "Try again", without downloading again. A code in it alerts once. **(Proposed)**
 - **MMS-9** If the network's holding time has passed, the message shows "Expired" and suggests asking the sender to send it again. It is not deleted by itself.
+  - If the network's server says it no longer has the message, the app says so and suggests the same. **(Proposed)**
 - **MMS-10** The alert for a picture message that is not downloaded says so. It never waits for the download.
   - If the downloaded text has a code and the first alert made no sound, it alerts once with sound on the codes channel, unless the sender is blocked.
 - **MMS-11** The phone first gets a short notice of a picture message ([Android's MMS receive code](https://android.googlesource.com/platform/frameworks/opt/telephony/+/refs/heads/android17-release/src/java/com/android/internal/telephony/WapPushOverSms.java)). The app saves that notice before anything else, then alerts, then downloads.
   - If the notice cannot be read, the app keeps it as it arrived and alerts that a picture message could not be read.
-  - A notice the network repeats shows once.
+  - A notice the network repeats before it is downloaded shows once.
+  - A detail that cannot be read, such as an odd subject, is left out; the message still shows.
+  - After it has saved a downloaded message, the app tells the network's server that it has it. If that fails, it tries again until the network's holding time ends; the message stays. **(Proposed)**
 - **MMS-12** If the app dies before the notice is saved, Android may not hand it over again, and the picture message can be lost. No app can close this gap; SabSorted keeps it as short as it can. To be proven in Phase 2.
-- **MMS-13** If the phone's store refuses the notice, the app keeps it itself and alerts. It shows in All and in its chat, marked "Not saved yet", as in `RECV-6`. The app tries again after a growing delay and each time it runs.
-  - If the app cannot keep it either, the alert says who sent a picture message that could not be saved, and to ask them to send it again.
+- **MMS-13** If the phone's store refuses the notice, the app keeps it itself and alerts. It shows in All and in its chat, marked "Not saved yet", as in `RECV-6`. The app tries again after a growing delay, each time it starts and each time it is opened.
+  - If the app cannot keep it either, the alert says who sent it, that a picture message is waiting and could not be kept, and to ask them to send it again.
 - **MMS-14** If the app dies after saving the notice but before the alert, the missed alert comes the next time it runs, under the same rules as `RECV-8`. **(Proposed)**
 
 ## SORT: what sorting shows and how to correct it
@@ -320,12 +337,13 @@ Also not in version 1 **(Proposed)**: choosing an app icon, a true black theme, 
 
 ## BIN: archive, star, recycle bin and clean inbox
 
-- **BIN-1** "Archive" hides a chat from the inbox. It is listed under Archive and can be moved back. A new message brings the whole chat back to the inbox; a chat is never in both Archive and the inbox. **(Proposed)**
+- **BIN-1** "Archive" hides a chat from the inbox. It is listed under Archive and can be moved back. A new message brings the whole chat back to the inbox; a chat is never in both Archive and the inbox. This goes by when the message arrives, not by the time shown for it. **(Proposed)**
 - **BIN-2** "Star" marks a message. Starring never moves it. Starred lists messages only, not chats, in version 1. **(Proposed)**
 - **BIN-3** "Delete" moves messages to the recycle bin. They stay in the phone's shared store and are only hidden in SabSorted. The page says: other SMS apps can still see them, and uninstalling SabSorted brings them back.
 - **BIN-4** A binned message can be restored to where it was.
 - **BIN-5** The bin is emptied 30 days after deleting. Choices are 7, 30, 90 days, or never. **(Proposed)**
   - If SabSorted is not the SMS app when the time comes, nothing is deleted until it is again.
+  - A message deleted while the phone's clock was behind counts its days from no earlier than when the clock was put right. **(Proposed)**
   - Automatic emptying also waits, and the Recycle bin page says so, when settings were damaged, while a restore or import is unfinished, after a restore that did not bring settings, or when the phone's clock is more than 7 days ahead of when the app last ran (also after the phone was off that long). It goes on once the person opens the recycle bin or confirms the limit. **(Proposed)**
 - **BIN-6** "Delete forever" asks first. It removes the message from the phone's store, from search and from new backups. Backups already made still hold it until they are replaced.
   - If the app dies part way, it finishes the job the next time it runs.
@@ -351,14 +369,15 @@ Also not in version 1 **(Proposed)**: choosing an app icon, a true black theme, 
 The file format is in the [data model](data-model.md).
 
 - **BACKUP-1** Backup is off until the person sets a passphrase of at least 8 characters, typed twice. **(Proposed)** They confirm that nobody can reset it.
+  - If the phone gives the app too little memory to make the key, no backup is started and the app says so plainly. Restore on such a phone says the same and changes nothing. **(Proposed)**
 - **BACKUP-2** A backup holds SMS and picture messages and the person's choices: stars, archive, pins, recycle bin entries, corrections, "Not spam" and spam marks, blocked, trusted and muted senders, spam rules, category order and settings. It is compressed and encrypted.
   - Categories are not in the file: they are worked out again after a restore, and the corrections are applied. Drafts are not in it.
-  - Picture messages not yet downloaded are not in the file. The Backup page counts them.
+  - Picture messages not yet downloaded or saved, and messages marked "Not saved yet" or that could not be read, are not in the file. The Backup page counts them.
   - An attachment over 32 MiB is left out. The Backup page counts such attachments and says so; they are never dropped silently. **(Proposed)**
 - **BACKUP-3** The app backs up every week by itself (see `BACKUP-19`) and keeps the last two. **(Proposed)** A new backup is checked before the oldest is removed, and see `BACKUP-21`. "Back up now" runs one at any time.
   - If the phone is busy, idle limits or battery saving may delay it.
   - If the app dies during a backup, the last good backup is untouched.
-- **BACKUP-4** Backups go to `Documents/SabSorted`, which stays after uninstalling. If the phone does not allow that, the person picks a folder once. To be proven in Phase 2. Android 8 and 9 need the storage permission ([shared storage](https://developer.android.com/training/data-storage)).
+- **BACKUP-4** Backups go to `Documents/SabSorted`, which stays after uninstalling. If the phone does not allow that, the person picks a folder once. On an Android 11 emulator the reinstalled app found the old backups only after the person picked the folder. Real phones: to be proven in Phase 2. Android 8 and 9 need the storage permission ([shared storage](https://developer.android.com/training/data-storage)).
 - **BACKUP-5** The Backup page shows the last good backup and says it is on this phone only: if the phone is lost, so is the backup. "Save a copy elsewhere" opens the share menu.
 - **BACKUP-6** Once a month the app reminds the person to save a copy elsewhere. It can be turned off. **(Proposed)**
 - **BACKUP-7** If a backup is overdue, the app says since when and offers "Back up now".
@@ -375,14 +394,14 @@ The file format is in the [data model](data-model.md).
 - **BACKUP-14** After the passphrase, and before anything is added, restore shows how many messages the file holds, how many are already on the phone and how many will be added. It warns that messages deleted since that backup will come back. Nothing on the phone is removed, and what you changed on this phone stays: for example, a message you took out of the recycle bin stays out. Messages the backup puts in the recycle bin get the full number of days again, counted from when the restore puts them there. **(Proposed)**
   - A message is skipped only if the same one is on the phone. A missing country code or a time without milliseconds does not count as a difference when only one message fits. **(Proposed)** In any other doubt the app adds the one from the backup, because a double is better than a loss.
   - If the newest file is damaged or cut off, the app says so and offers the older one. If the person asks for it, the complete messages of a damaged file can be added, without its choices and settings. **(Proposed)**
-  - If the passphrase is wrong, nothing changes and the person can try again.
+  - If the passphrase does not open the file, the app says "Wrong passphrase, or the file is damaged". Nothing changes, and the person can try again or choose another file.
   - If the file was made by a newer version that this one cannot read, it says to update the app.
 - **BACKUP-15** An interrupted restore carries on later. Running the same restore twice adds nothing. At the end it shows how many messages were added and how many were skipped.
   - If the phone fills up, restore stops, says why, and carries on once there is space.
-- **BACKUP-16** Restore never sends a message and never raises alerts for old ones. Settings and category order from a backup are applied only if the person ticks that. App lock and the usage-data switch never change.
+- **BACKUP-16** Restore never sends a message and never raises alerts for old ones. Only a code less than a day old may ring once, if the app died while adding it. Settings and category order from a backup are applied only if the person ticks that. App lock and the usage-data switch never change.
 - **BACKUP-17** "Export a readable file" writes plain XML in a layout that widely used SMS backup tools can read. A warning first says that anyone with the file can read it.
   - If the export fails or is cut off, the app says so and does not show it as done.
-- **BACKUP-18** "Import XML" adds messages from such a file, shows counts first, skips messages already on the phone, and can be interrupted like restore. Import never sends and never alerts; waiting or unsent entries are stored as not sent and show "Not sure if sent".
+- **BACKUP-18** "Import XML" adds messages from such a file, shows counts first, skips messages already on the phone, and can be interrupted like restore. Import never sends and never alerts, except that a code less than a day old may ring once if the app died while adding it. What it adds counts as already seen; waiting or unsent entries are stored as not sent and show "Not sure if sent".
   - If the file is broken or too large to be safe, the app says so and does not crash. Any messages already added stay, and the count is shown.
 - **BACKUP-19** "Back up every week" is a switch, on once a passphrase is set. When off, "Back up now" still works.
 - **BACKUP-20** After the first sorting is done, the inbox shows one card, once, offering to set up the weekly backup. Closing it is final; Settings still shows that backup is off. **(Proposed)**
@@ -442,7 +461,7 @@ These are targets, to be confirmed in Phase 2, mainly on a phone with 4 GB of me
 | **PERF-8** | Download size | under 15 MB |
 | **PERF-9** | First import of 10,000 messages | a usable first page less than 1 minute after the privacy page is accepted |
 
-- **PERF-10** The app never polls and keeps no permanent service. It wakes for a new message, a user action, a result from Android, the weekly backup job and its separate overdue check, the 10-minute check on a message being sent, a retry of a picture download or of a held message, and the second reading 3 hours later (`ROLE-6`). Emptying the recycle bin, deleting old codes and the monthly reminder run with the weekly job or when the app opens, so they can be later than the stated time.
+- **PERF-10** The app never polls and keeps no permanent service. It wakes for a new message, a user action, a result from Android, the weekly backup job and its separate overdue check, the 10-minute check on a message being sent, a retry of a picture download, of its acknowledgement or of a held message, and the second reading 3 hours later (`ROLE-6`). Emptying the recycle bin, deleting old codes and the monthly reminder run with the weekly job or when the app opens, so they can be later than the stated time.
 
 ## Proposed, not settled
 
@@ -452,13 +471,18 @@ These are targets, to be confirmed in Phase 2, mainly on a phone with 4 GB of me
 | `FIRST-2` | Start in the phone's language, else English |
 | `FIRST-14` | Offer restore right after the SMS app step |
 | `ROLE-3` | One notification when the role is lost |
-| `RECV-5` | Low storage warning |
-| `RECV-8` | Missed alerts: within 24 hours only; a summary above five, codes alone |
+| `ROLE-5` | Who saved a message is trusted only where the phone says it reliably |
+| `RECV-5` | Low storage warning; an alert when Android refused a message because storage is full |
+| `RECV-7`, `RECV-8` | An error before the save or before the alert is caught; after any other error the app ends itself, with no crash box, and says so at the next opening; a reduced state after repeated errors |
+| `RECV-8` | Missed alerts: within 24 hours only; a summary above five, codes alone; what the other app saved stays silent only where the phone reliably says so |
 | `RECV-12` | Flash and replace messages saved as ordinary messages |
-| `RECV-6` | A reserve of space for messages the phone cannot save; the last-copy alert shows its text even with app lock on |
+| `RECV-13` | A message that cannot be read is kept as it arrived; readable parts are saved with a note |
+| `RECV-14` | A clock far behind: show and alert by the network's time, until a later message shows the clock is right |
+| `RECV-6` | A reserve of space for messages the phone cannot save |
 | `ALERT-2` | Offers silent |
 | `ALERT-3` | Spam silent, with a count |
 | `ALERT-4` | The channel is picked by a quick check, before sorting |
+| `ALERT-7` | At Android's limit, ordinary alerts give way first, then the oldest code; the codes showing are always the newest ones: codes received since the app's process started go by when they were received, all others by message time, so a code just received is the newest whatever the phone's clock says |
 | `ALERT-8` | Which buttons an alert drops when there are more than three |
 | `ALERT-9` | Content hidden on the lock screen |
 | `OTP-3` | Alert offers Copy for two codes at most |
@@ -473,7 +497,7 @@ These are targets, to be confirmed in Phase 2, mainly on a phone with 4 GB of me
 | `INBOX-6` | Pinned in every tab where the chat shows, no limit |
 | `INBOX-8` | Swipe defaults and choices |
 | `CHAT-5` | Quick replies only fill the box |
-| `SEND-5` | Undo off; 3, 5 or 10 seconds; leaving the app sends at once |
+| `SEND-5` | Undo off; 3, 5 or 10 seconds; a see-through window over the app is not leaving |
 | `SEND-9` | Delivery reports off |
 | `SEND-10` | SIM rule for new and existing chats, and its setting |
 | `SEND-14` | Shared text added after an existing draft |
@@ -483,6 +507,8 @@ These are targets, to be confirmed in Phase 2, mainly on a phone with 4 GB of me
 | `MMS-2` | Pictures shrunk to the network's limit |
 | `MMS-5` | Group picture messages by default |
 | `MMS-6` | Auto-download on, off while roaming |
+| `MMS-9` | A message gone from the server is said to be gone |
+| `MMS-11` | The download is acknowledged until the holding time ends |
 | `MMS-14` | Missed picture message alerts follow `RECV-8` |
 | `SORT-1` | Trips and bookings in Orders |
 | `SORT-3` | Government notices in All with a tag |
@@ -497,13 +523,13 @@ These are targets, to be confirmed in Phase 2, mainly on a phone with 4 GB of me
 | `SPAM-3` | Spam kept until deleted |
 | `SPAM-4` | "Not spam" also stops automatic spam from that sender, but not own word rules |
 | `SPAM-7` | No spam reporting. Indian rules limit call-management apps that offer it without passing reports to operators ([TRAI regulations](https://trai.gov.in/sites/default/files/2026-11/CR_10112026.pdf), regulation 34A); whether a local Spam list is affected needs a legal reading |
-| `BIN-1` | A new message brings an archived chat back |
+| `BIN-1` | A new message brings an archived chat back, decided by arrival |
 | `BIN-2` | Starred lists messages only |
-| `BIN-5` | Bin kept 30 days; 7, 30, 90 or never; when automatic emptying waits |
+| `BIN-5` | Bin kept 30 days; 7, 30, 90 or never; when automatic emptying waits; days not counted from a clock that was behind |
 | `BIN-7` | Clean-up groups, ages and what is never included |
 | `SEARCH-2` | Devanagari and ordinary digits match |
 | `SEARCH-6` | Search covers archive, spam and blocked, not the bin |
-| `BACKUP-1` | Passphrase of at least 8 characters |
+| `BACKUP-1` | Passphrase of at least 8 characters; no backup on a phone with too little memory for the key |
 | `BACKUP-2` | Attachments over 32 MiB left out, and said so |
 | `BACKUP-3` | Weekly, keep two |
 | `BACKUP-6` | Monthly reminder to save a copy |

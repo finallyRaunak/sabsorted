@@ -100,6 +100,11 @@ jobs:
           bash scripts/ci/check-permissions.sh
           app/build/outputs/apk/foss/release/app-foss-release-unsigned.apk
           config/permissions/foss.txt
+      - name: Check that the release has no debug-only Lab code
+        run: >-
+          bash scripts/ci/check-no-lab.sh
+          app/build/outputs/apk/foss/release/app-foss-release-unsigned.apk
+          app/build/outputs/mapping/fossRelease/mapping.txt
       - name: Check that the foss build has no Firebase
         run: bash scripts/ci/check-no-firebase.sh
       - name: Write a made-up Firebase config
@@ -111,6 +116,11 @@ jobs:
           bash scripts/ci/check-permissions.sh
           app/build/outputs/apk/play/release/app-play-release-unsigned.apk
           config/permissions/play.txt
+      - name: Check that the play release has no debug-only Lab code
+        run: >-
+          bash scripts/ci/check-no-lab.sh
+          app/build/outputs/apk/play/release/app-play-release-unsigned.apk
+          app/build/outputs/mapping/playRelease/mapping.txt
 
   # Tells us about a failed nightly run, in one issue that stays until it is closed.
   report:

@@ -61,6 +61,9 @@ check false true true app/src/test/kotlin/com/x/ScreenshotHarness.kt
 check false true true app/src/test/kotlin/com/x/HomeScreenshots.kt
 check false true true app/src/main/assets/fonts/a.ttf
 check false true true app/src/foss/assets/sample.json
+# The debug-only Lab has screens of its own.
+check false true true app/src/debug/kotlin/com/x/lab/LabHomeScreen.kt
+check false true true app/src/testDebug/kotlin/com/x/lab/LabScreensScreenshotTest.kt
 
 # Inside a module the folder decides, also for Markdown.
 check false true false app/README.md

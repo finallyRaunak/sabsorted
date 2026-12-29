@@ -9,7 +9,7 @@ Three drafts say how the planned parts must behave: [requirements](requirements-
 - Two Gradle modules, `:app` and `:parser`.
 - The app opens one screen with its name and tagline, in English and Hindi, light and dark.
 - Hilt is wired into the application and its activity.
-- Room, Roborazzi, Robolectric and the code-quality tools are in the build. There is no database, no repository, no ViewModel and no SMS code yet.
+- Room, Roborazzi, Robolectric and the code-quality tools are in the build. The product has no database, repository, ViewModel or SMS code yet. Only a debug-only Lab of experiments exists, and release builds leave it out.
 - `:parser` has no parsing code. It holds test fixtures: a helper to make up messages, a practice set of labelled made-up messages, and a second set held back to measure the rules (see [building](building.md)).
 - Two build variants, `foss` and `play`.
 
@@ -44,7 +44,7 @@ The search index is message data. It is deleted with the message.
 
 ## Receiving a message (planned)
 
-1. Save it to the shared SMS store.
+1. Save it to the shared SMS store. If the app dies before that, save it from the `SMS_RECEIVED` broadcast that follows (to be proven in Phase 2).
 2. Run a quick OTP check and show the alert.
 3. Run full sorting and store the result.
 
@@ -69,7 +69,7 @@ In place now:
 
 - All app data is excluded from Android's cloud backup and device transfer.
 - `scripts/ci/check-source-rules.py` rejects, in all shipped Kotlin: `print` and `println`, `printStackTrace`, `android.util.Log`, `System.out` and `System.err`, `java.util.logging`, and, in Compose files, string literals used as screen text. It also rejects any Java file there: the app is Kotlin only. CI runs it in the `guard` job. detekt also rejects the `android.util.Log` import.
-- CI compares the permissions of the built APK with a list, and fails when they differ. Pull requests check `foss` against `config/permissions/foss.txt`. `play` is checked against `play.txt` in the nightly run only.
+- CI compares the permissions of the built APK with a list, and fails when they differ. Pull requests check the `foss` debug APK against `config/permissions/foss.txt` plus `config/permissions/foss-debug-extra.txt`, and the merged `foss` release manifest against `foss.txt` alone. The nightly run checks the release APKs: `foss` against `foss.txt`, `play` against `play.txt`.
 - CI checks that the `foss` variant contains no Firebase or Google Play libraries.
 - `scripts/ci/guard.sh` fails when a private file, such as a key or a database, is tracked.
 - The made-up message type used in tests does not show its content in `toString()`.

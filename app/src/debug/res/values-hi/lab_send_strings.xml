@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="lab_send_title">संदेश लिखें</string>
+    <string name="lab_send_to">प्राप्तकर्ता: %1$s</string>
+    <string name="lab_send_box">संदेश</string>
+    <string name="lab_send_send">भेजें</string>
+    <string name="lab_send_undo">वापस लें</string>
+    <string name="lab_send_undo_time">वापस लेने का समय: %1$d सेकंड</string>
+    <string name="lab_send_refused">लैब सिर्फ़ +915550 से शुरू होने वाले नकली नंबरों पर भेजती है।</string>
+    <string name="lab_send_none">अभी कुछ नहीं भेजा गया।</string>
+    <string name="lab_send_draft">ड्राफ़्ट</string>
+    <string name="lab_send_waiting">भेजा जा रहा है। अब भी वापस ले सकते हैं।</string>
+    <string name="lab_send_sending">भेजा जा रहा है</string>
+    <string name="lab_send_sent">भेज दिया</string>
+    <string name="lab_send_delivered">पहुँच गया</string>
+    <string name="lab_send_failed">नहीं भेजा गया</string>
+    <string name="lab_send_unknown">पक्का नहीं कि भेजा गया</string>
+    <string name="lab_send_reply_kept">हो सकता है जवाब नहीं गया हो। उसका टेक्स्ट रखा गया है।</string>
+    <string name="lab_send_reply_lost">जवाब नहीं भेजा गया और उसका टेक्स्ट सेव नहीं हो सका।</string>
+</resources>
