@@ -29,7 +29,7 @@ internal const val GOVERNMENT = "AX-JANSEV-G"
 internal const val LISTED = "AX-NILABK-S"
 
 internal val STRANGER = SenderFacts(savedContact = Known.NO, nearContact = Known.NO, wroteTo = Known.NO)
-internal val CONTACT = SenderFacts(savedContact = Known.YES, contactName = "Asha")
+internal val CONTACT = SenderFacts(savedContact = Known.YES)
 
 internal val LIST =
     BrandDirectory(

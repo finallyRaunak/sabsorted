@@ -102,7 +102,7 @@ private fun facts(message: LabelledSms): SenderFacts {
             Contact.NOT_SAVED -> Known.NO
             Contact.UNKNOWN -> Known.UNKNOWN
         }
-    return SenderFacts(savedContact = saved, wroteTo = if (message.wroteTo) Known.YES else Known.NO)
+    return SenderFacts(savedContact = saved, nearContact = saved, wroteTo = if (message.wroteTo) Known.YES else Known.NO)
 }
 
 /** The counts of results already made. The code maps say which brand each sender code may show. */

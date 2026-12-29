@@ -22,7 +22,25 @@ class QuickCheck(
     val codes: CodeResult,
     val channel: AlertChannel,
     val failed: Boolean,
-)
+) {
+    /** Tells which message this was made from, without keeping any of it. */
+    private var madeFrom: Int? = null
+
+    internal fun madeFrom(
+        body: String,
+        receivedAt: Instant,
+        zone: ZoneId,
+    ): QuickCheck = apply { madeFrom = markOf(body, receivedAt, zone) }
+
+    internal fun isOf(message: IncomingMessage): Boolean =
+        madeFrom == markOf(message.body, message.receivedAt, message.zone)
+
+    private fun markOf(
+        body: String,
+        receivedAt: Instant,
+        zone: ZoneId,
+    ): Int = listOf(body, receivedAt, zone).hashCode()
+}
 
 /** [brands] is null while the list is not loaded: the quick check never waits for it. */
 @Suppress("LongParameterList") // What the caller of the quick check gives, and the list.
@@ -45,7 +63,7 @@ internal fun checkQuickly(
                 name.type == MessageType.PROMOTIONAL && !hasMovementWording(text) -> AlertChannel.OFFERS
                 else -> channelOfSender(name, brands)
             }
-        QuickCheck(codes, channel, failed = false)
+        QuickCheck(codes, channel, failed = false).madeFrom(body, receivedAt, zone)
     }
 
 private fun failedCheck(
