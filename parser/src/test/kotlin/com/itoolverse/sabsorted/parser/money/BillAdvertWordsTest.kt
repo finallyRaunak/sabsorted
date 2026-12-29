@@ -111,4 +111,40 @@ class BillAdvertWordsTest {
             assertEquals(0, result.codes.codes.size, "case $at")
         }
     }
+
+    @Test
+    fun `a figure to pay stays the bill's beside advert words`() {
+        amounts(79_900, "To win cashback, pay Rs 799 before 5 Jan. Bill due")
+        amounts(500_000, "Card XX1111: after cashback, total outstanding Rs 5,000. Due date 5 Jan")
+        amounts(79_900, "Offer applied, net amount Rs 799. Bill due date 5 Jan")
+        amounts(79_900, "Win a prize: amount Rs 799. Bill due date 5 Jan")
+    }
+
+    @Test
+    fun `Hindi and Hinglish advert words keep a figure off a bill that states none`() {
+        amounts(
+            null,
+            "आपका बिल 5 जनवरी को देय है। इनाम में ₹500 जीतें",
+            "आपका बिल 5 जनवरी को देय है। ऑफ़र: टीवी ₹9,999 में",
+            "आपका बिल 5 जनवरी को देय है। ₹500 का इनाम",
+            "Aapka bill 5 Jan ko due hai. Rs 500 jeeto",
+            "Aapka bill 5 Jan ko due hai. Inaam mein Rs 500",
+            "Aapka bill 5 Jan ko due hai. Rs 500 jeetein",
+        )
+    }
+
+    @Test
+    fun `more ways to say money moved hold beside a warning`() {
+        listOf(
+            "आपके खाते XX4821 से रू 5000 कट गए।",
+            "आपके खाते XX4821 से रू 5000 डेबिट कर दिए गए।",
+            "Rupee 5000 paid from a/c XX4821.",
+            "Rupee 5000 has been debited from a/c XX4821.",
+            "Rupee 5000 have been debited from a/c XX4821.",
+        ).forEachIndexed { at, body ->
+            val money = read("$body Never share your PIN or OTP.").money
+            assertEquals(500_000, money.amountPaise, "case $at")
+            assertEquals(MoneyDirection.DEBIT, money.direction, "case $at")
+        }
+    }
 }

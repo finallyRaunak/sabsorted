@@ -76,6 +76,11 @@ private val OWED_BESIDE =
         setOf("kist", "किस्त")
 
 // In a sentence that asks for nothing, a figure after one of these is what an advert holds out.
+// These say what is to be paid when they stand directly before a figure.
+private val TO_PAY = setOf("pay", "amount", "total", "outstanding")
+
+// Hindi and Hinglish put these after a figure as often as before it.
+private val LURES_EITHER_SIDE = Phrases("इनाम", "जीतें", "ऑफ़र", "inaam", "jeetein", "jeeto")
 private val LURES = Phrases("win", "pre-approved", "offer", "offers", "voucher", "prize", "prizes", "cashback")
 private val ASKS =
     Phrases(
@@ -91,6 +96,9 @@ private val ASKS =
         "kist",
         "देय",
         "बकाया",
+        "bakaya",
+        "bakaaya",
+        "outstanding",
         "बिल",
         "ईएमआई",
         "किस्त",
@@ -104,12 +112,14 @@ internal fun neverBillAmounts(text: MessageText): Set<Int> {
         found.groupBy { text.words[it.first].sentence }.mapValues { (_, all) -> all.minOf { it.first } }
     val asking = firstOfSentences(ASKS.all(text)).keys
     val lured = firstOfSentences(LURES.all(text)).filterKeys { it !in asking }
+    val beside = firstOfSentences(LURES_EITHER_SIDE.all(text)).keys - asking
     return text.words.indices
         .filter {
             val lure = lured[text.words[it].sentence]
+            val heldOut = (lure != null && lure < it) || text.words[it].sentence in beside
             text.words[it].amount != null &&
                 (
-                    (lure != null && lure < it) ||
+                    (heldOut && !isToPay(text, it)) ||
                         isHeldOut(text, it) || isLabelledBefore(text, it) || isLabelledAfter(text, it)
                 )
         }.toSet()
@@ -129,7 +139,7 @@ private fun isHeldOut(
     val before = if (word(amount - 1) in LABEL_LINKS) amount - 2 else amount - 1
     // `Rs 4,500 loan payment` is owed: `loan` between does not part the two.
     val after = if (word(amount + 1) == "loan") amount + 2 else amount + 1
-    val owed = word(before) in OWED_BESIDE || word(after) in OWED_BESIDE
+    val owed = word(before) in OWED_BESIDE || word(after) in OWED_BESIDE || isToPay(text, amount)
     val tiedBefore =
         (amount - 2..amount - 1).any { end ->
             (end downTo end - LONGEST_TIE + 1).any { start ->
@@ -138,6 +148,15 @@ private fun isHeldOut(
             }
         }
     return !owed && (tiedBefore || word(amount + 1) in TIED_AFTER)
+}
+
+private fun isToPay(
+    text: MessageText,
+    amount: Int,
+): Boolean {
+    val before = if (text.words.getOrNull(amount - 1)?.text in LABEL_LINKS) amount - 2 else amount - 1
+    val word = text.words.getOrNull(before)
+    return word != null && word.sentence == text.words[amount].sentence && word.text in TO_PAY
 }
 
 // `Please save this: Rs 799 is your bill` asks to keep a message.
@@ -209,14 +228,3 @@ private fun isMinimum(
     text: MessageText,
     amount: Int,
 ): Boolean = (amount - MINIMUM_REACH until amount).any { text.words.getOrNull(it)?.text in MINIMUM }
-
-// [sorted] is in text order and not empty, so only the neighbours of [index] need a look.
-internal fun nearest(
-    sorted: List<Match>,
-    index: Int,
-): Match {
-    val found = sorted.binarySearchBy(index) { it.first }
-    val after = if (found >= 0) found else -found - 1
-    val around = listOfNotNull(sorted.getOrNull(after - 1), sorted.getOrNull(after))
-    return around.minBy { wordsBetween(Match(index, index), it) }
-}
