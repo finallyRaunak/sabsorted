@@ -87,9 +87,8 @@ object SyncModule {
         store: MessageStore,
         databases: DatabaseAccess,
         lock: WriterLock,
-        catchUp: CatchUp,
         countries: Countries,
-    ) = OwnNumberChange(phone::ownNumbers, phoneState, store, databases, lock, catchUp, countries, phone)
+    ) = OwnNumberChange(phone::ownNumbers, phoneState, store, databases, lock, countries, phone)
 
     @Provides
     @Singleton
