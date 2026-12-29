@@ -11,7 +11,7 @@ import com.itoolverse.sabsorted.data.identity.KeyMaker
 import com.itoolverse.sabsorted.data.identity.OwnNumbers
 import com.itoolverse.sabsorted.data.identity.UNKNOWN_CHAT
 import com.itoolverse.sabsorted.data.identity.printsOf
-import com.itoolverse.sabsorted.data.model.MessageKind
+import com.itoolverse.sabsorted.data.model.MessagePlace
 import com.itoolverse.sabsorted.data.model.Party
 import com.itoolverse.sabsorted.data.model.PartyRole
 import com.itoolverse.sabsorted.data.model.StoredMessage
@@ -169,7 +169,7 @@ class ListMissingRowsTest {
             sms(2, national(2))
             sync.user.dao().insertNote(
                 MessageDecisionRow(
-                    kind = MessageKind.SMS,
+                    kind = noted.ref.kind,
                     providerId = 1,
                     fingerprint = "made-up",
                     exactPrint = printsOf(noted, OwnNumbers()).exact,
@@ -209,6 +209,76 @@ class ListMissingRowsTest {
             store.onCall = { if (it == "read") world.reuse(2, sender = 9) }
 
             assertEquals(listOf(1L, 3L), open(world.key(1)).first)
+        }
+
+    private suspend fun noted(
+        message: StoredMessage,
+        exactPrint: String = printsOf(message, OwnNumbers()).exact,
+        markedSpamAt: Long? = null,
+        archivedAt: Long? = null,
+    ) = sync.user.dao().insertNote(
+        MessageDecisionRow(
+            kind = message.ref.kind,
+            providerId = message.ref.id,
+            fingerprint = "made-up-${message.ref.id}",
+            exactPrint = exactPrint,
+            recipe = 1,
+            dateMs = message.dateMs,
+            markedSpamAt = markedSpamAt,
+            archivedAt = archivedAt,
+            changeSeq = 1,
+        ),
+    )
+
+    private suspend fun list(place: MessagePlace): Pair<List<Long>, Int> {
+        store.messagesRead = 0
+        val found =
+            world
+                .repository()
+                .chats(place)
+                .all(30)
+                .map { it.newest.handle.ref.id }
+        return found to store.messagesRead
+    }
+
+    @Test
+    fun theInboxReadsTheNewestMessageOfEachChatOnly() =
+        runBlocking {
+            chatAmongOthers()
+
+            assertEquals(listOf(23L, 22L, 21L, 20L, 19L, 3L) to 6, list(MessagePlace.INBOX))
+            assertEquals(emptyList<Long>() to 0, list(MessagePlace.ARCHIVE))
+        }
+
+    @Test
+    fun aMarkOfAnotherMessageLeavesNoMessageOut() =
+        runBlocking {
+            val all = chatAmongOthers()
+            // The newest of chat 1 has a mark of its own. The mark at the one before it is of another message.
+            noted(all[2], markedSpamAt = 1)
+            noted(all[1], exactPrint = "of-another", markedSpamAt = 1)
+
+            assertEquals(listOf(1L, 2L) to 3, open(world.key(1)))
+            assertEquals(listOf(23L, 22L, 21L, 20L, 19L, 2L), list(MessagePlace.INBOX).first)
+        }
+
+    @Test
+    fun anArchivedMessageSettlesItsChatByTheNewestOne() =
+        runBlocking {
+            val all = chatAmongOthers()
+            all.take(3).forEach { noted(it, archivedAt = 1) }
+
+            assertEquals(listOf(3L) to 1, list(MessagePlace.ARCHIVE))
+            assertEquals(listOf(23L, 22L, 21L, 20L, 19L), list(MessagePlace.INBOX).first)
+        }
+
+    @Test
+    fun aChatStaysListedWhenItsNewestGoesAfterTheLightRead() =
+        runBlocking {
+            chatAmongOthers()
+            store.onCall = { if (it == "read") store.remove(world.ref(3)) }
+
+            assertEquals(listOf(23L, 22L, 21L, 20L, 19L, 2L), list(MessagePlace.INBOX).first)
         }
 
     @Test

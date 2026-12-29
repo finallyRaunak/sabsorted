@@ -206,10 +206,10 @@ internal class StoreOverlay(
     ): List<ListEntry> {
         val triage = unrowed.triage(bare, known.notes, known.rules.decisions)
         val first = whole(wanted + triage.first, known)
-        val shownChats = first.mapTo(HashSet()) { it.chatKey }
+        val found = first.mapTo(HashSet()) { it.ref }
         val behind =
             triage.older
-                .filterKeys { it !in shownChats }
+                .filterKeys { it !in found }
                 .values
                 .flatten()
         return triage.sides + first + whole(behind, known)

@@ -26,12 +26,13 @@ private class Candidate(
 )
 
 /**
- * [first] are to be read whole now. [older] are of chats of which one of [first] should show: they are read
- * only for a chat of which none did. [sides] are entries that only settle where a chat is.
+ * [first] are to be read whole now. [older] holds, by one of [first] that is the newest of its chat, the older
+ * ones of that chat: they are read only when that one turns out not to be in the list. [sides] are entries that
+ * only settle where a chat is.
  */
 internal class Triage(
     val first: List<MessageRef>,
-    val older: Map<String, List<MessageRef>>,
+    val older: Map<MessageRef, List<MessageRef>>,
     val sides: List<ListEntry>,
 )
 
@@ -89,12 +90,12 @@ internal class Unrowed(
     ) {
         if (ways.none { it.placement in spec.places && (spec.chatKey == null || it.chatKey == spec.chatKey) }) return
         val row = ways.first()
-        val isAgreed = ways.all { it.chatKey == row.chatKey && it.placement == row.placement }
-        if (!isAgreed || spec.listPlace == null) {
+        if (spec.listPlace == null || ways.any { it.chatKey != row.chatKey }) {
             whole += ref
         } else if (!isSettled(row.chatKey, row.listDateMs)) {
+            val isAgreed = ways.all { it.placement == row.placement }
             // A message with no row is of no tab, and one of the other side shows nothing here.
-            if (spec.category != null || row.placement != spec.listPlace) {
+            if (isAgreed && (spec.category != null || row.placement != spec.listPlace)) {
                 sides += ListEntry(ref, row.listDateMs, row.chatKey, row.placement, null)
             } else {
                 showing += Candidate(ref, row.chatKey, row.listDateMs)
@@ -110,14 +111,15 @@ internal class Unrowed(
     ): Triage {
         val overruled =
             sides.groupBy { it.chatKey }.mapValues { (_, entries) -> entries.maxOf { it.listDateMs } }
-        val older = mutableMapOf<String, List<MessageRef>>()
+        val older = mutableMapOf<MessageRef, List<MessageRef>>()
         showing
             .filter { it.listDateMs >= (overruled[it.chatKey] ?: Long.MIN_VALUE) }
             .groupBy { it.chatKey }
-            .forEach { (chatKey, ofChat) ->
+            .values
+            .forEach { ofChat ->
                 val newestFirst = ofChat.sortedByDescending { it.listDateMs }
                 whole += newestFirst.first().ref
-                older[chatKey] = newestFirst.drop(1).map { it.ref }
+                older[newestFirst.first().ref] = newestFirst.drop(1).map { it.ref }
             }
         return Triage(whole, older, sides)
     }

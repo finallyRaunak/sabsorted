@@ -32,7 +32,9 @@ class ListReading(
  *
  * The inbox's All goes down the store by date and shows its first page at once; it never misses a message.
  * Starred and the recycle bin go through the notes. The other lists go through the ids and dates of the store,
- * read once and shared, and one chat through its rows and the messages without one. What these share can be
+ * read once and shared, and one chat through its rows and the messages without one. Of a message without a row,
+ * who it is from or to is read first, without its text, and the whole of it only where the list can show it or
+ * the person has marked it. What these share can be
  * behind the store or the index until [changes] announces it, and is then read again; while [changes] is not
  * collected, nothing is kept. A pager keeps the list it started with, so a change calls for a new one.
  */
