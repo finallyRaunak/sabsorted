@@ -43,6 +43,7 @@ private val TALKERS =
 private val WE = Phrases("we")
 private val BANK_VOICE = Phrases("dear customer", "प्रिय ग्राहक", "debited")
 private val WAITING = setOf("pending", "registered")
+private val REQUESTED = setOf("of", "for")
 
 // These say outright that money came: a request that is only `registered` or `received` does not stop them.
 private val CAME = setOf("credited", "deposited", "जमा", "क्रेडिट")
@@ -101,8 +102,7 @@ internal class MovementDoubts(
     private fun isRequestOnly(match: Match): Boolean {
         val asked = requestAt[sentence(match.first)] ?: return false
         val word = text.words[match.first].text
-        // `Rs 500 received` is money; `your request is received` is not.
-        val taken = word == "received" && asked < match.first && text.words[match.first - 1].amount == null
+        val taken = word == "received" && asked < match.first && !text.isOwnAmount(match.first - 1)
         val stopping = if (word in CAME) pending else waiting
         val held = sentence(match.first) in stopping && CREDIT_WORDS.at(text, match.first) != null
         return taken || held
@@ -151,6 +151,12 @@ internal class MovementDoubts(
         text.words[match.first].text == "received" &&
             text.words.getOrNull(match.last + 1)?.text == "your" &&
             text.words.getOrNull(match.last + 2)?.text in THINGS_RECEIVED
+}
+
+// `Rs 500 received` is money; `your request is received` and `request of Rs 500 received` are not.
+private fun MessageText.isOwnAmount(index: Int): Boolean {
+    val asked = words.getOrNull(index - 1)?.text in REQUESTED && words.getOrNull(index - 2)?.text == "request"
+    return words[index].amount != null && !asked
 }
 
 /** The sentences that end in a question mark. */

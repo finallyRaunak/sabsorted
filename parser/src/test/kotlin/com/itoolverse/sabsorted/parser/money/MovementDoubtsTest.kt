@@ -144,4 +144,19 @@ class MovementDoubtsTest {
         moves(DEBIT, "Was it you? Rs 500 debited from a/c", sender = SenderKind.PHONE_NUMBER)
         moves(DEBIT, "Rs 500 debited from a/c XX4821?", "I see Rs 500 debited from a/c")
     }
+
+    @Test
+    fun `a request of or for an amount that was received is no money`() {
+        still(
+            "Your withdrawal request of Rs 500 received. Amount will reach your bank soon",
+            "We have your redemption request of Rs 5,000 received for a/c XX4821",
+            "Your request for Rs 500 received. a/c XX4821",
+        )
+        moves(
+            CREDIT,
+            "As per your request, Rs 500 received in a/c XX4821",
+            "As per your request, payment of Rs 500 received in a/c XX4821",
+            "Your request has been processed and a sum of Rs 500 received in a/c XX4821",
+        )
+    }
 }
