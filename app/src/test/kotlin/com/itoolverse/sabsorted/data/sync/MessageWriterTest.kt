@@ -16,6 +16,8 @@ import com.itoolverse.sabsorted.data.user.SenderList
 import com.itoolverse.sabsorted.data.user.SpamRuleRow
 import com.itoolverse.sabsorted.data.user.SpamRuleType
 import com.itoolverse.sabsorted.parser.Category
+import com.itoolverse.sabsorted.parser.IncomingMessage
+import com.itoolverse.sabsorted.parser.MessageSorter
 import com.itoolverse.sabsorted.parser.RULE_VERSION
 import com.itoolverse.sabsorted.parser.fixtures.foreignSender
 import com.itoolverse.sabsorted.parser.fixtures.phoneSender
@@ -126,8 +128,11 @@ class MessageWriterTest {
             world.arrive(message)
             val row = world.rowOf(message.ref)
             world.derived.dao().updateRow(row.withRuleVersion(0))
-            world.beforeSort = { error("made-up failure") }
-            world.parser = { _, _ -> error("made-up failure") }
+            // A later parser that reads no code in it.
+            world.parser = { one, facts ->
+                val plain = IncomingMessage(one.sender, PLAIN, one.receivedAt, one.zone)
+                MessageSorter().sort(plain, facts)
+            }
 
             world.write(message.ref)
 

@@ -89,9 +89,11 @@ class FirstImportTest {
             assertEquals(ImportProgress.Paused(3, 8), world.import.progress.first())
             assertNull(world.derived.dao().state(SyncKey.IMPORT_FINISHED))
 
+            var reads = 0
+            world.store.onCall = { if (it == "newestFirst") reads++ }
             assertEquals(ImportEnd.FINISHED, world.import.run())
             assertEquals((1L..8L).toList(), ids())
-            assertEquals(8, world.sorted)
+            assertEquals("the page read before is not read again", 2, reads)
         }
 
     @Test
