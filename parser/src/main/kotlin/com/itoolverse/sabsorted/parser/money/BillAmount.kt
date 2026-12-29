@@ -199,16 +199,21 @@ private fun isLabelledAfter(
     return text.words[next.first].sentence == text.words[amount].sentence && text.between(amount, amount + 1).isBlank()
 }
 
+/** The amounts that may be what a bill asks for. */
+internal fun billAmounts(text: MessageText): List<Int> {
+    val notOwed =
+        neverBillAmounts(text) +
+            limitAmounts(text) +
+            balanceAmounts(text).filterNot { isOwedBalance(text, it) }
+    return text.words.indices.filter { text.words[it].amount != null && it !in notOwed }
+}
+
 // The amount nearest a due word, a minimum only when there is no other.
 internal fun billAmount(
     text: MessageText,
     dueWords: List<Match>,
 ): Pair<Int, Match>? {
-    val notOwed =
-        neverBillAmounts(text) +
-            limitAmounts(text) +
-            balanceAmounts(text).filterNot { isOwedBalance(text, it) }
-    val amounts = text.words.indices.filter { text.words[it].amount != null && it !in notOwed }
+    val amounts = billAmounts(text)
     val whole = amounts.filterNot { isMinimum(text, it) }.ifEmpty { amounts }
     val dueAt = dueWords.sortedBy { it.first }
     return whole

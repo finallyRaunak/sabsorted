@@ -336,6 +336,9 @@ Limit: a bank wording that is not listed is not read, and such a message falls t
 - It does not count with `cash on delivery`, `cod` or `pay on delivery`, with `loan of … for you`, or when an advert (`apply now`, `pre-approved`, `loan up to`) stands before the due word and its date. With no date, an advert anywhere stops it, unless an earlier sentence states `your` bill and its amount.
 - From a phone number, see "A phone number asking for money" in section 4.
 - The bill's amount is the one nearest the due word. A late fee, cashback, limit, loan amount, deposit or advert figure is never it, a minimum amount only if there is no other, and zero never. A bill may have no amount.
+- It asks for nothing, and nothing is due, when the amount nearest the due word is zero and no other amount stands in a sentence with a due word.
+- Nor when the message is the receipt for the same bill: `received` with `payment` (or `received Rs 640 against`), `payment … successful`, a bill that `is cleared`, or `thank you for paying`; every due word stands in that sentence or in one with `was`; and no other amount is asked for. `Next due date` is a later bill and stays. A receipt that only may come (`ignore if payment is received`) is none.
+- In both cases the amounts of the message are read as before.
 
 **RULE-29. Refund** needs a refund word (`refund`, `reversal`, `reversed`, `रिफंड`, `पैसे वापस`, `paise wapas` and the like) and either an amount or a progress word (`initiated`, `processed`, `completed`, `issued`, `credited`, `शुरू`, `जमा`, `हो {gaya}`, `jama`, `shuru`, `failed`, `rejected`). It does not count:
 

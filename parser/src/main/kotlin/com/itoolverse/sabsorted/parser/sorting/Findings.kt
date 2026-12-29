@@ -47,7 +47,10 @@ internal class Findings(
     val movement: Movement?,
     val movementWording: Boolean,
     val dates: List<DateHit>,
+    /** A bill that is due. */
     val bill: Bill?,
+    /** Also one that asks for nothing, which still says which amount the message is about. */
+    val billRead: Bill?,
     val refund: Match?,
     val travel: Match?,
     val delivery: Delivery?,
@@ -76,6 +79,10 @@ internal fun readFindings(
     val movement = limit.step { findMovement(text, kind) }
     val dates = limit.step { datesIn(text, arrival) }
     val asked = kind == SenderKind.PHONE_NUMBER && limit.step { asksForMoney(text, numbers.isNotEmpty()) }
+    val read =
+        limit.step { findBill(text, kind, dates) }?.takeIf {
+            !asked && (!promotional || (it.amount != null && it.dueDate != null))
+        }
     return Findings(
         text = text,
         sender = sender,
@@ -87,10 +94,8 @@ internal fun readFindings(
         movement = movement,
         movementWording = limit.step { hasMovementWording(text) },
         dates = dates,
-        bill =
-            limit.step { findBill(text, kind, dates) }?.takeIf {
-                !asked && (!promotional || (it.amount != null && it.dueDate != null))
-            },
+        bill = read?.takeUnless { it.asksNothing },
+        billRead = read,
         refund = limit.step { findRefund(text, movement, kind) },
         travel = limit.step { findTravel(text, kind) }?.takeIf { referenced },
         delivery = limit.step { findDelivery(text, kind) }?.takeIf { referenced },
