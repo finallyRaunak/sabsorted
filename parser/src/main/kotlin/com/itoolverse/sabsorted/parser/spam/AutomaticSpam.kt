@@ -13,7 +13,6 @@ import com.itoolverse.sabsorted.parser.SenderKind
 import com.itoolverse.sabsorted.parser.SpamFinding
 import com.itoolverse.sabsorted.parser.text.Link
 import com.itoolverse.sabsorted.parser.text.MessageText
-import com.itoolverse.sabsorted.parser.text.Phrases
 
 /** An automatic pattern that the words match. It says nothing about who the sender is. */
 internal class SpamHit(
@@ -35,15 +34,6 @@ internal class SpamHit(
                 -> Reason.SPAM_BULK_NUMBER
             }
 }
-
-private val LAKHS = Phrases("lakh", "lakhs", "lac", "crore", "crores", "लाख", "करोड़")
-
-/** A sum such as `25 lakh`, written with no rupee sign and so read as no amount. */
-internal fun namesLakhs(text: MessageText): Boolean =
-    LAKHS.all(text).any { sum ->
-        val count = text.words.getOrNull(sum.first - 1)?.text
-        count != null && count.all { it.isDigit() || it == '.' || it == ',' }
-    }
 
 /** What the patterns look at besides the sender. */
 internal class PatternInput(

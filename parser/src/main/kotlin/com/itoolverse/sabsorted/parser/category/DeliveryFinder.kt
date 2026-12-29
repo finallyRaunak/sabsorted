@@ -26,10 +26,14 @@ internal fun findDelivery(
     sender: SenderKind,
 ): Delivery? {
     val person = sender == SenderKind.PHONE_NUMBER
-    val parcels = if (person) PARCEL_WORDS.all(text).filterNot { isNoOrder(text, it) } else null
+    val seller = !person || showsSeller(text)
+    val gas = if (seller) GAS.all(text) else emptyList()
+    val named = (PARCEL_WORDS.all(text) + gas).sortedBy { it.first }
+    val parcels = if (person) named.filterNot { isNoOrder(text, it) } else null
     val arrived = told(text, arrivals(text), parcels)
-    val atTheDoor = if (person && !THE_READERS.isIn(text)) emptyList() else AT_THE_DOOR.all(text)
-    val words = arrived ?: told(text, singleWordings(text, atTheDoor), parcels) ?: moving(text, person)
+    val atTheDoor = if (seller) AT_THE_DOOR.all(text) + DISPATCHED.all(text) else emptyList()
+    val groups = if (seller) MOVING + AGENT else MOVING
+    val words = arrived ?: told(text, singleWordings(text, atTheDoor), parcels) ?: moving(text, person, groups)
     return words?.let { Delivery(it, delivered = arrived != null) }
 }
 
@@ -62,8 +66,9 @@ private fun told(
 private fun moving(
     text: MessageText,
     person: Boolean,
+    groups: List<Moving>,
 ): Match? =
-    MOVING.firstNotNullOfOrNull { group ->
+    groups.firstNotNullOfOrNull { group ->
         val things = group.things.all(text).filterNot { isNoOrder(text, it) }
         val pair =
             nearestPair(things, group.states.all(text)) {

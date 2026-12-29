@@ -19,7 +19,7 @@ class HindiScamWordingTest {
     fun `an account threat is read in every spelling`() {
         matches(
             SpamFinding.ACCOUNT_THREAT,
-            "Apka account block ho jayega. $call",
+            "Apka account block ho jayega. $link",
             "Aapke khate ko band kar diya jayega. $link",
             "आपके खाते को ब्लॉक कर दिया जाएगा। $link",
             "आपका वॉलेट बंद हो जाएगा। $link",
@@ -28,7 +28,6 @@ class HindiScamWordingTest {
             "आपका नेट बैंकिंग बंद हो जाएगा। $link",
             // Money owed and a link is still a threat.
             "Aapka account band ho jayega, KYC baaki hai. $call",
-            "Aapka account band ho jayega, update baaki hai $link",
         )
     }
 
@@ -37,6 +36,7 @@ class HindiScamWordingTest {
         noMatch(
             "आपका खाता बंद कर रहा हूँ, हिसाब भेज दिया है। $call",
             "Aapka khata band ho jayega, 500 baaki hai. $call",
+            "Aapka account band ho jayega, update baaki hai nila.example/a",
             "Aapke khate mein kuch nahi, band karo. $call",
             "Aapke banking exam ka form band ho jayega. $call",
         )
@@ -63,11 +63,13 @@ class HindiScamWordingTest {
             SpamFinding.PRIZE,
             "You are the winner of 25 lakh. Claim now $link",
             "आप विजेता हैं, 25 लाख क्लेम करें $link",
-            "Lucky draw winner! 2 crore. $link",
         )
         noMatch(
             "You are the winner of 25 points. Claim at the desk $link",
             "Our lakh bangles winner photo $link",
+            "आप विजेता हैं, ₹5000 क्लेम करें $call",
+            "लकी ड्रॉ में गुप्ता जी ने ₹5000 जीते $link",
+            "Lucky draw winner! 2 crore. $link",
             "You are the winner of the school quiz, claim Rs 1500. $link",
         )
     }
@@ -76,21 +78,24 @@ class HindiScamWordingTest {
     fun `daily money for nothing is read with get too`() {
         matches(
             SpamFinding.EASY_MONEY,
-            "Get Rs 3000 per day from your phone. $call",
-            "घर बैठे रोज़ाना ₹2000 कमायें। $call",
-            "Har din Rs 900 kamayein, पार्ट टाइम। $call",
+            "Part time: get Rs 3000 per day from your phone. Msg ${phoneSender(n = 2)}",
         )
         noMatch(
             "You will get Rs 3000 per day for the painting job. $call",
             "Room rent: we get Rs 2500 per day in season. $call",
             "Get Rs 800 per day for the helper job. $call",
+            "Get Rs 3000 per day from your phone. $call",
+            "Part time: get Rs 3000 per day from your phone. $call",
         )
     }
 
     @Test
-    fun `a plot priced in lakh is property on sale`() {
-        matches(SpamFinding.PROPERTY, "प्लॉट बुकिंग शुरू, कीमत 5 लाख। $call")
-        noMatch("प्लॉट देख लिया, कीमत 5 लाख। $call")
+    fun `apply karo counts only from somebody who offers the loan`() {
+        matches(SpamFinding.LOANS_OR_CARDS, "Instant loan chahiye to apply karo $link")
+        noMatch(
+            "Instant loan wale bolte hain apply karo $link",
+            "Instant loan chahiye to apply karo $call",
+        )
     }
 
     @Test

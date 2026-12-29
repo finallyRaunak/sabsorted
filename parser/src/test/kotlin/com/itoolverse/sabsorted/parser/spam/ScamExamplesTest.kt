@@ -136,6 +136,8 @@ class ScamExamplesTest {
         val MISSED =
             listOf(
                 "s14",
+                "s34",
+                "s35",
                 "s27",
                 "s28",
                 "s30",

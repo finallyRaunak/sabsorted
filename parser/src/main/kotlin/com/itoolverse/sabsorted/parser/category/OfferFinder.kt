@@ -28,7 +28,6 @@ private val ENOUGH_ALONE =
         "free trial",
         "pre-approved",
         "डिस्काउंट",
-        "कूपन",
     )
 private val FREE = Phrases("free", "फ्री", "मुफ़्त", "muft")
 private val GETTING = Phrases("get", "buy", "पाएं", "पाओ", "पाइए", "paayein", "payein", "pao")

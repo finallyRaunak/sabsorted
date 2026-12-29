@@ -14,7 +14,7 @@ internal val OUT_FOR_DELIVERY = Phrases("out for delivery")
 
 // A person may deliver a speech or a baby: in their message these need a parcel beside them.
 internal val PARCEL_WORDS =
-    Phrases("parcel", "package", "shipment", "courier", "order", "cylinder", "पार्सल", "ऑर्डर", "सिलेंडर")
+    Phrases("parcel", "package", "shipment", "courier", "order", "पार्सल", "ऑर्डर")
 internal val SENT_OR_DELIVERED =
     Phrases(
         "out for delivery",
@@ -34,6 +34,12 @@ internal val SENT_OR_DELIVERED =
         "delivery kar diya",
         "delivery kar di",
         "delivery kar diye",
+    )
+
+// The wordings from here to the next comment are a seller's: from a phone number they need a sign of one,
+// as friends say them of their own parcels, gas and errands.
+internal val DISPATCHED =
+    Phrases(
         "dispatch ho {gaya}",
         "dispatch kar diya",
         "dispatch {hua}",
@@ -41,9 +47,14 @@ internal val SENT_OR_DELIVERED =
         "डिस्पैच कर दिया",
         "डिस्पैच {hua}",
     )
+internal val GAS = Phrases("cylinder", "सिलेंडर")
+internal val AGENT =
+    Moving(
+        Phrases("parcel", "package", "shipment", "courier", "order", "पार्सल", "ऑर्डर"),
+        Phrases("delivery agent", "delivery executive", "delivery boy", "डिलीवरी एजेंट", "डिलीवरी बॉय"),
+    )
 
-// News that a parcel has come to the door. Friends write it of their own parcels, so from a phone
-// number it counts only when the parcel is called the reader's.
+// News that a parcel has come to the door.
 internal val AT_THE_DOOR =
     Phrases(
         "parcel aaya hai",
@@ -57,8 +68,6 @@ internal val AT_THE_DOOR =
         "कूरियर आ {gaya}",
         "ऑर्डर आ {gaya}",
     )
-internal val THE_READERS =
-    Phrases("your", "aapka", "aapki", "aapke", "apka", "apki", "apke", "आपका", "आपकी", "आपके")
 
 // Tried and not done: news of a parcel all the same, unless it is something sent to a phone or inbox.
 internal val ATTEMPTS =
@@ -84,10 +93,6 @@ internal class Moving(
 
 internal val MOVING =
     listOf(
-        Moving(
-            Phrases("parcel", "package", "shipment", "courier", "order", "पार्सल", "ऑर्डर"),
-            Phrases("delivery agent", "delivery executive", "delivery boy", "डिलीवरी एजेंट", "डिलीवरी बॉय"),
-        ),
         Moving(
             Phrases("parcel", "package", "shipment", "courier", "order"),
             Phrases("arriving", "arrive", "on the way", "at your door", "at your gate", "reached"),

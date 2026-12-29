@@ -40,6 +40,12 @@ private val STATES =
         "confirm {hua}",
         "cancel ho",
         "cancel {hua}",
+    )
+
+// Friends say these of their own plans and parcels: from a phone number they need a seller's sign.
+// `place` counts only as said of placing an order, as a table or a godown has place too.
+private val SELLER_STATES =
+    Phrases(
         "पैक हो {gaya}",
         "पैक कर दिया",
         "pack ho {gaya}",
@@ -48,12 +54,12 @@ private val STATES =
         "tay ho {gaya}",
         "फ़िक्स हो {gaya}",
         "fix ho {gaya}",
-        "place ho",
-        "place {hua}",
-        "place nahi",
-        "place nahin",
-        "प्लेस हो",
-        "प्लेस नहीं",
+        "order place ho",
+        "order place {hua}",
+        "order place nahi",
+        "order place nahin",
+        "ऑर्डर प्लेस हो",
+        "ऑर्डर प्लेस नहीं",
     )
 
 // Whole wordings: `ready` alone is too common to be a state, as in `get ready and order`.
@@ -90,19 +96,23 @@ internal fun findOrder(
     sender: SenderKind,
 ): Match? {
     val person = sender == SenderKind.PHONE_NUMBER
-    val whole = READY.first(text) ?: if (person) null else REPORT_READY.first(text)
-    return whole ?: thingWithState(text, person)
+    val seller = !person || showsSeller(text)
+    val ready = if (seller) READY.first(text) else null
+    val report = if (person) null else REPORT_READY.first(text)
+    return ready ?: report ?: thingWithState(text, person, seller)
 }
 
 private fun thingWithState(
     text: MessageText,
     person: Boolean,
+    seller: Boolean,
 ): Match? {
     // A person speaking of a ticket is not a shop speaking of an order.
     val tickets = if (person) emptyList() else TICKET_THINGS.all(text)
     val things = (THINGS.all(text).filterNot { isNoOrder(text, it) } + tickets).sortedBy { it.first }
     if (things.isEmpty()) return null
     val invitations = INVITATION.all(text).map { it.first }.toSet()
-    val states = STATES.all(text).filterNot { it.first in invitations }
+    val said = STATES.all(text) + if (seller) SELLER_STATES.all(text) else emptyList()
+    val states = said.sortedBy { it.first }.filterNot { it.first in invitations }
     return nearestPair(things, states)?.takeIf { it.apart <= REACH }?.let { quoted(text, it) }
 }

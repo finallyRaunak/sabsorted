@@ -8,6 +8,7 @@
 package com.itoolverse.sabsorted.parser.spam
 
 import com.itoolverse.sabsorted.parser.SpamFinding
+import com.itoolverse.sabsorted.parser.text.Match
 import com.itoolverse.sabsorted.parser.text.MessageText
 import com.itoolverse.sabsorted.parser.text.Phrases
 
@@ -58,12 +59,12 @@ private val LOANS =
         "pre-approved credit card",
         "तुरंत लोन",
         "turant loan",
-        "instant लोन",
-        "इंस्टेंट लोन",
-        "प्री अप्रूव्ड लोन",
     )
-private val APPLY =
-    Phrases("apply now", "अभी अप्लाई", "अप्लाई करें", "अभी आवेदन करें", "apply karein", "apply karen", "apply karo")
+private val APPLY = Phrases("apply now", "अभी अप्लाई", "apply karein")
+
+// Friends and bank staff say this of anybody's loan: it counts only from one who offers the loan, with a link.
+private val APPLY_WHEN_OFFERED = Phrases("apply karo")
+private val OFFERS_LOAN = Phrases("loan chahiye", "loan milega")
 private val CAUTION = Phrases("beware", "fraud", "frauds", "सावधान", "savdhan", "savdhaan")
 private val NOT_TO = setOf("mat", "मत", "not", "never", "nahi", "नहीं")
 
@@ -72,9 +73,14 @@ private fun isLoanOrCard(input: PatternInput): Boolean {
     return input.hasLinkOrNumber &&
         LOANS.isIn(input.text) &&
         !CAUTION.isIn(input.text) &&
-        APPLY.all(input.text).any {
+        applyWordings(input).any {
             words.getOrNull(it.first - 1)?.text !in NOT_TO && words.getOrNull(it.last + 1)?.text !in NOT_TO
         }
+}
+
+private fun applyWordings(input: PatternInput): List<Match> {
+    val offered = input.hasLink && OFFERS_LOAN.isIn(input.text)
+    return APPLY.all(input.text) + if (offered) APPLY_WHEN_OFFERED.all(input.text) else emptyList()
 }
 
 // BULK-3
@@ -112,7 +118,7 @@ private const val SALE_GAP = 4
 
 private fun isProperty(input: PatternInput): Boolean =
     input.hasLinkOrNumber &&
-        (input.hasAmount || namesLakhs(input.text)) &&
+        input.hasAmount &&
         !RENTING.isIn(input.text) &&
         sellsProperty(input.text)
 

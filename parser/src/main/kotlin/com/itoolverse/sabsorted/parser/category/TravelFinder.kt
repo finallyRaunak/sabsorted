@@ -41,6 +41,8 @@ private val JOURNEY_WORDS =
         "प्लेटफ़ॉर्म",
         "रवाना",
     )
+private val TRAINERS = setOf("we", "i", "to", "will", "can", "you", "they")
+private val TRAINED = setOf("your", "our", "you", "my", "their", "the", "them", "us")
 private val ROAD = Phrases("bus", "buses", "cab", "coach", "बस", "बसें", "बसों")
 private val TICKET_OR_SEAT = Phrases("ticket", "tickets", "seat", "seats", "टिकट~", "सीट~")
 private val TICKETS = Phrases("ticket", "tickets", "टिकट~")
@@ -72,7 +74,23 @@ private fun together(
     text: MessageText,
     vehicles: Phrases,
     words: Phrases,
-): Match? = nearestPair(vehicles.all(text), words.all(text))?.let { quoted(text, it) }
+): Match? {
+    val carriers = vehicles.all(text).filterNot { isTraining(text, it.first) }
+    return nearestPair(carriers, words.all(text))?.let { quoted(text, it) }
+}
+
+// `train your staff` and `we train you` run on no rails.
+private fun isTraining(
+    text: MessageText,
+    at: Int,
+): Boolean {
+    fun word(index: Int) =
+        text.words
+            .getOrNull(index)
+            ?.takeIf { it.sentence == text.words[at].sentence }
+            ?.text
+    return word(at) == "train" && (word(at - 1) in TRAINERS || word(at + 1) in TRAINED)
+}
 
 // A ticket alone may be for a film or a complaint: it needs a seat number or a departure time.
 private fun ticket(text: MessageText): Match? {

@@ -66,7 +66,7 @@ class HindiOrderWordingTest {
             "Return pickup scheduled है।",
             "Return pickup has been scheduled.",
         )
-        all(true, { delivery(it, person) }, "गैस सिलेंडर आज डिलीवर होगा।", "Aapka parcel aaya hai.")
+        all(true, { delivery(it, person) }, "Gas Agency: गैस सिलेंडर आज डिलीवर होगा।")
     }
 
     @Test
@@ -116,12 +116,11 @@ class HindiOrderWordingTest {
             true,
             ::offer,
             "सभी जूतों पर डिस्काउंट।",
-            "आपका कूपन तैयार है।",
             "फ्री गिफ़्ट पाएं।",
             "डील: सिर्फ़ ₹99।",
             "Sale, sirf Rs 99, abhi khareedein.",
         )
-        all(false, ::offer, "Deal pakki karte hain.", "कल डील करेंगे।")
+        all(false, ::offer, "Deal pakki karte hain.", "कल डील करेंगे।", "आपका कूपन तैयार है।")
     }
 
     @Test

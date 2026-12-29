@@ -15,6 +15,8 @@ private const val RUN_GAP = " -+"
 private const val SHORTEST_CODE_LIKE = 6
 private val CODE_LENGTHS = SHORTEST_CODE_LIKE until PHONE_DIGITS
 private const val COUNTRY_CODE = "91"
+private const val YEAR_DIGITS = 4
+private val CENTURIES = listOf("19", "20")
 private const val CALL_WORD_REACH = 3
 private val CALL_WORDS =
     "call dial contact helpline phone mobile whatsapp कॉल फोन".split(" ").map(TextFolding::fold).toSet()
@@ -62,11 +64,14 @@ private fun startsLikeAPhoneNumber(
     val start = text.words[first].text
     var before = text.words[first].start - 1
     while (before >= 0 && text.cased[before] == ' ') before--
-    // Six digits that begin like a toll-free number are as likely a code, as in `180045 2026`.
-    val tollFree = start.length != SHORTEST_CODE_LIKE && TOLL_FREE.any(start::startsWith)
+    // Digits that begin like a toll-free number and stand before a year are a code, as in `180045 2026`.
+    val tollFree = TOLL_FREE.any(start::startsWith) && !isYear(text.words.getOrNull(first + 1)?.text)
     val written = start.startsWith('0') || text.cased.getOrNull(before) == '+' || tollFree
     return written || (maxOf(first - CALL_WORD_REACH, 0) until first).any { text.words[it].text in CALL_WORDS }
 }
+
+private fun isYear(word: String?): Boolean =
+    word != null && word.length == YEAR_DIGITS && CENTURIES.any(word::startsWith) && word.all { it in '0'..'9' }
 
 // Whether the word after [left] belongs to the same number.
 private fun continues(

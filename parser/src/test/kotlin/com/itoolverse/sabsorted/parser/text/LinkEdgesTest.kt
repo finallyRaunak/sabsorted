@@ -46,4 +46,22 @@ class LinkEdgesTest {
         assertEquals(1, callBackNumbersIn(MessageText.of("Ring 1800 555 0199")).size)
         assertEquals(1, callBackNumbersIn(MessageText.of("Call 180045 6789")).size)
     }
+
+    @Test
+    fun `numbers and initials before a to make no link`() {
+        listOf("Rs 3.5.to 4", "version 2.0.to", "H.No.12.to 14").forEach {
+            assertEquals(emptyList<String>(), hosts(it), it)
+        }
+        assertEquals(listOf("my.nila.to"), hosts("visit my.nila.to"))
+    }
+
+    @Test
+    fun `a toll free start is a number to call unless a year follows`() {
+        fun numbers(body: String) = callBackNumbersIn(MessageText.of(body)).size
+        assertEquals(1, numbers("Toll free 180030 0123"))
+        assertEquals(1, numbers("OTP के लिए हेल्पलाइन 180012 3456"))
+        assertEquals(1, numbers("लॉगिन ओटीपी की मदद: हेल्पलाइन 180012 3456"))
+        assertEquals(1, numbers("180030 0123"))
+        assertEquals(0, numbers("OTP 186012 1999"))
+    }
 }

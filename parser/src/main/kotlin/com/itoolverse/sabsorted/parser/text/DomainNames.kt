@@ -38,9 +38,12 @@ internal object DomainNames {
         }
     }
 
-    // `nila.example.to verify` misses a space: a name of three parts or more seldom ends in `to`.
+    // `nila.example.to verify` misses a space: a name of three parts or more seldom ends in `to`. The cut
+    // leaves a name only where the part before is an ending itself, not in `3.5.to` or `my.nila.to`.
     private fun isToAfterAName(labels: List<String>): Boolean =
-        labels.size > 2 && labels.last().equals("to", ignoreCase = true) &&
+        labels.size > 2 &&
+            labels.last().equals("to", ignoreCase = true) &&
+            labels[labels.size - 2].lowercase() in endings &&
             !labels[0].equals("www", ignoreCase = true)
 
     private fun lengthWithoutGlued(labels: List<String>): Int {

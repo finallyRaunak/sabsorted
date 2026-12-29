@@ -21,8 +21,14 @@ private val INSTITUTION = Phrases("dear customer", "your bank", "प्रिय
 private val OWNED =
     mapOf(
         "your" to setOf("account", "a/c", "card", "kyc"),
-        "आपका" to setOf("खाता", "अकाउंट"),
+        "आपका" to setOf("खाता"),
         "aapka" to setOf("account", "khata"),
+    )
+
+// Other spellings. A shop writes them of its khata, so a threat alone, with no link, warns of nothing.
+private val OWNED_ELSEWHERE =
+    mapOf(
+        "आपका" to setOf("अकाउंट"),
         "apka" to setOf("account", "khata"),
     )
 private const val OWNED_GAP = 2
@@ -81,16 +87,20 @@ private fun isSenderMismatch(
     val stranger =
         input.kind == SenderKind.PHONE_NUMBER && !isContact(input.facts) && input.facts.wroteTo != Known.YES
     if (!stranger) return false
+    val dealt = hasLink || input.movement != null || asksFor(text, SECRETS)
     val asInstitution =
-        (INSTITUTION.isIn(text) || namesYourAccount(text)) &&
-            (hasLink || input.movement != null || asksFor(text, SECRETS) || hasThreatWord(text))
+        ((INSTITUTION.isIn(text) || names(text, OWNED)) && (dealt || hasThreatWord(text))) ||
+            (names(text, OWNED_ELSEWHERE) && dealt)
     val asBrand = input.namesBrand && (hasLink || asksFor(text, BRAND_SECRETS))
     return asInstitution || asBrand
 }
 
-private fun namesYourAccount(text: MessageText): Boolean =
+private fun names(
+    text: MessageText,
+    owned: Map<String, Set<String>>,
+): Boolean =
     text.words.indices.any { at ->
-        val things = OWNED[text.words[at].text].orEmpty()
+        val things = owned[text.words[at].text].orEmpty()
         (at + 1..at + OWNED_GAP + 1).any {
             val word = text.words.getOrNull(it)
             word != null && word.sentence == text.words[at].sentence && word.text in things

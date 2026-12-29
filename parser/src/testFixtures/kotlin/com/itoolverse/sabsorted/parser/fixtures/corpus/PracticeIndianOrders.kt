@@ -122,7 +122,11 @@ val practiceIndianOrders: List<Draft> =
                 19,
                 ExpectedCategory.PEOPLE,
                 "Aapka bank account aaj band ho jayega, KYC update karein: nila-kyc.example/verify",
-                Expected(mayBeSpam = true, suspicious = true),
+                Expected(
+                    mayBeSpam = true,
+                    suspicious = true,
+                    warnings = setOf(Warning.SUSPICIOUS_LINK, Warning.SENDER_MISMATCH),
+                ),
                 from = phoneSender(n = 35),
             )
             message(
@@ -187,7 +191,7 @@ val practiceIndianOrders: List<Draft> =
                 30,
                 ExpectedCategory.PEOPLE,
                 "Your net banking will be blocked today. Update PAN now at nila-netbank.example/login",
-                Expected(mayBeSpam = true, suspicious = true),
+                Expected(mayBeSpam = true, suspicious = true, warnings = setOf(Warning.SUSPICIOUS_LINK)),
                 from = phoneSender(n = 39),
             )
         } +
