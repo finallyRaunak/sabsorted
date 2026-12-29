@@ -35,6 +35,8 @@ internal val FAULTS =
         "rowsDoubled",
         "dateDiffers",
         "boxDiffers",
+        "readDiffers",
+        "threadDiffers",
         "printDiffers",
         "oldVersion",
         "placeDiffers",
@@ -53,7 +55,7 @@ internal val FAULTS =
 
 internal class CheckResult(
     val numbers: Map<String, Long>,
-    /** Where the lists show each message, as "INBOX s12", sorted. Ids only. */
+    /** Where the lists show each message and with what, as [shownLine] writes it, sorted. Ids and states only. */
     val listed: List<String>,
 ) {
     val faults: Long get() = FAULTS.sumOf { numbers[it] ?: 0 }
@@ -90,13 +92,14 @@ internal class DataCheck(
         val decisions = if (info == null) null else readDecisions()
         if (decisions == null) add("unread")
         var listed = emptyList<String>()
+        val held = HeldBy.of(databases) ?: HeldBy(emptySet()).also { add("unread") }
         if (messages != null) {
             numbers["messagesInStore"] = messages.size.toLong()
             numbers["drafts"] = messages.count { it.box == MessageBox.DRAFT }.toLong()
             val count = (store.count() as? StoreAnswer.Rows)?.value
             if (count == null) add("unread")
             numbers["storeCountOfTheApp"] = count?.toLong() ?: -1
-            val places = decisions?.let { compareRows(messages, it) }.orEmpty()
+            val places = decisions?.let { compareRows(messages, it, held) }.orEmpty()
             walkRows(messages.mapTo(HashSet()) { it.ref })
             listed = compareLists(messages, places)
         }
@@ -115,17 +118,19 @@ internal class DataCheck(
     private suspend fun compareRows(
         messages: List<RawMessage>,
         decisions: DecisionSnapshot,
-    ): Map<MessageRef, MessagePlace> {
-        val places = HashMap<MessageRef, MessagePlace>()
+        held: HeldBy,
+    ): Map<MessageRef, Expected> {
+        val places = HashMap<MessageRef, Expected>()
         val compare = RowCompare(decisions, ownNumbers(), ruleVersion, numbers)
-        messages.chunked(PAGE).forEach { comparePage(it, compare, places) }
+        messages.chunked(PAGE).forEach { comparePage(it, compare, held, places) }
         return places
     }
 
     private suspend fun comparePage(
         page: List<RawMessage>,
         compare: RowCompare,
-        places: MutableMap<MessageRef, MessagePlace>,
+        held: HeldBy,
+        places: MutableMap<MessageRef, Expected>,
     ) {
         val refs = page.map { it.ref }
         val byKind = refs.groupBy({ it.kind }, { it.id })
@@ -146,7 +151,9 @@ internal class DataCheck(
             } else {
                 val message = read[one.ref]
                 if (message == null) add("unread")
-                places[one.ref] = compare.compare(one, message, row, noteAt[one.ref])
+                val note = noteAt[one.ref]
+                val place = compare.compare(one, message, row, note)
+                places[one.ref] = Expected(place, held.shown(row, ownNote(row, note)))
             }
         }
     }
@@ -174,7 +181,7 @@ internal class DataCheck(
 
     private suspend fun compareLists(
         messages: List<RawMessage>,
-        places: Map<MessageRef, MessagePlace>,
+        places: Map<MessageRef, Expected>,
     ): List<String> {
         // A chat's screen reads every message without a row, once for each chat.
         val read = lists.read(everyChat = numbers.getValue("messagesWithoutRow") <= FEW_WITHOUT_ROW)
@@ -187,7 +194,7 @@ internal class DataCheck(
         add("messagesInNoList", expected.count { it !in found })
         add("messagesInTwoLists", found.count { it.value.size > 1 })
         add("listedWithoutMessage", found.keys.count { it !in expected })
-        add("listPlaceDiffers", found.count { (ref, at) -> places[ref]?.let { it !in at } == true })
+        add("listPlaceDiffers", found.count { (ref, at) -> places[ref]?.let { it.place !in at } == true })
         MessagePlace.entries.forEach {
             numbers["in" + it.name] =
                 read.places[it]
@@ -195,7 +202,7 @@ internal class DataCheck(
                     .size
                     .toLong()
         }
-        return found.flatMap { (ref, at) -> at.map { "${it.name} ${ref.short()}" } }.sorted()
+        return found.flatMap { (ref, at) -> at.map { shownLine(it, ref, places[ref]?.shown) } }.sorted()
     }
 
     private suspend fun checkState(info: DbInfoRow) {

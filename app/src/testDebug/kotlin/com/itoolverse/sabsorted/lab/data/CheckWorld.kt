@@ -40,7 +40,7 @@ internal class CheckWorld(
     val raw =
         RawStore {
             val answer = sync.store.newestStubs(StorePosition(), Int.MAX_VALUE) as? StoreAnswer.Rows
-            answer?.value?.stubs?.map { RawMessage(it.ref, it.dateMs, it.box) }
+            answer?.value?.stubs?.map { RawMessage(it.ref, it.dateMs, it.box, it.isRead, it.threadId) }
         }
 
     private val countries get() = Countries(sync.phoneState, sync.phone)

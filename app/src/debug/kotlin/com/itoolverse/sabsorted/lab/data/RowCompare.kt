@@ -40,6 +40,8 @@ internal class RowCompare(
     ): MessagePlace {
         count("dateDiffers", row.dateMs != raw.dateMs)
         count("boxDiffers", row.box != raw.box)
+        count("readDiffers", row.isRead != raw.isRead)
+        count("threadDiffers", row.threadId != raw.threadId)
         if (message != null) {
             val prints = printsOf(message, ownNumbers)
             count("printDiffers", prints.exact != row.exactPrint || prints.fingerprint != row.fingerprint)

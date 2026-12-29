@@ -167,7 +167,7 @@ private suspend fun DataCall.status(): Map<String, Any?> {
     return stateOf(data) +
         mapOf(
             "access" to data.phone().isReady(),
-            "userSetAside" to (state.userDataSetAsideAt != null),
+            "userDataSetAsideAt" to (state.userDataSetAsideAt ?: 0),
             "derivedLostAt" to (data.databases().user { it.dao().info()?.derivedLostAt ?: 0 }),
             "storeCount" to
                 (data.store().count() as? StoreAnswer.Rows)?.value,
@@ -213,6 +213,9 @@ internal val dataCommands: List<LabCommand> =
         },
         command("data-checkpoint") { checkpoint() },
         command("data-status") { status() },
+        command("data-quick") {
+            quickCompare(data.databases(), AndroidRawStore(context.contentResolver), RULE_VERSION)
+        },
         command("data-decide") { decide(data, seed) },
         command("data-act") {
             if (args.getString("id") != null) {
@@ -228,7 +231,7 @@ internal val dataCommands: List<LabCommand> =
             mapOf("fits" to result.fits, "faults" to result.faults) + result.numbers
         },
         command("data-digest") {
-            val digests = checkNotNull(digestsOf(data.databases()))
+            val digests = checkNotNull(digestsOf(data.databases(), data.store()))
             mapOf("decisions" to digests.decisions, "everything" to digests.everything, "notes" to digests.rows)
         },
         command("data-lists") { timeLists(data) },

@@ -52,7 +52,12 @@ class DecisionSchemaVersionsTest {
 
     @Test
     fun everyVersionKeepsEveryRow() {
-        val versions = assets.list(schemas).orEmpty().map { it.removeSuffix(".json").toInt() }.sorted()
+        val versions =
+            assets
+                .list(schemas)
+                .orEmpty()
+                .map { it.removeSuffix(".json").toInt() }
+                .sorted()
         assertEquals((1..USER_VERSION).toList(), versions)
 
         versions.forEach { version ->
@@ -65,7 +70,10 @@ class DecisionSchemaVersionsTest {
 
             onFile(File(at, "user.db")) { connection ->
                 rows.forEach { (table, row) ->
-                    assertTrue("version $version lost or changed a row of $table", row in read(connection, table, row.keys))
+                    assertTrue(
+                        "version $version lost or changed a row of $table",
+                        row in read(connection, table, row.keys),
+                    )
                 }
             }
             assertNull(kept.saved.userDataSetAsideAt)

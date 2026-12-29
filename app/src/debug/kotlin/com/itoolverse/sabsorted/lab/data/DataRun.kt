@@ -83,7 +83,8 @@ private suspend fun bigChatState(
     var key: String? = null
     data.databases().derived { derived ->
         derived.useReaderConnection { connection ->
-            connection.usePrepared("SELECT provider_id, sender_key FROM message WHERE sender_key LIKE '%$number'") {
+            connection.usePrepared("SELECT provider_id, sender_key FROM message WHERE sender_key LIKE ?") {
+                it.bindText(1, "%$number")
                 while (it.step()) {
                     rows += it.getLong(0)
                     key = it.getText(1)
