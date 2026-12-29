@@ -21,4 +21,6 @@ const val USER_VERSION = 1
     ],
     version = USER_VERSION,
 )
-abstract class UserDatabase : RoomDatabase()
+abstract class UserDatabase : RoomDatabase() {
+    abstract fun dao(): UserDao
+}

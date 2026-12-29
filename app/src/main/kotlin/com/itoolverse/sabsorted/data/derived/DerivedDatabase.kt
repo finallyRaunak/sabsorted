@@ -19,4 +19,6 @@ const val DERIVED_VERSION = 1
     ],
     version = DERIVED_VERSION,
 )
-abstract class DerivedDatabase : RoomDatabase()
+abstract class DerivedDatabase : RoomDatabase() {
+    abstract fun dao(): DerivedDao
+}
