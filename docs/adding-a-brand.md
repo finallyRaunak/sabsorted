@@ -30,7 +30,7 @@ example_pay	!Mango	Mango Pay
 
 A business sender looks like `AX-EXMPLB-S`. The code is the middle part, here `EXMPLB`.
 
-Add one line for each code to `sender-codes.tsv`: the code, the brand id, the category, then the page that states the code. Several codes can point to one brand, so they share one name and one logo. These codes are made up:
+Add one line for each code to `sender-codes.tsv`: the code, the brand id, the category, then where the code comes from. Several codes can point to one brand, so they share one name and one logo. These codes are made up:
 
 ```
 EXMPLB	example_bank	MONEY	https://bank.example/sms-headers
@@ -45,7 +45,11 @@ EXMPLP	example_bank	-	https://bank.example/sms-headers
 
 ## Where the code must come from
 
-The last part of the line is the address of a public page, starting with `https://`. It must be a page of the brand itself, of a regulator or of a government body, and it must state that exact code. Read the page before you add the line.
+The last part of the line is the address of a public page, starting with `https://`, or the word `received`.
+
+A page must be a page of the brand itself, of a regulator or of a government body, and it must state that exact code. Read the page before you add the line.
+
+`received` is for a code with no public page that a maintainer has seen on a message received on their own phone. Only maintainers use it. Write the word alone: no message, number or person.
 
 Do not take a code from memory, a blog, a forum, another app or the regulator's full list of headers. Do not copy a message from your phone into an issue or a pull request.
 

@@ -4,7 +4,7 @@
 
 package com.itoolverse.sabsorted.parser.spam
 
-import com.itoolverse.sabsorted.parser.Reason
+import com.itoolverse.sabsorted.parser.PatternKind
 import com.itoolverse.sabsorted.parser.SpamFinding
 import com.itoolverse.sabsorted.parser.fixtures.phoneSender
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -69,9 +69,9 @@ class BulkPatternsTest {
         )
 
     @Test
-    fun `each bulk finding is stored with the bulk reason`() {
+    fun `each bulk finding is of the bulk kind`() {
         listOf(SpamFinding.BETTING, SpamFinding.LOANS_OR_CARDS, SpamFinding.PROPERTY).forEach {
-            assertEquals(Reason.SPAM_BULK_NUMBER, SpamHit(it).reason, it.name)
+            assertEquals(PatternKind.BULK, it.kind, it.name)
         }
     }
 }

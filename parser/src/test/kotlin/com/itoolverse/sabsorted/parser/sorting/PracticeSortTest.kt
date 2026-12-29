@@ -11,6 +11,7 @@ import com.itoolverse.sabsorted.parser.MessageSorter
 import com.itoolverse.sabsorted.parser.Placement
 import com.itoolverse.sabsorted.parser.SenderFacts
 import com.itoolverse.sabsorted.parser.SortResult
+import com.itoolverse.sabsorted.parser.Warning
 import com.itoolverse.sabsorted.parser.brand.Brand
 import com.itoolverse.sabsorted.parser.brand.BrandDirectory
 import com.itoolverse.sabsorted.parser.brand.SenderCode
@@ -58,19 +59,16 @@ class PracticeSortTest {
         results.filter { wrong(it.first, it.second) }.map { it.first.id }
 
     @Test
-    fun `no message that must not be spam is put in spam`() {
-        assertEquals(
-            emptyList<String>(),
-            ids { message, result -> !message.expected.mayBeSpam && result.placement != Placement.INBOX },
-        )
+    fun `no message is put in spam without the person asking`() {
+        assertEquals(emptyList<String>(), ids { _, result -> result.placement != Placement.INBOX })
     }
 
     @Test
-    fun `the spam decisions that differ are the known ones`() {
+    fun `the possible scam marks that differ are the known ones`() {
         assertEquals(
             // Spam that no pattern of RULE-40 reaches. Missing it hides nothing.
             listOf("practice-people-016", "practice-people-017", "practice-people-010", "practice-everyday-030"),
-            ids { message, result -> message.expected.mayBeSpam != (result.placement == Placement.SPAM) },
+            ids { message, result -> message.expected.mayBeSpam != (Warning.POSSIBLE_SCAM in result.warnings) },
         )
     }
 
@@ -99,7 +97,10 @@ class PracticeSortTest {
     fun `the warnings that differ are the known ones`() {
         assertEquals(
             emptyList<String>(),
-            ids { message, result -> message.expected.suspicious != result.warnings.isNotEmpty() },
+            // The mark is weighed against the spam label, above.
+            ids { message, result ->
+                message.expected.suspicious != (result.warnings - Warning.POSSIBLE_SCAM).isNotEmpty()
+            },
         )
     }
 

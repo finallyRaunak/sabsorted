@@ -82,7 +82,8 @@ internal fun result(
             money = MoneyDetails(amountPaise, null, payee, null, null, null),
             dates = DateDetails(transactionDate, dateStated, dueDate, null),
             sender = SenderDetails(ReadKind.UNKNOWN, MessageType.NONE, null, brandId, null),
-            byRules = RuleOutcome(category, reason, null),
+            byRules = RuleOutcome(category, reason),
+            possibleScam = null,
             ruleVersion = 1,
         )
     return Sorted(message, full, quickCodes)

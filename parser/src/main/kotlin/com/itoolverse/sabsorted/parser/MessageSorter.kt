@@ -26,7 +26,7 @@ import com.itoolverse.sabsorted.parser.spam.RuleGuards
 import com.itoolverse.sabsorted.parser.spam.WarningInput
 import com.itoolverse.sabsorted.parser.spam.findWarnings
 import com.itoolverse.sabsorted.parser.spam.matchesRule
-import com.itoolverse.sabsorted.parser.spam.mayBeAutomaticSpam
+import com.itoolverse.sabsorted.parser.spam.mayBeMarked
 import com.itoolverse.sabsorted.parser.text.MessageText
 import java.time.Instant
 import java.time.ZoneId
@@ -114,27 +114,27 @@ class MessageSorter internal constructor(
             val sender = limit.step { readSender(message.sender) }
             val found = readFindings(text, sender, known, list, arrival, limit)
 
-            // Steps 1 to 7.
-            // No pattern runs when sorting again for something the person did.
-            val acted = earlier?.place == EarlierPlace.JUST_ACTED
-            val automatic =
-                found.pattern?.takeIf {
-                    !acted && mayBeAutomaticSpam(sender.kind, facts, false, false, known.isProtected)
-                }
+            // Steps 1 to 5.
             val guards =
                 RuleGuards(known.isProtected, found.movement != null, sender.type == MessageType.GOVERNMENT)
             val rules = limit.step { ruleHits(decisions.spamRules, message.sender, text, guards) }
-            val placement = placementFor(decisions, known.isProtected, rules, automatic, earlier)
+            val placement = placementFor(decisions, known.isProtected, rules, earlier)
 
             // Steps 8 to 24.
             val byRules = categoryByRules(found, facts)
             val shown = movedCategory(decisions.moves) ?: byRules
 
+            // RULE-40: a match marks the message and moves nothing.
+            val notSpam = decisions.senderNotSpam || decisions.notSpamAt != null
+            val scam =
+                found.pattern?.takeIf {
+                    mayBeMarked(sender.kind, facts, decisions.trusted, notSpam, known.isProtected)
+                }
             val warningInput = WarningInput(sender.kind, facts, found.movement, found.pattern, found.namesBrand)
-            val warnings = limit.step { findWarnings(text, found.links, warningInput) }
-            // RULE-51: a message that was showing never gets an automatic spam result.
-            val spam = automatic?.reason.takeIf { earlier?.place != EarlierPlace.SHOWN }
-            val decided = Decided(byRules, shown, placement, spam)
+            val warnings =
+                limit.step { findWarnings(text, found.links, warningInput) } +
+                    listOfNotNull(Warning.POSSIBLE_SCAM.takeIf { scam != null })
+            val decided = Decided(byRules, shown, placement, scam)
             fullResult(found, decided, warnings, arrival, limit)
         }
     }
@@ -187,7 +187,7 @@ class MessageSorter internal constructor(
             sender,
             codes ?: CodeResult(emptyList(), earlier?.codeProtected == true, null),
             movedCategory(decisions.moves) ?: SORTING_FAILED,
-            placementFor(decisions, protected, rules, pattern = null, earlier),
+            placementFor(decisions, protected, rules, earlier),
         )
     }
 

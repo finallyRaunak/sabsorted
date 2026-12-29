@@ -140,7 +140,7 @@ fun contentProblems(
         problemsIn(messages, "has a code, but is not protected") {
             it.expected.codes.isNotEmpty() && !it.expected.codeProtected
         } +
-        // Only a number known to be a stranger may be put in spam, and never a message with a code.
+        // Only a number known to be a stranger may be marked, and never a message with a code.
         problemsIn(messages, "may be spam, but must not be") {
             it.expected.mayBeSpam && (!it.isStranger() || it.expected.codeProtected)
         } +

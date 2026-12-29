@@ -19,7 +19,7 @@ internal val STRANGER = SenderFacts(savedContact = Known.NO, nearContact = Known
 
 internal fun patternOf(body: String): SpamFinding? {
     val text = MessageText.of(body)
-    return findPattern(text, linksIn(text), callBackNumbersIn(text).isNotEmpty())?.finding
+    return findPattern(text, linksIn(text), callBackNumbersIn(text).isNotEmpty())
 }
 
 internal fun matches(

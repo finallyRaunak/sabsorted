@@ -55,6 +55,7 @@ class ReportTest {
     @Test
     fun `the worst mistakes come first, for both runs, each out of how many`() {
         assertEquals(listOf("1 of 3", "0 of 3"), cells("Real messages put in Spam"))
+        assertEquals(listOf("0 of 3", "0 of 3"), cells("Real messages marked as possible scam"))
         assertEquals(listOf("1 of 2", "2 of 2"), cells("Codes missed"))
         assertEquals(listOf("1 of 2", "2 of 2"), cells("Codes missed by the quick check"))
         assertEquals(listOf("1 of 2", "none to check"), cells("Wrong codes offered"))

@@ -15,6 +15,7 @@ import com.itoolverse.sabsorted.parser.SenderSpamRule
 import com.itoolverse.sabsorted.parser.SortResult
 import com.itoolverse.sabsorted.parser.SpamFinding
 import com.itoolverse.sabsorted.parser.SpamRule
+import com.itoolverse.sabsorted.parser.Warning
 import com.itoolverse.sabsorted.parser.WordSpamRule
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -37,6 +38,14 @@ class PlacementStepsTest {
     ) {
         assertEquals(reason, result.reason)
         assertEquals(placement, result.placement)
+    }
+
+    private fun assertMark(
+        finding: SpamFinding?,
+        result: SortResult,
+    ) {
+        assertEquals(finding, result.possibleScam)
+        assertEquals(finding != null, Warning.POSSIBLE_SCAM in result.warnings)
     }
 
     private fun decided(
@@ -96,13 +105,6 @@ class PlacementStepsTest {
     }
 
     @Test
-    fun `not spam holds back a pattern, for the message and for the sender`() {
-        for (decisions in listOf(PersonDecisions(notSpamAt = EARLY), PersonDecisions(senderNotSpam = true))) {
-            check(decided(SCAM, decisions), Placement.INBOX, Reason.USER_NOT_SPAM)
-        }
-    }
-
-    @Test
     fun `not spam for a sender does not stop the person's rules`() {
         val decisions = PersonDecisions(senderNotSpam = true, spamRules = listOf(words(EARLY)))
         check(decided(decisions = decisions), Placement.SPAM, Reason.USER_SPAM_RULE)
@@ -110,7 +112,6 @@ class PlacementStepsTest {
 
     @Test
     fun `step 4 trust is the reason only when it held something back`() {
-        check(decided(SCAM, PersonDecisions(trusted = true)), Placement.INBOX, Reason.USER_TRUSTED_SENDER)
         val ruled = PersonDecisions(trusted = true, spamRules = listOf(words(EARLY)))
         check(decided(decisions = ruled), Placement.INBOX, Reason.USER_TRUSTED_SENDER)
         check(decided(decisions = PersonDecisions(trusted = true)), Placement.INBOX, Reason.PERSON_NUMBER)
@@ -133,21 +134,71 @@ class PlacementStepsTest {
     }
 
     @Test
-    fun `steps 6 and 7 are for an unknown number only`() {
-        val scam = decided(SCAM, PersonDecisions())
-        check(scam, Placement.SPAM, Reason.SPAM_SCAM_PATTERN)
-        assertEquals(SpamFinding.ACCOUNT_THREAT, scam.evidence.finding)
-        check(decided(LOAN, PersonDecisions()), Placement.SPAM, Reason.SPAM_BULK_NUMBER)
-        assertEquals(Placement.INBOX, sorted(SERVICE, SCAM).placement)
-        assertEquals(Placement.INBOX, decided(SCAM, PersonDecisions(), facts = SenderFacts()).placement)
+    fun `a match marks a message from an unknown number and leaves it in the inbox`() {
+        val matches = listOf(SCAM to SpamFinding.ACCOUNT_THREAT, LOAN to SpamFinding.LOANS_OR_CARDS)
+        for ((body, finding) in matches) {
+            val result = decided(body, PersonDecisions())
+            check(result, Placement.INBOX, Reason.PERSON_NUMBER)
+            assertMark(finding, result)
+        }
+        assertMark(null, sorted(SERVICE, SCAM))
+        assertMark(null, decided(SCAM, PersonDecisions(), facts = SenderFacts()))
+        assertMark(null, decided(SCAM, PersonDecisions(), facts = CONTACT))
     }
 
     @Test
-    fun `sorting again never moves a shown message into spam`() {
+    fun `trust, not spam and a code keep the mark away`() {
+        val kept =
+            listOf(
+                PersonDecisions(trusted = true),
+                PersonDecisions(notSpamAt = EARLY),
+                PersonDecisions(senderNotSpam = true),
+            )
+        for (decisions in kept) {
+            val result = decided(SCAM, decisions)
+            check(result, Placement.INBOX, Reason.PERSON_NUMBER)
+            assertMark(null, result)
+        }
+        assertMark(null, decided("482915 is your OTP. $SCAM", PersonDecisions()))
+    }
+
+    @Test
+    fun `not spam for the message takes the mark away even when a later mark moves it`() {
+        val result = decided(SCAM, PersonDecisions(notSpamAt = EARLY, markedSpamAt = LATE))
+        check(result, Placement.SPAM, Reason.USER_MARKED_SPAM)
+        assertMark(null, result)
+    }
+
+    @Test
+    fun `a message the person moved keeps its mark`() {
+        val result = decided(SCAM, PersonDecisions(markedSpamAt = EARLY))
+        check(result, Placement.SPAM, Reason.USER_MARKED_SPAM)
+        assertMark(SpamFinding.ACCOUNT_THREAT, result)
+    }
+
+    @Test
+    fun `sorting again gives or takes away the mark, whatever the earlier result was`() {
+        for (place in EarlierPlace.entries) {
+            val earlier = EarlierResult(place = place, codeProtected = false, sortedAt = LATE)
+            assertMark(SpamFinding.ACCOUNT_THREAT, decided(SCAM, PersonDecisions(), earlier))
+            assertMark(null, decided(SCAM, PersonDecisions(trusted = true), earlier))
+        }
+    }
+
+    @Test
+    fun `the mark and the other warnings are given apart`() {
+        val marked = decided(SCAM, PersonDecisions())
+        assertEquals(
+            setOf(Warning.SUSPICIOUS_LINK, Warning.SENDER_MISMATCH, Warning.POSSIBLE_SCAM),
+            decided("Dear customer. $SCAM", PersonDecisions()).warnings,
+        )
+        val trusted = decided(SCAM, PersonDecisions(trusted = true))
+        assertEquals(marked.warnings - Warning.POSSIBLE_SCAM, trusted.warnings)
+    }
+
+    @Test
+    fun `sorting again never moves a shown message into spam by an older rule`() {
         val shown = EarlierResult(place = EarlierPlace.SHOWN, codeProtected = false, sortedAt = LATE)
-        val pattern = decided(SCAM, PersonDecisions(), shown)
-        assertEquals(Placement.INBOX, pattern.placement)
-        assertEquals(null, pattern.byRules.spam)
         assertEquals(Placement.INBOX, decided(decisions = rules(words(EARLY)), earlier = shown).placement)
         val newer = rules(words(LATE.plusSeconds(1)))
         assertEquals(Placement.SPAM, decided(decisions = newer, earlier = shown).placement)
@@ -156,23 +207,31 @@ class PlacementStepsTest {
     }
 
     @Test
+    fun `a rule made at the time of the earlier sort does not hide a shown message`() {
+        val shown = EarlierResult(place = EarlierPlace.SHOWN, codeProtected = false, sortedAt = LATE)
+        val placed =
+            listOf(-1L, 0L, 1L).map {
+                decided(decisions = rules(words(LATE.plusSeconds(it))), earlier = shown).placement
+            }
+        assertEquals(listOf(Placement.INBOX, Placement.INBOX, Placement.SPAM), placed)
+    }
+
+    @Test
     fun `sorting again may keep spam in spam, and a protected message stays protected`() {
         val spam = EarlierResult(place = EarlierPlace.SPAM, codeProtected = false, sortedAt = LATE)
-        assertEquals(Placement.SPAM, decided(SCAM, PersonDecisions(), spam).placement)
+        assertEquals(Placement.SPAM, decided(decisions = rules(words(EARLY)), earlier = spam).placement)
         val protectedBefore = EarlierResult(place = EarlierPlace.SPAM, codeProtected = true, sortedAt = LATE)
         val result = decided(SCAM, rules(words(EARLY)), protectedBefore)
         assertEquals(Placement.INBOX, result.placement)
         assertTrue(result.codes.isProtected)
+        assertMark(null, result)
     }
 
     @Test
     fun `after sorting again trust and not spam still give the reason for what they held back`() {
         val shown = EarlierResult(place = EarlierPlace.SHOWN, codeProtected = false, sortedAt = LATE)
-        val trusted = PersonDecisions(trusted = true)
-        check(decided(SCAM, trusted, shown), Placement.INBOX, Reason.USER_TRUSTED_SENDER)
         val trustedRule = PersonDecisions(trusted = true, spamRules = listOf(words(EARLY)))
         check(decided(decisions = trustedRule, earlier = shown), Placement.INBOX, Reason.USER_TRUSTED_SENDER)
-        check(decided(SCAM, PersonDecisions(senderNotSpam = true), shown), Placement.INBOX, Reason.USER_NOT_SPAM)
         val cleared = PersonDecisions(notSpamAt = LATE, spamRules = listOf(words(EARLY)))
         check(decided(decisions = cleared, earlier = shown), Placement.INBOX, Reason.USER_NOT_SPAM)
         check(decided(decisions = rules(words(EARLY)), earlier = shown), Placement.INBOX, Reason.PERSON_NUMBER)
@@ -192,26 +251,10 @@ class PlacementStepsTest {
     }
 
     @Test
-    fun `after the person's own act no automatic pattern runs`() {
-        for (decisions in listOf(PersonDecisions(), PersonDecisions(trusted = true))) {
-            val result = decided(SCAM, decisions, acted)
-            check(result, Placement.INBOX, Reason.PERSON_NUMBER)
-            assertEquals(null, result.byRules.spam)
-        }
-    }
-
-    @Test
     fun `after the person's own act a protected message stays protected`() {
         val before = EarlierResult(place = EarlierPlace.JUST_ACTED, codeProtected = true, sortedAt = LATE)
         val result = decided(decisions = rules(words(EARLY)), earlier = before)
         assertEquals(Placement.INBOX, result.placement)
         assertTrue(result.codes.isProtected)
-    }
-
-    @Test
-    fun `what the rules alone say keeps the pattern that a decision overrides`() {
-        val result = decided(SCAM, PersonDecisions(trusted = true))
-        assertEquals(Reason.SPAM_SCAM_PATTERN, result.byRules.spam)
-        assertEquals(Reason.PERSON_NUMBER, result.byRules.reason)
     }
 }
