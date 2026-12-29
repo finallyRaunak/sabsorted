@@ -19,7 +19,7 @@ internal val BULK_PATTERNS =
     )
 
 // BULK-1
-private val GAMES = Phrases("rummy", "casino", "betting", "satta", "teen patti", "सट्टा", "रमी")
+private val GAMES = Phrases("rummy", "casino", "betting", "satta", "teen patti", "तीन पत्ती", "सट्टा", "रमी")
 private val BONUS = Phrases("bonus", "बोनस", "win cash")
 private val WIN = Phrases("win")
 private val JOINING =
@@ -58,9 +58,13 @@ private val LOANS =
         "pre-approved credit card",
         "तुरंत लोन",
         "turant loan",
+        "instant लोन",
+        "इंस्टेंट लोन",
+        "प्री अप्रूव्ड लोन",
     )
-private val APPLY = Phrases("apply now", "अभी अप्लाई", "apply karein")
-private val CAUTION = Phrases("beware", "fraud", "frauds")
+private val APPLY =
+    Phrases("apply now", "अभी अप्लाई", "अप्लाई करें", "अभी आवेदन करें", "apply karein", "apply karen", "apply karo")
+private val CAUTION = Phrases("beware", "fraud", "frauds", "सावधान", "savdhan", "savdhaan")
 private val NOT_TO = setOf("mat", "मत", "not", "never", "nahi", "नहीं")
 
 private fun isLoanOrCard(input: PatternInput): Boolean {
@@ -108,7 +112,7 @@ private const val SALE_GAP = 4
 
 private fun isProperty(input: PatternInput): Boolean =
     input.hasLinkOrNumber &&
-        input.hasAmount &&
+        (input.hasAmount || namesLakhs(input.text)) &&
         !RENTING.isIn(input.text) &&
         sellsProperty(input.text)
 

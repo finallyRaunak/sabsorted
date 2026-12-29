@@ -15,19 +15,24 @@ import com.itoolverse.sabsorted.parser.text.Link
 import com.itoolverse.sabsorted.parser.text.MessageText
 import com.itoolverse.sabsorted.parser.text.Phrases
 
-private val INSTITUTION = Phrases("dear customer", "your bank", "प्रिय ग्राहक")
+private val INSTITUTION = Phrases("dear customer", "your bank", "प्रिय ग्राहक", "priya grahak")
 
 // `your account` and the like, with a bank's name between: `आपका कॉपरकाइट बैंक खाता`.
 private val OWNED =
     mapOf(
         "your" to setOf("account", "a/c", "card", "kyc"),
-        "आपका" to setOf("खाता"),
+        "आपका" to setOf("खाता", "अकाउंट"),
         "aapka" to setOf("account", "khata"),
+        "apka" to setOf("account", "khata"),
     )
 private const val OWNED_GAP = 2
 
-private val SECRETS = Phrases("otp", "pin", "cvv", "password")
-private val BRAND_SECRETS = Phrases("pin", "cvv", "password", "card number", "card no", "कार्ड नंबर")
+private val SECRETS = Phrases("otp", "pin", "cvv", "password", "ओटीपी", "पिन", "पासवर्ड", "सीवीवी")
+private val BRAND_SECRETS =
+    Phrases("pin", "cvv", "password", "card number", "card no", "कार्ड नंबर", "पिन", "पासवर्ड", "सीवीवी")
+
+// `पिन कोड` is a postal code and no secret.
+private val POSTAL = Phrases("पिन कोड")
 private val ASKING = Phrases("share", "send", "tell", "भेज~", "बता~", "bata~")
 private const val ASKING_REACH = 4
 
@@ -103,7 +108,8 @@ private fun asksFor(
             .filterNot { isDenied(text, it.first) }
             .map { it.first }
             .toSet()
-    return secrets.all(text).any { secret ->
+    val postal = POSTAL.all(text).map { it.first }.toSet()
+    return secrets.all(text).filterNot { it.first in postal }.any { secret ->
         (secret.first - ASKING_REACH - 1..secret.last + ASKING_REACH + 1).any {
             it in asking && text.words[it].sentence == text.words[secret.first].sentence
         }

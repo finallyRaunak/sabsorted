@@ -13,7 +13,9 @@ import com.itoolverse.sabsorted.parser.text.Phrases
 private val STOPPED = Phrases("blocked", "suspended", "deactivated", "frozen", "ब्लॉक", "block ho")
 private val EXPIRED = Phrases("expire", "expired")
 private const val STOPPED_REACH = 5
-private val CLOSED = Phrases("बंद हो", "बंद कर", "बंद {hoga}", "बंद {wala}", "band ho", "band {hoga}", "band {wala}")
+private val CLOSED =
+    Phrases("बंद हो", "बंद कर", "बंद {hoga}", "बंद {wala}", "band ho", "band {hoga}", "band {wala}")
+private val CLOSED_TO_COME = Phrases("band kar diya {jayega}", "band kar di {jayega}")
 private const val CLOSED_REACH = 3
 
 // English says when in the words before; the Hindi and Hinglish forms say it themselves.
@@ -57,6 +59,7 @@ internal class Threats(
     fun follows(at: Int): Boolean =
         follows(at, STOPPED, STOPPED_REACH) ||
             follows(at, CLOSED, CLOSED_REACH) ||
+            follows(at, CLOSED_TO_COME, CLOSED_REACH) ||
             (text.words[at].text == "kyc" && follows(at, EXPIRED, STOPPED_REACH))
 
     private fun follows(
@@ -142,5 +145,6 @@ private fun wordIn(
 /** A threat word of SCAM-1 anywhere in the text that is not denied, for the sender warning. */
 internal fun hasThreatWord(text: MessageText): Boolean {
     fun said(phrases: Phrases) = phrases.all(text).any { !isDenied(text, it) }
-    return said(STOPPED) || said(CLOSED) || (said(EXPIRED) && text.words.any { it.text == "kyc" })
+    return said(STOPPED) || said(CLOSED) || said(CLOSED_TO_COME) ||
+        (said(EXPIRED) && text.words.any { it.text == "kyc" })
 }

@@ -62,7 +62,9 @@ private fun startsLikeAPhoneNumber(
     val start = text.words[first].text
     var before = text.words[first].start - 1
     while (before >= 0 && text.cased[before] == ' ') before--
-    val written = start.startsWith('0') || text.cased.getOrNull(before) == '+' || TOLL_FREE.any(start::startsWith)
+    // Six digits that begin like a toll-free number are as likely a code, as in `180045 2026`.
+    val tollFree = start.length != SHORTEST_CODE_LIKE && TOLL_FREE.any(start::startsWith)
+    val written = start.startsWith('0') || text.cased.getOrNull(before) == '+' || tollFree
     return written || (maxOf(first - CALL_WORD_REACH, 0) until first).any { text.words[it].text in CALL_WORDS }
 }
 

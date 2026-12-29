@@ -78,6 +78,8 @@ class PracticeSpamTest {
     @Test
     fun `the scams of the practice set are still caught`() {
         val caught = PracticeSet.all.filter { it.expected.mayBeSpam && read(it).pattern }.map { it.id }
-        assertEquals(listOf("practice-people-005", "practice-people-015", "practice-people-018"), caught.sorted())
+        val everyday = listOf("010", "019", "020", "030").map { "practice-everyday-$it" }
+        val others = listOf("005", "015", "018").map { "practice-people-$it" }
+        assertEquals(everyday + others, caught.sorted())
     }
 }

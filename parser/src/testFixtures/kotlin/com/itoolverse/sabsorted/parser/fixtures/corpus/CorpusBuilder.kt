@@ -61,14 +61,26 @@ fun family(
     block: Family.() -> Unit,
 ): List<Draft> = Family(shape, language, sender).apply(block).drafts
 
+/** As [numbered], for drafts that are numbered across categories: `practice-everyday-001`. */
+fun everyday(
+    set: String,
+    drafts: List<Draft>,
+): List<LabelledSms> = labelled(drafts) { "$set-$EVERYDAY-${it.number.toString().padStart(ID_DIGITS, '0')}" }
+
 /** Gives each draft an id such as `practice-money-001`, from its category and number. */
 fun numbered(
     set: String,
     drafts: List<Draft>,
 ): List<LabelledSms> =
+    labelled(drafts) { "$set-${it.category.name.lowercase()}-${it.number.toString().padStart(ID_DIGITS, '0')}" }
+
+private fun labelled(
+    drafts: List<Draft>,
+    id: (Draft) -> String,
+): List<LabelledSms> =
     drafts.map { draft ->
         LabelledSms(
-            id = "$set-${draft.category.name.lowercase()}-${draft.number.toString().padStart(ID_DIGITS, '0')}",
+            id = id(draft),
             sms =
                 madeUpSms {
                     sender = draft.sender
@@ -95,4 +107,5 @@ private fun noonInIndia(day: LocalDate): Long =
     day.atTime(LocalTime.NOON).toInstant(ZoneOffset.of("+05:30")).toEpochMilli()
 
 private val USUAL_ARRIVAL = on("2026-11-10")
+internal const val EVERYDAY = "everyday"
 private const val ID_DIGITS = 3

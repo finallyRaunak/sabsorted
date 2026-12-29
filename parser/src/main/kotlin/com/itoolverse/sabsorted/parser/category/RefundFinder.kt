@@ -13,7 +13,19 @@ import com.itoolverse.sabsorted.parser.text.Phrases
 private const val NOT_YET_REACH = 4
 
 private val REFUND_WORDS =
-    Phrases("refund", "refunded", "reversal", "reversed", "रिफंड", "पैसे वापस", "paise wapas", "paisa wapas")
+    Phrases(
+        "refund",
+        "refunded",
+        "reversal",
+        "reversed",
+        "रिफंड",
+        "पैसे वापस",
+        "पैसा वापस",
+        "paise wapas",
+        "paisa wapas",
+        "paise vapas",
+        "paisa vapas",
+    )
 private val DONE_WORDS =
     Phrases(
         "initiated",
@@ -27,6 +39,7 @@ private val DONE_WORDS =
         "हो {gaya}",
         "shuru",
         "ho {gaya}",
+        "jama",
     )
 
 // A refund that failed is news of one too, but no proof that one was made.
@@ -44,7 +57,7 @@ private val NUMBERED =
         setOf("invoice", "bill")
 
 // Said after a refund, these speak of refunds in general: the first always, the second until one is done.
-private val RULES_AFTER = Phrases("policy", "queries", "query")
+private val RULES_AFTER = Phrases("policy", "queries", "query", "guarantee", "गारंटी")
 private val TOPICS_AFTER = Phrases("related", "on cancellation")
 private val DAYS = setOf("day", "days")
 private const val BEFORE_REACH = 2

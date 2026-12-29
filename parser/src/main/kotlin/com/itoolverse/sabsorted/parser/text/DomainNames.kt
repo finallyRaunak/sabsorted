@@ -32,10 +32,16 @@ internal object DomainNames {
             labels.size > 1 && labels.none { it.isEmpty() || it.startsWith('-') || it.endsWith('-') }
         return when {
             !wellFormed -> 0
+            !hasPath && isToAfterAName(labels) -> host.length - labels.last().length - 1
             labels[0].equals("www", ignoreCase = true) || isBareDomain(labels, hasPath) -> host.length
             else -> lengthWithoutGlued(labels)
         }
     }
+
+    // `nila.example.to verify` misses a space: a name of three parts or more seldom ends in `to`.
+    private fun isToAfterAName(labels: List<String>): Boolean =
+        labels.size > 2 && labels.last().equals("to", ignoreCase = true) &&
+            !labels[0].equals("www", ignoreCase = true)
 
     private fun lengthWithoutGlued(labels: List<String>): Int {
         var kept = labels.size

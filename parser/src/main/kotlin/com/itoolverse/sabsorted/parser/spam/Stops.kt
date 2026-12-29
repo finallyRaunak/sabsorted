@@ -35,6 +35,8 @@ internal enum class Stop(
             "hum",
             "hamara",
             "hamari",
+            "mujhko",
+            "मुझको",
             "मैं",
             "मैंने",
             "मेरा",
@@ -46,7 +48,7 @@ internal enum class Stop(
             "हमारे",
         ),
     ),
-    WE(Phrases("we", "we're", "we've", "we'll")),
+    WE(Phrases("we", "we're", "we've", "we'll", "hame", "humein", "हम", "हमें")),
     FAMILY(
         Phrases(
             "mom",
@@ -72,6 +74,10 @@ internal enum class Stop(
             "भाई",
             "दीदी",
             "बेटा",
+            "beti",
+            "बेटी",
+            "भैया",
+            "भइया",
         ),
     ),
 
@@ -79,6 +85,12 @@ internal enum class Stop(
     LOCAL(
         Phrases(
             "school",
+            "panchayat",
+            "पंचायत",
+            "सोसाइटी",
+            "dukaan",
+            "dukan",
+            "दुकान",
             "library",
             "gym",
             "club",
