@@ -108,9 +108,21 @@ abstract class DerivedDao {
         isRead: Boolean,
     ): Int
 
-    /** Makes the rows of these senders stale, so that they are sorted again. */
+    /**
+     * Makes the rows of these senders stale, so that they are sorted again. The call is counted, so that a
+     * write that is under way hears of it, also for a row that was stale already or is not there yet.
+     */
+    @Transaction
+    open suspend fun markStale(senderKeys: List<String>): Int {
+        val marked = clearRuleVersions(senderKeys)
+        putState(SyncKey.STALE_MARKS, (staleMarks() + 1).toString())
+        return marked
+    }
+
     @Query("UPDATE message SET rule_version = 0 WHERE sender_key IN (:senderKeys)")
-    abstract suspend fun markStale(senderKeys: List<String>): Int
+    protected abstract suspend fun clearRuleVersions(senderKeys: List<String>): Int
+
+    suspend fun staleMarks(): Long = state(SyncKey.STALE_MARKS)?.toLongOrNull() ?: 0
 
     /** For a user.db that is new or was replaced: its numbers and word rule ids mean nothing here. */
     @Transaction
