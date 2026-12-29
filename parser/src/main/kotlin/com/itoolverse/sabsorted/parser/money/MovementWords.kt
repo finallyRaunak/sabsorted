@@ -96,11 +96,11 @@ internal val CARD = Phrases("card", "कार्ड")
 internal const val CARD_AFTER_USING = 4
 
 // A sentence with one of these is selling something, not reporting it.
-internal val ADVERT_TALK =
+internal val SELLING_TALK =
     Phrases(
         "off",
-        "%",
         "get",
+        "gets",
         "offer",
         "offers",
         "cashback",
@@ -113,4 +113,5 @@ internal val ADVERT_TALK =
         "bachayein",
         "बचाएं",
     )
+internal val PERCENTAGE = Phrases("%")
 internal val MAKE_A_PURCHASE = Phrases("make a purchase")

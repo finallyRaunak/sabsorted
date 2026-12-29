@@ -66,9 +66,13 @@ private class CandidateList(
 
     // Words that adverts use too: none of them counts in a sentence that sells something.
     fun advertised() {
-        val adverts = text.sentencesWith(ADVERT_TALK)
+        val selling = text.sentencesWith(SELLING_TALK)
+        val adverts = selling + text.sentencesWith(PERCENTAGE) - numberedSentences(text)
 
         fun told(matches: List<Match>) = matches.filterNot { sentence(it) in adverts }
+
+        // A percentage alone does not stop these.
+        fun used(matches: List<Match>) = matches.filterNot { sentence(it) in selling }
 
         add(told(SPEND_WORDS.all(text)), MoneyDirection.DEBIT, bankOnly = true)
         add(told(TRANSACTION_OF.all(text)), MoneyDirection.DEBIT) { match, amount -> amount == match.last + 1 }
@@ -82,8 +86,8 @@ private class CandidateList(
             USING.all(text).filter { match ->
                 (match.last + 1..match.last + CARD_AFTER_USING + 1).any { it in cardAt }
             }
-        add(told(using), MoneyDirection.DEBIT) { _, amount -> wordAt(amount - 1) == "for" }
-        add(told(USED.all(text).filter { sentence(it) in withCard }), MoneyDirection.DEBIT)
+        add(used(using), MoneyDirection.DEBIT) { _, amount -> wordAt(amount - 1) == "for" }
+        add(used(USED.all(text).filter { sentence(it) in withCard }), MoneyDirection.DEBIT)
     }
 
     private fun add(

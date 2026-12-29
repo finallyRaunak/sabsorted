@@ -38,21 +38,6 @@ private const val DENIAL_REACH = 3
 // `जमा कर दीजिए` asks for money as much as `जमा करें` does.
 private val MAKE = setOf("कर", "kar")
 private val PLEASE = Phrases("{dein}")
-private val FAILURES =
-    Phrases(
-        "failed",
-        "declined",
-        "requested",
-        "unsuccessful",
-        "not successful",
-        "could not be processed",
-        "not processed",
-        "विफल",
-        "असफल",
-        "फेल",
-        "fail ho",
-        "fail {hua}",
-    )
 private val TALKERS =
     Phrases("i", "i've", "hum", "हम", "maine", "मैंने", "mene", "मैने", "mai ne", "main ne")
 private val WE = Phrases("we")
@@ -66,7 +51,7 @@ internal class MovementDoubts(
 ) {
     private val person = sender == SenderKind.PHONE_NUMBER
     private val notYet = NOT_YET.all(text).map { it.last }.toSet()
-    private val failed = failedSentences()
+    private val failures = Failures(text)
 
     // Sentences that start with `Sent`.
     private val sentFirst =
@@ -84,7 +69,7 @@ internal class MovementDoubts(
             isStillToCome(match) ||
             isDenied(match) ||
             ON_CONDITION.at(text, match.last + 1) != null ||
-            sentence(match.first) in failed ||
+            failures.stops(match) ||
             isTalk(match) ||
             isReceiptOfRequest(match)
 
@@ -102,18 +87,6 @@ internal class MovementDoubts(
         val request = if (helper in MAKE) PLEASE.at(text, next) else null
         val found = FUTURE_OR_REQUEST.at(text, next) ?: request ?: return false
         return sentence(found.first) == sentence(match.last)
-    }
-
-    // `as requested` is no failure, and neither is one that only may happen: `if failed`.
-    private fun failedSentences(): Set<Int> {
-        val firstIf = HashMap<Int, Int>()
-        text.words.forEachIndexed { index, word -> if (word.text == "if") firstIf.putIfAbsent(word.sentence, index) }
-        return FAILURES
-            .all(text)
-            .filterNot { text.words[it.first].text == "requested" && text.words.getOrNull(it.first - 1)?.text == "as" }
-            .filterNot { (firstIf[sentence(it.first)] ?: it.first) < it.first }
-            .map { sentence(it.first) }
-            .toSet()
     }
 
     // Within 3 words before, or directly after with nothing but a space between: `debited, not you?` counts.

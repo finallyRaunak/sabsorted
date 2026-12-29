@@ -265,7 +265,6 @@ class BillFinderTest {
         none(
             "Loan of Rs 5,00,000 for you, last date 31 Dec. Apply now",
             "Your card bill of Rs 500 is due. Apply now",
-            "EMI of Rs 500 due 5 Jan, apply now",
         )
     }
 
@@ -277,5 +276,23 @@ class BillFinderTest {
             "Loan account: zero dues as on 5 Jan",
             "No due on your card, Rs 500",
         )
+    }
+
+    @Test
+    fun `an advert after the due word and its date leaves the bill`() {
+        bills(
+            "Your card bill of Rs 500 is due on 5 Jan. Set up autopay, apply now",
+            "Card bill Rs 12,840 due on 5 Jan, convert to EMI, apply now",
+            "EMI of Rs 500 due 5 Jan, apply now",
+        )
+        none(
+            "Apply now for a loan, first EMI due on 5 Jan",
+            "Loan of Rs 5,00,000 for you, EMI due on 5 Jan",
+        )
+    }
+
+    @Test
+    fun `no before a point or a number means number`() {
+        bills("Bill no. 4821 due on 5 Jan Rs 500", "Card no. due on 5 Jan Rs 500")
     }
 }

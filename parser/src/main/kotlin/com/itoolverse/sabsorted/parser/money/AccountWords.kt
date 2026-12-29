@@ -35,6 +35,9 @@ private val LIMIT_LABELS = Phrases("available limit", "avl lmt", "avl limit", "�
 // The fewest digits that name an account by its end.
 private const val LAST_DIGITS = 3
 
+private val NUMBERED_NAMES = setOf("card", "a/c", "account", "acct", "ac", "कार्ड", "खाता", "khata")
+private val NUMBER_WORDS = setOf("no", "number")
+
 // What may stand between a label and its amount: `balance is Rs 5`.
 private val LINKS = setOf("is", "of", "hai", "है")
 
@@ -59,6 +62,25 @@ private fun isAccountNumber(
             (word == "ac" && longEnough) ||
             (word.length > 1 && word.all { it == 'x' } && digits)
     return named || word.startsWith("**") || (word.startsWith("xx") && word.last().isDigit())
+}
+
+/** The sentences that name one card or account by its number: an alert does, an advert says `your card`. */
+internal fun numberedSentences(text: MessageText): Set<Int> =
+    text.words.indices
+        .filter { isAccountNumber(text.words, it) || isNumberAfterName(text.words, it) }
+        .map { text.words[it].sentence }
+        .toSet()
+
+// `a/c 0032`, `card no. 4821`.
+private fun isNumberAfterName(
+    words: List<Word>,
+    index: Int,
+): Boolean {
+    val word = words[index].text
+    if (word.length < LAST_DIGITS || !word.all { it.isDigit() }) return false
+    val before = words.getOrNull(index - 1)?.text
+    val name = if (before in NUMBER_WORDS) words.getOrNull(index - 2)?.text else before
+    return name in NUMBERED_NAMES
 }
 
 /** The indices of amounts that a balance or limit label stands directly before. */

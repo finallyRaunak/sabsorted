@@ -28,11 +28,50 @@ class BankAdvertTest {
                 "Purchase of Rs 500 on card",
                 "Txn of Rs 500 on card",
                 "Transaction of Rs 500 on card",
-                "Using your card for Rs 500",
-                "card use hua Rs 500",
                 "card se Rs 500 ka kharcha",
             )
         still(*wordings.flatMap { wording -> talk.map { "$wording $it" } }.toTypedArray())
+        still("Using your card for Rs 500 gets you 10% more")
+    }
+
+    @Test
+    fun `the card wordings are stopped by a selling word but not by a percentage alone`() {
+        val talk = listOf("off", "get", "offer", "cashback", "win", "wins", "gift", "save", "enjoy", "or more")
+        val wordings = listOf("Using your card for Rs 500", "card use hua Rs 500")
+        still(*wordings.flatMap { wording -> talk.map { "$wording $it" } }.toTypedArray())
+        moves(DEBIT, *wordings.map { "$it incl 2% surcharge" }.toTypedArray())
+    }
+
+    @Test
+    fun `an alert that names the card is no advert`() {
+        moves(
+            DEBIT,
+            "Purchase of Rs 500 on card XX4821 at The Gift Studio",
+            "Txn of Rs 500 on card XX4821 at Save More Mart",
+            "Purchase of Rs 500 on card XX4821 incl 2% surcharge",
+            "Transaction of Rs 500 on a/c 0032 at Gift Hub",
+            "Transaction of Rs 500 on a/c no. 0032 at Gift Hub",
+            "Purchase of Rs 500 on card ending 4821 at Gift Hub",
+            "card XX4821 se Rs 500 ka kharcha, Save More Mart",
+        )
+    }
+
+    @Test
+    fun `a charge for something that failed did move`() {
+        moves(
+            DEBIT,
+            "Rs 590 charged to a/c XX4821 for unsuccessful auto-debit",
+            "Rs 590 debited from a/c XX4821 towards charges, mandate not processed",
+            "Rs 590 debited from a/c XX4821 as penalty, payment failed",
+            "Rs 590 debited from a/c XX4821 as fee, mandate declined",
+            "खाते से ₹590 कटे, शुल्क, भुगतान विफल",
+        )
+        still(
+            "Your transaction of Rs 500 on card XX4821 was unsuccessful",
+            "Rs 500 debit from a/c XX4821 failed, no charges apply",
+            "Rs 500 debited from a/c XX4821 failed, no charges apply",
+            "Rs 500 charged on card XX4821 failed",
+        )
     }
 
     @Test
