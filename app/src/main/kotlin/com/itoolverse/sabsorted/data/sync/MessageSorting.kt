@@ -31,6 +31,7 @@ import com.itoolverse.sabsorted.parser.SenderFacts
 import com.itoolverse.sabsorted.parser.SortResult
 import com.itoolverse.sabsorted.parser.WordSpamRule
 import java.time.Instant
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.cancellation.CancellationException
 
 /** The parser's full sort, without any decision of the person. */
@@ -56,6 +57,8 @@ class SortRun(
     val staleMarks: Long = 0,
     val isImport: Boolean = false,
     val countries: CountryOfSim? = null,
+    /** Whether kept written-to numbers may still be read again, which is done at most once for one write. */
+    val readAgain: AtomicBoolean = AtomicBoolean(true),
 )
 
 /**
@@ -91,10 +94,30 @@ class MessageSorting(
                 kept(message, before, decisions)
             } else {
                 val known = lookup ?: senders.read(run.staleMarks, run.isImport).also { lookup = it }
-                anew(message, prints, known, countryOf.ofSim(message.subId), own, decisions)
+                val country = countryOf.ofSim(message.subId)
+                val first = anew(message, prints, known, country, own, decisions)
+                if (!isDoubtfulMark(first, known, run)) {
+                    first
+                } else {
+                    // The person may have written to this number from another app a moment ago.
+                    senders.forget()
+                    val fresh = senders.read(run.staleMarks, run.isImport).also { lookup = it }
+                    val wrote = fresh.hasWrittenTo(message.sender)
+                    if (wrote) anew(message, prints, fresh, country, own, decisions) else first
+                }
             }
         }
     }
+
+    // A new message marked because kept numbers do not hold its sender. Says yes once for a write.
+    private fun isDoubtfulMark(
+        sorted: SortedMessage,
+        lookup: SenderLookup,
+        run: SortRun,
+    ) = !run.isImport &&
+        lookup.writtenKept &&
+        sorted.facts.scamFinding != null &&
+        run.readAgain.compareAndSet(true, false)
 
     /** The next page reads contacts and written-to numbers anew. */
     suspend fun forgetSenders() = senders.forget()

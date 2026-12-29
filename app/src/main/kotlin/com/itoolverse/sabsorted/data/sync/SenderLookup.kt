@@ -19,6 +19,8 @@ class SenderLookup(
     private val contacts: List<Contact>?,
     private val contactDigits: Set<String>?,
     private val writtenDigits: Set<String>?,
+    /** The written-to numbers were read before this lookup was made, and may miss the latest. */
+    val writtenKept: Boolean = false,
 ) {
     // A contact's number is read with the message's country, so there is one map for each.
     private val names = mutableMapOf<String?, Map<String, String>>()
@@ -34,6 +36,11 @@ class SenderLookup(
             // The written-to set takes no null.
             wroteTo = writtenDigits?.let { known(digits != null && digits in it) } ?: Known.UNKNOWN,
         )
+    }
+
+    fun hasWrittenTo(sender: String?): Boolean {
+        val digits = sender?.let(::lastTen) ?: return false
+        return writtenDigits?.contains(digits) == true
     }
 
     /** The name of the contact with exactly this key. */

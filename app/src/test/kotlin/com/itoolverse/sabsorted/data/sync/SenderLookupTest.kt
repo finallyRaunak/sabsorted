@@ -6,13 +6,18 @@ package com.itoolverse.sabsorted.data.sync
 
 import com.itoolverse.sabsorted.data.fake.storedSms
 import com.itoolverse.sabsorted.data.model.MessageBox
+import com.itoolverse.sabsorted.data.model.MessageKind
+import com.itoolverse.sabsorted.data.model.MessageRef
 import com.itoolverse.sabsorted.data.store.Contact
 import com.itoolverse.sabsorted.parser.Known
 import com.itoolverse.sabsorted.parser.fixtures.phoneSender
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+
+private const val SCAM = "Your account will be blocked today. Update KYC now https://nila-kyc.example/u"
 
 class SenderLookupTest {
     @get:Rule
@@ -104,5 +109,76 @@ class SenderLookupTest {
 
             assertEquals(Known.UNKNOWN, world.facts.first().wroteTo)
             assertEquals(Known.NO, world.facts.last().wroteTo)
+        }
+
+    private fun scam(
+        id: Long,
+        from: Int,
+    ) = storedSms(id = id, address = phoneSender(from), body = SCAM, dateMs = 1_000 + id)
+
+    private fun sentTo(
+        id: Long,
+        to: Int,
+    ) = storedSms(id = id, address = phoneSender(to), box = MessageBox.SENT, dateMs = 1_000 + id)
+
+    private suspend fun marked(id: Long) = world.rowOf(MessageRef(MessageKind.SMS, id)).scamFinding != null
+
+    @Test
+    fun `one written to from another app just before is not marked as a possible scam`() =
+        runBlocking<Unit> {
+            countReads()
+            world.arrive(message(1))
+            world.store.add(sentTo(2, to = 9))
+
+            world.arrive(scam(3, from = 9))
+
+            assertEquals(false, marked(3))
+            assertEquals(2, writtenReads)
+        }
+
+    @Test
+    fun `a stranger keeps the mark after the numbers are read once more`() =
+        runBlocking<Unit> {
+            countReads()
+            world.arrive(message(1))
+
+            world.arrive(scam(2, from = 9))
+
+            assertEquals(true, marked(2))
+            assertEquals(2, writtenReads)
+        }
+
+    @Test
+    fun `the numbers are read again at most once for one write`() =
+        runBlocking<Unit> {
+            countReads()
+            world.arrive(message(1))
+
+            world.arrive(scam(2, from = 7), scam(3, from = 8), scam(4, from = 9))
+
+            assertTrue(marked(2) && marked(3) && marked(4))
+            assertEquals(2, writtenReads)
+        }
+
+    @Test
+    fun `numbers read for this very message are not read twice`() =
+        runBlocking<Unit> {
+            countReads()
+
+            world.arrive(scam(1, from = 9))
+
+            assertEquals(1, writtenReads)
+        }
+
+    @Test
+    fun `an import does not read them again for a mark`() =
+        runBlocking<Unit> {
+            countReads()
+            world.arrive(message(9))
+            (1L..4L).forEach { world.store.add(scam(it, from = it.toInt())) }
+
+            world.import.run()
+
+            assertEquals(1, writtenReads)
         }
 }

@@ -26,6 +26,7 @@ import com.itoolverse.sabsorted.data.store.PhoneClock
 import com.itoolverse.sabsorted.data.store.SmsAccess
 import com.itoolverse.sabsorted.data.user.MessageDecisionRow
 import com.itoolverse.sabsorted.data.user.UserDatabase
+import java.util.concurrent.atomic.AtomicBoolean
 
 enum class Origin { IMPORT, NEW, REBUILD }
 
@@ -77,12 +78,13 @@ class MessageWriter(
     ): WriteResult {
         require(messages.size <= PAGE) { "A page is at most $PAGE messages" }
         var page = messages.distinctBy { it.ref }
+        val readAgain = AtomicBoolean(true)
         var attempt: Attempt
         do {
-            attempt = attempt(page, origin, state)
+            attempt = attempt(page, origin, state, readAgain)
             page = attempt.again
         } while (attempt.result == null)
-        return afterwards(checkNotNull(attempt.result), attempt.arrived)
+        return checkNotNull(attempt.result)
     }
 
     // Sorts the page without the lock, then writes it under it.
@@ -90,6 +92,7 @@ class MessageWriter(
         page: List<StoredMessage>,
         origin: Origin,
         state: Map<SyncKey, String>,
+        readAgain: AtomicBoolean,
     ): Attempt {
         if (!access.isReady()) return Attempt(WriteResult.NO_ACCESS)
         val marks = derived.dao().staleMarks()
@@ -97,37 +100,45 @@ class MessageWriter(
         // Sorting asks only for the word rules, so whether a SIM is abroad is left open here.
         val seen = user.snapshot(anyAbroad = false)
         val sims = countries.remembering()
-        val sorted = sorting.sort(page, seen, before, SortRun(marks, origin == Origin.IMPORT, sims))
+        val run = SortRun(marks, origin == Origin.IMPORT, sims, readAgain)
+        val sorted = sorting.sort(page, seen, before, run)
         val taken = Taken(page, sorted, before, marks, seen.wordRulesSeq, sims)
         // The store is asked for the notes here, so that nobody waits for that at the lock.
         return if (matcher.plan(user.dao(), taken.told, taken.memory, mayAsk = true) == Planned.Silent) {
             Attempt(if (access.isReady()) WriteResult.FAILED else WriteResult.NO_ACCESS)
         } else {
-            lock.withLock { locked(taken, origin, state) }
+            written(taken, origin, state)
         }
+    }
+
+    // Archive marks go before any row of an arrival is written: after a death in between, the message still
+    // has no row and is written again, or the chat is already whole. Outside the lock, as the store is asked
+    // about every marked message; the catch-up under the lock places what was cleared.
+    private suspend fun written(
+        taken: Taken,
+        origin: Origin,
+        state: Map<SyncKey, String>,
+    ): Attempt {
+        val cleared = origin != Origin.NEW || unarchived(taken)
+        val attempt = lock.withLock { locked(taken, state) }
+        val pending = !cleared && attempt.result == WriteResult.WRITTEN
+        return if (pending) Attempt(WriteResult.UNARCHIVE_PENDING) else attempt
+    }
+
+    private suspend fun unarchived(taken: Taken): Boolean {
+        var complete = true
+        arrivedIn(taken, ownNumbers()).forEach { (chatKey, newestMs) ->
+            if (!decisionWriter.unarchive(chatKey, newestMs)) complete = false
+        }
+        return complete
     }
 
     /** The next import reads contacts and written-to numbers anew. */
     suspend fun importEnded() = sorting.forgetSenders()
 
-    // Outside the lock: clearing archive marks asks the store about every marked message.
-    private suspend fun afterwards(
-        result: WriteResult,
-        arrived: Map<String, Long>,
-    ): WriteResult {
-        if (arrived.isEmpty()) return result
-        var pending = false
-        arrived.forEach { (chatKey, newestMs) ->
-            if (!decisionWriter.unarchive(chatKey, newestMs)) pending = true
-        }
-        catchUp.run()
-        return if (pending) WriteResult.UNARCHIVE_PENDING else result
-    }
-
     @Suppress("ReturnCount") // Each early answer leaves the page unwritten.
     private suspend fun locked(
         taken: Taken,
-        origin: Origin,
         state: Map<SyncKey, String>,
     ): Attempt {
         if (!access.isReady()) return Attempt(WriteResult.NO_ACCESS)
@@ -147,7 +158,6 @@ class MessageWriter(
                 Planned.Silent -> return Attempt(WriteResult.FAILED)
             }
         val changed = writeNotes(plan, taken, state)
-        val arrived = if (origin == Origin.NEW) arrivedIn(taken, own) else emptyMap()
         if (changed) catchUp.runLocked()
         // The answer the rows around this page were placed by. Anything else means a pass is not finished.
         val anyAbroad =
@@ -155,7 +165,7 @@ class MessageWriter(
         val decisions = user.snapshot(anyAbroad)
         if (decisions.wordRulesSeq > taken.wordRulesSeq) return Attempt(again = taken.page)
         writeRows(taken, decisions, state)
-        return Attempt(WriteResult.WRITTEN, arrived = arrived)
+        return Attempt(WriteResult.WRITTEN)
     }
 
     // T1 on user.db: the notes of the page, their countries, and when the import that ends here was.
@@ -187,13 +197,6 @@ class MessageWriter(
             writes.wrote
         }
     }
-
-    // For messages with a number written without a country code: the SIM's country, where it can be known.
-    private suspend fun simCountries(taken: Taken): Map<MessageRef, String> =
-        taken.page
-            .filter { message -> message.parties.any { isLocalNumber(it.address) } }
-            .mapNotNull { message -> taken.sims.ofSim(message.subId)?.let { message.ref to it } }
-            .toMap()
 
     // The chats in which these arrived, with the date of the newest. A message the person archived since it
     // arrived brings nothing back, so that writing it once more does not undo that.
@@ -247,6 +250,13 @@ class MessageWriter(
             .flatMap { (kind, ofKind) -> user.dao().notesAt(kind, ofKind.map { it.id }) }
             .associateBy { MessageRef(it.kind, checkNotNull(it.providerId)) }
 }
+
+// For messages with a number written without a country code: the SIM's country, where it can be known.
+private suspend fun simCountries(taken: Taken): Map<MessageRef, String> =
+    taken.page
+        .filter { message -> message.parties.any { isLocalNumber(it.address) } }
+        .mapNotNull { message -> taken.sims.ofSim(message.subId)?.let { message.ref to it } }
+        .toMap()
 
 /** A page as it was taken up, before the lock. */
 private class Taken(
