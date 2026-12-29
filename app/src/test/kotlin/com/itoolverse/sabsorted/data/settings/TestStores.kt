@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -45,7 +46,13 @@ internal class TestStores(
     fun writeRaw(
         file: File,
         change: (MutablePreferences) -> Unit,
-    ) = withRaw(file) { store -> store.edit { change(it) } }
+    ) = withRaw(file) { store ->
+        store.edit {
+            change(it)
+            // Every file the app writes holds this.
+            it[intPreferencesKey("format")] = 1
+        }
+    }
 
     fun readRaw(file: File): Map<String, Any> =
         withRaw(file) { store ->

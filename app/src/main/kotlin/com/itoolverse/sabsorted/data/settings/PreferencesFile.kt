@@ -7,6 +7,7 @@
 package com.itoolverse.sabsorted.data.settings
 
 import androidx.datastore.core.DataStore
+import androidx.datastore.core.FileStorage
 import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
@@ -45,7 +46,8 @@ internal class PreferencesFile<S>(
                     replacement()
                 },
             scope = scope,
-        ) { file }
+            storage = FileStorage(MarkedPreferences) { file },
+        )
 
     val values: Flow<S> =
         store.data

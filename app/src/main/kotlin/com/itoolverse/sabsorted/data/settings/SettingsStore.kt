@@ -26,8 +26,8 @@ interface SettingsRepository {
 }
 
 /**
- * [file] ends in `.preferences_pb`. A damaged one is kept in [damagedFolder]; the defaults then stand and
- * [phoneState] says so, which stops automatic removal from the bin (DATA-40).
+ * A damaged [file] is kept in [damagedFolder]; the defaults then stand and [phoneState] says so, which stops
+ * automatic removal from the bin (DATA-40).
  */
 class SettingsStore(
     file: File,

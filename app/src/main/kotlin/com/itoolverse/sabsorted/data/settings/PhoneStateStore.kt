@@ -27,17 +27,13 @@ interface PhoneStateRepository {
 private const val SEARCH_SEPARATOR = "\u0000"
 private const val SIM_SEPARATOR = "="
 private const val PURGE_SUSPENDED = "purge_suspended"
+private const val PHONE_STATE_WAS_RESET = "phone_state_was_reset"
+private const val APP_LOCK = "app_lock"
 
 private val PHONE_STATE_FIELDS: List<PreferenceField<PhoneState, *>> =
     listOf(
-        stringSetField(
-            "sim_countries",
-            { simCountries },
-            { copy(simCountries = it) },
-            { stored -> stored.mapNotNull(::simCountry).toMap() },
-            { countries, _ -> countries.map { (sim, country) -> "$sim$SIM_SEPARATOR$country" }.toSet() },
-        ),
-        stringSetField("own_numbers", { ownNumbers }, { copy(ownNumbers = it) }, { it }, { numbers, _ -> numbers }),
+        bySimField("sim_countries", { simCountries }, { copy(simCountries = it) }),
+        bySimField("own_numbers", { ownNumbers }, { copy(ownNumbers = it) }),
         stringField(
             "recent_searches",
             { recentSearches },
@@ -48,21 +44,42 @@ private val PHONE_STATE_FIELDS: List<PreferenceField<PhoneState, *>> =
         optionalEnumField("confirmed_bin_limit", { confirmedBinLimit }, { copy(confirmedBinLimit = it) }),
         booleanField(PURGE_SUSPENDED, { purgeSuspended }, { copy(purgeSuspended = it) }),
         booleanField("settings_were_reset", { settingsWereReset }, { copy(settingsWereReset = it) }),
+        booleanField(PHONE_STATE_WAS_RESET, { phoneStateWasReset }, { copy(phoneStateWasReset = it) }),
         optionalLongField("user_data_set_aside_at", { userDataSetAsideAt }, { copy(userDataSetAsideAt = it) }),
         optionalLongField("last_seen_ms", { lastSeenMs }, { copy(lastSeenMs = it) }),
-        booleanField("app_lock", { appLock }, { copy(appLock = it) }),
+        booleanField(APP_LOCK, { appLock }, { copy(appLock = it) }),
         enumField("usage_consent", { usageConsent }, { copy(usageConsent = it) }),
     )
 
-private fun simCountry(stored: String): Pair<Int, String>? {
+private fun afterDamage() =
+    preferencesOf(
+        booleanPreferencesKey(PURGE_SUSPENDED) to true,
+        booleanPreferencesKey(PHONE_STATE_WAS_RESET) to true,
+        booleanPreferencesKey(APP_LOCK) to true,
+    )
+
+/** One text for each SIM id. */
+private fun bySimField(
+    name: String,
+    get: PhoneState.() -> Map<Int, String>,
+    put: PhoneState.(Map<Int, String>) -> PhoneState,
+) = stringSetField(
+    name,
+    get,
+    put,
+    { stored -> stored.mapNotNull(::bySim).toMap() },
+    { values, _ -> values.map { (sim, value) -> "$sim$SIM_SEPARATOR$value" }.toSet() },
+)
+
+private fun bySim(stored: String): Pair<Int, String>? {
     val sim = stored.substringBefore(SIM_SEPARATOR).toIntOrNull()
-    val country = stored.substringAfter(SIM_SEPARATOR, "")
-    return if (sim == null || country.isEmpty()) null else sim to country
+    val value = stored.substringAfter(SIM_SEPARATOR, "")
+    return if (sim == null || value.isEmpty()) null else sim to value
 }
 
 /**
- * [file] ends in `.preferences_pb`. A damaged one is kept in [damagedFolder]. What follows it has no confirmed
- * bin limit and no consent, and automatic removal waits (DATA-40).
+ * A damaged [file] is kept in [damagedFolder]. What follows it says so, has no confirmed bin limit and no
+ * consent, and automatic removal waits (DATA-40). The app lock is on, because it may have been.
  */
 class PhoneStateStore(
     file: File,
@@ -77,7 +94,8 @@ class PhoneStateStore(
             PHONE_STATE_FIELDS,
             ::PhoneStateUnavailable,
             DamagedFolder(damagedFolder),
-        ) { preferencesOf(booleanPreferencesKey(PURGE_SUSPENDED) to true) }
+            ::afterDamage,
+        )
 
     override val state: Flow<PhoneState> = preferences.values
 

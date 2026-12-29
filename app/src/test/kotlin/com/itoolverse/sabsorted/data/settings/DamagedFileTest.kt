@@ -4,7 +4,9 @@
 
 package com.itoolverse.sabsorted.data.settings
 
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
@@ -18,6 +20,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 private val GARBAGE = byteArrayOf(-1, -1, -1, -1, 7, 7, 7)
+private const val ROUNDS = 100
 
 class DamagedFileTest {
     @get:Rule
@@ -113,6 +116,76 @@ class DamagedFileTest {
     }
 
     @Test
+    fun `an empty settings file is damage, not a first start`() {
+        confirmNever()
+        stores.settingsFile.writeBytes(byteArrayOf())
+
+        assertEquals(AppSettings(), settings())
+
+        assertEquals(0L, copies().single().length())
+        assertTrue(state().settingsWereReset)
+        assertTrue(state().purgeSuspended)
+    }
+
+    @Test
+    fun `an empty phone state file is damage`() {
+        stores.phoneStateFile.writeBytes(byteArrayOf())
+
+        assertTrue(state().phoneStateWasReset)
+        assertTrue(state().appLock)
+    }
+
+    @Test
+    fun `a settings file cut short anywhere is damage`() {
+        runBlocking { stores.settings.update { it.copy(theme = Theme.DARK) } }
+        // A later write adds keys, which must not end up behind the mark of a whole file.
+        runBlocking { stores.settings.update { it.copy(signature = Signature("made-up words"), showTags = false) } }
+        stores.close()
+        val whole = stores.settingsFile.readBytes()
+
+        val readAsWhole =
+            whole.indices.filter { length ->
+                stores.damaged.deleteRecursively()
+                stores.settingsFile.writeBytes(whole.copyOf(length))
+                stores.restart()
+                settings()
+                copies().isEmpty()
+            }
+
+        assertEquals(emptyList<Int>(), readAsWhole)
+    }
+
+    @Test
+    fun `the same damaged file is kept once however often it is read`() {
+        stores.phoneStateFile.mkdirs()
+        stores.settingsFile.writeBytes(GARBAGE)
+
+        repeat(3) { assertThrows(SettingsUnavailable::class.java) { settings() } }
+
+        assertArrayEquals(GARBAGE, copies().single().readBytes())
+    }
+
+    @Test
+    fun `two files set aside at once each get a folder`() {
+        val folder = DamagedFolder(stores.damaged)
+        val files = listOf("one", "two").map { temporary.newFile(it) }
+
+        runBlocking {
+            repeat(ROUNDS) { round ->
+                files.forEach { file ->
+                    launch(Dispatchers.IO) {
+                        val own = temporary.root.resolve("$round-${file.name}")
+                        own.writeText("$round")
+                        folder.keepCopy(own)
+                    }
+                }
+            }
+        }
+
+        assertEquals(ROUNDS * files.size, copies().size)
+    }
+
+    @Test
     fun `a read error that is not damage changes nothing`() {
         stores.settingsFile.mkdirs()
 
@@ -133,6 +206,8 @@ class DamagedFileTest {
         val state = state()
 
         assertTrue(state.purgeSuspended)
+        assertTrue(state.appLock)
+        assertTrue(state.phoneStateWasReset)
         assertNull(state.confirmedBinLimit)
         assertEquals(UsageConsent.NOT_ASKED, state.usageConsent)
         assertArrayEquals(GARBAGE, copies().single().readBytes())

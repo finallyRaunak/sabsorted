@@ -6,7 +6,9 @@ package com.itoolverse.sabsorted.data.settings
 
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -15,6 +17,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+
+private const val AT_ONCE = 50
 
 class PhoneStateStoreTest {
     @get:Rule
@@ -35,11 +39,12 @@ class PhoneStateStoreTest {
             update {
                 PhoneState(
                     simCountries = mapOf(1 to "IN", 2 to "AE"),
-                    ownNumbers = setOf("+910000000001"),
+                    ownNumbers = mapOf(1 to "+910000000001", 7 to "+910000000002"),
                     recentSearches = listOf("zebra", "two\nlines", "apple"),
                     confirmedBinLimit = BinLimit.DAYS_90,
                     purgeSuspended = true,
                     settingsWereReset = true,
+                    phoneStateWasReset = true,
                     userDataSetAsideAt = 11,
                     lastSeenMs = 12,
                     appLock = true,
@@ -51,15 +56,29 @@ class PhoneStateStoreTest {
 
         val state = read()
         assertEquals(mapOf(1 to "IN", 2 to "AE"), state.simCountries)
-        assertEquals(setOf("+910000000001"), state.ownNumbers)
+        assertEquals(mapOf(1 to "+910000000001", 7 to "+910000000002"), state.ownNumbers)
         assertEquals(listOf("zebra", "two\nlines", "apple"), state.recentSearches)
         assertEquals(BinLimit.DAYS_90, state.confirmedBinLimit)
         assertTrue(state.purgeSuspended)
         assertTrue(state.settingsWereReset)
+        assertTrue(state.phoneStateWasReset)
         assertEquals(11L, state.userDataSetAsideAt)
         assertEquals(12L, state.lastSeenMs)
         assertTrue(state.appLock)
         assertEquals(UsageConsent.REFUSED, state.usageConsent)
+    }
+
+    @Test
+    fun `updates made at once are all kept`() {
+        runBlocking {
+            repeat(AT_ONCE) {
+                launch(Dispatchers.Default) {
+                    stores.phoneState.update { it.copy(lastSeenMs = (it.lastSeenMs ?: 0) + 1) }
+                }
+            }
+        }
+
+        assertEquals(AT_ONCE.toLong(), read().lastSeenMs)
     }
 
     @Test

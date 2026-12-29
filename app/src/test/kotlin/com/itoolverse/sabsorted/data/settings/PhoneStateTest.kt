@@ -15,11 +15,12 @@ class PhoneStateTest {
         val state = PhoneState()
 
         assertEquals(emptyMap<Int, String>(), state.simCountries)
-        assertEquals(emptySet<String>(), state.ownNumbers)
+        assertEquals(emptyMap<Int, String>(), state.ownNumbers)
         assertEquals(emptyList<String>(), state.recentSearches)
         assertNull(state.confirmedBinLimit)
         assertFalse(state.purgeSuspended)
         assertFalse(state.settingsWereReset)
+        assertFalse(state.phoneStateWasReset)
         assertNull(state.userDataSetAsideAt)
         assertNull(state.lastSeenMs)
         assertFalse(state.appLock)
@@ -39,7 +40,7 @@ class PhoneStateTest {
 
     @Test
     fun `nothing personal is printed`() {
-        val state = PhoneState(ownNumbers = setOf("+910000000001"), recentSearches = listOf("lamp"))
+        val state = PhoneState(ownNumbers = mapOf(1 to "+910000000001"), recentSearches = listOf("lamp"))
 
         assertEquals("PhoneState(content hidden)", state.toString())
     }
