@@ -98,6 +98,15 @@ internal enum class Stop(
             "tuition",
             "maintenance",
             "repair",
+            "canteen",
+            "menu",
+            "office",
+            "colony",
+            "apartment",
+            "mandir",
+            "temple",
+            "church",
+            "masjid",
             "मरम्मत",
             "स्कूल",
             "फीस",
@@ -113,7 +122,6 @@ internal enum class Stop(
 // A bank or a biller says `we` too, so only the threats and prizes stop at it.
 internal val EVERY_STOP = setOf(Stop.QUESTION, Stop.SPEAKER, Stop.WE, Stop.FAMILY, Stop.LOCAL)
 internal val SELLING_STOPS = EVERY_STOP - Stop.WE
-internal val APP_FILE_STOPS = setOf(Stop.QUESTION, Stop.SPEAKER, Stop.FAMILY)
 
 /** Which of the stops the message has. */
 internal fun stopsIn(text: MessageText): Set<Stop> =

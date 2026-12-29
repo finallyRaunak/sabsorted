@@ -22,12 +22,10 @@ class UnsavedMessagesTest {
         assertEquals(emptyList<String>(), hit)
     }
 
-    // A link to an app file is stopped only by a question, a speaker or family talk, so a canteen's
-    // menu app from a number that is not saved still matches.
     @Test
-    fun `no other ordinary message matches a pattern but the one with an app file`() {
+    fun `no other ordinary message matches a pattern`() {
         val hit = OTHERS.filter { (_, body) -> patternOf(body) != null }.map { it.first }
-        assertEquals(listOf("oth-08"), hit)
+        assertEquals(emptyList<String>(), hit)
     }
 
     private companion object {

@@ -17,7 +17,7 @@ internal val SCAM_PATTERNS =
         SpamPattern(SpamFinding.POWER_CUT, EVERY_STOP, ::isPowerCut),
         SpamPattern(SpamFinding.PRIZE, EVERY_STOP, ::isPrize),
         SpamPattern(SpamFinding.EASY_MONEY, SELLING_STOPS, ::isEasyMoney),
-        SpamPattern(SpamFinding.APP_FILE, APP_FILE_STOPS, ::isAppFile),
+        SpamPattern(SpamFinding.APP_FILE, EVERY_STOP, ::isAppFile),
     )
 
 // SCAM-1
@@ -27,7 +27,24 @@ private val THINGS = setOf("account", "a/c", "kyc", "sim", "wallet", "खात�
 private const val OWNER_GAP = 2
 
 // What may stand between the owner and a card: `your debit card`, but not `your gym card`.
-private val CARD_KINDS = setOf("debit", "credit", "atm", "bank", "pan", "sim", "aadhaar", "aadhar")
+private val CARD_KINDS =
+    setOf(
+        "debit",
+        "credit",
+        "atm",
+        "bank",
+        "pan",
+        "sim",
+        "aadhaar",
+        "aadhar",
+        "डेबिट",
+        "क्रेडिट",
+        "एटीएम",
+        "बैंक",
+        "पैन",
+        "सिम",
+        "आधार",
+    )
 private val NOT_A_CARD = setOf("payment", "machine", "holder", "reader")
 
 private fun isAccountThreat(input: PatternInput): Boolean =

@@ -47,9 +47,27 @@ class NarrowingTest {
     }
 
     @Test
-    fun `a link to an app file is stopped by questions, speakers and family only`() {
-        stops(SpamFinding.APP_FILE, app, *questions, *speakers, *family)
-        assertEquals(SpamFinding.APP_FILE, patternOf("$app For school fees."))
+    fun `every stop holds for a link to an app file, and the link stays suspicious`() {
+        stops(SpamFinding.APP_FILE, app, *questions, *speakers, *family, *local, "We know.")
+        assertEquals(setOf(Warning.SUSPICIOUS_LINK), warningsOf("$app For school fees."))
+    }
+
+    @Test
+    fun `more local places stop a pattern`() {
+        val places =
+            arrayOf("Canteen.", "Menu.", "Office.", "Colony.", "Apartment.", "Mandir.", "Temple.", "Church.", "Masjid.")
+        stops(SpamFinding.APP_FILE, app, *places)
+        stops(SpamFinding.ACCOUNT_THREAT, threat, *places)
+        stops(SpamFinding.BETTING, game, *places)
+    }
+
+    @Test
+    fun `Hindi kinds of card may stand between the owner and the card`() {
+        listOf("डेबिट", "क्रेडिट", "एटीएम", "बैंक", "पैन", "सिम", "आधार").forEachIndexed { case, kind ->
+            assertEquals(SpamFinding.ACCOUNT_THREAT, patternOf("आपका $kind कार्ड ब्लॉक हो जाएगा। $call"), "case $case")
+            assertEquals(SpamFinding.ACCOUNT_THREAT, patternOf("आपकी $kind कार्ड ब्लॉक होगी। $call"), "case $case")
+        }
+        noMatch("आपका जिम कार्ड ब्लॉक हो जाएगा। $call")
     }
 
     @Test
