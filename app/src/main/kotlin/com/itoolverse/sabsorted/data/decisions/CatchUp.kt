@@ -8,8 +8,10 @@ import androidx.room3.withWriteTransaction
 import com.itoolverse.sabsorted.data.derived.DerivedDatabase
 import com.itoolverse.sabsorted.data.derived.MessageRow
 import com.itoolverse.sabsorted.data.derived.SyncKey
+import com.itoolverse.sabsorted.data.model.MessagePlace
 import com.itoolverse.sabsorted.data.store.PhoneClock
 import com.itoolverse.sabsorted.data.store.SimCards
+import com.itoolverse.sabsorted.data.user.MessageDecisionRow
 import com.itoolverse.sabsorted.data.user.SpamRuleType
 import com.itoolverse.sabsorted.data.user.UserDatabase
 
@@ -33,17 +35,36 @@ class CatchUp(
     /** For a caller that holds the lock. */
     suspend fun runLocked() {
         val info = user.dao().info() ?: return
-        val anyAbroad = sims.anyAbroad()
+        val anyAbroad = anyAbroad()
         if (derived.dao().state(SyncKey.GENERATION_ID) != info.generationId) startGeneration(anyAbroad)
         val decisions = user.snapshot(anyAbroad)
-        if (derived.dao().state(SyncKey.ANY_ABROAD) != anyAbroad.toString()) {
-            placeEvery(decisions)
-            derived.dao().putState(SyncKey.ANY_ABROAD, anyAbroad.toString())
-        }
+        if (derived.dao().state(SyncKey.ANY_ABROAD) != anyAbroad.toString()) placeAllAgain(decisions)
         applyChanges(decisions)
     }
 
-    suspend fun recomputeAll() = lock.withLock { placeEvery(user.snapshot(sims.anyAbroad())) }
+    /** Catches up first, so that no change is pending and the numbers of derived.db are of this user.db. */
+    suspend fun recomputeAll() =
+        lock.withLock {
+            runLocked()
+            placeAllAgain(user.snapshot(anyAbroad()))
+        }
+
+    // Not known leaves the stored answer in force; with none stored, false.
+    private suspend fun anyAbroad(): Boolean {
+        val known: Boolean? = sims.anyAbroad()
+        return known ?: (derived.dao().state(SyncKey.ANY_ABROAD) == true.toString())
+    }
+
+    // Every row, with no act of the person behind it: nothing that is showing moves to Spam (RULE-51). The
+    // stored answer is emptied first, so that after a death inside every row is placed again.
+    private suspend fun placeAllAgain(decisions: DecisionSnapshot) {
+        derived.dao().putState(SyncKey.ANY_ABROAD, "")
+        val applied = appliedChange()
+        placePages(decisions, holdAt = applied) { derived.dao().allRows(it, PAGE) }
+        derived.dao().putState(SyncKey.ANY_ABROAD, decisions.anyAbroad.toString())
+    }
+
+    private suspend fun appliedChange(): Long = derived.dao().state(SyncKey.APPLIED_CHANGE)?.toLongOrNull() ?: 0
 
     // user.db is new or was replaced: the numbers and rule ids that derived.db holds are of another file.
     private suspend fun startGeneration(anyAbroad: Boolean) {
@@ -69,7 +90,7 @@ class CatchUp(
     }
 
     private suspend fun applyChanges(decisions: DecisionSnapshot) {
-        var applied = derived.dao().state(SyncKey.APPLIED_CHANGE)?.toLongOrNull() ?: 0
+        var applied = appliedChange()
         while (applied < decisions.lastChange) {
             // A number whose rows were all changed again since has nothing left to do.
             val next =
@@ -122,20 +143,22 @@ class CatchUp(
 
     private suspend fun placePages(
         decisions: DecisionSnapshot,
+        holdAt: Long? = null,
         page: suspend (afterRow: Long) -> List<MessageRow>,
     ) {
         var after = 0L
         do {
             val rows = page(after)
-            placeRows(rows, decisions)
+            placeRows(rows, decisions, holdAt)
             after = rows.lastOrNull()?.rowId ?: after
         } while (rows.size == PAGE)
     }
 
-    // At most one page, in one transaction.
+    // At most one page, in one transaction. [holdAt] is set in a pass that no act asked for.
     private suspend fun placeRows(
         rows: List<MessageRow>,
         decisions: DecisionSnapshot,
+        holdAt: Long? = null,
     ) {
         if (rows.isEmpty()) return
         val notes =
@@ -145,15 +168,41 @@ class CatchUp(
         val byMessage = notes.associateBy { it.kind to it.providerId }
         derived.withWriteTransaction {
             rows.forEach { row ->
-                val effect = place(row, byMessage[row.kind to row.providerId], decisions)
-                derived.dao().updatePlacement(
-                    row.rowId,
-                    effect.category,
-                    effect.reason,
-                    effect.placement,
-                    warningsText(effect.warnings),
-                )
+                val note = byMessage[row.kind to row.providerId]
+                if (holdAt != null && row.ruleCategory != null && row.placement.isShowing) {
+                    keepShowing(row, maxOf(row.heldSeq, holdAt), note, decisions)
+                } else {
+                    write(row, place(row, note, decisions))
+                }
             }
         }
     }
+
+    // One that would still go to Spam, by a change that is not applied yet, is left to that change.
+    private suspend fun keepShowing(
+        row: MessageRow,
+        heldSeq: Long,
+        note: MessageDecisionRow?,
+        decisions: DecisionSnapshot,
+    ) {
+        val effect = placeHeld(row, heldSeq, note, decisions)
+        if (effect.placement == MessagePlace.SPAM) return
+        write(row, effect)
+        if (effect.placement.isShowing) derived.dao().updateHeld(row.rowId, heldSeq)
+    }
+
+    private suspend fun write(
+        row: MessageRow,
+        effect: Effect,
+    ) {
+        derived.dao().updatePlacement(
+            row.rowId,
+            effect.category,
+            effect.reason,
+            effect.placement,
+            warningsText(effect.warnings),
+        )
+    }
 }
+
+private val MessagePlace.isShowing get() = this == MessagePlace.INBOX || this == MessagePlace.ARCHIVE

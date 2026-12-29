@@ -36,6 +36,7 @@ class PlacerTest {
         ruleWarnings: String = "",
         scamFinding: SpamFinding? = null,
         dateMs: Long = ARRIVED,
+        heldSeq: Long = 0,
     ) = MessageRow(
         rowId = 1,
         kind = MessageKind.SMS,
@@ -64,6 +65,7 @@ class PlacerTest {
         codeAlerted = false,
         wordRuleIds = wordRuleIds,
         rulesSeq = 0,
+        heldSeq = heldSeq,
         ruleVersion = 1,
         sortedAt = null,
         tags = "",
@@ -323,6 +325,51 @@ class PlacerTest {
             Category.GENERAL,
             place(assumed, null, decisions(corrections = corrections, anyAbroad = true)).category,
         )
+    }
+
+    private fun ruleOfChange(changeSeq: Long) = SpamRuleRow(1, SpamRuleType.SENDER, SENDER, 10, null, changeSeq)
+
+    @Test
+    fun aHeldRowIsMovedOnlyByASenderRuleChangedSince() {
+        fun at(changeSeq: Long) =
+            placeOf(row(heldSeq = 5), decisions = decisions(spam = listOf(ruleOfChange(changeSeq))))
+
+        assertEquals(inbox, at(4))
+        assertEquals(inbox, at(5))
+        assertEquals(MessagePlace.SPAM to Reason.USER_SPAM_RULE, at(6))
+    }
+
+    @Test
+    fun beingHeldDoesNothingAgainstAMarkABlockOrAWordRule() {
+        val held = row(heldSeq = 50, wordRuleIds = "7,")
+        val blocked = decisions(senders = listOf(listed(SenderList.BLOCKED)))
+
+        assertEquals(MessagePlace.SPAM, placeOf(held, note(markedSpamAt = 5)).first)
+        assertEquals(MessagePlace.SPAM, placeOf(held, decisions = decisions(spam = listOf(wordRule()))).first)
+        assertEquals(MessagePlace.BLOCKED, placeOf(held, decisions = blocked).first)
+    }
+
+    @Test
+    fun aHeldRowStillSaysWhatKeepsTheRuleAway() {
+        val spam = listOf(ruleOfChange(1))
+        val trusted = decisions(senders = listOf(listed(SenderList.TRUSTED)), spam = spam)
+
+        assertEquals(Reason.USER_TRUSTED_SENDER, placeOf(row(heldSeq = 5), decisions = trusted).second)
+        assertEquals(
+            Reason.USER_NOT_SPAM,
+            placeOf(row(heldSeq = 5), note(notSpamAt = 11), decisions(spam = spam)).second,
+        )
+    }
+
+    @Test
+    fun aRewrittenRowIsPlacedByItsOldHeldNumberAndTakesANewOneUnlessInSpam() {
+        val spam = DecisionSnapshot(9, emptyList(), emptyList(), listOf(ruleOfChange(4)), null, false)
+
+        val moved = placeRewritten(row(heldSeq = 99), 3, null, spam)
+        val held = placeRewritten(row(), 4, null, spam)
+
+        assertEquals(MessagePlace.SPAM to 3L, moved.effect.placement to moved.heldSeq)
+        assertEquals(MessagePlace.INBOX to 9L, held.effect.placement to held.heldSeq)
     }
 
     @Test

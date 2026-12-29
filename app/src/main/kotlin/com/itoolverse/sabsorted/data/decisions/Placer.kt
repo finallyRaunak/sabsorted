@@ -36,9 +36,17 @@ fun place(
     row: MessageRow,
     note: MessageDecisionRow?,
     decisions: DecisionSnapshot,
+): Effect = placeHeld(row, row.heldSeq, note, decisions)
+
+/** [place] with another `held_seq` than the row has. */
+internal fun placeHeld(
+    row: MessageRow,
+    heldSeq: Long,
+    note: MessageDecisionRow?,
+    decisions: DecisionSnapshot,
 ): Effect {
     val own = note?.takeIf { it.exactPrint == row.exactPrint }
-    val spot = spotOf(row, own, decisions)
+    val spot = spotOf(row, heldSeq, own, decisions)
     val moved = own?.correctedCategory
     val chosen = correctionFor(row, decisions)
     val reason =
@@ -53,10 +61,11 @@ fun place(
 // First match wins.
 private fun spotOf(
     row: MessageRow,
+    heldSeq: Long,
     note: MessageDecisionRow?,
     decisions: DecisionSnapshot,
 ): Spot {
-    val spam = spamStep(row, note, decisions)
+    val spam = spamStep(row, heldSeq, note, decisions)
     return when {
         note?.binAt != null -> Spot(MessagePlace.BIN, null)
         isBlocked(row, decisions) -> Spot(MessagePlace.BLOCKED, Reason.USER_BLOCKED_SENDER)
@@ -67,7 +76,7 @@ private fun spotOf(
 }
 
 // A key that was made with India assumed may be of somebody else when a SIM of another country is in.
-private fun actingKey(
+internal fun actingKey(
     row: MessageRow,
     decisions: DecisionSnapshot,
 ): String? = row.senderKey.takeUnless { row.keyAssumed && decisions.anyAbroad }
@@ -81,47 +90,6 @@ private fun correctionFor(
     row: MessageRow,
     decisions: DecisionSnapshot,
 ): Category? = actingKey(row, decisions)?.let { decisions.correctionAt(it, row.dateMs) }
-
-/** What the mark and the rules come to: a reason for Spam, one for what held them back, or null. */
-private fun spamStep(
-    row: MessageRow,
-    note: MessageDecisionRow?,
-    decisions: DecisionSnapshot,
-): Reason? {
-    // RULE-63: never a message with a code. One not yet sorted may have one.
-    if (row.codeProtected || row.ruleCategory == null) return null
-    val notSpamAt = note?.notSpamAt
-    val markedAt = note?.markedSpamAt
-    val rules = ruleTimes(row, decisions)
-
-    fun stands(at: Long) = notSpamAt == null || at > notSpamAt
-    val marked = markedAt != null && stands(markedAt)
-    val caught = rules.any(::stands)
-    val trusted = decisions.isListed(row.senderKey, SenderList.TRUSTED)
-    return when {
-        marked -> Reason.USER_MARKED_SPAM
-        caught && !(trusted && markedAt != null) -> if (trusted) Reason.USER_TRUSTED_SENDER else Reason.USER_SPAM_RULE
-        markedAt != null || rules.isNotEmpty() -> Reason.USER_NOT_SPAM
-        else -> null
-    }
-}
-
-/** When each rule of the person that acts on [row] was made. */
-private fun ruleTimes(
-    row: MessageRow,
-    decisions: DecisionSnapshot,
-): List<Long> {
-    if (!row.box.isIncoming) return emptyList()
-    val ofSender = actingKey(row, decisions)?.let(decisions::senderSpamRule)
-    val ofWords = wordRuleIds(row).mapNotNull(decisions::wordRule)
-    val lostAt = decisions.derivedLostAt
-    // What was showing before derived.db was lost is not known, so older rules leave older messages alone.
-    return (listOfNotNull(ofSender) + ofWords)
-        .filter { lostAt == null || row.dateMs >= lostAt || it.createdAt > lostAt }
-        .map { it.createdAt }
-}
-
-internal fun wordRuleIds(row: MessageRow): List<Long> = row.wordRuleIds.split(',').mapNotNull(String::toLongOrNull)
 
 private fun warningsOf(
     row: MessageRow,

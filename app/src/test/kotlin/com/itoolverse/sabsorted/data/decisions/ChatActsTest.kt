@@ -13,6 +13,7 @@ import com.itoolverse.sabsorted.data.repository.DecisionOutcome
 import com.itoolverse.sabsorted.parser.fixtures.phoneSender
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -34,6 +35,25 @@ class ChatActsTest {
         world.seed()
         world.catchUp.run()
     }
+
+    @Test
+    fun aStoreThatDoesNotAnswerIsSaidSoWhenAChatIsBroughtBack() =
+        runBlocking {
+            ready()
+            val withRow = world.receive(sms(1))
+            val without = world.store.add(sms(2))
+            val chat = world.rowOf(withRow).chatKey
+            repo.setArchived(chat, true)
+            world.store.ready = false
+
+            assertFalse(world.writer.unarchive(chat))
+
+            assertNull(world.noteAt(withRow)?.archivedAt)
+            assertNotNull(world.noteAt(without)?.archivedAt)
+            world.store.ready = true
+            assertTrue(world.writer.unarchive(chat))
+            assertNull(world.noteAt(without)?.archivedAt)
+        }
 
     @Test
     fun aNewMessageBringsBackAlsoWhatHasNoRowWithoutReadingTheRest() =

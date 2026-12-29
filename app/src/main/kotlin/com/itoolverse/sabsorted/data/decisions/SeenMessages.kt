@@ -19,11 +19,14 @@ import com.itoolverse.sabsorted.data.model.isIncoming
 import com.itoolverse.sabsorted.data.repository.MessageHandle
 import com.itoolverse.sabsorted.data.store.MessageStore
 import com.itoolverse.sabsorted.data.store.NumberFormatter
+import com.itoolverse.sabsorted.data.store.PhoneClock
 import com.itoolverse.sabsorted.data.store.SimCards
 import com.itoolverse.sabsorted.data.store.StoreAnswer
 import com.itoolverse.sabsorted.data.store.StorePosition
 import com.itoolverse.sabsorted.data.user.MessageDecisionRow
 import com.itoolverse.sabsorted.data.user.UserDatabase
+import com.itoolverse.sabsorted.parser.MessageSorter
+import java.time.Instant
 import kotlin.coroutines.cancellation.CancellationException
 
 /** What is kept of a message while an act runs: who and which, never its text. */
@@ -45,7 +48,14 @@ internal class Seen(
     val wordRuleIds: List<Long>,
 )
 
+/** Numbers of notes. [complete] is false when the store did not say for some of them. */
+internal class ChatNotes(
+    val ids: List<Long>,
+    val complete: Boolean,
+)
+
 /** Each function gives null when the store does not answer: then nothing is known and nothing is done. */
+@Suppress("LongParameterList") // One for each thing it reads or asks.
 internal class SeenMessages(
     private val user: UserDatabase,
     private val derived: DerivedDatabase,
@@ -53,6 +63,7 @@ internal class SeenMessages(
     private val sims: SimCards,
     private val formatter: NumberFormatter,
     private val ownNumbers: suspend () -> OwnNumbers,
+    private val clock: PhoneClock,
 ) {
     /** Those of [handles] that are still the message that was shown. */
     suspend fun shown(handles: Collection<MessageHandle>): List<Seen>? {
@@ -100,18 +111,17 @@ internal class SeenMessages(
     suspend fun ofChat(
         notes: List<MessageDecisionRow>,
         chatKey: String,
-    ): List<Long> {
+    ): ChatNotes {
         val linked = notes.mapNotNull { note -> note.providerId?.let { MessageRef(note.kind, it) to note } }
         val rows = rowsOf(linked.map { it.first })
         val (known, unknown) = linked.partition { (ref, note) -> rows[ref]?.exactPrint == note.exactPrint }
         val handles = unknown.map { (ref, note) -> MessageHandle(ref, note.exactPrint) }
-        val inStore =
-            shown(handles)
-                .orEmpty()
-                .filter { it.chatKey == chatKey }
-                .mapTo(mutableSetOf()) { it.ref }
-        return known.filter { (ref, _) -> rows[ref]?.chatKey == chatKey }.map { it.second.id } +
-            unknown.filter { it.first in inStore }.map { it.second.id }
+        val answered = shown(handles)
+        val inStore = answered.orEmpty().filter { it.chatKey == chatKey }.mapTo(mutableSetOf()) { it.ref }
+        val ids =
+            known.filter { (ref, _) -> rows[ref]?.chatKey == chatKey }.map { it.second.id } +
+                unknown.filter { it.first in inStore }.map { it.second.id }
+        return ChatNotes(ids, complete = answered != null)
     }
 
     /** How many messages in the store are exactly like [seen], or null when that cannot be told. */
@@ -149,7 +159,9 @@ internal class SeenMessages(
                 } else {
                     message.sender.takeIf { incoming }?.let { keys.senderKey(it, country)?.value }
                 }
-            val recipient = message.parties.firstOrNull { it.role != PartyRole.FROM }?.address
+            // Never this phone's own number, which a picture message can name among those it went to.
+            val recipient =
+                message.parties.firstOrNull { it.role != PartyRole.FROM && !own.isOwn(it.address) }?.address
             Seen(
                 ref = message.ref,
                 exactPrint = prints.exact,
@@ -160,10 +172,18 @@ internal class SeenMessages(
                 senderKey = senderKey,
                 peerKey = if (incoming) senderKey else keys.senderKey(recipient, country)?.value,
                 country = simCountry,
-                codeProtected = row?.codeProtected == true,
+                codeProtected = row?.codeProtected == true || (row?.ruleCategory == null && mayHoldCode(message)),
                 wordRuleIds = row?.let(::wordRuleIds).orEmpty(),
             )
         }
+    }
+
+    // For a message that sorting has not read yet, the parser's quick check. When it fails, a code is assumed.
+    private fun mayHoldCode(message: StoredMessage): Boolean {
+        val text = message.body.ifEmpty { message.parts.mapNotNull { it.text }.joinToString("\n") }
+        val arrived = Instant.ofEpochMilli(message.dateMs)
+        val check = MessageSorter().quickCheck(message.sender, text, arrived, clock.zone())
+        return check.failed || check.codes.isProtected
     }
 
     // A decision must not be lost to a damaged derived.db, so without rows the store alone is gone by.

@@ -8,6 +8,8 @@ package com.itoolverse.sabsorted.data.decisions
 
 import com.itoolverse.sabsorted.data.identity.PRINT_RECIPE
 import com.itoolverse.sabsorted.data.user.MessageDecisionRow
+import com.itoolverse.sabsorted.data.user.SpamRuleRow
+import com.itoolverse.sabsorted.data.user.SpamRuleType
 import com.itoolverse.sabsorted.parser.Category
 
 /** Sets one part of the note of [seen]. A note is made only when there is something to write on it. */
@@ -27,7 +29,11 @@ internal suspend fun <V> Change.onNote(
             ?.takeIf { it.exactPrint == seen.exactPrint }
     val before = if (note != null) field.get(note) else field.blank
     val after = value(before)
-    if (after != before) set(NoteSlot(note?.id ?: newNote(seen, nowMs), field, nowMs), after)
+    if (after != before) {
+        set(NoteSlot(note?.id ?: newNote(seen, nowMs), field, nowMs), after)
+    } else if (note != null) {
+        kept += NoteSlot(note.id, field, nowMs).key
+    }
 }
 
 // A note that another message left at this id is unlinked whole, never written over (DATA-10).
@@ -70,6 +76,18 @@ internal suspend fun Change.remove(
 ) {
     val life = slot.read(dao)
     if (life != null && life.removedAt == null) set(slot, Life(life.createdAt, nowMs))
+}
+
+/**
+ * Ending trust is an act of the person, so the sender's rule counts again, also for messages that were held
+ * from it: it takes this change's number. When it was made stays.
+ */
+internal suspend fun Change.countAgain(senderKey: String) {
+    val rule =
+        dao.spamRules().firstOrNull {
+            it.ruleType == SpamRuleType.SENDER && it.value == senderKey && it.removedAt == null
+        } ?: return
+    dao.upsertSpamRule(SpamRuleRow(rule.id, rule.ruleType, rule.value, rule.createdAt, null, seq))
 }
 
 /** A new choice for the sender ends the one before. Two never share a time, also when the clock stands. */

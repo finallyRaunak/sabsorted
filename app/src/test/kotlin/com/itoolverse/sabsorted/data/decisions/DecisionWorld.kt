@@ -38,6 +38,8 @@ class DecisionWorld : ExternalResource() {
     val phone = FakePhone()
     var wordRulesAdded = 0
 
+    var ownNumbers = OwnNumbers()
+
     /** Makes every catch-up throw, and no act. */
     var catchUpFails = false
 
@@ -102,7 +104,7 @@ class DecisionWorld : ExternalResource() {
             }
         lock = WriterLock()
         catchUp = CatchUp(user, derived, lock, sims, phone)
-        writer = DecisionWriter(user, derived, store, sims, phone, { OwnNumbers() }, phone)
+        writer = DecisionWriter(user, derived, store, sims, phone, { ownNumbers }, phone)
         repo = StoredDecisionRepository(user, writer, catchUp) { wordRulesAdded++ }
     }
 
@@ -176,6 +178,7 @@ class DecisionWorld : ExternalResource() {
             codeAlerted = false,
             wordRuleIds = wordRuleIds,
             rulesSeq = 0,
+            heldSeq = 0,
             ruleVersion = 1,
             sortedAt = null,
             tags = "",
@@ -184,6 +187,22 @@ class DecisionWorld : ExternalResource() {
             placement = MessagePlace.INBOX,
             warnings = "",
         )
+    }
+
+    /** A message that arrives now, placed as the writer of pages places it. */
+    suspend fun arrive(message: StoredMessage): MessageRef {
+        val ref = receive(message)
+        val row = rowOf(ref)
+        val placed = placeRewritten(row, 0, noteAt(ref), user.snapshot(phone.anyAbroad()))
+        derived.dao().updatePlacement(
+            row.rowId,
+            placed.effect.category,
+            placed.effect.reason,
+            placed.effect.placement,
+            warningsText(placed.effect.warnings),
+        )
+        derived.dao().updateHeld(row.rowId, placed.heldSeq)
+        return ref
     }
 
     suspend fun handle(ref: MessageRef): MessageHandle {

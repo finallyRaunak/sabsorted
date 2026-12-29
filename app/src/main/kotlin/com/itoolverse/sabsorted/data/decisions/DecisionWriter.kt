@@ -47,7 +47,7 @@ class DecisionWriter(
     ownNumbers: suspend () -> OwnNumbers,
     private val clock: PhoneClock,
 ) {
-    private val messages = SeenMessages(user, derived, store, sims, formatter, ownNumbers)
+    private val messages = SeenMessages(user, derived, store, sims, formatter, ownNumbers, clock)
 
     // The change that last set each thing, so that Undo leaves a later act alone even where it wrote the same.
     private val lastSet = ConcurrentHashMap<String, Long>()
@@ -140,6 +140,8 @@ class DecisionWriter(
                     SenderList.TRUSTED -> SenderList.BLOCKED
                     SenderList.MUTED, SenderList.NOT_SPAM -> null
                 }
+            val trust = ListSlot(senderKey, SenderList.TRUSTED, now)
+            val wasTrusted = trust.read(dao).isLive
             together {
                 if (!listed) {
                     remove(slot, now)
@@ -148,6 +150,7 @@ class DecisionWriter(
                     opposite?.let { remove(ListSlot(senderKey, it, now), now) }
                 }
             }
+            if (wasTrusted && !trust.read(dao).isLive) countAgain(senderKey)
         }
     }
 
@@ -179,7 +182,7 @@ class DecisionWriter(
             if (rule != null) remove(SpamSlot(rule.ruleType, rule.value, now), now)
         }
 
-    /** True in the second place when a word rule came into force, which sorting has to hear of. */
+    /** Returns true when a word rule came into force, which sorting has to hear of. */
     suspend fun undo(undo: Undo): Boolean {
         val act = undo as ActUndo
         var wordRuleLive = false
@@ -189,10 +192,7 @@ class DecisionWriter(
                 if (untouched) {
                     group.forEach { step ->
                         step.revert(this)
-                        val slot = step.slot
-                        if (slot is SpamSlot && slot.type == SpamRuleType.WORDS && slot.read(dao).isLive) {
-                            wordRuleLive = true
-                        }
+                        if (afterRevert(step.slot)) wordRuleLive = true
                     }
                 }
             }
@@ -200,26 +200,34 @@ class DecisionWriter(
         return wordRuleLive
     }
 
-    /** For a message that has just arrived in the chat: no message of it stays archived (BIN-1). */
-    suspend fun unarchive(chatKey: String) {
-        val ids = archivedIn(chatKey)
-        if (ids.isEmpty()) return
-        commit {
-            val now = clock.nowMs()
-            ids.forEach { set(NoteSlot(it, ARCHIVED, now), null) }
-        }
+    // Undo of a trust ends it, as removing it does. Returns true for a word rule that is in force again.
+    private suspend fun Change.afterRevert(slot: Slot<*>): Boolean {
+        if (slot is ListSlot && slot.list == SenderList.TRUSTED && !slot.read(dao).isLive) countAgain(slot.senderKey)
+        return slot is SpamSlot && slot.type == SpamRuleType.WORDS && slot.read(dao).isLive
     }
 
-    // The numbers of the archived notes whose message is in the chat.
-    private suspend fun archivedIn(chatKey: String): List<Long> {
+    /**
+     * For a message that has just arrived in the chat: no message of it stays archived (BIN-1). Returns false
+     * when the store did not answer, and then the caller tries again.
+     */
+    suspend fun unarchive(chatKey: String): Boolean {
         val ids = mutableListOf<Long>()
+        var complete = true
         var after = 0L
         do {
             val notes = user.dao().archivedNotes(after, PAGE)
-            ids += messages.ofChat(notes, chatKey)
+            val found = messages.ofChat(notes, chatKey)
+            ids += found.ids
+            complete = complete && found.complete
             after = notes.lastOrNull()?.id ?: after
         } while (notes.size == PAGE)
-        return ids
+        if (ids.isNotEmpty()) {
+            commit {
+                val now = clock.nowMs()
+                ids.forEach { set(NoteSlot(it, ARCHIVED, now), null) }
+            }
+        }
+        return complete
     }
 
     private suspend fun setChat(
@@ -253,7 +261,10 @@ class DecisionWriter(
                 if (change.written.isNotEmpty()) user.dao().putInfo(info.copy(lastChange = change.seq))
                 change
             }
-        (change.written + change.kept).forEach { lastSet[it] = change.seq }
+        // Two acts can get here in either order, and the newer number stays.
+        (change.written + change.kept).forEach { key ->
+            lastSet.merge(key, change.seq) { one, other -> maxOf(one, other) }
+        }
         val undo = ActUndo(change.seq, change.steps).takeIf { change.steps.isNotEmpty() }
         return Decided(DecisionOutcome.DONE, undo)
     }

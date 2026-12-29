@@ -5,13 +5,10 @@
 package com.itoolverse.sabsorted.data.decisions
 
 import app.cash.turbine.test
-import com.itoolverse.sabsorted.data.fake.storedMms
 import com.itoolverse.sabsorted.data.fake.storedSms
 import com.itoolverse.sabsorted.data.model.MessageBox
 import com.itoolverse.sabsorted.data.model.MessagePlace
 import com.itoolverse.sabsorted.data.model.MessageRef
-import com.itoolverse.sabsorted.data.model.Party
-import com.itoolverse.sabsorted.data.model.PartyRole
 import com.itoolverse.sabsorted.data.repository.DecisionOutcome
 import com.itoolverse.sabsorted.data.user.SenderList
 import com.itoolverse.sabsorted.data.user.SpamRuleType
@@ -121,8 +118,7 @@ class RuleActsTest {
             assertNull(world.noteAt(sent))
             assertNotNull(world.noteAt(unread)?.markedSpamAt)
             assertEquals(keyOf(plain), liveSenderRules().single().value)
-            val later = world.receive(sms(5))
-            world.catchUp.recomputeAll()
+            val later = world.arrive(sms(5))
             assertEquals(MessagePlace.SPAM, world.placeOf(later))
 
             repo.undo(checkNotNull(marked.undo))
@@ -148,32 +144,30 @@ class RuleActsTest {
         }
 
     @Test
-    fun markingAGroupMakesNoRuleForAMember() =
+    fun undoOfAnEarlierMarkLeavesTheMarksThatALaterOneAskedFor() =
         runBlocking {
             ready()
-            val member = phoneSender(1)
-            val group =
-                world.receive(
-                    storedMms(parties = listOf(Party(PartyRole.FROM, member), Party(PartyRole.TO, phoneSender(2)))),
-                )
+            val ref = world.receive(sms(1))
+            val marked = repo.markSpam(chatOf(ref))
+            repo.markSpam(chatOf(ref))
 
-            repo.markSpam(chatOf(group))
+            repo.undo(checkNotNull(marked.undo))
 
-            assertEquals(MessagePlace.SPAM, world.placeOf(group))
-            assertTrue(
-                world.user
-                    .dao()
-                    .spamRules()
-                    .isEmpty(),
-            )
-            repo.notSpam(listOf(world.handle(group)))
-            assertEquals(MessagePlace.INBOX, world.placeOf(group))
-            assertTrue(
-                world.user
-                    .dao()
-                    .senderRules()
-                    .isEmpty(),
-            )
+            assertNotNull(world.noteAt(ref)?.markedSpamAt)
+            assertEquals(MessagePlace.SPAM, world.placeOf(ref))
+        }
+
+    @Test
+    fun aMessageWithACodeAndNoRowIsNotMarked() =
+        runBlocking {
+            ready()
+            val plain = world.receive(sms(1))
+            val body = "482915 is your OTP. Do not share it."
+            val code = world.store.add(storedSms(id = 2, address = phoneSender(1), body = body))
+
+            repo.markSpam(chatOf(plain))
+
+            assertNull(world.noteAt(code))
         }
 
     @Test
@@ -225,8 +219,7 @@ class RuleActsTest {
             ready()
             val ref = world.receive(sms(1))
             repo.markSpam(chatOf(ref))
-            val later = world.receive(sms(2))
-            world.catchUp.recomputeAll()
+            val later = world.arrive(sms(2))
 
             repo.setOnList(keyOf(ref), SenderList.TRUSTED, true)
             assertEquals(MessagePlace.INBOX, world.placeOf(later))

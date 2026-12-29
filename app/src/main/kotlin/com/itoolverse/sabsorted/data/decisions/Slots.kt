@@ -94,8 +94,8 @@ internal abstract class LifeSlot(
 }
 
 internal class ListSlot(
-    private val senderKey: String,
-    private val list: SenderList,
+    val senderKey: String,
+    val list: SenderList,
     nowMs: Long,
 ) : LifeSlot(nowMs) {
     override val key = "list:$list:$senderKey"
