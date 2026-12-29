@@ -12,12 +12,15 @@ import com.itoolverse.sabsorted.data.fake.CrashingDriver
 import com.itoolverse.sabsorted.data.fake.FakeMessageStore
 import com.itoolverse.sabsorted.data.fake.FakePhone
 import com.itoolverse.sabsorted.data.identity.KeyMaker
+import com.itoolverse.sabsorted.data.identity.OwnNumbers
 import com.itoolverse.sabsorted.data.identity.printsOf
 import com.itoolverse.sabsorted.data.model.MessagePlace
 import com.itoolverse.sabsorted.data.model.MessageRef
 import com.itoolverse.sabsorted.data.model.StoredMessage
 import com.itoolverse.sabsorted.data.model.isIncoming
 import com.itoolverse.sabsorted.data.repository.MessageHandle
+import com.itoolverse.sabsorted.data.repository.StoredDecisionRepository
+import com.itoolverse.sabsorted.data.store.SimCards
 import com.itoolverse.sabsorted.data.store.StoreAnswer
 import com.itoolverse.sabsorted.data.user.DbInfoRow
 import com.itoolverse.sabsorted.data.user.MessageDecisionRow
@@ -34,6 +37,16 @@ class DecisionWorld : ExternalResource() {
     val store = FakeMessageStore()
     val phone = FakePhone()
     var wordRulesAdded = 0
+
+    /** Makes every catch-up throw, and no act. */
+    var catchUpFails = false
+
+    lateinit var repo: StoredDecisionRepository
+        private set
+    lateinit var writer: DecisionWriter
+        private set
+    lateinit var lock: WriterLock
+        private set
 
     lateinit var driver: CrashingDriver
         private set
@@ -63,10 +76,15 @@ class DecisionWorld : ExternalResource() {
     suspend fun startOver() {
         close()
         listOf("user.db", "derived.db").forEach { name ->
-            folder.root.listFiles().orEmpty().filter { it.name.startsWith(name) }.forEach { it.delete() }
+            folder.root
+                .listFiles()
+                .orEmpty()
+                .filter { it.name.startsWith(name) }
+                .forEach { it.delete() }
         }
         store.clear()
         wordRulesAdded = 0
+        catchUpFails = false
         open()
         seed()
     }
@@ -75,7 +93,17 @@ class DecisionWorld : ExternalResource() {
         driver = CrashingDriver()
         user = openUser(folder.root.resolve("user.db").path, driver)
         derived = openDerived(folder.root.resolve("derived.db").path, driver)
-        catchUp = CatchUp(user, derived, WriterLock(), phone, phone)
+        val sims =
+            object : SimCards by phone {
+                override suspend fun anyAbroad(): Boolean {
+                    check(!catchUpFails) { "made-up failure" }
+                    return phone.anyAbroad()
+                }
+            }
+        lock = WriterLock()
+        catchUp = CatchUp(user, derived, lock, sims, phone)
+        writer = DecisionWriter(user, derived, store, sims, phone, { OwnNumbers() }, phone)
+        repo = StoredDecisionRepository(user, writer, catchUp) { wordRulesAdded++ }
     }
 
     private fun close() {

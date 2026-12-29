@@ -1,0 +1,89 @@
+// SabSorted: SMS Organizer
+// Copyright (C) 2026 The SabSorted authors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+// The writes of an act, inside its transaction on user.db.
+
+package com.itoolverse.sabsorted.data.decisions
+
+import com.itoolverse.sabsorted.data.identity.PRINT_RECIPE
+import com.itoolverse.sabsorted.data.user.MessageDecisionRow
+import com.itoolverse.sabsorted.parser.Category
+
+/** Sets one part of the note of [seen]. A note is made only when there is something to write on it. */
+internal suspend fun <V> Change.onNote(
+    seen: Seen,
+    nowMs: Long,
+    field: NoteField<V>,
+    value: (V) -> V,
+) {
+    // Only the note of exactly this message.
+    val note =
+        dao
+            .notesAt(
+                seen.ref.kind,
+                listOf(seen.ref.id),
+            ).singleOrNull()
+            ?.takeIf { it.exactPrint == seen.exactPrint }
+    val before = if (note != null) field.get(note) else field.blank
+    val after = value(before)
+    if (after != before) set(NoteSlot(note?.id ?: newNote(seen, nowMs), field, nowMs), after)
+}
+
+// A note that another message left at this id is unlinked whole, never written over (DATA-10).
+private suspend fun Change.newNote(
+    seen: Seen,
+    nowMs: Long,
+): Long {
+    dao.notesAt(seen.ref.kind, listOf(seen.ref.id)).forEach {
+        dao.updateNote(it.copy(providerId = null, unmatchedSince = nowMs, changeSeq = seq))
+    }
+    val id =
+        dao.insertNote(
+            MessageDecisionRow(
+                kind = seen.ref.kind,
+                providerId = seen.ref.id,
+                fingerprint = seen.fingerprint,
+                exactPrint = seen.exactPrint,
+                recipe = PRINT_RECIPE,
+                dateMs = seen.dateMs,
+                country = seen.country,
+                decidedAt = nowMs,
+                changeSeq = seq,
+            ),
+        )
+    wrote("new:$id")
+    return id
+}
+
+/** Puts a rule or list entry in force; one in force already keeps the time it was made. */
+internal suspend fun Change.enliven(
+    slot: LifeSlot,
+    nowMs: Long,
+) {
+    if (slot.read(dao).isLive) kept += slot.key else set(slot, Life(nowMs, null))
+}
+
+internal suspend fun Change.remove(
+    slot: LifeSlot,
+    nowMs: Long,
+) {
+    val life = slot.read(dao)
+    if (life != null && life.removedAt == null) set(slot, Life(life.createdAt, nowMs))
+}
+
+/** A new choice for the sender ends the one before. Two never share a time, also when the clock stands. */
+internal suspend fun Change.correct(
+    senderKey: String,
+    category: Category,
+    nowMs: Long,
+) {
+    val ofSender = dao.corrections().filter { it.senderKey == senderKey }
+    val at = maxOf(nowMs, (ofSender.maxOfOrNull { it.createdAt } ?: 0) + 1)
+    together {
+        ofSender.filter { it.removedAt == null }.forEach {
+            set(CorrectionSlot(senderKey, it.category, it.createdAt), Life(it.createdAt, at))
+        }
+        set(CorrectionSlot(senderKey, category, at), Life(at, null))
+    }
+}

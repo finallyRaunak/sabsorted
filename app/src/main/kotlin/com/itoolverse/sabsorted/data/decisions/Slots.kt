@@ -1,0 +1,194 @@
+// SabSorted: SMS Organizer
+// Copyright (C) 2026 The SabSorted authors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+// What a decision can set, each read and written inside a transaction on user.db. A row is read and copied,
+// as a write replaces it whole.
+
+package com.itoolverse.sabsorted.data.decisions
+
+import com.itoolverse.sabsorted.data.user.ChatDecisionRow
+import com.itoolverse.sabsorted.data.user.MessageDecisionRow
+import com.itoolverse.sabsorted.data.user.SenderCorrectionRow
+import com.itoolverse.sabsorted.data.user.SenderList
+import com.itoolverse.sabsorted.data.user.SenderRuleRow
+import com.itoolverse.sabsorted.data.user.SpamRuleRow
+import com.itoolverse.sabsorted.data.user.SpamRuleType
+import com.itoolverse.sabsorted.data.user.UserDao
+import com.itoolverse.sabsorted.parser.Category
+
+internal data class Bin(
+    val binAt: Long?,
+    val identicalCount: Int?,
+    val keptAt: Long?,
+)
+
+internal data class SpamChoice(
+    val markedAt: Long?,
+    val notSpamAt: Long?,
+)
+
+/** A part of a note that one act sets as a whole. */
+internal class NoteField<V>(
+    val name: String,
+    val blank: V,
+    val get: (MessageDecisionRow) -> V,
+    val put: MessageDecisionRow.(V) -> MessageDecisionRow,
+)
+
+internal val STAR = NoteField<Long?>("star", null, { it.starredAt }) { copy(starredAt = it) }
+
+internal val ARCHIVED = NoteField<Long?>("archived", null, { it.archivedAt }) { copy(archivedAt = it) }
+
+internal val CATEGORY =
+    NoteField<Category?>("category", null, { it.correctedCategory }) { copy(correctedCategory = it) }
+
+internal val BIN =
+    NoteField("bin", Bin(null, null, null), { Bin(it.binAt, it.identicalCount, it.keptAt) }) {
+        copy(binAt = it.binAt, identicalCount = it.identicalCount, keptAt = it.keptAt)
+    }
+
+internal val SPAM =
+    NoteField("spam", SpamChoice(null, null), { SpamChoice(it.markedSpamAt, it.notSpamAt) }) {
+        copy(markedSpamAt = it.markedAt, notSpamAt = it.notSpamAt)
+    }
+
+/** Goes by the note's own number, so it never reaches the note of another message at the same id. */
+internal class NoteSlot<V>(
+    private val noteId: Long,
+    private val field: NoteField<V>,
+    private val nowMs: Long,
+) : Slot<V> {
+    override val key = "note:$noteId:${field.name}"
+
+    private suspend fun note(dao: UserDao) = dao.notesById(listOf(noteId)).single()
+
+    override suspend fun read(dao: UserDao): V = field.get(note(dao))
+
+    override suspend fun write(
+        dao: UserDao,
+        value: V,
+        seq: Long,
+    ) {
+        val note = note(dao)
+        dao.updateNote(field.put(note, value).copy(decidedAt = note.decidedAt ?: nowMs, changeSeq = seq))
+    }
+}
+
+/** When a rule or list entry was made and removed. A row that is not there is null. */
+internal data class Life(
+    val createdAt: Long,
+    val removedAt: Long?,
+)
+
+internal val Life?.isLive get() = this != null && removedAt == null
+
+/** Rows are never deleted, so one that was not there before is marked removed instead. */
+internal abstract class LifeSlot(
+    private val nowMs: Long,
+) : Slot<Life?> {
+    override fun restored(
+        before: Life?,
+        written: Life?,
+    ): Life? = before ?: written?.let { Life(it.createdAt, nowMs) }
+}
+
+internal class ListSlot(
+    private val senderKey: String,
+    private val list: SenderList,
+    nowMs: Long,
+) : LifeSlot(nowMs) {
+    override val key = "list:$list:$senderKey"
+
+    override suspend fun read(dao: UserDao): Life? =
+        dao
+            .senderRules()
+            .firstOrNull { it.senderKey == senderKey && it.list == list }
+            ?.let { Life(it.createdAt, it.removedAt) }
+
+    override suspend fun write(
+        dao: UserDao,
+        value: Life?,
+        seq: Long,
+    ) {
+        val life = checkNotNull(value)
+        dao.upsertSenderRule(SenderRuleRow(senderKey, list, life.createdAt, life.removedAt, seq))
+    }
+}
+
+internal class SpamSlot(
+    val type: SpamRuleType,
+    private val value: String,
+    nowMs: Long,
+) : LifeSlot(nowMs) {
+    override val key = "spam:$type:$value"
+
+    override suspend fun read(dao: UserDao): Life? =
+        dao
+            .spamRules()
+            .firstOrNull { it.ruleType == type && it.value == this.value }
+            ?.let { Life(it.createdAt, it.removedAt) }
+
+    override suspend fun write(
+        dao: UserDao,
+        value: Life?,
+        seq: Long,
+    ) {
+        val life = checkNotNull(value)
+        dao.upsertSpamRule(SpamRuleRow(0, type, this.value, life.createdAt, life.removedAt, seq))
+    }
+}
+
+internal class CorrectionSlot(
+    private val senderKey: String,
+    private val category: Category,
+    private val createdAt: Long,
+) : Slot<Life?> {
+    override val key = "correction:$createdAt:$senderKey"
+
+    override suspend fun read(dao: UserDao): Life? =
+        dao
+            .corrections()
+            .firstOrNull { it.senderKey == senderKey && it.createdAt == createdAt }
+            ?.let { Life(it.createdAt, it.removedAt) }
+
+    override suspend fun write(
+        dao: UserDao,
+        value: Life?,
+        seq: Long,
+    ) {
+        val life = checkNotNull(value)
+        dao.upsertCorrection(SenderCorrectionRow(senderKey, category, life.createdAt, life.removedAt, seq))
+    }
+
+    // Removed at the moment it was made: in force for no message.
+    override fun restored(
+        before: Life?,
+        written: Life?,
+    ): Life? = before ?: Life(createdAt, createdAt)
+}
+
+internal enum class ChatMark { PINNED, MUTED }
+
+internal class ChatSlot(
+    private val chatKey: String,
+    private val mark: ChatMark,
+) : Slot<Long?> {
+    override val key = "chat:$mark:$chatKey"
+
+    private suspend fun row(dao: UserDao) = dao.chatDecisions(listOf(chatKey)).singleOrNull()
+
+    override suspend fun read(dao: UserDao): Long? =
+        row(dao)?.let { if (mark == ChatMark.PINNED) it.pinnedAt else it.mutedAt }
+
+    override suspend fun write(
+        dao: UserDao,
+        value: Long?,
+        seq: Long,
+    ) {
+        val row = row(dao)
+        val pinnedAt = if (mark == ChatMark.PINNED) value else row?.pinnedAt
+        val mutedAt = if (mark == ChatMark.MUTED) value else row?.mutedAt
+        dao.upsertChatDecision(ChatDecisionRow(chatKey, pinnedAt, mutedAt, seq))
+    }
+}

@@ -231,7 +231,13 @@ class CatchUpTest {
             assertEquals("", world.rowOf(caught).wordRuleIds)
             assertEquals("1", state(SyncKey.APPLIED_CHANGE))
             assertEquals("new", state(SyncKey.GENERATION_ID))
-            assertEquals(world.phone.now, world.user.dao().info()?.importedAt)
+            assertEquals(
+                world.phone.now,
+                world.user
+                    .dao()
+                    .info()
+                    ?.importedAt,
+            )
         }
 
     @Test
@@ -241,7 +247,12 @@ class CatchUpTest {
 
             world.catchUp.run()
 
-            assertNull(world.user.dao().info()?.importedAt)
+            assertNull(
+                world.user
+                    .dao()
+                    .info()
+                    ?.importedAt,
+            )
         }
 
     @Test
@@ -265,7 +276,14 @@ class CatchUpTest {
                 assertEquals("at step $n", MessagePlace.BIN, world.placeOf(ref))
                 assertEquals("at step $n", "1", state(SyncKey.APPLIED_CHANGE))
                 assertEquals("at step $n", "made-up-generation", state(SyncKey.GENERATION_ID))
-                assertEquals("at step $n", world.phone.now, world.user.dao().info()?.importedAt)
+                assertEquals(
+                    "at step $n",
+                    world.phone.now,
+                    world.user
+                        .dao()
+                        .info()
+                        ?.importedAt,
+                )
                 n++
             } while (died)
         }

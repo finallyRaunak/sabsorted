@@ -337,6 +337,9 @@ class PlacerTest {
             assertEquals(link, place(row, null, decisions(senders = listOf(listed(it)))).warnings)
         }
         assertEquals(both, place(row, null, decisions(senders = listOf(listed(SenderList.MUTED)))).warnings)
-        assertEquals(both, place(row(scamFinding = SpamFinding.PRIZE, ruleWarnings = "SUSPICIOUS_LINK,"), null, decisions()).warnings)
+        assertEquals(
+            both,
+            place(row(scamFinding = SpamFinding.PRIZE, ruleWarnings = "SUSPICIOUS_LINK,"), null, decisions()).warnings,
+        )
     }
 }

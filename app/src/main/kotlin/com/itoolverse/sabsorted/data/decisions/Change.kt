@@ -1,0 +1,83 @@
+// SabSorted: SMS Organizer
+// Copyright (C) 2026 The SabSorted authors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+// One transaction on user.db and how to take it back.
+
+package com.itoolverse.sabsorted.data.decisions
+
+import com.itoolverse.sabsorted.data.repository.Undo
+import com.itoolverse.sabsorted.data.user.UserDao
+
+/** One thing a decision sets: a field of a note or of a row. [key] names it and is never shown. */
+internal interface Slot<V> {
+    val key: String
+
+    suspend fun read(dao: UserDao): V
+
+    suspend fun write(
+        dao: UserDao,
+        value: V,
+        seq: Long,
+    )
+
+    /** What Undo writes to go from [written] back to [before]. */
+    fun restored(
+        before: V,
+        written: V,
+    ): V = before
+}
+
+internal class Step<V>(
+    val slot: Slot<V>,
+    private val before: V,
+    private val written: V,
+) {
+    suspend fun holds(dao: UserDao) = slot.read(dao) == written
+
+    suspend fun revert(change: Change) = change.set(slot, slot.restored(before, written))
+}
+
+/** A transaction in progress. All it writes takes the number [seq]. */
+internal class Change(
+    val dao: UserDao,
+    val seq: Long,
+) {
+    /** What was set, in groups that Undo takes back whole or not at all. */
+    val steps = mutableListOf<List<Step<*>>>()
+    val written = mutableSetOf<String>()
+
+    /** Things this act wanted as they already were: an earlier act's Undo leaves them alone. */
+    val kept = mutableSetOf<String>()
+    private var group: MutableList<Step<*>>? = null
+
+    suspend fun <V> set(
+        slot: Slot<V>,
+        value: V,
+    ) {
+        val before = slot.read(dao)
+        if (before == value) return
+        slot.write(dao, value, seq)
+        written += slot.key
+        val step = Step(slot, before, value)
+        group?.add(step) ?: steps.add(listOf(step))
+    }
+
+    /** For a write that Undo leaves as it is. */
+    fun wrote(key: String) {
+        written += key
+    }
+
+    suspend fun together(work: suspend () -> Unit) {
+        val together = mutableListOf<Step<*>>()
+        group = together
+        work()
+        group = null
+        if (together.isNotEmpty()) steps += together
+    }
+}
+
+internal class ActUndo(
+    val seq: Long,
+    val steps: List<List<Step<*>>>,
+) : Undo

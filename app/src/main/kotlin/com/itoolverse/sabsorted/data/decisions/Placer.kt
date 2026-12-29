@@ -2,6 +2,8 @@
 // Copyright (C) 2026 The SabSorted authors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+@file:Suppress("MatchingDeclarationName") // Named for the function; the class is only its answer.
+
 package com.itoolverse.sabsorted.data.decisions
 
 import com.itoolverse.sabsorted.data.derived.MessageRow
@@ -54,16 +56,14 @@ private fun spotOf(
     note: MessageDecisionRow?,
     decisions: DecisionSnapshot,
 ): Spot {
-    if (note?.binAt != null) return Spot(MessagePlace.BIN, null)
-    if (isBlocked(row, decisions)) return Spot(MessagePlace.BLOCKED, Reason.USER_BLOCKED_SENDER)
     val spam = spamStep(row, note, decisions)
-    val placement =
-        when {
-            spam == Reason.USER_MARKED_SPAM || spam == Reason.USER_SPAM_RULE -> MessagePlace.SPAM
-            note?.archivedAt != null -> MessagePlace.ARCHIVE
-            else -> MessagePlace.INBOX
-        }
-    return Spot(placement, spam)
+    return when {
+        note?.binAt != null -> Spot(MessagePlace.BIN, null)
+        isBlocked(row, decisions) -> Spot(MessagePlace.BLOCKED, Reason.USER_BLOCKED_SENDER)
+        spam == Reason.USER_MARKED_SPAM || spam == Reason.USER_SPAM_RULE -> Spot(MessagePlace.SPAM, spam)
+        note?.archivedAt != null -> Spot(MessagePlace.ARCHIVE, spam)
+        else -> Spot(MessagePlace.INBOX, spam)
+    }
 }
 
 // A key that was made with India assumed may be of somebody else when a SIM of another country is in.
@@ -121,7 +121,7 @@ private fun ruleTimes(
         .map { it.createdAt }
 }
 
-private fun wordRuleIds(row: MessageRow): List<Long> = row.wordRuleIds.split(',').mapNotNull(String::toLongOrNull)
+internal fun wordRuleIds(row: MessageRow): List<Long> = row.wordRuleIds.split(',').mapNotNull(String::toLongOrNull)
 
 private fun warningsOf(
     row: MessageRow,
@@ -136,9 +136,3 @@ private fun warningsOf(
             !decisions.isListed(row.senderKey, SenderList.NOT_SPAM)
     return if (scam) byRules + Warning.POSSIBLE_SCAM else byRules
 }
-
-/** How the warning columns of a row are written: each name with a comma after it. */
-fun warningsText(warnings: Set<Warning>): String = warnings.sorted().joinToString("") { "${it.name}," }
-
-fun warningsFrom(text: String): Set<Warning> =
-    text.split(',').mapNotNullTo(mutableSetOf()) { name -> Warning.entries.firstOrNull { it.name == name } }

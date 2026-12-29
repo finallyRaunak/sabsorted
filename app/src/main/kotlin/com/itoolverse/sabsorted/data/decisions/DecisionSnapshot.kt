@@ -4,6 +4,7 @@
 
 package com.itoolverse.sabsorted.data.decisions
 
+import androidx.room3.withWriteTransaction
 import com.itoolverse.sabsorted.data.user.SenderCorrectionRow
 import com.itoolverse.sabsorted.data.user.SenderList
 import com.itoolverse.sabsorted.data.user.SenderRuleRow
@@ -11,7 +12,6 @@ import com.itoolverse.sabsorted.data.user.SpamRuleRow
 import com.itoolverse.sabsorted.data.user.SpamRuleType
 import com.itoolverse.sabsorted.data.user.UserDatabase
 import com.itoolverse.sabsorted.parser.Category
-import androidx.room3.withWriteTransaction
 
 /** The person's rules, lists and corrections at one moment. The notes on single messages are read apart. */
 class DecisionSnapshot(
@@ -26,7 +26,12 @@ class DecisionSnapshot(
 ) {
     private val live = spamRules.filter { it.removedAt == null }
     private val lists =
-        senderRules.filter { it.removedAt == null }.groupBy({ it.list }, { it.senderKey }).mapValues { it.value.toSet() }
+        senderRules
+            .filter { it.removedAt == null }
+            .groupBy(
+                { it.list },
+                { it.senderKey },
+            ).mapValues { it.value.toSet() }
     private val bySender = corrections.groupBy { it.senderKey }
     private val senderSpamRules = live.filter { it.ruleType == SpamRuleType.SENDER }.associateBy { it.value }
 

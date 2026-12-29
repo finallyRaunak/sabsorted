@@ -20,6 +20,7 @@ internal const val PAGE = 500
  * Brings the placement columns of derived.db up to the person's decisions in user.db (DATA-11). Doing a
  * change twice is harmless, so a death at any point only means it is done again.
  */
+@Suppress("TooManyFunctions") // One for each step of one job.
 class CatchUp(
     private val user: UserDatabase,
     private val derived: DerivedDatabase,
