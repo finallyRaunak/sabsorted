@@ -171,6 +171,45 @@ class ReportTest {
     }
 
     @Test
+    fun `one practice message in a set is enough to say the rules were written against it`() {
+        val mixed = counted(result(labelled(1, set = "other")), result(labelled(2)))
+
+        assertTrue(mixed.report().lines()[2].startsWith("The rules were written against these messages"))
+    }
+
+    @Test
+    fun `a count the second table leaves out is given where it differs from the first run`() {
+        val message = labelled()
+        val other = listOf(result(message, amountPaise = 5))
+
+        fun extra(showIds: Boolean) =
+            counted(result(message), unknown = other, showIds = showIds)
+                .report()
+                .substringAfter("Other counts are given for run A only.")
+                .substringBefore("What this report")
+                .trim()
+
+        assertEquals("Run B differs, Wrong amount shown: 1 of 1: practice-general-001", extra(showIds = true))
+        assertEquals("Run B differs, Wrong amount shown: 1 of 1", extra(showIds = false))
+        assertFalse("Run B differs" in good.report())
+    }
+
+    @Test
+    fun `the key says a rule can move or mute an unprotected message`() {
+        assertTrue("  unprotected: could be moved to Spam or muted by a rule.\n" in report)
+    }
+
+    @Test
+    fun `a pass with ids left out says that only counts were compared`() {
+        val hidden = counted(result(labelled()), showIds = false)
+
+        assertEquals(
+            "PASSED (counts only): nothing is worse than the last accepted run. The mistakes listed above still exist.",
+            lastLine(hidden.passedReport()),
+        )
+    }
+
+    @Test
     fun `the report holds no message text, code or sender`() {
         val secrets =
             listOf(spammed, offered, coded).flatMap { listOf(it.message.sms.body, it.message.sms.sender) } +

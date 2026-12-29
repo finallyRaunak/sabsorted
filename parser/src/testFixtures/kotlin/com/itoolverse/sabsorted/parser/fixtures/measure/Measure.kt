@@ -123,13 +123,14 @@ internal fun measureResults(
         known = judge(known, knownCodes),
         unknown = judge(unknown, unknownCodes),
         showIds = showIds,
-        writtenAgainst = writtenAgainst ?: (set == PRACTICE),
+        writtenAgainst = writtenAgainst ?: messages.any { setName(it) == PRACTICE },
     )
 }
 
 // `practice-money-001` belongs to the set `practice`.
 private fun setOf(messages: List<LabelledSms>): String {
     if (messages.isEmpty()) return "empty"
-    val sets = messages.map { it.id.substringBeforeLast('-').substringBeforeLast('-') }.distinct()
-    return sets.singleOrNull() ?: "mixed"
+    return messages.map(::setName).distinct().singleOrNull() ?: "mixed"
 }
+
+private fun setName(message: LabelledSms) = message.id.substringBeforeLast('-').substringBeforeLast('-')

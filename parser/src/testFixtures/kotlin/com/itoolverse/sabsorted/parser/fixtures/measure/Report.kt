@@ -81,7 +81,7 @@ private val OPENING =
       label: the right answer, written down beforehand.
       OTP: a one-time code.
       quick check: the fast look that decides the alert.
-      unprotected: a code message that a rule could move to Spam or delete.
+      unprotected: could be moved to Spam or muted by a rule.
       "1 of 20": 1 mistake where 20 could have gone wrong.
     """.trimIndent()
 
@@ -112,6 +112,7 @@ internal fun reportOf(
         languages(measured, KNOWN, Mistake.entries)
         languages(measured, UNKNOWN, SHOWN_FOR_BOTH)
         appendLine("Other counts are given for run A only.")
+        differences(measured)
         appendLine()
         notMeasured(measured)
         if (measured.showIds) behind(measured) else appendLine("Ids are left out of this report.")
@@ -122,6 +123,8 @@ private fun row(
     title: String,
     cells: List<String>,
 ) = "  " + title.padEnd(TITLE_WIDTH) + cells.joinToString("") { it.padStart(CELL_WIDTH) }
+
+private fun nothingFor(mistake: Mistake) = if (mistake in SHOWN_VALUES) "none shown" else "none to check"
 
 private fun outOf(
     run: Run,
@@ -169,12 +172,23 @@ private fun StringBuilder.languages(
         LANGUAGES.map { language -> measured.messages.count { it.language == language } } + measured.messages.size
     appendLine(row("Messages", sizes.map { "$it" }))
     shown.forEach { mistake ->
-        val nothing = if (mistake in SHOWN_VALUES) "none shown" else "none to check"
-        appendLine(row(mistake.title, COLUMNS.map { outOf(run, "${mistake.key}.$it", nothing) }))
+        appendLine(row(mistake.title, COLUMNS.map { outOf(run, "${mistake.key}.$it", nothingFor(mistake)) }))
     }
     val others = measured.messages.count { it.language !in LANGUAGES }
     appendLine("  Messages in another script, counted under All only: $others")
     appendLine()
+}
+
+// A mistake that the second run's tables leave out must still be seen.
+private fun StringBuilder.differences(measured: Measurement) {
+    (Mistake.entries - SHOWN_FOR_BOTH.toSet()).forEach { mistake ->
+        val name = "${mistake.key}.$ALL"
+        val ids = measured.unknown.ids(name)
+        if (ids != measured.known.ids(name)) {
+            val named = if (measured.showIds && ids.isNotEmpty()) ": ${ids.distinct().joinToString()}" else ""
+            appendLine("  Run B differs, ${mistake.title}: ${outOf(measured.unknown, name, nothingFor(mistake))}$named")
+        }
+    }
 }
 
 private fun StringBuilder.behind(measured: Measurement) {
@@ -213,18 +227,20 @@ private fun StringBuilder.verdict(
     }
     val zero = mustBeZero(measured).joinToString { it.title.lowercase() }
     appendLine("These must be zero in both runs: $zero.")
-    appendLine(lastLine(problems.size, compared = baseline != null))
+    appendLine(lastLine(problems.size, compared = baseline != null, countsOnly = !measured.showIds))
 }
 
 private fun lastLine(
     problems: Int,
     compared: Boolean,
+    countsOnly: Boolean,
 ): String {
     val noEarlierRun = "NO EARLIER RUN to compare with."
     val failed = "FAILED: ${plural(problems, "problem")}, listed above."
+    val passed = if (countsOnly) "PASSED (counts only)" else "PASSED"
     return when {
         problems > 0 -> if (compared) failed else "$failed $noEarlierRun"
-        compared -> "PASSED: nothing is worse than the last accepted run. The mistakes listed above still exist."
+        compared -> "$passed: nothing is worse than the last accepted run. The mistakes listed above still exist."
         else -> noEarlierRun
     }
 }
