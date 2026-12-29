@@ -23,6 +23,8 @@ internal class Span(
     val start: Int,
     val end: Int,
     val amount: Amount? = null,
+    /** The word read here, where it is not the characters of the stretch. */
+    val word: String? = null,
 )
 
 /** Cuts a folded text into the runs that RULE-6 calls words, before amounts are joined. */
