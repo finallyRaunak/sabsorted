@@ -21,7 +21,7 @@ internal class CodeChoice(
     fun choose(): List<Candidate> {
         // Words from the cut on still count as words, but their numbers are never offered.
         val left = codeCandidates(text).filter { it.last < text.codesUntil }.filterNot(exclusions::excludes)
-        val scored = left.map(strengths::score)
+        val scored = strengths.score(left)
         val offerable = withoutReferences(scored.filter(::mayBeOffered))
         val promotion = !words.hasStrong && offerable.none { it.direct } && isPromotion(text)
         val best = if (promotion) emptyList() else withListed(scored, strongest(offerable))
@@ -108,7 +108,7 @@ internal class CodeChoice(
         val only = left.singleOrNull()?.takeIf { words.warnsOfThisCode && !isPromotion(text) } ?: return emptyList()
         val named = needsStatement(text, only) || speaksOfAccount(text, only)
         val offered = only.shape.plain && !named && exclusions.bareReference(only) == null
-        return if (offered) listOf(strengths.score(only)) else emptyList()
+        return if (offered) strengths.score(listOf(only)) else emptyList()
     }
 
     // RULE-19: alone, it is a code only after a strong word, with `txn` or a colon.

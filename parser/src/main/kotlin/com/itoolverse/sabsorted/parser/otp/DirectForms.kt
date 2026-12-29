@@ -49,6 +49,7 @@ private val ENTER_HINDI = Phrases("दर्ज {karein}")
 private val ENTER_HINGLISH = Phrases("daal~", "dal~")
 
 private const val BEFORE_NOUN = 3
+private const val SHORTEST_NUMBER = 4
 private const val AFTER_NOUN = 6
 private const val AFTER_YOUR = 3
 private const val LONGEST_LEAD = 4
@@ -93,6 +94,22 @@ private fun MessageText.leads(
     (code.first - LONGEST_LEAD until code.first).any { phrase.at(this, it)?.last == code.first - 1 } &&
         at(code.first - 1, code) != null
 
+// Whether the noun has already stated a number that stands before [code].
+private fun MessageText.statesAnother(
+    noun: Int,
+    code: Candidate,
+): Boolean {
+    var at = noun + 1
+    if (words.getOrNull(at)?.text in LINK_WORDS) at++
+    val number =
+        words
+            .getOrNull(at)
+            ?.takeIf { it.amount == null }
+            ?.text
+            .orEmpty()
+    return at < code.first && number.length >= SHORTEST_NUMBER && number.all { it in '0'..'9' }
+}
+
 /** The forms of RULE-58, which are enough alone to make a number a code. All stay within one sentence. */
 internal class DirectForms(
     private val text: MessageText,
@@ -125,7 +142,8 @@ internal class DirectForms(
         if (text.at(code.first - 1, code) != "is") return false
         val end = code.first - 2
         return (end downTo end - AFTER_NOUN).any { noun ->
-            text.isNoun(noun, code) && (noun - 1 downTo noun - 1 - BEFORE_NOUN).any { text.at(it, code) in YOUR }
+            text.isNoun(noun, code) && !text.statesAnother(noun, code) &&
+                (noun - 1 downTo noun - 1 - BEFORE_NOUN).any { text.at(it, code) in YOUR }
         }
     }
 

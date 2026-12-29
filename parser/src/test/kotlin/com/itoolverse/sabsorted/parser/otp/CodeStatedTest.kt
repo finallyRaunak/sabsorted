@@ -27,6 +27,19 @@ class CodeStatedTest {
         )
 
     @Test
+    fun `a code word states one number only`() =
+        assertCodes(
+            "OTP is 482915, avl bal: 12000" to "482915",
+            "Use OTP 4417, support: 14448" to "4417",
+            "OTP 482915 for txn at store: 4521" to "482915",
+            "Demo Bank 4821 OTP for your txn is 482915" to "482915",
+            "Mobile OTP is 556210, email OTP for Demo is 7781" to "556210 7781",
+            "Your OTP 4417, balance is 12000" to "4417",
+            "OTP 4417, locker PIN is 5521" to "5521 4417",
+            "Your codes are 1180 and 2291" to "1180 2291",
+        )
+
+    @Test
     fun `two codes are offered when each has a code word of its own`() =
         assertCodes(
             "3812 is pickup code, delivery OTP is 9047" to "9047 3812",

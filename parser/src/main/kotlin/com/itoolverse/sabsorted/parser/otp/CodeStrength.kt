@@ -52,7 +52,34 @@ internal class CodeStrength(
             }
         }
 
-    fun score(code: Candidate): Scored {
+    fun score(codes: List<Candidate>): List<Scored> {
+        // Where the number stands that each code word states directly.
+        val used = HashMap<CodeWord, Int>()
+        for (code in codes) {
+            around(words.all, code).filter { follows(code, it, STATING_WORDS) }.forEach { used[it] = code.first }
+        }
+        return codes.map { score(it, used) }
+    }
+
+    // A code word gives its strength to one number. A later `is 4821` needs a code word of its own.
+    private fun hasOwnWord(
+        code: Candidate,
+        used: Map<CodeWord, Int>,
+    ): Boolean {
+        val sentence = text.words[code.first].sentence
+        var at = words.all.binarySearch { if (it.match.first < code.first) -1 else 1 }.let { -it - 2 }
+        while (at >= 0 && text.words[words.all[at].match.first].sentence == sentence) {
+            val word = words.all[at]
+            if (!word.warned && (used[word] ?: code.first) >= code.first) return true
+            at--
+        }
+        return false
+    }
+
+    private fun score(
+        code: Candidate,
+        used: Map<CodeWord, Int>,
+    ): Scored {
         val sentence = text.words[code.first].sentence
         val previous =
             text.words
@@ -62,7 +89,7 @@ internal class CodeStrength(
         val stated = previous in STATING_WORDS || (code.first > 0 && ':' in text.between(code.first - 1, code.first))
         val strong = strongBySentence[sentence]?.takeIf { it.match.last < code.first }
         val direct = forms.holds(code)
-        val statedAfterStrong = stated && strong != null
+        val statedAfterStrong = stated && strong != null && hasOwnWord(code, used)
         return Scored(
             code = code,
             strength = if (statedAfterStrong) STATED else strength(code, direct),
@@ -109,9 +136,10 @@ internal class CodeStrength(
     private fun follows(
         code: Candidate,
         word: CodeWord,
+        links: Set<String> = LINK_WORDS,
     ): Boolean {
         val next = word.match.last + 1
-        val joined = code.first == next || (code.first == next + 1 && text.words[next].text in LINK_WORDS)
+        val joined = code.first == next || (code.first == next + 1 && text.words[next].text in links)
         return joined && text.words[code.first].sentence == text.words[word.match.last].sentence
     }
 
