@@ -133,6 +133,13 @@ abstract class DerivedDao {
         isRead: Boolean,
     ): Int
 
+    /** Android can give the messages of a chat another thread. */
+    @Query("UPDATE message SET thread_id = :threadId WHERE row_id = :rowId")
+    abstract suspend fun updateThread(
+        rowId: Long,
+        threadId: Long,
+    ): Int
+
     /**
      * Makes the rows of these senders and chats stale, so that they are sorted again. The call is counted, so
      * that a write that is under way hears of it, also for a row that was stale already or is not there yet.
