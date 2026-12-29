@@ -49,7 +49,7 @@ internal fun accountSentences(text: MessageText): Set<Int> {
 }
 
 // `XX4821`, `**4821`, `ending 4821`, and `AC 0032`: alone, `ac` is as likely an air conditioner.
-private fun isAccountNumber(
+internal fun isAccountNumber(
     words: List<Word>,
     index: Int,
 ): Boolean {
