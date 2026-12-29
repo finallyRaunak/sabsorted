@@ -6,9 +6,9 @@ package com.itoolverse.sabsorted.parser.text
 
 /** The short forms of RULE-62, spelled out. */
 internal object VerbForms {
-    // `िए` is how `इए` is written after a consonant, as in `डालिए`.
+    // `िए` and `िये` are how `इए` is written after a consonant, as in `डालिए`.
     private val DEVANAGARI_ENDINGS =
-        "ा ी े ें ो ों ेगा ेगी ेंगे ेंगी ना ने या यी ये एं ओ इए िए एगा एगी एंगे एंगी".split(" ")
+        "ा ी े ें ो ों ेगा ेगी ेंगे ेंगी ना ने या यी ये एं ओ इए िए िये एगा एगी एंगे एंगी".split(" ")
     private val LATIN_ENDINGS =
         "a i e ein en o ega egi enge engi iye na ne ya yi ye yein yega yegi yenge".split(" ")
     private val DEVANAGARI_PAST = "ा ी े".split(" ")

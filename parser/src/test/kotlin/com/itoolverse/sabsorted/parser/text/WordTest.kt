@@ -140,6 +140,7 @@ class WordTest {
                 "7,".repeat(100_000),
                 "**".repeat(100_000),
                 "Rs 1 ".repeat(20_000),
+                "1 rs ".repeat(20_000),
                 "a\u0301\u0316".repeat(30_000),
                 "\ud800".repeat(100_000),
                 "\u200b".repeat(100_000),
@@ -147,5 +148,23 @@ class WordTest {
         val start = System.nanoTime()
         for (body in bodies) MessageText.of(body)
         assertTrue((System.nanoTime() - start) / 1_000_000 < 2_000)
+    }
+
+    @Test
+    fun `the point after a rupee marker written after the number does not end a sentence`() {
+        for (body in listOf("500 Rs. only", "Sirf 500 रु. में पाएं", "500rs. only", "500 rs. only")) {
+            assertEquals(setOf(0), sentences(body).toSet(), body)
+        }
+        assertEquals(listOf(0, 1), sentences("500 rupees. ok"))
+    }
+
+    @Test
+    fun `offsets hold with Devanagari, digits outside the basic plane and a dotted capital I`() {
+        val text = MessageText.of("आपका \ud835\udfcf\ud835\udfd0 \u0130NDIA फ़ोन ₹ ५०० OK")
+        assertEquals(listOf("आपका", "12", "india", "फोन", "₹ 500", "ok"), text.words.map { it.text })
+        for (word in text.words) {
+            assertEquals(word.cased, text.cased.substring(word.start, word.end))
+            assertEquals(word.text.length, word.cased.length)
+        }
     }
 }

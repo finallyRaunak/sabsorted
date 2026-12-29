@@ -102,4 +102,71 @@ class AmountsTest {
         check(50_000, "Paid 500 rupees. 2 items")
         assertEquals(listOf("500 rupees", "2"), words("500 rupees 2").map { it.text })
     }
+
+    @Test
+    fun `a point with no digit before it is never read as whole rupees`() {
+        none("Rs. .50", "Rs .50", "INR. .50", "₹ .50", ".50 rs", "debited by .50")
+        check(5_000, "Rs.50", "रु.50", "Rs. 50")
+    }
+
+    private fun reads(
+        expected: Long,
+        body: String,
+        stays: String? = null,
+    ) {
+        assertEquals(listOf(expected), paise(body), body)
+        if (stays != null) assertEquals(1, words(body).count { it.text == stays && it.amount == null }, body)
+    }
+
+    @Test
+    fun `a marker between two numbers takes the one that is money`() {
+        reads(50_000, "Pay 500 rs 2 din mein", "2")
+        reads(50_000, "Pay 500₹. 2 din", "2")
+        reads(50_000, "Amount paid 500 Rs. 915550000001 pe call karein", "915550000001")
+        reads(50_000, "OTP for payment of 500 Rs. 482913 hai", "482913")
+        reads(50_000, "500 INR 482913 is your OTP", "482913")
+        reads(50_000, "Order 4821 rupees 500 refunded", "4821")
+        reads(50_000, "Account 4821 rupaye 500 jama", "4821")
+        reads(50_000, "खाता 4821 रुपये 500 जमा", "4821")
+        reads(50_000, "Code 482913 rupees 500 txn", "482913")
+        reads(50_000, "500 रुपये 2 दिन", "2")
+        reads(50_000, "1930 Rs 500", "1930")
+    }
+
+    @Test
+    fun `the other ways of choosing between two numbers`() {
+        reads(50_000, "Bill no. 4821 rs 500", "4821")
+        reads(50_000, "Ref: #4821 Rs 500", "4821")
+        reads(50_000, "XX-4821 rupees 500", "4821")
+        reads(50_000, "Ref 4821 rupees 500", "4821")
+        reads(50_050, "4821 rupees 500.50", "4821")
+        reads(150_000, "1,500 rs 2 ko", "2")
+        reads(50_000, "500 rs 30 mins", "30")
+        reads(50_000, "500 rs 1800 123 4567", "1800")
+        reads(50_000, "500 rs 27-12 ko", "27")
+        reads(50_000, "500 rs 2GB", "2gb")
+        reads(50_000, "500 rs 50% off", "50%")
+        reads(180_000, "1930 Rs 1800")
+        reads(50_000, "Call about your order. 500 rs 2 din", "2")
+    }
+
+    @Test
+    fun `a marker before a new sentence stays with the number before it`() {
+        reads(50_000, "Txn of 500 INR. 2 left", "2")
+    }
+
+    @Test
+    fun `a day of a month after debited by is no amount`() {
+        none("debited by 27 Dec", "credited by 2 जनवरी")
+        check(50_000, "debited by 500 on 27 Dec")
+    }
+
+    @Test
+    fun `a small number directly before Cr may mean crore and is no amount`() {
+        none("₹2 Cr", "Rs 1.5 Cr", "Rs2Cr", "Win Rs. 99 Cr", "2 rupees Cr")
+        check(5_000, "Rs 50.00 Cr")
+        check(50_000, "Rs 500 Cr")
+        check(10_000, "Rs 100 Cr")
+        check(200, "Rs 2 Dr")
+    }
 }

@@ -57,9 +57,16 @@ internal class Phrases(
             when (part) {
                 "%" -> listOf(AnyPercent)
                 "₹" -> listOf(AnyAmount)
-                else -> VerbForms.positions(TextFolding.lower(TextFolding.fold(part))).map(::OneOf)
+                else -> positions(TextFolding.lower(TextFolding.fold(part)))
             }
         }
+    }
+
+    private fun positions(part: String): List<Position> {
+        val literal = part.none { it in "{}~" }
+        val whole = WordSplitter.split(part).singleOrNull()?.let { it.start == 0 && it.end == part.length } == true
+        require(!literal || whole) { "Not one word: $part" }
+        return VerbForms.positions(part).map(::OneOf)
     }
 
     private fun add(pattern: List<Position>) {

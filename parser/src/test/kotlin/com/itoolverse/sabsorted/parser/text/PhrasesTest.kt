@@ -108,4 +108,17 @@ class PhrasesTest {
         assertEquals(0, phrases.first(text)?.first)
         assertNull(phrases.first(MessageText.of("")))
     }
+
+    @Test
+    fun `a literal part that is not one word is refused`() {
+        for (entry in listOf("rs.", "a.b", "x!", "500/-", "a/b", "(x)")) {
+            assertThrows(IllegalArgumentException::class.java, { Phrases(entry) }, entry)
+        }
+        Phrases("a/c", "ward's", "50%", "कमाएँ", "% off", "flat ₹ off")
+    }
+
+    @Test
+    fun `a stem with a tilde takes the vowel sign form written with ya`() {
+        all("डाल~", "डालिये")
+    }
 }

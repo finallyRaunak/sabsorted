@@ -17,6 +17,7 @@ internal class AmountJoiner private constructor(
     private val spans: List<Span>,
 ) {
     private val out = ArrayList<Span>(spans.size)
+    private val choice = MarkerChoice(text, spans)
     private var next = 0
 
     private fun run(): List<Span> {
@@ -58,8 +59,11 @@ internal class AmountJoiner private constructor(
         val taken = out.lastOrNull()?.takeIf { it.amount != null }?.end ?: 0
         val markerStart = if (number.start > 0) span.start else markerBefore(index)?.takeIf { it >= taken }
         val tail = readTail(index, number.tail, numberEnd)
-        val isMoney = markerStart != null || tail.marked || followsMovement(index, numberEnd)
-        val paise = if (isMoney) NumberToken.paise(text.substring(numberStart, numberEnd), tail.scale) else null
+        val written = text.substring(numberStart, numberEnd)
+        val marked = markerStart != null || tail.marked || followsMovement(index, written)
+        val doubtful = startsWithPoint(text, numberStart) || mayBeCrore(text, tail.end, written, tail.scale)
+        val isMoney = marked && !doubtful
+        val paise = if (isMoney) NumberToken.paise(written, tail.scale) else null
         return paise?.let { Found(Span(markerStart ?: span.start, tail.end, Amount(it)), tail.next) }
     }
 
@@ -74,12 +78,7 @@ internal class AmountJoiner private constructor(
     private fun markerWordBefore(index: Int): Int? {
         val marker = word(index - 1)
         if (marker !in MARKERS) return null
-        val from = spans[index - 1].end
-        val start = spans[index].start
-        val shortForm = marker == "rs" || marker == "रु"
-        // A point followed by a space ends the sentence, unless the marker is a short form.
-        val endsSentence = !shortForm && text.substring(from, start).contains(". ")
-        val joined = !endsSentence && text.onlyBetween(from, start, if (shortForm || marker == "inr") ".:" else ":")
+        val joined = markerJoins(text, marker, spans[index - 1].end, spans[index].start)
         return if (joined) spans[index - 1].start else null
     }
 
@@ -106,7 +105,7 @@ internal class AmountJoiner private constructor(
             following++
         }
         var marked = glued in MARKERS
-        val suffix = if (marked || direction) null else suffixAfter(end, following)
+        val suffix = if (marked || direction) null else suffixAfter(index, end, following)
         if (suffix != null) {
             marked = true
             end = suffix
@@ -118,37 +117,37 @@ internal class AmountJoiner private constructor(
     private fun scaleFollows(index: Int): Boolean =
         word(index + 1) in SCALES && text.onlyBetween(spans[index].end, spans[index + 1].start)
 
-    // The end of a marker or `/-` that follows offset [from], or null.
+    // The end of a `/-`, or of a marker that belongs to this number, that follows offset [from].
     private fun suffixAfter(
+        index: Int,
         from: Int,
         following: Int,
     ): Int? {
         var at = from
         while (at < text.length && text[at] == ' ') at++
         val span = spans.getOrNull(following)
-        val marker = span?.takeIf { it.start == at && word(following) in MARKERS }
+        val marker =
+            when {
+                text.getOrNull(at) == '₹' -> Span(at, at + 1)
+                else -> span?.takeIf { it.start == at && word(following) in MARKERS }
+            }
         return when {
             text.startsWith("/-", at) -> at + 2
-            text.getOrNull(at) == '₹' -> (at + 1).takeUnless { numberFollows(text, it) }
-            word(following) in SPELLED_MARKERS -> marker?.end
-            else -> marker?.end?.takeUnless { numberFollows(text, it) }
+            else -> marker?.takeIf { choice.takenByNumberBefore(index, from, it) }?.end
         }
     }
 
     // `debited by 500` and the like need no marker, but a date must not be read as money.
     private fun followsMovement(
         index: Int,
-        numberEnd: Int,
-    ): Boolean {
-        val dated =
-            text.getOrNull(numberEnd).let { it == '-' || it == '/' } &&
-                text.getOrNull(numberEnd + 1)?.isDigit() == true
-        if (dated || index < 2) return false
-        return word(index - 1) in BY_WITH &&
+        written: String,
+    ): Boolean =
+        index >= 2 &&
+            word(index - 1) in BY_WITH &&
             word(index - 2) in MOVED &&
             text.onlyBetween(spans[index - 2].end, spans[index - 1].start) &&
-            text.onlyBetween(spans[index - 1].end, spans[index].start, ":")
-    }
+            text.onlyBetween(spans[index - 1].end, spans[index].start, ":") &&
+            !isDate(text, spans[index].end, word(index + 1), written)
 
     companion object {
         /** [text] is the folded lower-case copy; [spans] are its words. */
@@ -157,16 +156,6 @@ internal class AmountJoiner private constructor(
             spans: List<Span>,
         ): List<Span> = AmountJoiner(text, spans).run()
     }
-}
-
-// A marker followed by a number belongs to that number.
-private fun numberFollows(
-    text: String,
-    from: Int,
-): Boolean {
-    var at = from
-    while (at < text.length && text[at] in " .:") at++
-    return text.getOrNull(at)?.isDigit() == true
 }
 
 /** True when only spaces, or the characters of [allowed], lie between the two offsets. */

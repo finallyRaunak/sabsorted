@@ -27,6 +27,7 @@ internal class MessageText private constructor(
         const val READ_LIMIT = 4_000
         private const val UNFINISHED_TAIL = 200
         private const val STOPS = ".!?।"
+        private val GLUED_SHORT_FORMS = listOf("rs", "रु")
         private val SHORT_FORMS =
             setOf("rs", "re", "no", "dr", "mr", "mrs", "ms", "st", "ref", "avl", "bal", "acct", "txn", "रु")
 
@@ -53,7 +54,7 @@ internal class MessageText private constructor(
         }
 
         // Whether a sentence ends between a word ending at [from] and [to].
-        private fun sentenceEnds(
+        fun sentenceEnds(
             cased: String,
             from: Int,
             to: Int,
@@ -62,9 +63,17 @@ internal class MessageText private constructor(
             (from until to).any { at ->
                 val char = cased[at]
                 val spaced = at + 1 == cased.length || cased[at + 1] == ' ' || cased[at + 1] == '\n'
-                val shortForm = char == '.' && at == from && word in SHORT_FORMS
+                val shortForm = char == '.' && at == from && isShortForm(word.substringAfterLast(' '))
                 char == '\n' || (char in STOPS && spaced && !shortForm)
             }
+
+        // `rs` and `रु` are also written against the number: `500rs.`.
+        private fun isShortForm(word: String): Boolean =
+            word in SHORT_FORMS ||
+                GLUED_SHORT_FORMS.any {
+                    word.endsWith(it) &&
+                        word.getOrNull(word.length - it.length - 1)?.isDigit() == true
+                }
 
         /** The last space up to the limit. Without one, the unfinished word at the limit is left out. */
         private fun cutPoint(body: String): Int {
