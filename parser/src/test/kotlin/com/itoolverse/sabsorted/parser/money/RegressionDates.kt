@@ -80,6 +80,21 @@ internal val DUE_DATES: List<Wording> =
             "आपका Rs 500 का भुगतान 04-12-26 को मिला। अगला बिल due",
             "You paid Rs 899 towards your due bill on 03-12-26",
             "We have received payment of Rs 1,450 towards your total amount due on 04-12-26.",
+            "Payment of Rs 500 has been credited to your card XX4821 on 05-12-26. Total due Rs 0",
+            "Thank you for your payment of Rs 500 on 05-12-26 towards your bill. No amount due",
+            "Your bill payment of Rs 500 was made on 05-12-26. Outstanding amount is Rs 0",
+            "Payment of Rs 500 processed for your bill on 05-12-26. Total due Rs 0",
+            "Aapka bill Rs 640 ka payment 05-12-26 ko ho gaya. Outstanding Rs 0",
+            "आपके बिल का रु 640 भुगतान 05-12-26 को मिल गया। कोई बकाया नहीं",
+            "Aapka payment Rs 640 05-12-26 ko jama hua. Next bill due soon",
+        ) +
+        each(
+            "2026-12-18",
+            "आपका बिजली बिल रु 870 प्राप्त हुआ है जो 18 दिसंबर को देय है",
+            "Aapko Rs 640 ka bill mila hai jo 18 Dec ko due hai",
+            "कृपया बिल रु 870 18 दिसंबर को जमा करें। देय राशि रु 870",
+            "Payment of Rs 500 on 18-12-26 is due for your bill",
+            "Your bill is due. Please make a payment of Rs 500 on 18-12-26",
         ) +
         each(
             "2026-12-10",
@@ -117,6 +132,11 @@ internal val DELIVERY_DATES: List<Wording> =
         "Delivery date changed from 12 Dec to 14 Dec",
         "Expected delivery: 12 Dec - 15 Dec",
         "Your parcel will arrive between 12-12-26 and 15-12-26",
+        "Your order will be delivered between 13 and 15 Dec",
+        "Expected delivery 13-15 Dec",
+        "Your order will be delivered 13 to 15 Dec",
+        "आपका ऑर्डर 12 से 14 दिसंबर को डिलीवर होगा",
+        "Aapka order 12 se 14 Dec tak deliver hoga",
         "Your order ordered 05 Dec is delivered",
         "Your order placed on Mon, 05 Dec has been delivered",
     ) +
@@ -139,6 +159,24 @@ internal val DELIVERY_DATES: List<Wording> =
             "2026-12-13",
             "Your order placed today will arrive tomorrow",
         )
+
+// The amount in rupees.
+internal val AMOUNTS: List<Wording> =
+    each(
+        "640",
+        "Payment of Rs 640 received on 05-12-26 for your electricity bill. Amount due: Rs 0",
+        "Electricity bill: amount due Rs 0. We received Rs 640",
+        "Rs 640 debited from a/c XX4821. Charges Rs 0",
+    ) +
+        each(
+            null,
+            "Outstanding Rs 0",
+            "Your bill amount due is Rs 0. Due date 18-12-26",
+            "Total due Rs 0. Available credit limit Rs 900",
+            "Rs 0 debited from a/c XX4821",
+        )
+
+internal val BALANCES: List<Wording> = each("0", "a/c XX4821 balance Rs 0")
 
 internal val LIMITS: List<Wording> =
     each(

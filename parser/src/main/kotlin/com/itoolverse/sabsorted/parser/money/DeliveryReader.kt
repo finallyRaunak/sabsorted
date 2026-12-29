@@ -51,7 +51,30 @@ private val ASKED_OF = setOf("order", "booking", "parcel", "shipment", "package"
 private val BOOKED = Phrases("booked", "booking", "बुक", "book {hua}")
 
 // `after 2 pm` is no time to expect it by.
+// `13 to 15 Dec`, `13-15 Dec`: the date ends a range of days.
+private val DASHES = setOf("-", "–", "—")
+private val UP_TO = setOf("to", "and", "or", "&", "से", "se")
+private const val LAST_DAY = 31
+
 private val FROM_THEN = setOf("after", "from", "since")
+
+private fun endsRange(
+    text: MessageText,
+    hit: DateHit,
+): Boolean {
+    val before = hit.words.first - 1
+    val word = wordAt(text, before) ?: return false
+
+    fun isDay(at: Int) =
+        wordAt(text, at)
+            ?.removeSuffix("st")
+            ?.removeSuffix("nd")
+            ?.removeSuffix("rd")
+            ?.removeSuffix("th")
+            ?.toIntOrNull() in 1..LAST_DAY
+    val dashed = isDay(before) && text.between(before, before + 1).trim() in DASHES
+    return dashed || (word in UP_TO && isDay(before - 1))
+}
 
 // The day something was ordered or booked.
 private fun isDayAsked(
@@ -95,9 +118,11 @@ internal fun readDelivery(
         return isExpected(hit.words.first) && !isDayAsked(text, hit, coming) && !onlyBooked
     }
     // Two different days, such as a range or a change of day, leave none to show.
+    val arrivals = dates.filter(::isArrival)
     val date =
-        dates
-            .filter(::isArrival)
+        arrivals
+            .takeIf { hits -> hits.none { endsRange(text, it) } }
+            .orEmpty()
             .map { if (it.relative == RelativeDay.KAL) it.date.plusDays(1) else it.date }
             // Once it has arrived, a later day is for something else.
             .filter { if (delivered) isPast(it, arrival) else it >= arrival }

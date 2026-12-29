@@ -26,7 +26,7 @@ internal fun findMovement(
     val person = sender == SenderKind.PHONE_NUMBER
     val others = SentByOthers(text)
     val doubts = MovementDoubts(text, sender)
-    val notMoved = balanceAmounts(text) + limitAmounts(text)
+    val notMoved = balanceAmounts(text) + limitAmounts(text) + zeroAmounts(text)
     return candidates.filterNot { person && it.bankOnly }.firstNotNullOfOrNull { candidate ->
         val direction = others.direction(candidate)
         val counts = direction != null && !doubts.stops(candidate.word)
@@ -34,6 +34,12 @@ internal fun findMovement(
         amount?.let { Movement(direction!!, candidate.word, it) }
     }
 }
+
+/** An amount of 0 is never what a message or a bill is about. */
+internal fun zeroAmounts(text: MessageText): Set<Int> =
+    text.words.indices
+        .filter { text.words[it].amount?.paise == 0L }
+        .toSet()
 
 /** A movement word with an amount within 8 words, counted or not: step 21 and ALERT-4 ask for it. */
 internal fun hasMovementWording(text: MessageText): Boolean =

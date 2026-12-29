@@ -51,5 +51,11 @@ class ReadingRegressionTest {
     fun `delivery dates`() = wrong(DELIVERY_DATES) { dates(it, isDelivery = true).delivery?.expectedDate?.toString() }
 
     @Test
+    fun amounts() = wrong(AMOUNTS) { body -> money(body).amountPaise?.let { (it / 100).toString() } }
+
+    @Test
+    fun balances() = wrong(BALANCES) { body -> money(body).balancePaise?.let { (it / 100).toString() } }
+
+    @Test
     fun `available limits`() = wrong(LIMITS) { body -> money(body).availableLimitPaise?.let { (it / 100).toString() } }
 }

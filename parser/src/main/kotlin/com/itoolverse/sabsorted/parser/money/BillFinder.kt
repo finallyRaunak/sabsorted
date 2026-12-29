@@ -41,11 +41,12 @@ internal fun findBill(
     val dueWords = if (billWords.isEmpty()) emptyList() else dueWords(text, sender)
     val hasValue = dates.isNotEmpty() || text.words.any { it.amount != null }
     if (dueWords.isEmpty() || !hasValue) return null
-    val amount = billAmount(text, dueWords)
+    val asked = billAmount(text, dueWords)
+    val owed = asked?.first?.takeUnless { it in zeroAmounts(text) }
     val date = dueDate(text, dates, dueWords)
-    val dueWord = amount?.second ?: date?.due ?: dueWords.first()
+    val dueWord = asked?.second ?: date?.due ?: dueWords.first()
     val billWord = billWords.minBy { wordsBetween(it.word, dueWord) }
-    val bill = Bill(kindOf(text, billWord), billWord.word, dueWord, amount?.first, date?.date)
+    val bill = Bill(kindOf(text, billWord), billWord.word, dueWord, owed, date?.date)
     return bill.takeUnless { isAdvertised(text, date) }
 }
 

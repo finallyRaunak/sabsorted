@@ -53,8 +53,9 @@ internal fun readMoney(
     val chosen =
         when {
             movement != null -> movement.amount
-            bill != null -> bill.amount
-            else -> text.words.indices.firstOrNull { text.words[it].amount != null }
+            bill?.amount != null -> bill.amount
+            bill == null && zeroAmounts(text).isEmpty() -> firstAmount(text)
+            else -> otherAmount(text)
         }
     return MoneyDetails(
         amountPaise = paise(chosen),
@@ -64,6 +65,14 @@ internal fun readMoney(
         balancePaise = paise(balance(text)),
         availableLimitPaise = paise(limitAmounts(text).minOrNull()),
     )
+}
+
+private fun firstAmount(text: MessageText): Int? = text.words.indices.firstOrNull { text.words[it].amount != null }
+
+// When 0 is written or a bill states no amount: one that is not 0, a balance or a limit.
+private fun otherAmount(text: MessageText): Int? {
+    val notIt = zeroAmounts(text) + balanceAmounts(text) + limitAmounts(text)
+    return text.words.indices.firstOrNull { text.words[it].amount != null && it !in notIt }
 }
 
 // The first labelled balance that is what the account holds.
