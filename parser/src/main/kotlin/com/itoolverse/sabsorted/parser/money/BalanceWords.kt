@@ -34,6 +34,7 @@ private val HOLDING_CARDS = words("prepaid debit")
 private val BILLS = words("bill बिल")
 private const val BEFORE_REACH = 6
 private const val CLAUSE_BREAKS = ",;|("
+private val BRACKETED_SIGN = Regex("\\( ?[-‐‑‒–—―−﹣－] ?\\)")
 
 // `Rs 500 balance hai`.
 private val SAID_AFTER = words("hai है")
@@ -83,7 +84,10 @@ private fun sameClause(
     at: Int,
 ): Boolean {
     val word = text.words.getOrNull(at) ?: return false
-    return word.sentence == text.words[label].sentence && text.between(at - 1, at).none { it in CLAUSE_BREAKS }
+    // The brackets of `(-) 500` and `(Rs 500)` are a sign, and end nothing.
+    val gap = text.between(at - 1, at).replace(BRACKETED_SIGN, "")
+    val parted = gap.any { it in CLAUSE_BREAKS } && !(word.amount != null && isInBrackets(text, at))
+    return word.sentence == text.words[label].sentence && !parted
 }
 
 // The word after what begins at [at], or null when it is nothing that may stand before the figure.
