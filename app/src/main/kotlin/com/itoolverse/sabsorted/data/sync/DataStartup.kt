@@ -97,12 +97,17 @@ class DataStartup(
         // What is new in the store and in the contacts.
         private suspend fun takeIn() {
             var isImported = false
+            var isBegun = false
             val isKnown =
                 step(StartStep.IMPORT) {
-                    isImported = databases.requireDerived { it.dao().state(SyncKey.IMPORT_FINISHED) != null }
+                    databases.requireDerived {
+                        isImported = it.dao().state(SyncKey.IMPORT_FINISHED) != null
+                        isBegun = isImported || it.dao().state(SyncKey.IMPORT_TOTAL) != null
+                    }
                     true
                 }
-            if (isImported) step(StartStep.LIGHT_PASS) { sync.passAlone() == PassEnd.CLEAN }
+            // Also beside an unfinished import: the pass takes only what that will not come to.
+            if (isBegun) step(StartStep.LIGHT_PASS) { sync.passAlone() == PassEnd.CLEAN }
             step(StartStep.CONTACTS) {
                 contacts.run()
                 true

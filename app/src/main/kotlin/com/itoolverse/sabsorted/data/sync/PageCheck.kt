@@ -72,9 +72,11 @@ internal class PageCheck(
     private fun differs(
         row: MessageRow,
         message: StoredMessage,
-    ) = row.box != message.box || row.isRead != message.isRead
+    ) = row.box != message.box ||
+        row.isRead != message.isRead ||
+        (message.threadId != null && row.threadId != message.threadId)
 
-    // Gone or another message now, or read or moved since; also one whose row went, which is sorted anew.
+    // Gone or another message now, or read, moved or given another thread since; also one whose row went.
     private fun isStale(
         one: Told,
         fresh: StoredMessage?,
@@ -84,6 +86,7 @@ internal class PageCheck(
             !isExactPrintOf(one.exactPrint, fresh, own) ||
             fresh.box != one.message.box ||
             fresh.isRead != one.message.isRead ||
+            fresh.threadId != one.message.threadId ||
             (before[ref] != null && now[ref] == null)
     }
 }
