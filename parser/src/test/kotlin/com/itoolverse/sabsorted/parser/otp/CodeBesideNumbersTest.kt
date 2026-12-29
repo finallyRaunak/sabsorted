@@ -4,6 +4,7 @@
 
 package com.itoolverse.sabsorted.parser.otp
 
+import com.itoolverse.sabsorted.parser.fixtures.phoneSender
 import org.junit.jupiter.api.Test
 
 /** Made-up messages where a job, trip, order, year, amount or address stands beside the code. */
@@ -21,7 +22,7 @@ class CodeBesideNumbersTest {
             "Use OTP 3390 to collect consignment 8812004 from Gate 2" to "3390",
             "Appointment 4410 at Demo Clinic, 12 MG Road 560001. Entry code 8812" to "8812",
             "Token 5521. Your verification code is 660718" to "660718",
-            "Trip CRN 92831 OTP 4410 Driver Sunil 9876501234" to "4410",
+            "Trip CRN 92831 OTP 4410 Driver Sunil ${phoneSender(n = 21).takeLast(10)}" to "4410",
             "Demo Power complaint 66201: share OTP 7188 after repair" to "7188",
             "Installation request 55102. Closure OTP for engineer: 3904" to "3904",
             "Demo Bank: 2026 KYC drive. OTP for your update is 119283" to "119283",
