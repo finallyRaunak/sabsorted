@@ -40,7 +40,7 @@ internal fun isOddLink(link: Link): Boolean {
         isAppFileLink(link)
 }
 
-internal fun isAppFileLink(link: Link): Boolean = link.path.endsWith(".apk", ignoreCase = true)
+internal fun isAppFileLink(link: Link): Boolean = link.path.trimEnd('/').endsWith(".apk", ignoreCase = true)
 
 internal fun isShortenedLink(link: Link): Boolean = link.host.removePrefix("www.") in shorteners
 

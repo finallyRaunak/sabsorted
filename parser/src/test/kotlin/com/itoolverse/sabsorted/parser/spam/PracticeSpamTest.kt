@@ -24,6 +24,7 @@ class PracticeSpamTest {
     private class Read(
         val automaticSpam: Boolean,
         val warned: Boolean,
+        val pattern: Boolean,
     )
 
     // The practice set writes to invented brands, so they stand in for the bundled list.
@@ -58,7 +59,8 @@ class PracticeSpamTest {
         val allowed = mayBeAutomaticSpam(kind, facts, false, false, message.expected.codeProtected)
         val namesBrand = brands.namedIn(text)
         val input = WarningInput(kind, facts, findMovement(text, kind), pattern, namesBrand)
-        return Read(allowed && pattern != null, findWarnings(text, links, input).isNotEmpty())
+        val warned = findWarnings(text, links, input).isNotEmpty()
+        return Read(allowed && pattern != null, warned, pattern != null)
     }
 
     @Test
@@ -70,12 +72,12 @@ class PracticeSpamTest {
     @Test
     fun `warnings are given where the practice set expects them`() {
         val wrong = PracticeSet.all.filter { it.expected.suspicious != read(it).warned }.map { it.id }
-        assertEquals(KNOWN_DIFFERENCES, wrong)
+        assertEquals(emptyList<String>(), wrong)
     }
 
-    private companion object {
-        // A threat with a number and no link, and the bank's name stands inside the institution phrase:
-        // RULE-41 and RULE-42 give no warning, though the pattern of SCAM-1 matches.
-        val KNOWN_DIFFERENCES = listOf("practice-people-015")
+    @Test
+    fun `the scams of the practice set are still caught`() {
+        val caught = PracticeSet.all.filter { it.expected.mayBeSpam && read(it).pattern }.map { it.id }
+        assertEquals(listOf("practice-people-005", "practice-people-015", "practice-people-018"), caught.sorted())
     }
 }

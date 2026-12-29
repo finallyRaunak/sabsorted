@@ -46,8 +46,10 @@ internal class PatternInput(
     val hasAmount = text.words.any { it.amount != null }
 }
 
+/** One row of RULE-40, with what stops it. */
 internal class SpamPattern(
     val finding: SpamFinding,
+    val stops: Set<Stop>,
     val matches: (PatternInput) -> Boolean,
 )
 
@@ -58,7 +60,10 @@ internal fun findPattern(
     hasCallBackNumber: Boolean,
 ): SpamHit? {
     val input = PatternInput(text, links, hasCallBackNumber)
-    return (SCAM_PATTERNS + BULK_PATTERNS).firstOrNull { it.matches(input) }?.let { SpamHit(it.finding) }
+    val stops = stopsIn(text)
+    return (SCAM_PATTERNS + BULK_PATTERNS)
+        .firstOrNull { pattern -> pattern.stops.none(stops::contains) && pattern.matches(input) }
+        ?.let { SpamHit(it.finding) }
 }
 
 /**

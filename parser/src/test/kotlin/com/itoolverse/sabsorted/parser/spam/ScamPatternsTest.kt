@@ -18,7 +18,7 @@ class ScamPatternsTest {
             "Your account will be blocked today. Update at https://nila.example/k",
             "Your KYC has expired. Call ${phoneSender(n = 1)}",
             "Your SIM is deactivated, call ${phoneSender(n = 1)}",
-            "Your Nila Bank savings account is suspended: https://nila.example/k",
+            "Your Nila Bank account is suspended: https://nila.example/k",
         )
 
     @Test
@@ -48,10 +48,8 @@ class ScamPatternsTest {
         )
 
     @Test
-    fun `a longer gap counts only for an account or card with a link`() {
-        noMatch("Your Nila Bank savings account is suspended. Call ${phoneSender(n = 1)}")
-        noMatch("Your Nila Bank savings wallet is suspended: https://nila.example/k")
-    }
+    fun `more than two words between the owner and the thing are too many`() =
+        noMatch("Your Nila Bank savings account is suspended: https://nila.example/k")
 
     @Test
     fun `a power cut for an unpaid bill is found`() =
@@ -78,11 +76,13 @@ class ScamPatternsTest {
     fun `a prize with an amount and a claim or link is found`() =
         matches(
             SpamFinding.PRIZE,
-            "You have won Rs 25,00,000 in our lottery. Claim today.",
-            "Lucky draw: your gift of Rs 5,000 is here https://draw.example/g",
+            "You have won Rs 25,00,000 in the lottery. Claim today.",
+            "Lucky draw winner! Rs 1,000 for you, claim it.",
+            "Lucky draw: you are selected for Rs 5,000 https://draw.example/g",
             "आपने जीता ₹50,000 का इनाम। क्लेम करें",
             "Aapne jeeti Rs 10,000 ki lottery, claim karo",
-            "लॉटरी में ₹1,000 https://draw.example/g",
+            "लॉटरी के विजेता, आपने जीता ₹1,000 https://draw.example/g",
+            "You are the winner of Rs 50,000. Claim now.",
         )
 
     @Test

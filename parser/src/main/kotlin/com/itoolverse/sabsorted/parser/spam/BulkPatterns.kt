@@ -13,20 +13,40 @@ import com.itoolverse.sabsorted.parser.text.Phrases
 
 internal val BULK_PATTERNS =
     listOf(
-        SpamPattern(SpamFinding.BETTING, ::isBetting),
-        SpamPattern(SpamFinding.LOANS_OR_CARDS, ::isLoanOrCard),
-        SpamPattern(SpamFinding.PROPERTY, ::isProperty),
+        SpamPattern(SpamFinding.BETTING, SELLING_STOPS, ::isBetting),
+        SpamPattern(SpamFinding.LOANS_OR_CARDS, SELLING_STOPS, ::isLoanOrCard),
+        SpamPattern(SpamFinding.PROPERTY, SELLING_STOPS, ::isProperty),
     )
 
 // BULK-1
 private val GAMES = Phrases("rummy", "casino", "betting", "satta", "teen patti", "सट्टा", "रमी")
 private val BONUS = Phrases("bonus", "बोनस", "win cash")
 private val WIN = Phrases("win")
+private val JOINING =
+    Phrases(
+        "play",
+        "join",
+        "register",
+        "download",
+        "deposit",
+        "withdraw",
+        "khelo",
+        "khelein",
+        "खेलें",
+        "खेलो",
+        "जुड़ें",
+    )
 
-private fun isBetting(input: PatternInput): Boolean =
-    input.hasLinkOrNumber &&
-        GAMES.isIn(input.text) &&
-        (BONUS.isIn(input.text) || (input.hasAmount && WIN.isIn(input.text)))
+private fun isBetting(input: PatternInput): Boolean {
+    val text = input.text
+
+    // `win-back` wins nothing.
+    fun winsMoney() = input.hasAmount && WIN.all(text).any { text.words.getOrNull(it.last + 1)?.text != "back" }
+    return input.hasLinkOrNumber &&
+        GAMES.isIn(text) &&
+        JOINING.isIn(text) &&
+        (BONUS.isIn(text) || winsMoney())
+}
 
 // BULK-2
 private val LOANS =
@@ -40,9 +60,18 @@ private val LOANS =
         "turant loan",
     )
 private val APPLY = Phrases("apply now", "अभी अप्लाई", "apply karein")
+private val CAUTION = Phrases("beware", "fraud", "frauds")
+private val NOT_TO = setOf("mat", "मत", "not", "never", "nahi", "नहीं")
 
-private fun isLoanOrCard(input: PatternInput): Boolean =
-    input.hasLinkOrNumber && LOANS.isIn(input.text) && (input.hasLink || APPLY.isIn(input.text))
+private fun isLoanOrCard(input: PatternInput): Boolean {
+    val words = input.text.words
+    return input.hasLinkOrNumber &&
+        LOANS.isIn(input.text) &&
+        !CAUTION.isIn(input.text) &&
+        APPLY.all(input.text).any {
+            words.getOrNull(it.first - 1)?.text !in NOT_TO && words.getOrNull(it.last + 1)?.text !in NOT_TO
+        }
+}
 
 // BULK-3
 private val PROPERTIES =
@@ -60,7 +89,8 @@ private val FLAT =
         .words
         .map { it.text }
         .toSet()
-private val PRICE_CUT = setOf("off", "discount")
+private val PRICE_WORDS = setOf("off", "discount", "rate")
+private val OTHER_BOOKINGS = setOf("cylinder", "gas", "hall", "resort", "hotel", "slot")
 private val ON_SALE =
     Phrases(
         "flats for sale",
@@ -73,21 +103,35 @@ private val ON_SALE =
         "बिक्री शुरू",
     )
 
-private fun isProperty(input: PatternInput): Boolean =
-    input.hasLinkOrNumber &&
-        input.hasAmount &&
-        ON_SALE.isIn(input.text) &&
-        input.text.words.indices
-            .any { namesProperty(input.text, it) }
+private const val SALE_GAP = 4
 
-// `Flat 50% off` and `flat Rs 200` are price cuts, not homes.
+private fun isProperty(input: PatternInput): Boolean =
+    input.hasLinkOrNumber && input.hasAmount && sellsProperty(input.text)
+
+// A property word and the sale wording close together in one sentence, which books nothing else.
+private fun sellsProperty(text: MessageText): Boolean {
+    val other =
+        text.words
+            .filter { it.text in OTHER_BOOKINGS }
+            .map { it.sentence }
+            .toSet()
+    return ON_SALE.all(text).any { sale ->
+        val sentence = text.words[sale.first].sentence
+        sentence !in other &&
+            (sale.first - SALE_GAP - 1..sale.last + SALE_GAP + 1).any {
+                text.words.getOrNull(it)?.sentence == sentence && namesProperty(text, it)
+            }
+    }
+}
+
+// `Flat 50% off`, `flat Rs 200` and `flat rate` are about prices, not homes.
 private fun namesProperty(
     text: MessageText,
     at: Int,
 ): Boolean {
     val word = text.words[at].text
     val next = text.words.getOrNull(at + 1)
-    val priceCut =
-        word in FLAT && next != null && (next.amount != null || next.text.endsWith('%') || next.text in PRICE_CUT)
-    return word in PROPERTIES && !priceCut
+    val price =
+        word in FLAT && next != null && (next.amount != null || next.text.endsWith('%') || next.text in PRICE_WORDS)
+    return word in PROPERTIES && !price
 }

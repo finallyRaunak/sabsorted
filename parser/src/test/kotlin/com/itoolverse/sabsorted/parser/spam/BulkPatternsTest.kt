@@ -16,7 +16,7 @@ class BulkPatternsTest {
         matches(
             SpamFinding.BETTING,
             "Play rummy, get a bonus: https://play.example/r",
-            "Casino night, win Rs 5,000. Call ${phoneSender(n = 1)}",
+            "Casino night, play and win Rs 5,000. Call ${phoneSender(n = 1)}",
             "तीन पत्ती नहीं, रमी खेलें और बोनस पाएं https://play.example/r",
             "Teen patti khelo, win cash. https://play.example/r",
         )
@@ -34,9 +34,9 @@ class BulkPatternsTest {
         matches(
             SpamFinding.LOANS_OR_CARDS,
             "Instant personal loan up to 5 lakh. Apply now ${phoneSender(n = 1)}",
-            "Your pre-approved credit card is waiting https://card.example/a",
+            "Your pre-approved credit card is waiting, apply now https://card.example/a",
             "तुरंत लोन पाएं, अभी अप्लाई करें ${phoneSender(n = 1)}",
-            "Turant loan chahiye? Apply karein https://loan.example/a",
+            "Turant loan chahiye. Apply karein https://loan.example/a",
         )
 
     @Test
