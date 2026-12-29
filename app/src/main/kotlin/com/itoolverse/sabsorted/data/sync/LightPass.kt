@@ -81,7 +81,7 @@ class LightPass(
         var end = PassEnd.CLEAN
         for (page in found.doubted.chunked(SETTLED_AT_ONCE)) {
             if (end != PassEnd.NO_ACCESS) {
-                val settled = settling.settle(page)
+                val settled = settling.settle(page, found.threads)
                 changed += settled.changed
                 end = end and settled.end
             }

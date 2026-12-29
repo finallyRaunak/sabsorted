@@ -8,7 +8,7 @@ import android.app.Application
 import androidx.work.Configuration
 import com.itoolverse.sabsorted.data.sync.FirstImport
 import com.itoolverse.sabsorted.data.sync.ImportSource
-import com.itoolverse.sabsorted.data.sync.Rebuild
+import com.itoolverse.sabsorted.data.sync.MessageSync
 import dagger.Lazy
 import dagger.hilt.android.HiltAndroidApp
 import javax.inject.Inject
@@ -24,11 +24,11 @@ class SabSortedApplication :
     // Not made before they are used: a process that starts for a message needs neither.
     @Inject lateinit var importer: Lazy<FirstImport>
 
-    @Inject lateinit var sortAgain: Lazy<Rebuild>
+    @Inject lateinit var keeping: Lazy<MessageSync>
 
     override suspend fun firstImport(): FirstImport = importer.get()
 
-    override suspend fun rebuild(): Rebuild = sortAgain.get()
+    override suspend fun sync(): MessageSync = keeping.get()
 
     // Read when WorkManager is first used. Its own log lines would name our jobs.
     override val workManagerConfiguration: Configuration

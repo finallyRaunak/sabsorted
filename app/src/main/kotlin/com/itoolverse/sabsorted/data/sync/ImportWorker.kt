@@ -15,15 +15,26 @@ import java.util.concurrent.TimeUnit
 interface ImportSource {
     suspend fun firstImport(): FirstImport
 
-    /** Sorts again what was marked for it while the import ran. */
-    suspend fun rebuild(): Rebuild
+    /** Takes in what changed while the import ran, and sorts again what was marked meanwhile. */
+    suspend fun sync(): MessageSync
 }
 
 /** Below the ten minutes a worker is given, so that it ends between two pages. */
 private const val RUN_MINUTES = 8L
 
 /** What is left of them. */
-private const val REBUILD_MS = 60_000L
+private const val AFTER_MS = 60_000L
+
+internal suspend fun importAndKeepUp(
+    source: ImportSource,
+    shouldStop: () -> Boolean,
+): ImportEnd {
+    val end = source.firstImport().run(shouldStop)
+    // Changes made while the import ran, also those of a time without access. What is left is done when the
+    // app is opened.
+    if (end == ImportEnd.FINISHED) withTimeoutOrNull(AFTER_MS) { source.sync().onStoreChanged() }
+    return end
+}
 
 /** Runs the first import. Takes no input and gives no output. */
 class ImportWorker(
@@ -33,9 +44,7 @@ class ImportWorker(
     override suspend fun doWork(): Result {
         val source = applicationContext as? ImportSource ?: return Result.failure()
         val from = System.nanoTime()
-        val end = source.firstImport().run { System.nanoTime() - from > TimeUnit.MINUTES.toNanos(RUN_MINUTES) }
-        // What it leaves is done when the app is opened.
-        if (end == ImportEnd.FINISHED) withTimeoutOrNull(REBUILD_MS) { source.rebuild().run() }
+        val end = importAndKeepUp(source) { System.nanoTime() - from > TimeUnit.MINUTES.toNanos(RUN_MINUTES) }
         return resultOf(end)
     }
 }

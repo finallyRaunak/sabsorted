@@ -41,15 +41,21 @@ internal class Settling(
     private val catchUp: CatchUp,
     private val clock: PhoneClock,
 ) {
-    /** [refs]: of one kind, at most [SETTLED_AT_ONCE]. */
-    suspend fun settle(refs: List<MessageRef>): Settled =
+    /**
+     * [refs]: of one kind, at most [SETTLED_AT_ONCE]. A row takes another thread only when the store still
+     * gives the one in [threads], which was read with the whole message.
+     */
+    suspend fun settle(
+        refs: List<MessageRef>,
+        threads: Map<MessageRef, Long>,
+    ): Settled =
         lock.withLock {
             val answer = store.stubsAt(refs)
             if (answer !is StoreAnswer.Rows) return@withLock Settled(endOf(answer))
             val stored = answer.value.associateBy { it.ref }
             val gone = refs.filterNot { it in stored }
             val unlinked = unlink(gone)
-            val changed = writeRows(refs, stored)
+            val changed = writeRows(refs, stored, threads)
             val isPlaced = !unlinked || catchUp.runLocked()
             Settled(if (isPlaced) PassEnd.CLEAN else PassEnd.FAILED, changed)
         }
@@ -78,41 +84,53 @@ internal class Settling(
     private suspend fun writeRows(
         refs: List<MessageRef>,
         stored: Map<MessageRef, MessageStub>,
-    ): List<MessageRef> = databases.requireDerived { write(it, refs, stored) }
+        threads: Map<MessageRef, Long>,
+    ): List<MessageRef> = databases.requireDerived { write(it, refs, stored, threads) }
 
     private suspend fun write(
         derived: DerivedDatabase,
         refs: List<MessageRef>,
         stored: Map<MessageRef, MessageStub>,
+        threads: Map<MessageRef, Long>,
     ): List<MessageRef> {
         val rows = derived.dao().rowsAt(refs.first().kind, refs.map { it.id })
         val changed = mutableListOf<MessageRef>()
         val removed = mutableListOf<Long>()
         val states = mutableListOf<Pair<Long, MessageStub>>()
+        val moved = mutableListOf<Pair<Long, Long>>()
         rows.forEach { row ->
             val stub = stored[MessageRef(row.kind, row.providerId)]
             if (stub == null) {
                 removed += row.rowId
             } else if (isAnother(row, stub)) {
                 changed += stub.ref
-            } else if (row.box != stub.box || row.isRead != stub.isRead) {
-                states += row.rowId to stub
+            } else {
+                if (row.box != stub.box || row.isRead != stub.isRead) states += row.rowId to stub
+                newThread(row, stub, threads)?.let { moved += row.rowId to it }
             }
         }
         // No row goes while the note that waits for its message cannot be written.
         if (removed.isNotEmpty()) databases.requireUserThere()
-        if (removed.isNotEmpty() || states.isNotEmpty()) {
+        if (removed.isNotEmpty() || states.isNotEmpty() || moved.isNotEmpty()) {
             derived.withWriteTransaction {
                 if (removed.isNotEmpty()) {
                     derived.dao().deleteRows(removed)
                     derived.dao().putState(SyncKey.INDEX_CLEANUP_DUE, true.toString())
                 }
                 states.forEach { (rowId, stub) -> derived.dao().updateState(rowId, stub.box, stub.isRead) }
+                moved.forEach { (rowId, thread) -> derived.dao().updateThread(rowId, thread) }
             }
         }
         return changed
     }
 }
+
+// Only the thread that was read with the whole message, and only while the store still gives it.
+private fun newThread(
+    row: MessageRow,
+    stub: MessageStub,
+    threads: Map<MessageRef, Long>,
+) = threads[stub.ref]?.takeIf { it == stub.threadId && it != row.threadId }
 
 // A message of another date is another one. So is one that was sent and is received, and a draft that is one
 // no longer counts as newly written.

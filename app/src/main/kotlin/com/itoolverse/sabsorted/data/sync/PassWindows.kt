@@ -35,6 +35,8 @@ internal class Findings(
     val arrived: List<MessageRef> = emptyList(),
     /** Are to be written again: not sorted, or with a row or note of another print. */
     val again: List<MessageRef> = emptyList(),
+    /** Of rows with another thread: what the store gave for the message, read whole and found to be theirs. */
+    val threads: Map<MessageRef, Long> = emptyMap(),
 )
 
 internal class Looked(
@@ -109,7 +111,10 @@ internal class PassWindows(
                     doubted += stub.ref
                 }
 
-                row.placement != MessagePlace.INBOX || window.notes[id]?.holdsDecision == true -> {
+                // Another thread may be another message under the id and date, so it too is compared whole.
+                isThreadBehind(row, stub.threadId) ||
+                    row.placement != MessagePlace.INBOX ||
+                    window.notes[id]?.holdsDecision == true -> {
                     whole += stub.ref
                 }
 
@@ -119,14 +124,15 @@ internal class PassWindows(
                 }
             }
         }
+        val threads = mutableMapOf<MessageRef, Long>()
         if (whole.isNotEmpty()) {
             val answer = store.read(whole)
             if (answer !is StoreAnswer.Rows) return Looked(endOf(answer), upTo)
-            compare(answer.value, window, doubted, arrived, again)
+            threads += compare(answer.value, window, doubted, arrived, again)
             val answered = answer.value.mapTo(mutableSetOf()) { it.ref }
             doubted += whole.filterNot { it in answered }
         }
-        return Looked(PassEnd.CLEAN, upTo, Findings(doubted, arrived, again))
+        return Looked(PassEnd.CLEAN, upTo, Findings(doubted, arrived, again, threads))
     }
 
     // A note that does not agree with its row. One of another recipe cannot be compared (DATA-9).
@@ -135,21 +141,32 @@ internal class PassWindows(
         print: String,
     ) = note != null && note.recipe == PRINT_RECIPE && note.exactPrint != print
 
-    // Hidden rows and rows with a note, by their whole content: another app can change it and leave the date.
+    // A thread the store does not tell leaves the one the row has.
+    private fun isThreadBehind(
+        row: MessageRow,
+        threadId: Long?,
+    ) = threadId != null && row.threadId != threadId
+
+    // Hidden rows, rows with a note and rows of another thread, by their whole content: another app can change
+    // it and leave the date. Gives the threads to take over.
     private suspend fun compare(
         messages: List<StoredMessage>,
         window: Three,
         doubted: MutableList<MessageRef>,
         arrived: MutableList<MessageRef>,
         again: MutableList<MessageRef>,
-    ) {
+    ): Map<MessageRef, Long> {
         val own = ownNumbers()
+        val threads = mutableMapOf<MessageRef, Long>()
         messages.forEach { message ->
             val row = checkNotNull(window.rows[message.ref.id])
             val note = window.notes[message.ref.id]
             val isStateOld = row.box != message.box || row.isRead != message.isRead
-            val isOther = !isPrintOf(row.exactPrint, message, own) && !message.isPartUnread()
-            if (isStateOld) doubted += message.ref
+            val isSame = isPrintOf(row.exactPrint, message, own)
+            val isOther = !isSame && !message.isPartUnread()
+            val thread = message.threadId?.takeIf { isSame && isThreadBehind(row, it) }
+            if (thread != null) threads[message.ref] = thread
+            if (isStateOld || thread != null) doubted += message.ref
             if (isOther) {
                 arrived += message.ref
             } else if (!message.isPartUnread()) {
@@ -157,5 +174,6 @@ internal class PassWindows(
                 if (isBehind || isStray(note, row.exactPrint)) again += message.ref
             }
         }
+        return threads
     }
 }
