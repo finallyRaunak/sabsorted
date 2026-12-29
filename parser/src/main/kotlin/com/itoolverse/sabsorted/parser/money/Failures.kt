@@ -20,14 +20,32 @@ private val FAILURES =
         "not successful",
         "could not be processed",
         "not processed",
+        "could not be placed",
+        "could not be completed",
+        "was not done",
         "विफल",
         "असफल",
+        "अस्वीकृत",
+        "अस्वीकार",
+        "नहीं हो सका",
+        "नहीं हो पाया",
+        "nahi ho saka",
+        "nahi ho paya",
         "फेल",
         "fail ho",
         "fail {hua}",
     )
 private val CHARGES = setOf("charge", "charges", "charged", "fee", "penalty", "शुल्क")
 private val PAID_FOR = setOf("for", "towards")
+
+// `failed, Rs 590 debited as charges`, `towards bounce charges`: the money paid for the failure.
+private val AS = setOf("as", "towards")
+private const val AS_REACH = 2
+
+// These may speak of what the money was for: `debited, but your recharge could not be completed`.
+private val OF_SOMETHING_ELSE = Phrases("could not be placed", "could not be completed", "was not done")
+private val TURNS = setOf("but", "however", "lekin", "लेकिन")
+private val PAYMENTS = setOf("payment", "transaction", "txn", "debit", "transfer")
 
 // `no charges apply` names no charge.
 private val NOTHING_CHARGED = setOf("no", "nil", "zero")
@@ -57,7 +75,8 @@ internal class Failures(
 
     fun stops(movement: Match): Boolean =
         failed[sentence(movement.first)].orEmpty().take(PER_SENTENCE).any { failure ->
-            !isPaidFor(failure) && !isSetApartFromCharge(movement, failure)
+            !isPaidFor(failure) && !isSetApartFromCharge(movement, failure) && !isOfSomethingElse(movement, failure) &&
+                !isThenCharged(movement, failure)
         }
 
     private fun sentence(index: Int) = text.words[index].sentence
@@ -70,6 +89,8 @@ internal class Failures(
             .all(text)
             .filterNot { text.words[it.first].text == "requested" && text.words.getOrNull(it.first - 1)?.text == "as" }
             .filterNot { (firstIf[sentence(it.first)] ?: it.first) < it.first }
+            // `was not done by you` asks about a payment that was made.
+            .filterNot { text.words[it.last].text == "done" && text.words.getOrNull(it.last + 1)?.text == "by" }
             .groupBy { sentence(it.first) }
     }
 
@@ -78,6 +99,26 @@ internal class Failures(
         val before = text.words.getOrNull(failure.first - 1)
         return before != null && before.sentence == sentence(failure.first) && before.text in PAID_FOR
     }
+
+    private fun isThenCharged(
+        movement: Match,
+        failure: Match,
+    ): Boolean {
+        val parted = failure.last < movement.first && breaks[movement.first] > breaks[failure.last]
+        return parted &&
+            (movement.last + 1 until text.words.size)
+                .asSequence()
+                .takeWhile { sentence(it) == sentence(movement.first) }
+                .any { at -> isCharge(at) && (at - AS_REACH until at).any { text.words[it].text in AS } }
+    }
+
+    private fun isOfSomethingElse(
+        movement: Match,
+        failure: Match,
+    ): Boolean =
+        OF_SOMETHING_ELSE.at(text, failure.first) != null &&
+            text.words[failure.first - 1].text !in PAYMENTS + TURNS &&
+            (movement.last + 1 until failure.first).any { text.words[it].text in TURNS }
 
     private fun isCharge(index: Int): Boolean =
         text.words[index].text in CHARGES && text.words.getOrNull(index - 1)?.text !in NOTHING_CHARGED
@@ -99,7 +140,10 @@ internal class Failures(
         if (charge in movement.first..movement.last) charge = lastCharge.getOrNull(movement.first - 1) ?: -1
         return when {
             charge < 0 || sentence(charge) != sentence(failure.first) -> false
-            after -> breaks[failure.first] > breaks[maxOf(charge, movement.last)]
+
+            // A bare `, declined` is about the payment itself: a failure of something else names it.
+            after -> !isBreak(failure.first) && breaks[failure.first] > breaks[maxOf(charge, movement.last)]
+
             else -> charge > failure.last && breaks[charge] > breaks[failure.last]
         }
     }

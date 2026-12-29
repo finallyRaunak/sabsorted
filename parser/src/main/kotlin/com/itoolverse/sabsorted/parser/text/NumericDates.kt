@@ -12,6 +12,7 @@ private const val CENTURY = 2000
 private const val SHORT_YEAR = 2
 private const val LONG_YEAR_FIGURES = 4
 private const val TRIPLE = 3
+private val NAMES_DAY_MONTH = setOf("dt", "date", "dated")
 
 /** A date in figures that starts at [index]: `27-12-2026`, `27/12/26`, `27.12.2026` or `2026-12-27`. */
 internal fun numericDate(
@@ -21,9 +22,23 @@ internal fun numericDate(
     val word = text.words[index]
     return when {
         word.amount != null -> null
-        '.' in word.text -> fromParts(index..index, word.text.split('.'))
+        '.' in word.text -> fromParts(index..index, word.text.split('.')) ?: dayAndMonth(text, index)
         else -> threeWords(text, index)?.let { fromParts(it, it.map { at -> text.words[at].text }) }
     }
+}
+
+// `due dt 27.12`: without the word before it, two numbers and a point are no date.
+private fun dayAndMonth(
+    text: MessageText,
+    index: Int,
+): WrittenDate? {
+    val parts = text.words[index].text.split('.')
+    val pair = parts.size == 2 && parts.all { part -> part.length == 2 && part.all { it in '0'..'9' } }
+    if (!pair || text.words.getOrNull(index - 1)?.text !in NAMES_DAY_MONTH) return null
+    val day = dayOf(parts[0])
+    val month = dayOf(parts[1])
+    val valid = day != null && month != null && month in 1..Month.entries.size
+    return if (valid) WrittenDate(index..index, day!!, month!!, null) else null
 }
 
 // Three numbers joined by the same `-` or `/`, which are not three of a longer chain.

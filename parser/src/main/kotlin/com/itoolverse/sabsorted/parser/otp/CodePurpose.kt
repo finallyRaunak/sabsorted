@@ -131,8 +131,8 @@ private fun slice(
     range: IntRange,
 ): String? {
     val words = text.words
-    val value = text.cased.substring(words[range.first].start, words[range.last].end)
-    return value.takeIf { it.length <= LONGEST_PURPOSE }
+    val (start, end) = words[range.first].start to words[range.last].end
+    return text.written(start, end).takeIf { end - start <= LONGEST_PURPOSE }
 }
 
 /** Up to three words before the code word that names [code], or null. */

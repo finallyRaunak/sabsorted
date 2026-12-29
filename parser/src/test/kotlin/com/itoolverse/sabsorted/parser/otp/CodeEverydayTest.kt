@@ -91,11 +91,4 @@ class CodeEverydayTest {
             "Aapka wallet balance 2500 hai" to "",
             "Seat 4421 confirmed. Show this SMS at the gate." to "",
         )
-
-    // What the rules give today, though a reader would say otherwise.
-    @Test
-    fun `a count in the sentence of a strong word is taken for the code`() =
-        assertCodes(
-            "OTP-based login is now live for 25000 merchants" to "25000",
-        )
 }

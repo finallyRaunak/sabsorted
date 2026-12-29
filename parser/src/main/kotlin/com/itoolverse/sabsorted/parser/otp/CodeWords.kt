@@ -26,7 +26,11 @@ private val STRONG =
         "delivery authentication code",
         "ओटीपी",
         "वन टाइम पासवर्ड",
+        "वन टाइम पिन",
         "सत्यापन कोड",
+        "वेरिफिकेशन कोड",
+        "सिक्योरिटी कोड",
+        "लॉगिन कोड",
     )
 
 private val WEAK = Phrases("code", "codes", "pin", "password", "कोड", "पिन", "पासवर्ड")
@@ -51,6 +55,14 @@ internal val USE =
         "daal~",
         "dal~",
         "bata~",
+        "वैध",
+        "उपयोग",
+        "इस्तेमाल",
+        "प्रयोग",
+        "upyog",
+        "istemal",
+        "istemaal",
+        "darj",
     )
 
 // A warning that stands before the code word.
@@ -152,6 +164,13 @@ internal class CodeWords(
     /** The code words that can make a number near them a code. */
     val active: List<CodeWord> = all.filter { !it.warned && (it.strong || hasUseWord) }
 
+    /** `DAC` is the one strong word there is. */
+    val onlyDac: Boolean =
+        all.filter { it.strong }.let { found ->
+            found.isNotEmpty() &&
+                found.all { text.words[it.match.first].text == "dac" }
+        }
+
     /** The code words that only warn. */
     val warnings: List<CodeWord> = all.filter { it.warned }
 
@@ -175,9 +194,7 @@ internal class CodeWords(
         for ((match, isStrong) in inOrder) {
             if (match.first <= covered) continue
             covered = match.last
-            found.add(
-                CodeWord(match, isStrong, isWarnedAhead(match, ahead), isWarnedBehind(match, behind)),
-            )
+            found.add(CodeWord(match, isStrong, isWarnedAhead(match, ahead), isWarnedBehind(match, behind)))
         }
         return warnedAsLists(found)
     }

@@ -28,8 +28,16 @@ internal object TextFolding {
             '\u2019' to '\'',
         ).entries.associate { (from, to) -> from.code to to.code }
 
-    /** The copy with its capitals. Lines end in one `\n`, other runs of space are one space. */
-    fun fold(body: String): String {
+    const val NUKTA_MARK = '\u093C'
+
+    /**
+     * The copy with its capitals. Lines end in one `\n`, other runs of space are one space.
+     * [nuktas] takes the offsets in the copy where a nukta was left out.
+     */
+    fun fold(
+        body: String,
+        nuktas: MutableList<Int>? = null,
+    ): String {
         val normal = Normalizer.normalize(clean(body), Normalizer.Form.NFC)
         val out = StringBuilder(normal.length)
         var gap: Char? = null
@@ -41,7 +49,9 @@ internal object TextFolding {
                 gap = '\n'
             } else if (isSpace(code)) {
                 gap = gap ?: ' '
-            } else if (code != NUKTA) {
+            } else if (code == NUKTA) {
+                nuktas?.add(out.length)
+            } else {
                 if (gap != null && out.isNotEmpty()) out.append(gap)
                 gap = null
                 out.appendCodePoint(mapped(code))

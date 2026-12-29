@@ -46,10 +46,11 @@ internal val ACT_VERBS =
         "proceed",
         "pay",
     )
-internal val VERIFY_HINDI = Phrases("सत्यापन के लिए")
-private val VERIFY_HINGLISH = Phrases("verify karne ke liye", "login karne ke liye")
-private val ENTER_HINDI = Phrases("दर्ज {karein}")
-private val ENTER_HINGLISH = Phrases("daal~", "dal~")
+internal val VERIFY_HINDI = Phrases("सत्यापन के लिए", "सत्यापन हेतु", "लॉगिन के लिए", "लॉगिन हेतु")
+private val VERIFY_HINGLISH =
+    Phrases("verify karne ke liye", "login karne ke liye", "verification ke liye", "login ke liye")
+private val ENTER_HINDI = Phrases("दर्ज {karein}", "डाल~")
+private val ENTER_HINGLISH = Phrases("daal~", "dal~", "enter {karein}", "darj {karein}")
 
 private const val BEFORE_NOUN = 3
 private const val AFTER_NOUN = 6

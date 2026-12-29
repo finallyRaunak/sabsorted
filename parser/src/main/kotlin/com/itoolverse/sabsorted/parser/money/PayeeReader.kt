@@ -48,7 +48,7 @@ internal fun readPayee(
             moved(text, names, movement, amount)
         }
     // Two different names leave no way to tell which was paid.
-    return found.distinctBy { it.lowercase() }.singleOrNull()
+    return found.distinctBy { it.lowercase() }.singleOrNull()?.let { names.written[it] ?: it }
 }
 
 // Without a movement, only the word directly after the amount of a payment that is spoken of.
@@ -103,6 +103,9 @@ private class NameReader(
     private val moveWord: List<IntRange> =
         listOfNotNull(movement?.word?.let { text.words[it.first].start until text.words[it.last].end })
 
+    /** A name is judged as folded and given back as the message wrote it: this holds each one so. */
+    val written = HashMap<String, String>()
+
     fun after(
         word: Int,
         opensLine: Boolean = false,
@@ -124,7 +127,7 @@ private class NameReader(
         }
         val name = name(tokens) ?: return null
         val rest = cased.substring(tokens.first().first + name.length).substringBefore('\n')
-        return name.takeIf { !opensLine || !NameEnds.asksForAction(rest) }
+        return name.takeIf { !opensLine || !NameEnds.asksForAction(rest, text.words[word].text == "at") }
     }
 
     // Adds the run from [at] to [end] to the name, and says whether the name may go on.
@@ -213,6 +216,7 @@ private class NameReader(
         val end = if (shortened && cased[last - 1] == '.') last - 1 else last
         val found = cased.substring(start, end)
         val overlaps = barred.any { it.first < end && it.last >= start }
+        written[found] = text.written(start, end)
         return found.takeIf { !overlaps && NameWords.isName(tokens.map { cased.substring(it.first, it.last + 1) }) }
     }
 
