@@ -64,6 +64,64 @@ class SearchTextTest {
     }
 
     @Test
+    fun emptyPaiseAndUnseenBreaksNeverGlueTwoWords() {
+        assertHolds("Rs500.00credited", "500", "credited")
+        assertHolds("500.00रुपये", "500", "रुपये")
+        assertHolds("your\u200Bcode", "your", "code")
+        assertHolds("Rs1240Cr and INR500Dr", "1240", "500")
+        assertHolds("on 5Mar", "5", "mar")
+    }
+
+    @Test
+    fun aWordWithAnUnseenBreakIsStoredBothApartAndWhole() {
+        assertHolds("your\u200Bcode now", "your", "code", "yourcode")
+        assertHolds("98765\u200B43210", "9876543210")
+        assertEquals("only where it occurs", listOf("your", "code"), words("your code"))
+    }
+
+    @Test
+    fun aShortHindiMonthThatIsAlsoAWordCountsOnlyBesideANumber() {
+        assertHolds("5 जन तक", "जनवरी")
+        assertHolds("नव 2026", "नवंबर")
+        assertHolds("5नव", "नवंबर")
+        assertEquals(listOf("जन", "धन"), words("जन धन"))
+        assertEquals(listOf("नव", "वर्ष"), words("नव वर्ष"))
+    }
+
+    @Test
+    fun onlyARightlyGroupedNumberIsTakenForOne() {
+        assertEquals("thousands", listOf("100200"), words("100,200"))
+        assertHolds("12,34,567 and 1,234,567", "1234567")
+        assertHolds("seats 123,45,678", "12345678", "123", "45", "678")
+    }
+
+    @Test
+    fun aPhoneNumberBesideOtherNumbersKeepsItsLastTenDigits() {
+        listOf("Call 98765 43210 (24 hrs)", "98765 43210 2 times", "+91 98765 43210 24 hours", "500 98765 43210")
+            .forEach { assertHolds(it, "9876543210") }
+    }
+
+    @Test
+    fun aLongNumberWrittenInPartsIsAlsoStoredJoined() {
+        assertHolds("1800-123-4567", "18001234567")
+        assertHolds("022-12345678", "02212345678")
+    }
+
+    @Test
+    fun aCurrencyWordBesideATypedNumberIsNotAskedFor() {
+        fun asked(typed: String) = searchTerms(typed).map { it.ways.first().joinToString(" ") }
+
+        assertEquals(listOf("1240"), asked("Rs.1,240"))
+        assertEquals(listOf("1240"), asked("INR 1240"))
+        listOf("1240 rs", "1240 INR", "₹ 1240", "1240 ₹", "रु 1240", "रु. 1240", "1240 रुपये", "रुपए 1240")
+            .forEach { assertEquals(it, listOf("1240"), asked(it)) }
+        listOf("रु500", "500रुपये", "500rs").forEach { assertEquals(it, listOf("500"), asked(it)) }
+        assertEquals("alone", listOf("रुपये"), asked("रुपये"))
+        assertEquals("alone", listOf("rs"), asked("rs"))
+        assertEquals("before a word", listOf("rs", "demo"), asked("rs demo"))
+    }
+
+    @Test
     fun nothingToSearchForGivesAnEmptyText() {
         assertEquals("", searchText(""))
         assertEquals("", searchText(" \"*:()- ।₹ "))

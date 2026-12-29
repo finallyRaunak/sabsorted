@@ -13,12 +13,12 @@ import com.itoolverse.sabsorted.parser.Category
 
 private const val HOLDS = "m.row_id IN (SELECT rowid FROM search_index WHERE search_index MATCH ?)"
 
-/** A message passes when it is dated in one of [times] or the index finds [match] in it. */
-class DatedOrHolding(
+/** A message passes when it is dated in one of [times] or the index finds one of [matches] in it. */
+class AnyOf(
     val times: List<LongRange>,
-    val match: String,
+    val matches: List<String>,
 ) {
-    override fun toString() = "DatedOrHolding(content hidden)"
+    override fun toString() = "AnyOf(content hidden)"
 }
 
 /**
@@ -27,7 +27,7 @@ class DatedOrHolding(
  */
 class HitFilter(
     val match: String,
-    val datedOrHolding: List<DatedOrHolding> = emptyList(),
+    val anyOf: List<AnyOf> = emptyList(),
     val category: Category? = null,
     val within: LongRange? = null,
     val afterDateMs: Long = Long.MAX_VALUE,
@@ -60,11 +60,11 @@ abstract class SearchDao {
             where += HOLDS
             values += filter.match
         }
-        filter.datedOrHolding.forEach { either ->
-            val dated = either.times.joinToString("") { "m.list_date_ms BETWEEN ? AND ? OR " }
-            where += "($dated$HOLDS)"
-            either.times.forEach { values.addAll(listOf(it.first, it.last)) }
-            values += either.match
+        filter.anyOf.forEach { any ->
+            val dated = any.times.map { "m.list_date_ms BETWEEN ? AND ?" }
+            where += (dated + any.matches.map { HOLDS }).joinToString(" OR ", "(", ")")
+            any.times.forEach { values.addAll(listOf(it.first, it.last)) }
+            values.addAll(any.matches)
         }
         values += limit.toLong()
         val sql =

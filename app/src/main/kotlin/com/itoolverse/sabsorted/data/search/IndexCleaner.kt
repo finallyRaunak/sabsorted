@@ -5,6 +5,7 @@
 package com.itoolverse.sabsorted.data.search
 
 import androidx.room3.useWriterConnection
+import androidx.sqlite.SQLiteException
 import com.itoolverse.sabsorted.data.derived.DerivedDatabase
 import com.itoolverse.sabsorted.data.derived.SyncKey
 
@@ -15,8 +16,16 @@ import com.itoolverse.sabsorted.data.derived.SyncKey
 class IndexCleaner(
     private val derived: suspend (suspend (DerivedDatabase) -> Boolean) -> Boolean?,
 ) {
-    /** False when the clean is still due: a reader held the log up, or the database is not available. */
-    suspend fun run(): Boolean = derived(::clean) == true
+    /**
+     * False when the clean is still due: a reader held the log up, SQLite failed, as on a full disk, or the
+     * database is not available.
+     */
+    suspend fun run(): Boolean =
+        try {
+            derived(::clean) == true
+        } catch (ignored: SQLiteException) {
+            false
+        }
 
     private suspend fun clean(database: DerivedDatabase): Boolean {
         if (database.dao().state(SyncKey.INDEX_CLEANUP_DUE) == null) return true
