@@ -2,7 +2,9 @@
 # Copyright (C) 2026 The SabSorted authors
 # SPDX-License-Identifier: GPL-3.0-or-later
 
+import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -74,12 +76,12 @@ class ContentTest(unittest.TestCase):
         for answer, rooted, words in (("No result found.", True, "content"), ("Permission Denial", True, "su 0 content")):
             tried, _ = bench(answer)
             tried.rooted = rooted
-            tried.find_content()
-            self.assertEqual(words, tried.content)
+            tried.find_reader()
+            self.assertEqual(words, tried.reader)
         tried, _ = bench("Permission Denial")
         tried.rooted = False
         with self.assertRaises(labkit.LabError):
-            tried.find_content()
+            tried.find_reader()
 
 
 class ClockTest(unittest.TestCase):
@@ -139,6 +141,23 @@ class ChatTest(unittest.TestCase):
             tried.run = lambda *a, **k: {"oldChatMessages": took[0], "newestChatMessages": took[1]}
             data.open_chats(tried, "s1", "x")
             self.assertEqual(code, tried.verdict.exit_code(), took)
+
+
+class DamageTest(unittest.TestCase):
+    def test_noise_goes_over_the_one_block_and_the_file_keeps_its_length(self):
+        for how, root, size, at in (("header overwritten", 1, 100, 0), ("a middle page overwritten", 2, 4096, 4096)):
+            with tempfile.TemporaryDirectory() as folder:
+                path = Path(folder) / "x.db"
+                path.write_bytes(bytes(3 * 4096))
+                tried, _ = bench()
+                tried.run_as = lambda command: subprocess.run(command, shell=True, check=True, capture_output=True)
+                data.damage(tried, str(path), how, root)
+                after = path.read_bytes()
+                self.assertEqual(3 * 4096, len(after))
+                self.assertEqual(bytes(at), after[:at])
+                self.assertNotEqual(bytes(size), after[at : at + size])
+                self.assertEqual(bytes(3 * 4096 - at - size), after[at + size :])
+                self.assertEqual([path], list(Path(folder).iterdir()))
 
 
 class SettleTest(unittest.TestCase):

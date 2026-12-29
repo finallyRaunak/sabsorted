@@ -12,6 +12,8 @@ found. Ends with 0 only when every pass mark was shown to hold.
 import argparse
 import sys
 import time
+import traceback
+from pathlib import Path
 
 import datachanges
 import datakills
@@ -81,7 +83,7 @@ def put_big_text(bench):
 
 
 def remove_big_text(bench):
-    bench.shell(bench.content + " delete --uri content://sms --where 'length(body)>=3000000'", 600)
+    bench.shell("content delete --uri content://sms --where 'length(body)>=3000000'", 600)
 
 
 def open_chats(bench, lone, label):
@@ -129,16 +131,23 @@ def size_of(bench, path):
     return int(bench.ask_app("stat -c %%s %s" % path).strip())
 
 
+def noise_block(bench, path, size, block):
+    """Writes the device's own random bytes over block number `block` of `size` bytes. The file is put
+    together anew and copied over itself: `dd` on Android 8 cannot write into the middle of a file."""
+    before = "dd if=%s bs=%d count=%d; " % (path, size, block) if block else ""
+    parts = before + "dd if=/dev/urandom bs=%d count=1; dd if=%s bs=%d skip=%d" % (size, path, size, block + 1)
+    bench.run_as("sh -c '{ %s; } > %s.noise && cat %s.noise > %s && rm %s.noise'" % (parts, path, path, path, path))
+
+
 def damage(bench, path, how, root):
     """With the app stopped. The noise is the device's own random bytes."""
     if how == "deleted":
         bench.run_as("sh -c 'rm -f %s %s-wal %s-shm %s-journal'" % (path, path, path, path))
     elif how == "header overwritten":
-        bench.run_as("dd if=/dev/urandom of=%s bs=1 count=100 conv=notrunc" % path)
+        noise_block(bench, path, 100, 0)
     elif how == "a middle page overwritten":
         # The first page of the main table: not the header's, and one that reading the table must meet.
-        page = root - 1
-        bench.run_as("dd if=/dev/urandom of=%s bs=4096 seek=%d count=1 conv=notrunc" % (path, page))
+        noise_block(bench, path, 4096, root - 1)
     else:
         bench.run_as("truncate -s %d %s" % (size_of(bench, path) // 2, path))
 
@@ -241,6 +250,12 @@ def make_trial():
     datakills.KILLS = TRIAL_KILLS
 
 
+def where_in_the_script(error):
+    """File names and line numbers only: the lines of code would be harmless, the values are not shown."""
+    frames = traceback.extract_tb(error.__traceback__)
+    return " < ".join("%s:%d" % (Path(frame.filename).name, frame.lineno) for frame in reversed(frames))
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("proof", choices=list(PROOFS))
@@ -270,7 +285,7 @@ def main(argv=None):
                 bench.tear_down()
         print("  seconds: %d" % (time.monotonic() - began))
     except Exception as error:  # noqa: BLE001 - only the type and our own words are printed.
-        verdict.not_shown("the proof ran to its end", labkit.why(error))
+        verdict.not_shown("the proof ran to its end", "%s at %s" % (labkit.why(error), where_in_the_script(error)))
     return TRIAL_STATUS if args.trial else verdict.exit_code()
 
 
