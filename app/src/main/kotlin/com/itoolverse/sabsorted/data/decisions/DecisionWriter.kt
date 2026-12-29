@@ -215,26 +215,22 @@ class DecisionWriter(
         chatKey: String,
         arrivedMs: Long = Long.MAX_VALUE,
     ): Boolean {
-        val ids = mutableListOf<Long>()
-        var archivedAt = 0L
-        var complete = true
-        var after = 0L
+        var marks: ArchiveMarks
+        var overtaken: Boolean
         do {
-            val notes = user.dao().archivedNotes(after, PAGE)
-            val found = messages.ofChat(notes, chatKey)
-            ids += found.ids
-            val ofChat = found.ids.toSet()
-            notes.forEach { if (it.id in ofChat) archivedAt = maxOf(archivedAt, it.archivedAt ?: 0) }
-            complete = complete && found.complete
-            after = notes.lastOrNull()?.id ?: after
-        } while (notes.size == PAGE)
-        if (ids.isNotEmpty() && arrivedMs > archivedAt) {
-            commit {
-                val now = clock.nowMs()
-                ids.forEach { set(NoteSlot(it, ARCHIVED, now), null) }
+            overtaken = false
+            val madeBefore = user.dao().latestArchiveChange()
+            marks = archiveMarks(user.dao(), messages, chatKey, clock.nowMs())
+            if (marks.ids.isNotEmpty() && arrivedMs > marks.latestMs) {
+                commit {
+                    // The person archived meanwhile: the marks are looked up again, so that no chat is split.
+                    overtaken = dao.latestArchiveChange() != madeBefore
+                    val now = clock.nowMs()
+                    if (!overtaken) marks.ids.forEach { set(NoteSlot(it, ARCHIVED, now), null) }
+                }
             }
-        }
-        return complete
+        } while (overtaken)
+        return marks.complete
     }
 
     private suspend fun setChat(
