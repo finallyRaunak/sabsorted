@@ -62,7 +62,8 @@ internal class DamagedFolder(
     }
 
     /** The first number that is free. Another file may be on its way here at the same moment. */
-    private fun newFolder(): File {
+    fun newFolder(): File {
+        folder.mkdirs()
         var number = 1
         while (true) {
             val numbered = File(folder, "$number")
