@@ -80,7 +80,8 @@ class ChatOfActTest {
         if (kind < 3) return
         var row = world.rowFor(message)
         // Of an earlier message with this id, or of another chat at the same date.
-        if (kind == 3) row = world.rowFor(storedSms(id = message.ref.id, dateMs = message.dateMs - 1))
+        val date = message.dateMs - random.nextInt(2)
+        if (kind == 3) row = world.rowFor(storedSms(id = message.ref.id, address = phoneSender(3), dateMs = date))
         if (kind == 3 && message.ref.kind == MessageKind.MMS) return
         world.derived.dao().insertRow(row)
     }

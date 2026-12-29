@@ -14,6 +14,7 @@ import com.itoolverse.sabsorted.data.derived.MessageRow
 import com.itoolverse.sabsorted.data.derived.SyncKey
 import com.itoolverse.sabsorted.data.identity.KeyMaker
 import com.itoolverse.sabsorted.data.identity.OwnNumbers
+import com.itoolverse.sabsorted.data.identity.isExactPrintOf
 import com.itoolverse.sabsorted.data.identity.isPrintOf
 import com.itoolverse.sabsorted.data.identity.printsOf
 import com.itoolverse.sabsorted.data.model.MessageBox
@@ -251,8 +252,11 @@ internal class StoreOverlay(
             } else {
                 Effect(null, row.reason, row.placement, emptySet())
             }
+        // With the numbers unknown, the stored print that fits is the one they would give.
+        val fitting =
+            (indexed?.exactPrint ?: note?.exactPrint)?.takeIf { own.isUnknown && isExactPrintOf(it, message, own) }
         return ShownMessage(
-            handle = MessageHandle(message.ref, prints.exact),
+            handle = MessageHandle(message.ref, fitting ?: prints.exact),
             chatKey = row.chatKey,
             sender = message.sender,
             body = textOf(message),

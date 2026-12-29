@@ -55,7 +55,8 @@ class RefreshFaultTest {
 
     @Test
     fun `a death of a test that meets the look for changes stays there`() {
-        for (step in 0..STEPS_OF_A_REFRESH) {
+        // The same case, again and again: the moment of the other thread varies.
+        repeat(STEPS_OF_A_REFRESH + 1) {
             val driver = CrashingDriver()
             val database = openDerived(folder.newFolder().resolve("derived.db").path, driver)
             runBlocking {

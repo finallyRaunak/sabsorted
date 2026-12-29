@@ -46,7 +46,7 @@ class DecisionWriter(
     store: MessageStore,
     countries: Countries,
     formatter: NumberFormatter,
-    ownNumbers: suspend () -> OwnNumbers,
+    private val ownNumbers: suspend () -> OwnNumbers,
     private val clock: PhoneClock,
 ) {
     private val messages = SeenMessages(databases, store, countries, formatter, ownNumbers, clock)
@@ -252,7 +252,11 @@ class DecisionWriter(
     private suspend fun setChat(
         slot: ChatSlot,
         on: Boolean,
-    ): Decided = commit { set(slot, if (on) slot.read(dao) ?: clock.nowMs() else null) }
+    ): Decided {
+        // A list made while the numbers cannot be read can name a chat by a key that no chat has. This throws then.
+        ownNumbers()
+        return commit { set(slot, if (on) slot.read(dao) ?: clock.nowMs() else null) }
+    }
 
     private fun isReadable(entry: String): Boolean {
         // The parser's own reading: an entry it finds nothing in does not even match itself.

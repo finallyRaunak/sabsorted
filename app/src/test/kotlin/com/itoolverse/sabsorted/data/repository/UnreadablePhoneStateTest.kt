@@ -5,10 +5,15 @@
 package com.itoolverse.sabsorted.data.repository
 
 import com.itoolverse.sabsorted.data.decisions.DecisionWriter
+import com.itoolverse.sabsorted.data.fake.MADE_UP_TIME
 import com.itoolverse.sabsorted.data.fake.storedMms
+import com.itoolverse.sabsorted.data.fake.textPart
+import com.itoolverse.sabsorted.data.identity.OwnNumbers
+import com.itoolverse.sabsorted.data.model.MessageBox
 import com.itoolverse.sabsorted.data.model.MessagePlace
 import com.itoolverse.sabsorted.data.model.Party
 import com.itoolverse.sabsorted.data.model.PartyRole
+import com.itoolverse.sabsorted.data.model.StoredMessage
 import com.itoolverse.sabsorted.data.settings.TestStores
 import com.itoolverse.sabsorted.data.sync.Arrivals
 import com.itoolverse.sabsorted.data.sync.ContactChanges
@@ -35,6 +40,8 @@ private val GARBAGE = byteArrayOf(-1, -1, -1, -1, 7, 7, 7)
 
 /** A damaged phone state file that can be neither copied nor replaced, under the real store of it. */
 class UnreadablePhoneStateTest {
+    private val own = phoneSender(9)
+
     @get:Rule val sync = SyncWorld()
 
     @get:Rule val folder = TemporaryFolder()
@@ -69,14 +76,14 @@ class UnreadablePhoneStateTest {
         )
     }
 
-    private fun lists() =
+    private fun lists(numbers: suspend () -> OwnNumbers = known::now) =
         StoredMessageRepository(
             databases = world.databases,
             store = sync.store,
             sims = sync.phone,
             formatter = sync.phone,
             countries = countries,
-            ownNumbers = known::now,
+            ownNumbers = numbers,
             observed = emptyList(),
             importProgress = flowOf(ImportProgress.NotStarted),
         )
@@ -102,6 +109,96 @@ class UnreadablePhoneStateTest {
             val search = StoredSearchRepository(world.databases, sync.store, sync.phone, known::now)
             val found = search.search("lunch", SearchFilter(), null, 10)
             assertEquals(listOf(1L), found.messages.map { it.handle.ref.id })
+            assertEquals(false, found.complete)
+        }
+
+    // Each names this phone's number, which the print in its row and its note leaves out.
+    private suspend fun fillNamingOwn() {
+        sync.phoneState.update { it.copy(ownNumbers = mapOf(1 to own)) }
+
+        fun picture(
+            id: Long,
+            box: MessageBox,
+            vararg others: Int,
+        ): StoredMessage {
+            val incoming = box == MessageBox.INBOX
+            val from = if (incoming) phoneSender(others.first()) else own
+            val to =
+                if (incoming) {
+                    listOf(
+                        own,
+                    ) + others.drop(1).map { phoneSender(it) }
+                } else {
+                    others.map { phoneSender(it) }
+                }
+            return storedMms(
+                id = id,
+                parties = listOf(Party(PartyRole.FROM, from)) + to.map { Party(PartyRole.TO, it) },
+                dateMs = MADE_UP_TIME + id * 60_000,
+                box = box,
+                parts = listOf(textPart(0, "Made-up picture $id.")),
+            ).also { sync.store.add(it) }
+        }
+
+        val one = picture(11, MessageBox.INBOX, 1)
+        val sent = picture(12, MessageBox.SENT, 1)
+        val group = picture(13, MessageBox.INBOX, 1, 4)
+        val sentGroup = picture(14, MessageBox.SENT, 5, 6)
+        val starred = picture(15, MessageBox.INBOX, 1)
+        val binned = picture(16, MessageBox.INBOX, 1)
+        val archived = picture(17, MessageBox.INBOX, 2)
+        world.index(one, sent, group, sentGroup, starred, binned, archived)
+        world.star(starred)
+        world.bin(binned)
+        val keyOfArchived = sync.rows().single { it.providerId == archived.ref.id }.chatKey
+        check(sync.decisions.setArchived(keyOfArchived, true).outcome == DecisionOutcome.DONE)
+        sync.catchUp.run()
+    }
+
+    private fun ShownMessage.seen() =
+        listOf(handle.ref.id, handle.exactPrint, chatKey, place, category, reason, isStarred, listDateMs).toString()
+
+    /** All that the lists, each chat of them and search show. */
+    private suspend fun everything(numbers: suspend () -> OwnNumbers): List<String> {
+        val lists = lists(numbers)
+        val seen = mutableListOf<String>()
+        val keys = mutableSetOf<String>()
+        for (place in MessagePlace.entries) {
+            for (category in listOf(null, Category.PEOPLE)) {
+                first(lists.chats(place, category)).forEach {
+                    seen += "$place $category ${it.newest.seen()}"
+                    keys += it.chatKey
+                }
+            }
+        }
+        keys.sorted().forEach { key -> first(lists.chat(key)).forEach { seen += "chat $key ${it.seen()}" } }
+        first(lists.starred()).forEach { seen += "starred ${it.seen()}" }
+        val search = StoredSearchRepository(world.databases, sync.store, sync.phone, numbers)
+        search.search("picture", SearchFilter(), null, 30).messages.forEach { seen += "found ${it.seen()}" }
+        return seen
+    }
+
+    @Test
+    fun picturesThatNameTheOwnNumberShowAsWithTheNumbersKnown() =
+        runBlocking {
+            fillNamingOwn()
+
+            val expected = everything { OwnNumbers(listOf(own)) }
+
+            assertTrue("something to compare", expected.size > 15)
+            assertEquals(expected, everything(known::now))
+        }
+
+    @Test
+    fun noChatIsPinnedOrMutedWhileTheNumbersCannotBeRead() =
+        runBlocking {
+            fill()
+            val writer = DecisionWriter(sync.databases, sync.store, countries, sync.phone, known::now, sync.phone)
+            val decisions = StoredDecisionRepository(sync.databases, writer, sync.catchUp) {}
+
+            assertEquals(DecisionOutcome.UNAVAILABLE, decisions.setPinned(world.key(1), true).outcome)
+            assertEquals(DecisionOutcome.UNAVAILABLE, decisions.setGroupMuted(world.key(1), true).outcome)
+            assertEquals(emptyList<Any>(), sync.user.dao().chatDecisions(listOf(world.key(1))))
         }
 
     @Test

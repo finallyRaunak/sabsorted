@@ -99,8 +99,8 @@ class MortalDriver(
     private fun <T : AutoCloseable> hold(handle: T): T = handle.also { synchronized(this) { held += it } }
 
     // Room looks for changes on a thread that nothing waits for, and rolls back there after an end that failed.
-    // It does not catch what that rollback throws, and a later test would be told of it. A rollback writes
-    // nothing, so a dead process may do it.
+    // It does not catch what that rollback throws, and a later test would be told of it. A dead process may
+    // do it: what it restores from a rollback journal, the next opening would restore too.
     private fun step(sql: String) {
         if (sql.startsWith("ROLLBACK") && Thread.currentThread().name.contains("Room Invalidation")) return
         if (once && steps.dead) return

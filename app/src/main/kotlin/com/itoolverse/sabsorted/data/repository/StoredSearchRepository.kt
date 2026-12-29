@@ -115,7 +115,9 @@ class StoredSearchRepository(
         val found = mutableListOf<ShownMessage>()
         var position = after
         // Asked once, before the index is searched, so that what arrives meanwhile is not held against it.
-        var isComplete = holdsAll(stored())
+        val own = ownNumbers()
+        // Unknown numbers can keep a message from being told from its row.
+        var isComplete = !own.isUnknown && holdsAll(stored())
         var mayBeMore: Boolean
         do {
             val hits = databases.derived { read(it, query, filter, position, wanted) }
@@ -126,7 +128,7 @@ class StoredSearchRepository(
                 mayBeMore = true
                 break
             }
-            val shown = shown(hits)
+            val shown = shown(hits, own)
             var taken = 0
             while (taken < hits.size && found.size < wanted) {
                 val row = hits[taken++]
@@ -172,11 +174,13 @@ class StoredSearchRepository(
     ): List<MessageDecisionRow> = databases.user { it.dao().notesAt(kind, ids) }.orEmpty()
 
     /** By row number, those of [rows] that can be shown. */
-    private suspend fun shown(rows: List<MessageRow>): Map<Long, ShownMessage> {
+    private suspend fun shown(
+        rows: List<MessageRow>,
+        own: OwnNumbers,
+    ): Map<Long, ShownMessage> {
         if (rows.isEmpty()) return emptyMap()
         val answer = store.read(rows.map { MessageRef(it.kind, it.providerId) })
         val messages = (answer as? StoreAnswer.Rows ?: throw ListUnavailable()).value.associateBy { it.ref }
-        val own = ownNumbers()
         val noted =
             rows
                 .groupBy({ it.kind }, { it.providerId })
