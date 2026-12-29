@@ -66,5 +66,18 @@ private fun isSignedBefore(
     val apart =
         text.cased.getOrNull(sign - 1)?.isWhitespace() == true &&
             text.cased.getOrNull(sign + 1)?.isWhitespace() == true
-    return joined || !apart
+    return !isSeparator(text, amount, sign) && (joined || !apart)
+}
+
+// `Bal- Rs 500`: a dash glued to its label, with a space or the currency after it.
+private fun isSeparator(
+    text: MessageText,
+    amount: Int,
+    sign: Int,
+): Boolean {
+    val label = text.words.getOrNull(amount - 1) ?: return false
+    // The point of `Bal.` is part of the label.
+    val glued = text.cased.substring(label.end, sign).let { it.isEmpty() || it == "." }
+    return glued && label.text !in SAID_IS && text.cased[sign] != TRUE_MINUS &&
+        !text.cased[sign + 1].isDigit()
 }

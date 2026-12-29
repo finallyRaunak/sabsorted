@@ -37,7 +37,10 @@ class NegativeBalanceTest {
             "Available balance: INR - 500",
             "Available balance −Rs 500",
             "Avl Bal -Rs 500",
-            "Avl Bal- Rs 500",
+            "Balance -Rs 500",
+            "Bal−Rs 500",
+            "Available balance− Rs 500",
+            "Avl balance is- INR 25.00",
             "Available balance: (-) Rs 500",
             "Available balance (-)Rs 500",
             "Available balance: Rs (-) 500",
@@ -105,6 +108,19 @@ class NegativeBalanceTest {
             "Balance:(-) Rs 500",
         )
 
+    @Test
+    fun `a dash glued to its label only separates`() =
+        assertMoney(
+            "50000 null",
+            "Avl Bal- Rs 500",
+            "Bal-Rs 500",
+            "Balance- INR 500",
+            "Avl Bal– Rs 500",
+            "Bal.-Rs.500",
+            "Balance-₹500",
+            "शेष- रु 500",
+        )
+
     private fun limit(body: String) = sorted(SERVICE, body).money.availableLimitPaise
 
     @Test
@@ -131,6 +147,8 @@ class NegativeBalanceTest {
                 "Available limit :– INR 500",
                 "Available limit - Rs 500",
                 "Available limit: Rs 500",
+                "Available limit- Rs 500",
+                "Avl Lmt-Rs 500",
                 "उपलब्ध सीमा:- रु 500",
             )
         val wrong = bodies.indices.filter { limit(bodies[it]) != 50_000L }
