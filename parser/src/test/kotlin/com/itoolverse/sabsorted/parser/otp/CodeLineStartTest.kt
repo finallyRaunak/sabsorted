@@ -56,4 +56,13 @@ class CodeLineStartTest {
             "OTP for user ID: 88213 is 482915" to "482915",
             "OTP on device: 5521 is 482915" to "482915",
         )
+
+    @Test
+    fun `a blocked word in an earlier sentence does not count`() =
+        assertCodes(
+            "Track your delivery status. Code 4821 for the agent." to "4821",
+            "Check your application status.\nCode: 482915 to log in" to "482915",
+            "See our offer. Code 482915 to log in" to "482915",
+            "Error: code 5003" to "",
+        )
 }

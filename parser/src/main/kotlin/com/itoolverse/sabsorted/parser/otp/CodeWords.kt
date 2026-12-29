@@ -101,15 +101,17 @@ private val ACROSS_COLON: Set<String> =
     listOf("error", "promo", "status", "coupon", "offer").map(TextFolding::fold).toSet()
 
 /**
- * Whether the word before [at] is one of [kinds] that names what stands there. A colon ends a name,
- * except after a word that works as a label.
+ * Whether the word before [at], in its sentence, is one of [kinds] that names what stands there. A
+ * colon ends a name, except after a word that works as a label.
  */
 internal fun MessageText.namesKind(
     at: Int,
     kinds: Set<String>,
 ): Boolean {
-    val kind = words.getOrNull(at - 1)?.text ?: return false
-    return kind in kinds && (kind in ACROSS_COLON || ':' !in between(at - 1, at))
+    val before = words.getOrNull(at - 1) ?: return false
+    val kind = before.text
+    val named = kind in kinds && before.sentence == words[at].sentence
+    return named && (kind in ACROSS_COLON || ':' !in between(at - 1, at))
 }
 
 /** The words that say what follows them is the value, as in `OTP is 4821`. */

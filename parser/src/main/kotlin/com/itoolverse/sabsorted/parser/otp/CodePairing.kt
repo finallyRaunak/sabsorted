@@ -39,6 +39,18 @@ internal class CodePairing(
     private val taken = LinkedHashSet<Candidate>()
     private val spoken = HashSet<CodeWord>()
 
+    // Read once, as every code word looks ahead through them.
+    private val clauses = text.clauses()
+    private val linked: List<Candidate>
+    private val afterColons: List<Candidate>
+
+    init {
+        val stated = numbers.filter(text::isStated).sortedBy { it.first }
+        val parts = stated.partition { text.words.getOrNull(it.first - 1)?.text in STATING_WORDS }
+        linked = parts.first
+        afterColons = parts.second
+    }
+
     fun pairs(): Set<Candidate> {
         // 1. Stated after the word, or in a direct form with it.
         step(words.active) { besideAfter(it) ?: directWith(it) }
@@ -114,15 +126,7 @@ internal class CodePairing(
     // A number stated later in the clause of the word: after `is` before one after a colon.
     private fun statedLater(word: CodeWord): Candidate? {
         val last = word.match.last
-        val stated =
-            (last + 1 until text.words.size)
-                .asSequence()
-                .takeWhile {
-                    text.sameSentence(last, it) &&
-                        text.between(it - 1, it).none { mark -> mark in CLAUSE_BREAKS }
-                }.mapNotNull { at -> free(startingAt[at])?.takeIf(text::isStated) }
-                .toList()
-        return stated.firstOrNull { text.words[it.first - 1].text in STATING_WORDS } ?: stated.firstOrNull()
+        return linked.firstInClause(clauses, last, taken) ?: afterColons.firstInClause(clauses, last, taken)
     }
 
     private fun besideBefore(word: CodeWord): Candidate? {
@@ -130,6 +134,32 @@ internal class CodePairing(
         val number = free(endingAt[first - 1]) ?: return null
         val apart = text.between(first - 1, first).any { it == ':' || it in DASHES }
         return number.takeIf { text.sameSentence(first, it.last) && !apart }
+    }
+}
+
+// The first number after [last] in its clause that no word has taken. The list is in text order.
+private fun List<Candidate>.firstInClause(
+    clauses: IntArray,
+    last: Int,
+    taken: Set<Candidate>,
+): Candidate? {
+    var at = -binarySearch { if (it.first <= last) -1 else 1 } - 1
+    while (at < size && clauses[this[at].first] == clauses[last]) {
+        if (this[at] !in taken) return this[at]
+        at++
+    }
+    return null
+}
+
+// The clause of each word: a sentence, or the part of one between commas.
+private fun MessageText.clauses(): IntArray {
+    var clause = 0
+    return IntArray(words.size) { at ->
+        val parted =
+            at > 0 &&
+                (words[at - 1].sentence != words[at].sentence || between(at - 1, at).any { it in CLAUSE_BREAKS })
+        if (parted) clause++
+        clause
     }
 }
 
