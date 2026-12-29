@@ -18,6 +18,7 @@ internal class AmountJoiner private constructor(
 ) {
     private val out = ArrayList<Span>(spans.size)
     private val choice = MarkerChoice(text, spans)
+    private val bank = BankAmounts(text, spans)
     private var next = 0
 
     private fun run(): List<Span> {
@@ -67,7 +68,8 @@ internal class AmountJoiner private constructor(
             }
         val tail = readTail(index, number.tail, numberEnd)
         val written = text.substring(numberStart, numberEnd)
-        val marked = markerStart != null || tail.marked || followsMovement(index, written)
+        val marked =
+            markerStart != null || tail.marked || followsMovement(index, written) || bank.follows(index, written)
         val doubtful = startsWithPoint(text, numberStart) || mayBeCrore(text, tail.end, written, tail.scale)
         val isMoney = marked && !doubtful
         val paise = if (isMoney) NumberToken.paise(written, tail.scale) else null
