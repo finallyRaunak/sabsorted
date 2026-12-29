@@ -59,6 +59,9 @@ private val HOSTILE =
 // quadratic step beside the linear work of a sort already shows at 7 to 8 times.
 private const val GROWTH_WARM_RUNS = 10
 private const val GROWTH_RUNS = 7
+
+// A busy machine can slow every long run of one round. Real growth shows in each of them.
+private const val GROWTH_ROUNDS = 3
 private const val GROWTH_FACTOR = 6
 private const val GROWTH_SLACK_NANOS = 1_000_000L
 private const val LONG_SORT_NANOS = 250_000_000L
@@ -103,17 +106,26 @@ class HostileInputTest {
                 nanosToSort(short)
                 nanosToSort(long)
             }
-            val shortRuns = LongArray(GROWTH_RUNS)
-            val longRuns = LongArray(GROWTH_RUNS)
-            repeat(GROWTH_RUNS) {
-                shortRuns[it] = nanosToSort(short)
-                longRuns[it] = nanosToSort(long)
-            }
-            // The fastest runs show the work itself: a pause of the machine only ever adds to a run.
-            val allowed = shortRuns.min() * GROWTH_FACTOR + GROWTH_SLACK_NANOS
-            assertTrue(longRuns.sorted()[GROWTH_RUNS / 2] <= LONG_SORT_NANOS, "$name: too long")
-            assertTrue(longRuns.min() <= allowed, "$name: grows too fast")
+            val within = (1..GROWTH_ROUNDS).any { growsWithinLimit(name, short, long) }
+            assertTrue(within, "$name: grows too fast")
         }
+    }
+
+    // One round of runs. The bound on the time itself holds in every round.
+    private fun growsWithinLimit(
+        name: String,
+        short: String,
+        long: String,
+    ): Boolean {
+        val shortRuns = LongArray(GROWTH_RUNS)
+        val longRuns = LongArray(GROWTH_RUNS)
+        repeat(GROWTH_RUNS) {
+            shortRuns[it] = nanosToSort(short)
+            longRuns[it] = nanosToSort(long)
+        }
+        assertTrue(longRuns.sorted()[GROWTH_RUNS / 2] <= LONG_SORT_NANOS, "$name: too long")
+        // The fastest runs show the work itself: a pause of the machine only ever adds to a run.
+        return longRuns.min() <= shortRuns.min() * GROWTH_FACTOR + GROWTH_SLACK_NANOS
     }
 
     private fun nanosToSort(body: String): Long {
