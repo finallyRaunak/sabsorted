@@ -118,6 +118,14 @@ abstract class DerivedDao {
         heldSeq: Long,
     ): Int
 
+    /** The exact print and the chat of a message hang on which numbers are this phone's. */
+    @Query("UPDATE message SET exact_print = :exactPrint, chat_key = :chatKey WHERE row_id = :rowId")
+    abstract suspend fun updateIdentity(
+        rowId: Long,
+        exactPrint: String,
+        chatKey: String,
+    ): Int
+
     /** What can change in Android's store without the message becoming another one. */
     @Query("UPDATE message SET box = :box, is_read = :isRead WHERE row_id = :rowId")
     abstract suspend fun updateState(

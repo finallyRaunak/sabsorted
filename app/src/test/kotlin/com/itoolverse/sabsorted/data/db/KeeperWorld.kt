@@ -139,7 +139,10 @@ class KeeperWorld(
     }
 
     private fun wire() {
-        val own: suspend () -> OwnNumbers = { OwnNumbers(settings.state.first().ownNumbers.values) }
+        val own: suspend () -> OwnNumbers = {
+            val saved = settings.state.first()
+            OwnNumbers(saved.ownNumbers.values)
+        }
         lock = WriterLock()
         catchUp = CatchUp(keeper, lock, sims, phone)
         val countries = Countries(settings, phone)

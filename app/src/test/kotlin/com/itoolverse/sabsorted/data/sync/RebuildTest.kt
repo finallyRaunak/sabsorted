@@ -47,7 +47,10 @@ class RebuildTest {
         world.derived.dao().markStale(rows.mapNotNull { it.senderKey }.distinct())
     }
 
-    private suspend fun stale() = world.rows().filter { it.ruleVersion != RULE_VERSION }.map { it.providerId }.toSet()
+    private suspend fun stale(): Set<Long> {
+        val rows = world.rows().filter { it.ruleVersion != RULE_VERSION }
+        return rows.map { it.providerId }.toSet()
+    }
 
     private suspend fun wordRule(word: String) {
         val info = checkNotNull(world.user.dao().info())

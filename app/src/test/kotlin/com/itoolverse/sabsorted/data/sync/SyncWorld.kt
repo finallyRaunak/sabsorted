@@ -41,16 +41,21 @@ import org.junit.rules.TemporaryFolder
 import java.io.File
 
 class FakePhoneState : PhoneStateRepository {
+    var writable = true
     private val values = MutableStateFlow(PhoneState())
     override val state: Flow<PhoneState> = values
+
+    fun forgetOwnNumbers() {
+        values.value = values.value.copy(ownNumbers = emptyMap())
+    }
 
     fun setCountries(countries: Map<Int, String>) {
         values.value = values.value.copy(simCountries = countries)
     }
 
     override suspend fun update(change: (PhoneState) -> PhoneState): Boolean {
-        values.value = change(values.value)
-        return true
+        if (writable) values.value = change(values.value)
+        return writable
     }
 }
 
@@ -114,6 +119,11 @@ class SyncWorld(
         private set
     lateinit var rebuild: Rebuild
         private set
+    lateinit var ownNumbers: OwnNumberChange
+        private set
+
+    /** What the phone says its numbers are. */
+    var reported: Map<Int, String>? = null
 
     override fun before() {
         folder.create()
@@ -180,7 +190,10 @@ class SyncWorld(
         lock = WriterLock()
         databases = OpenDatabases({ user }, { derived })
         catchUp = CatchUp(databases, lock, phone, phone)
-        val own: suspend () -> OwnNumbers = { OwnNumbers(phoneState.state.first().ownNumbers.values) }
+        val own: suspend () -> OwnNumbers = {
+            val saved = phoneState.state.first()
+            OwnNumbers(saved.ownNumbers.values)
+        }
         decisions = DecisionWriter(databases, store, Countries(phoneState, phone), phone, own, phone)
         val countries = Countries(phoneState, phone)
         senders = SenderFactsReader(phone, store, phone, own)
@@ -219,6 +232,8 @@ class SyncWorld(
         arrivals = Arrivals(store, writer, databases, lock, contacts, phone)
         pass = LightPass(store, databases, writer, arrivals, lock, catchUp, phone, own, phone)
         rebuild = Rebuild(store, databases, writer)
+        ownNumbers =
+            OwnNumberChange({ reported }, phoneState, store, databases, lock, catchUp, countries, phone)
         sync = MessageSync(pass, contacts, arrivals, store, rebuild)
     }
 
