@@ -21,8 +21,6 @@ import com.itoolverse.sabsorted.data.user.MessageDecisionRow
 internal class Attempt(
     val result: WriteResult? = null,
     val again: List<StoredMessage> = emptyList(),
-    /** Chats that messages arrived in, with the date of the newest: their archive marks are to go. */
-    val arrived: Map<String, Long> = emptyMap(),
 )
 
 internal class PageCheck(

@@ -15,7 +15,7 @@ import org.junit.Test
 private const val PAGE = 4096
 
 class DeathAfterDerivedDamageTest {
-    @get:Rule val app = KeeperFixture()
+    @get:Rule val app = KeeperFixture(flush = false)
 
     private var damaged = false
 

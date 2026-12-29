@@ -4,6 +4,7 @@
 
 package com.itoolverse.sabsorted.data.user
 
+import androidx.room3.ColumnInfo
 import androidx.room3.Dao
 import androidx.room3.Insert
 import androidx.room3.OnConflictStrategy
@@ -12,6 +13,13 @@ import androidx.room3.Transaction
 import androidx.room3.Update
 import com.itoolverse.sabsorted.data.model.MessageKind
 import kotlinx.coroutines.flow.Flow
+
+/** A message that a note names. */
+class NotedMessage(
+    val kind: MessageKind,
+    @ColumnInfo(name = "provider_id") val providerId: Long,
+    @ColumnInfo(name = "date_ms") val dateMs: Long,
+)
 
 /**
  * No function deletes a decision. Lists of ids, keys and prints are of at most one page. The reads of rules
@@ -69,12 +77,30 @@ abstract class UserDao {
         limit: Int,
     ): List<MessageDecisionRow>
 
+    /** Changes when an archive mark is made. Null without any. */
+    @Query("SELECT MAX(change_seq) FROM message_decision WHERE archived_at IS NOT NULL")
+    abstract suspend fun latestArchiveChange(): Long?
+
     /** Notes with an archive mark, a page after [afterId], which starts at 0. */
     @Query("SELECT * FROM message_decision WHERE archived_at IS NOT NULL AND id > :afterId ORDER BY id LIMIT :limit")
     abstract suspend fun archivedNotes(
         afterId: Long,
         limit: Int,
     ): List<MessageDecisionRow>
+
+    /** Every message a note has in the recycle bin. */
+    @Query(
+        "SELECT kind, provider_id, date_ms FROM message_decision " +
+            "WHERE bin_at IS NOT NULL AND provider_id IS NOT NULL",
+    )
+    abstract suspend fun binned(): List<NotedMessage>
+
+    /** Every message a note has starred. */
+    @Query(
+        "SELECT kind, provider_id, date_ms FROM message_decision " +
+            "WHERE starred_at IS NOT NULL AND provider_id IS NOT NULL",
+    )
+    abstract suspend fun starred(): List<NotedMessage>
 
     /** Returns the note's number. Fails when another note names the same message. */
     @Insert

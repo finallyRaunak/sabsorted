@@ -22,11 +22,11 @@ private const val NOTIFICATION = 130L
 /** Messages only: a send request, a notice and a retrieved message. Other rows are reports about them. */
 internal const val MMS_MESSAGES = "m_type IN (128,130,132)"
 
-internal val MMS_STUB_COLUMNS = arrayOf("_id", "date", "msg_box", "read")
+internal val MMS_STUB_COLUMNS = arrayOf("_id", "date", "msg_box", "read", "thread_id")
 
 internal val MMS_COLUMNS =
     MMS_STUB_COLUMNS +
-        arrayOf("thread_id", "date_sent", "sub_id", "m_type", "sub", "sub_cs", "tr_id", "ct_l", "m_size")
+        arrayOf("date_sent", "sub_id", "m_type", "sub", "sub_cs", "tr_id", "ct_l", "m_size")
 
 internal val ADDRESS_COLUMNS = arrayOf("address", "type")
 
@@ -51,6 +51,7 @@ internal fun mmsStub(row: Row) =
         millisOf(row.number("date") ?: 0),
         mmsBox(row.number("msg_box")),
         row.isRead,
+        row.number("thread_id"),
     )
 
 internal fun mmsMessage(
@@ -69,7 +70,7 @@ internal fun mmsMessage(
         dateSentMs = row.number("date_sent")?.takeIf { it > 0 }?.let(::millisOf),
         isRead = stub.isRead,
         subId = row.subId,
-        threadId = row.number("thread_id"),
+        threadId = stub.threadId,
         subject = subjectOf(row.text("sub"), row.number("sub_cs")),
         parts = parts,
         notice =

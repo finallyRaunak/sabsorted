@@ -17,7 +17,7 @@ class ArrivalDeathTest {
     val world = SyncWorld()
 
     @Test
-    fun `a death at every step of an arrival into an archived chat is made good by writing it again`() =
+    fun `a death at any step of an arrival into an archived chat never leaves the chat split`() =
         runBlocking<Unit> {
             val first = storedSms(id = 1)
             val later = storedSms(id = 2, body = "A later made-up line.", dateMs = world.phone.now + 1)
@@ -34,7 +34,11 @@ class ArrivalDeathTest {
                 runCatching { world.writer.write(listOf(later), Origin.NEW) }
                 val died = world.driver.died
                 world.restart()
-                assertEquals("step $step", WriteResult.WRITTEN, world.writer.write(listOf(later), Origin.NEW))
+                // What a new start does: it catches up, and writes a message that has no row.
+                world.catchUp.run()
+                if (world.rows().none { it.providerId == later.ref.id }) {
+                    assertEquals("step $step", WriteResult.WRITTEN, world.writer.write(listOf(later), Origin.NEW))
+                }
                 assertEquals("step $step", listOf(1L, 2L), world.rows().map { it.providerId }.sorted())
                 assertNull("step $step", world.noteAt(first.ref)?.archivedAt)
                 assertEquals("step $step", MessagePlace.INBOX, world.rowOf(first.ref).placement)

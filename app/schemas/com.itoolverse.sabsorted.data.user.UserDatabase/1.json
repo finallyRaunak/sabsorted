@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 1,
-    "identityHash": "b857fc8688fc9b09e0aa71439cfe1c3b",
+    "identityHash": "48cce1e6b86fcdf5951d7aafacd64266",
     "entities": [
       {
         "tableName": "message_decision",
@@ -145,6 +145,24 @@
             ],
             "orders": [],
             "createSql": "CREATE INDEX IF NOT EXISTS `index_message_decision_bin_at` ON `${TABLE_NAME}` (`bin_at`)"
+          },
+          {
+            "name": "index_message_decision_starred_at",
+            "unique": false,
+            "columnNames": [
+              "starred_at"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_message_decision_starred_at` ON `${TABLE_NAME}` (`starred_at`)"
+          },
+          {
+            "name": "index_message_decision_archived_at",
+            "unique": false,
+            "columnNames": [
+              "archived_at"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_message_decision_archived_at` ON `${TABLE_NAME}` (`archived_at`)"
           },
           {
             "name": "index_message_decision_change_seq",
@@ -419,7 +437,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'b857fc8688fc9b09e0aa71439cfe1c3b')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '48cce1e6b86fcdf5951d7aafacd64266')"
     ]
   }
 }

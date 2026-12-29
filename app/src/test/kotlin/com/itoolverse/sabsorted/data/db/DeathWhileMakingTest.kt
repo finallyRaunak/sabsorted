@@ -13,7 +13,7 @@ import org.junit.Rule
 import org.junit.Test
 
 class DeathWhileMakingTest {
-    @get:Rule val app = KeeperFixture()
+    @get:Rule val app = KeeperFixture(flush = false)
 
     @Test
     fun aDeathWhileTheFirstFileIsMadeSetsNothingAside() {

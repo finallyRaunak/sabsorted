@@ -60,6 +60,7 @@ class SenderFactsReader(
 
     private suspend fun build(isImport: Boolean): SenderLookup {
         val saved = contacts.all()
+        val kept = written != null
         val to = written ?: readWritten()?.also { written = it }
         val lookup =
             SenderLookup(
@@ -67,6 +68,7 @@ class SenderFactsReader(
                 saved,
                 saved?.mapNotNullTo(mutableSetOf()) { lastTen(it.number) },
                 to,
+                writtenKept = kept,
             )
         if (isImport && saved != null && to != null) ofImport = lookup
         return lookup

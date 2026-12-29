@@ -23,4 +23,6 @@ abstract class DerivedDatabase : RoomDatabase() {
     abstract fun dao(): DerivedDao
 
     abstract fun search(): SearchDao
+
+    abstract fun lists(): ListDao
 }

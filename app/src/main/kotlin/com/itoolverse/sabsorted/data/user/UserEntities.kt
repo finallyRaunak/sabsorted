@@ -20,6 +20,8 @@ import com.itoolverse.sabsorted.parser.Category
         Index("kind", "provider_id", unique = true),
         Index("fingerprint"),
         Index("bin_at"),
+        Index("starred_at"),
+        Index("archived_at"),
         Index("change_seq"),
     ],
 )
