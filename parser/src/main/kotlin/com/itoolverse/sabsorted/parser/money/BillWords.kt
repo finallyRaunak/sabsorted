@@ -103,8 +103,12 @@ internal val VALIDITY_WORDS = Phrases("validity ends", "validity expires")
 internal val WENT_WELL =
     setOf("successful", "successfully", "done", "complete", "completed", "activated", "safal", "सफल")
 
-// How the words for paying begin, and how soon after `बकाया नहीं` one of them comes.
-internal val PAYING = listOf("भर", "चुका", "जमा", "bhar", "chuka", "jama")
+// The words for paying, whole or as they begin, and how soon after `बकाया नहीं` one of them comes.
+internal val PAYING_WORDS =
+    "भर भरा भरी भरे भरें भरने भरना भरता भरती भरते भरिए bhar bhara bhari bhare bharne bharna bharein bharen"
+        .split(" ")
+        .toSet() + setOf("अदा", "अदायगी", "दिया", "दिये", "दिए", "pay")
+internal val PAYING_STEMS = listOf("चुका", "जमा", "chuka", "jama")
 internal const val PAYING_REACH = 3
 internal val YOU = setOf("you", "u")
 

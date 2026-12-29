@@ -19,7 +19,7 @@ internal fun isDenied(
     // `बकाया नहीं भरने पर` says that it is not yet paid.
     return (denying + 1..denying + PAYING_REACH).none { at ->
         val word = text.words.getOrNull(at)
-        word != null && word.sentence == text.words[denying].sentence && PAYING.any(word.text::startsWith) &&
+        word != null && word.sentence == text.words[denying].sentence && isPaying(word.text) &&
             ',' !in text.between(denying, at)
     }
 }
@@ -39,3 +39,6 @@ internal fun isUpTo(
     text: MessageText,
     index: Int,
 ): Boolean = text.words[index].text in UNTIL && text.words.getOrNull(index - 1)?.amount != null
+
+// `भर` as a word of its own, so that `भरोसा` pays nothing.
+private fun isPaying(word: String): Boolean = word in PAYING_WORDS || PAYING_STEMS.any(word::startsWith)

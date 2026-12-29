@@ -71,17 +71,49 @@ private val TIED_BEFORE =
 private val TIED_AFTER = setOf("loan", "cashback", "off", "लोन", "कैशबैक")
 
 // Beside one of these the amount is owed, whatever else stands there.
-private val OWED_BESIDE = setOf("due", "payable", "bill", "emi", "interest", "repayment")
+private val OWED_BESIDE =
+    setOf("due", "payable", "bill", "emi", "interest", "repayment", "instalment", "installment", "payment") +
+        setOf("kist", "किस्त")
+
+// In a sentence that asks for nothing, a figure after one of these is what an advert holds out.
+private val LURES = Phrases("win", "pre-approved", "offer", "offers", "voucher", "prize", "prizes", "cashback")
+private val ASKS =
+    Phrases(
+        "due",
+        "dues",
+        "overdue",
+        "bill",
+        "bills",
+        "emi",
+        "payable",
+        "instalment",
+        "installment",
+        "kist",
+        "देय",
+        "बकाया",
+        "बिल",
+        "ईएमआई",
+        "किस्त",
+    )
 private const val LONGEST_TIE = 4
 private const val LONGEST_LABEL = 3
 
 /** The amounts that a label says are not what a bill asks for. */
-internal fun neverBillAmounts(text: MessageText): Set<Int> =
-    text.words.indices
+internal fun neverBillAmounts(text: MessageText): Set<Int> {
+    fun firstOfSentences(found: List<Match>) =
+        found.groupBy { text.words[it.first].sentence }.mapValues { (_, all) -> all.minOf { it.first } }
+    val asking = firstOfSentences(ASKS.all(text)).keys
+    val lured = firstOfSentences(LURES.all(text)).filterKeys { it !in asking }
+    return text.words.indices
         .filter {
+            val lure = lured[text.words[it].sentence]
             text.words[it].amount != null &&
-                (isHeldOut(text, it) || isLabelledBefore(text, it) || isLabelledAfter(text, it))
+                (
+                    (lure != null && lure < it) ||
+                        isHeldOut(text, it) || isLabelledBefore(text, it) || isLabelledAfter(text, it)
+                )
         }.toSet()
+}
 
 private fun isHeldOut(
     text: MessageText,
@@ -95,15 +127,27 @@ private fun isHeldOut(
             ?.takeIf { it.sentence == sentence }
             ?.text
     val before = if (word(amount - 1) in LABEL_LINKS) amount - 2 else amount - 1
-    val owed = word(before) in OWED_BESIDE || word(amount + 1) in OWED_BESIDE
+    // `Rs 4,500 loan payment` is owed: `loan` between does not part the two.
+    val after = if (word(amount + 1) == "loan") amount + 2 else amount + 1
+    val owed = word(before) in OWED_BESIDE || word(after) in OWED_BESIDE
     val tiedBefore =
         (amount - 2..amount - 1).any { end ->
             (end downTo end - LONGEST_TIE + 1).any { start ->
-                word(start) != null && word(end) != null && TIED_BEFORE.at(text, start)?.last == end
+                word(start) != null && word(end) != null && TIED_BEFORE.at(text, start)?.last == end &&
+                    !isPartedSave(text, end, amount)
             }
         }
     return !owed && (tiedBefore || word(amount + 1) in TIED_AFTER)
 }
+
+// `Please save this: Rs 799 is your bill` asks to keep a message.
+private fun isPartedSave(
+    text: MessageText,
+    end: Int,
+    amount: Int,
+): Boolean =
+    (end - 1..end).any { text.words.getOrNull(it)?.text == "save" } &&
+        (end until amount).any { ':' in text.between(it, it + 1) }
 
 private fun isLabelledBefore(
     text: MessageText,

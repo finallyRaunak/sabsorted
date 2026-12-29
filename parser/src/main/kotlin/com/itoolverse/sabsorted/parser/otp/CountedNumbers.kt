@@ -67,3 +67,29 @@ private fun isBeside(
             text.words.getOrNull(at + 1)?.sentence == text.words[at].sentence
     return !parted && !asks
 }
+
+// `2500 सदस्य जुड़े` tells how many there are, whatever else the message says.
+private val JOINED = words("जुड़े joined accept accepted")
+private val JOINING = words("जुड़")
+private val SINCE = words("चुके गए")
+private const val SINCE_AT = 3
+
+/** Whether [code] counts those who joined, and nothing states it as a code. */
+internal fun countsJoined(
+    text: MessageText,
+    code: Candidate,
+    codeWords: CodeWords,
+): Boolean {
+    fun word(at: Int) =
+        text.words
+            .getOrNull(at)
+            ?.takeIf { it.sentence == text.words[code.last].sentence }
+            ?.text
+    val verb = word(code.last + 2)
+    val joined = verb in JOINED || (verb in JOINING && word(code.last + SINCE_AT) in SINCE)
+    val afterCodeWord = codeWords.all.any { it.match.last == code.first - 1 }
+    // A comma ends what `है` states: `पासवर्ड वैध है, 2500 सदस्य`.
+    val parted = code.first == 0 || ',' in text.between(code.first - 1, code.first)
+    val stated = text.isStated(code) && !parted
+    return joined && word(code.last + 1) in COUNTED && !afterCodeWord && !stated
+}

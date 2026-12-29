@@ -85,7 +85,8 @@ internal class AmountJoiner private constructor(
         end: Int,
     ): Boolean {
         val before = text.substring(markerStart ?: number.start, number.start)
-        return mayBeCode(written, before, text.substring(number.end, end)) && asksForCode
+        return mayBeCode(written, before, text.substring(number.end, end)) && asksForCode &&
+            !isMovedMoney(text, markerStart ?: number.start, end)
     }
 
     // Where the marker starts that stands before the number, or null.

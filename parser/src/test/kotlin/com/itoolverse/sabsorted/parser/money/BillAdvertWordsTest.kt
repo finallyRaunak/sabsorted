@@ -66,4 +66,49 @@ class BillAdvertWordsTest {
         val recharge = read("Rs 299 debited from a/c XX4821 but your recharge could not be completed.")
         assertEquals(MoneyDirection.DEBIT, recharge.money.direction)
     }
+
+    @Test
+    fun `a figure held out by an advert is not the amount of a bill that states none`() {
+        amounts(
+            null,
+            "Your bill is due on 5 Jan. Win a voucher of Rs 500",
+            "Your bill is due on 5 Jan. Pay now and win prizes worth Rs 1,00,000",
+            "Your card bill is due on 5 Jan. You have a pre-approved limit of Rs 5,00,000",
+            "Your card bill is due on 5 Jan. Pre-approved personal loan for Rs 5,00,000 awaits",
+            "Your bill is due on 5 Jan. Special offer: TV at Rs 9,999",
+            "Your bill is due on 5 Jan. Cashback on a fridge at Rs 9,999",
+        )
+    }
+
+    @Test
+    fun `an owed word beside an amount keeps it, and a colon parts save from it`() {
+        amounts(450_000, "Rs 4,500 loan payment is due on 5 Jan", "Pay Rs 4,500 loan instalment by 5 Jan")
+        amounts(450_000, "Rs 4,500 loan kist is due on 5 Jan")
+        amounts(79_900, "Please save this: Rs 799 is your bill, due on 5 Jan")
+    }
+
+    @Test
+    fun `bakaya nahi before a word for paying says that it is not paid`() {
+        listOf("अदा किया गया", "दिया गया", "pay hua", "भरा गया").forEachIndexed { at, verb ->
+            val due = read("आपका बिल रु 1,240 बकाया नहीं $verb है, 5 जनवरी तक भरें।").dates.dueDate
+            assertEquals("2027-01-05", due?.toString(), "case $at")
+        }
+        val receipt = read("आपके बिल पर कोई बकाया नहीं, भरोसा रखें। 5 जनवरी")
+        assertEquals(null, receipt.dates.dueDate)
+        assertEquals(null, read("कोई बकाया नहीं भरपूर आनंद लें 5 जनवरी").dates.dueDate)
+    }
+
+    @Test
+    fun `a warning about an OTP or a PIN leaves the rupee spelling a currency marker`() {
+        listOf(
+            "आपके खाते XX4821 से रू 5000 डेबिट हुए। OTP/PIN किसी से साझा न करें।",
+            "Rupee 5000 debited from a/c XX4821. Never share your PIN.",
+            "आपके खाते XX4821 में 5000 रुपया जमा हुए। अपना पिन किसी को न बताएं।",
+        ).forEachIndexed { at, body ->
+            val result = read(body)
+            assertEquals(500_000, result.money.amountPaise, "case $at")
+            assertEquals(true, result.money.direction != null, "case $at")
+            assertEquals(0, result.codes.codes.size, "case $at")
+        }
+    }
 }

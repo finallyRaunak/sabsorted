@@ -78,6 +78,7 @@ internal class CodeExclusions(
             (!hasUseWord && isPostalPin(text, code)) ||
             closesAddress(text, code, codeWords) ||
             countsSomething(text, code) ||
+            countsJoined(text, code, codeWords) ||
             (onlyDac && isAtEvent(text, code)) ||
             labelled.excludes(code) ||
             isInAddress(code)

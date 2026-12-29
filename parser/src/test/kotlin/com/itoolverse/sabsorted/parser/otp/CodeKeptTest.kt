@@ -111,6 +111,19 @@ class CodeKeptTest {
     }
 
     @Test
+    fun `members who joined are counted, unless the number is stated or follows the code word`() {
+        check(
+            emptyList(),
+            "आपका पासवर्ड वैध है, 2500 सदस्य जुड़े",
+            "आपका पासवर्ड वैध है, 2500 सदस्य जुड़ चुके हैं",
+            "Your password is valid, over 2500 members joined",
+            "Login to see why 2500 users accept the new password",
+        )
+        check(listOf("773190"), "OTP 773190 members joined", "Your OTP is 773190 members joined")
+        check(listOf("482915"), "OTP debited warning aside, 482915 रुपया is your code. OTP 482915 रुपया")
+    }
+
+    @Test
     fun `a PIN for a locker, a gate or a parcel is a code`() {
         check(
             listOf("640912"),
