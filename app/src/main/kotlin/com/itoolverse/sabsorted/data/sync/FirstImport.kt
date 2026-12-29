@@ -19,10 +19,10 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.emitAll
-import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.flow.mapNotNull
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -54,9 +54,14 @@ class FirstImport(
     private val running = Mutex()
     private val now = MutableStateFlow<ImportProgress?>(null)
 
-    /** Says nothing while derived.db cannot be read and no run is there to say. */
+    /**
+     * Says nothing while derived.db cannot be read and no run is there to say. What it holds is read again when
+     * it is written, and in a derived.db that replaced the one before.
+     */
     val progress: Flow<ImportProgress> =
-        flow { emitAll(now.mapNotNull { it ?: stored() }) }.distinctUntilChanged()
+        combine(now, databases.observeDerived { it.syncWrites() }) { running, written ->
+            running ?: written?.let { stored() }
+        }.filterNotNull().distinctUntilChanged()
 
     /** One run at a time. [shouldStop] is asked before each page. Throws only when cancelled. */
     @Suppress("TooGenericExceptionCaught", "SwallowedException") // What was thrown may quote a message.
@@ -196,3 +201,6 @@ class FirstImport(
             else -> ImportProgress.Paused(minOf(derived.dao().count(), total), total)
         }
 }
+
+// A new object each time: two writes are two changes.
+private fun DerivedDatabase.syncWrites(): Flow<Any> = invalidationTracker.createFlow("sync_state").map { Any() }
