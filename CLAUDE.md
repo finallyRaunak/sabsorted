@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 **SabSorted: SMS Organizer** — a free, open-source (GPL-3.0-or-later) Android app that becomes the default SMS app and sorts messages on the phone: OTPs, bank alerts, bills, offers, spam. India first, English and Hindi. No login, no ads, no server. Package `com.itoolverse.sabsorted`.
 
-**State of the repo: the foundation only.** The Gradle project, the `:app` and `:parser` modules and CI exist. There is no product SMS, database or parsing code yet; only a debug-only Lab of experiments exists. See `docs/roadmap.md`.
+**State of the repo: foundation and parser.** The Gradle project, CI and the sorting library in `:parser` exist. `:app` does not use it yet: there is no product SMS or database code, only a debug-only Lab of experiments. See `docs/roadmap.md`.
 
 ## Start here
 

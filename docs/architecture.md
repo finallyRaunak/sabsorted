@@ -10,17 +10,28 @@ Three drafts say how the planned parts must behave: [requirements](requirements-
 - The app opens one screen with its name and tagline, in English and Hindi, light and dark.
 - Hilt is wired into the application and its activity.
 - Room, Roborazzi, Robolectric and the code-quality tools are in the build. The product has no database, repository, ViewModel or SMS code yet. Only a debug-only Lab of experiments exists, and release builds leave it out.
-- `:parser` has no parsing code. It holds test fixtures: a helper to make up messages, a practice set of labelled made-up messages, and a second set held back to measure the rules (see [building](building.md)).
+- `:parser` sorts a message: category, codes and how long they are valid, amounts, payee, dates, automatic spam, warnings, the person's own spam rules and the brand of a sender. It is a library with tests; the app does not call it yet.
+- `:parser` also holds test data: a helper to make up messages, a practice set of labelled made-up messages, and a second set held back to measure the rules (see [building](building.md)).
 - Two build variants, `foss` and `play`.
 
 ## Modules
 
 | Module | What it holds |
 |--------|---------------|
-| `:parser` | Pure Kotlin, no Android code. Planned: sorting, OTP, bank, bill and trip parsing, sender-code and brand matching. |
+| `:parser` | Pure Kotlin, no Android code. Sorting, codes, bank, bill, delivery and trip messages, sender codes and brand matching. |
 | `:app` | The Android app. Planned: screens, the database, SMS and MMS send and receive, backup. It depends on `:parser`. |
 
 A test-only `:benchmark` module is planned for the performance work.
+
+## How a message is sorted
+
+`MessageSorter` is the way in. It does no work on files, network or the clock beyond a time limit, and never throws.
+
+- `quickCheck` finds codes and picks the alert channel. It runs before anything else and does not load the brand list.
+- `sort` reads the text once into words (`text`), asks small finders one question each (`sender`, `otp`, `money`, `category`, `spam`, `brand`), and then goes through the steps of [RULE-15](sorting-rules.md#4-order-of-decisions) in order (`sorting`). It stops itself after two seconds; the message is then shown in the inbox, unsorted, with its codes.
+- `warmUp` loads the word lists ahead of the first message. Call it away from receiving.
+- `RULE_VERSION` goes up with every change of the rules, so that stored results can be made again.
+- A brand is one line in a data file: see [adding a brand](adding-a-brand.md).
 
 ## Layers (planned)
 
