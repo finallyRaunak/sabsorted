@@ -71,4 +71,67 @@ class AskedPaymentTest {
             "Rs 500 debited from a/c XX3456 using card. OTP 445566 was used to confirm it.",
         )
     }
+
+    @Test
+    fun `a stated code and a payment in separate sentences leave the payment open`() =
+        assertRead(
+            "445566 50000 null null null []",
+            "445566 is your OTP. Purchase of INR 500 at KARTLY on card XX3456.",
+            "Your OTP is 445566. Transaction of Rs 500 on 29 Dec with card XX3456.",
+            "OTP: 445566. Txn of Rs 500 on card XX3456 at KARTLY.",
+            "Payment of Rs 500 to KARTLY from a/c XX3456. OTP 445566, do not share it.",
+            "445566 आपका ओटीपी है। Purchase of Rs 500 at KARTLY on card XX3456.",
+        )
+
+    @Test
+    fun `a payment told as made stays a debit beside a code in another sentence`() =
+        assertRead(
+            "445566 50000 DEBIT 2026-11-10 null [DEBIT]",
+            "445566 is your OTP. Purchase of Rs 500 at KARTLY on card XX3456 was successful.",
+            "445566 is your OTP. Transaction of Rs 500 done on card XX3456.",
+            "445566 is your OTP. Purchase of Rs 500 on card XX3456. Avl limit Rs 9,000.",
+            "445566 is your OTP. Rs 500 debited from a/c XX3456.",
+            "445566 is your OTP. खाते XX3456 से Rs 500 डेबिट।",
+            "445566 is your OTP. Transaction of Rs 500 on card XX3456 has gone through.",
+            "445566 is your OTP. Transaction of Rs 500 on card XX3456 is confirmed.",
+            "Purchase of Rs 500 on card XX3456. OTP 445566 was used to verify it.",
+        )
+
+    @Test
+    fun `a card payment keeps its direction beside a receipt code, a PIN or advice about one`() {
+        assertRead(
+            " 50000 DEBIT 2026-11-10 null [DEBIT]",
+            "Purchase of INR 500 using card XX3456, auth code 482915",
+            "Purchase of Rs 500 at KARTLY using card XX3456, approval code 482915",
+            "Withdrawal of Rs 500 using card XX3456 and PIN at ATM",
+            "Purchase of Rs 500 on card XX3456 at KARTLY, confirm by replying YES. Keep your PIN safe",
+            "खाते XX4821 से ₹500 डेबिट, पुष्टि के लिए 1800 पर कॉल करें। अपना पिन बदलते रहें",
+        )
+        // Here the receipt number is also read as a code.
+        assertRead(
+            "482915 50000 DEBIT 2026-11-10 null [DEBIT]",
+            "Purchase of Rs 500 using card XX3456, authorisation code 482915",
+        )
+        assertRead(
+            " 500000 DEBIT 2026-11-09 2026-11-09 [DEBIT]",
+            "Withdrawal of Rs 5,000 using card XX3456 and PIN at ATM on 9 Nov",
+        )
+    }
+
+    @Test
+    fun `a request to approve with a weak code is still no movement`() {
+        assertRead(
+            " 50000 null null null []",
+            "Enter your PIN to complete the payment of Rs 500 from a/c XX3456.",
+            "Enter PIN for Rs 500 using card XX3456.",
+            "PIN sent by SMS. Enter it to complete the transaction of Rs 500 on card XX3456.",
+            "Purchase of Rs 500 using card XX3456 with code sent to you.",
+            "Keep your PIN ready to approve the payment of Rs 500.",
+        )
+        assertRead(
+            "445566 50000 null null null []",
+            "Your code is 445566. Use it to confirm the payment of Rs 500 from a/c XX3456.",
+            "Use auth code 445566 to approve payment of Rs 500 using card XX3456.",
+        )
+    }
 }
