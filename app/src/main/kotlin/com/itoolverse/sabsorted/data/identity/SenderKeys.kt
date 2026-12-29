@@ -104,3 +104,9 @@ fun lastTen(number: String): String? {
     val isNumber = identity.startsWith(PHONE_PREFIX) || identity.startsWith(SHORT_PREFIX)
     return if (isNumber) identity.substringAfter(':').removePrefix("+").takeLast(LAST_DIGITS) else null
 }
+
+/** Whether [address] is a phone number written without a country code, whose key hangs on a country. */
+fun isLocalNumber(address: String): Boolean {
+    val identity = senderIdentity(address) ?: return false
+    return identity.startsWith(PHONE_PREFIX) && !identity.removePrefix(PHONE_PREFIX).startsWith("+")
+}

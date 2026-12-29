@@ -1,0 +1,227 @@
+// SabSorted: SMS Organizer
+// Copyright (C) 2026 The SabSorted authors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package com.itoolverse.sabsorted.data.sync
+
+import com.itoolverse.sabsorted.data.db.openDerived
+import com.itoolverse.sabsorted.data.db.openUser
+import com.itoolverse.sabsorted.data.decisions.CatchUp
+import com.itoolverse.sabsorted.data.decisions.DecisionWriter
+import com.itoolverse.sabsorted.data.decisions.WriterLock
+import com.itoolverse.sabsorted.data.derived.DerivedDatabase
+import com.itoolverse.sabsorted.data.derived.MessageRow
+import com.itoolverse.sabsorted.data.fake.CrashingDriver
+import com.itoolverse.sabsorted.data.fake.FakeMessageStore
+import com.itoolverse.sabsorted.data.fake.FakePhone
+import com.itoolverse.sabsorted.data.identity.OwnNumbers
+import com.itoolverse.sabsorted.data.identity.printsOf
+import com.itoolverse.sabsorted.data.model.MessageRef
+import com.itoolverse.sabsorted.data.model.StoredMessage
+import com.itoolverse.sabsorted.data.repository.MessageHandle
+import com.itoolverse.sabsorted.data.settings.PhoneState
+import com.itoolverse.sabsorted.data.settings.PhoneStateRepository
+import com.itoolverse.sabsorted.data.store.StoreAnswer
+import com.itoolverse.sabsorted.data.user.DbInfoRow
+import com.itoolverse.sabsorted.data.user.MessageDecisionRow
+import com.itoolverse.sabsorted.data.user.UserDatabase
+import com.itoolverse.sabsorted.parser.IncomingMessage
+import com.itoolverse.sabsorted.parser.MessageSorter
+import com.itoolverse.sabsorted.parser.SenderFacts
+import com.itoolverse.sabsorted.parser.SortResult
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.runBlocking
+import org.junit.rules.ExternalResource
+import org.junit.rules.TemporaryFolder
+import java.io.File
+
+class FakePhoneState : PhoneStateRepository {
+    private val values = MutableStateFlow(PhoneState())
+    override val state: Flow<PhoneState> = values
+
+    fun setCountries(countries: Map<Int, String>) {
+        values.value = values.value.copy(simCountries = countries)
+    }
+
+    override suspend fun update(change: (PhoneState) -> PhoneState): Boolean {
+        values.value = change(values.value)
+        return true
+    }
+}
+
+/**
+ * A store, both databases on files of their own and the parts that write them. [restart] is a new process.
+ * [sorted] counts the full sorts.
+ */
+class SyncWorld(
+    private val pageSize: Int = 500,
+) : ExternalResource() {
+    private val folder = TemporaryFolder()
+
+    val store = FakeMessageStore()
+    val phone = FakePhone()
+    val phoneState = FakePhoneState()
+
+    var sorted = 0
+    val facts = mutableListOf<SenderFacts>()
+
+    /** Runs before each full sort, to change something meanwhile or to fail. */
+    var beforeSort: suspend (IncomingMessage) -> Unit = {}
+
+    /** The real parser, or a stand-in where the parser is not what is tested. */
+    var parser: (IncomingMessage, SenderFacts) -> SortResult =
+        { message, senderFacts -> MessageSorter().sort(message, senderFacts) }
+
+    lateinit var driver: CrashingDriver
+        private set
+    lateinit var user: UserDatabase
+        private set
+    lateinit var derived: DerivedDatabase
+        private set
+    lateinit var lock: WriterLock
+        private set
+    lateinit var catchUp: CatchUp
+        private set
+    lateinit var decisions: DecisionWriter
+        private set
+    lateinit var sorting: MessageSorting
+        private set
+    lateinit var writer: MessageWriter
+        private set
+    lateinit var import: FirstImport
+        private set
+
+    override fun before() {
+        folder.create()
+        open()
+        runBlocking { seed() }
+    }
+
+    override fun after() {
+        close()
+        folder.delete()
+    }
+
+    fun restart() {
+        close()
+        open()
+    }
+
+    private fun files(): List<File> = folder.root.listFiles().orEmpty().filter { it.isFile }
+
+    /** Both databases as they are now, to come back to. */
+    fun keep(name: String) {
+        close()
+        val into = folder.root.resolve(name).apply { deleteRecursively() }
+        files().forEach { it.copyTo(into.resolve(it.name)) }
+        open()
+    }
+
+    fun back(name: String) {
+        close()
+        files().forEach { it.delete() }
+        folder.root
+            .resolve(name)
+            .listFiles()
+            .orEmpty()
+            .forEach { it.copyTo(folder.root.resolve(it.name)) }
+        open()
+    }
+
+    /** derived.db is lost; user.db and the store stay. */
+    fun loseDerived() {
+        close()
+        files().filter { it.name.startsWith("derived.db") }.forEach { it.delete() }
+        open()
+    }
+
+    private fun open() {
+        driver = CrashingDriver()
+        user = openUser(folder.root.resolve("user.db").path, driver)
+        derived = openDerived(folder.root.resolve("derived.db").path, driver)
+        lock = WriterLock()
+        catchUp = CatchUp(user, derived, lock, phone, phone)
+        val own: suspend () -> OwnNumbers = { OwnNumbers() }
+        decisions = DecisionWriter(user, derived, store, phone, phone, own, phone)
+        val countries = Countries(phoneState, phone)
+        val senders = SenderFactsReader(phone, store, phone, own)
+        sorting =
+            MessageSorting(senders, countries, own, phone) { message, senderFacts ->
+                sorted++
+                facts += senderFacts
+                runBlocking { beforeSort(message) }
+                parser(message, senderFacts)
+            }
+        writer =
+            MessageWriter(
+                user, derived, store, phone, lock, catchUp, decisions, sorting, countries, phone, own, phone,
+            )
+        import = FirstImport(store, derived, user, writer, phone, pageSize)
+    }
+
+    private fun close() {
+        user.close()
+        derived.close()
+    }
+
+    suspend fun seed(generation: String = "made-up-generation") =
+        user.dao().putInfo(DbInfoRow(1, generation, 0, null, null))
+
+    /** Puts [messages] in the store and writes them, as the app does for a new one. */
+    suspend fun arrive(vararg messages: StoredMessage): WriteResult {
+        messages.forEach(store::add)
+        return writer.write(messages.toList(), Origin.NEW)
+    }
+
+    /** Writes what the store holds at [refs] now. */
+    suspend fun write(
+        vararg refs: MessageRef,
+        origin: Origin = Origin.REBUILD,
+    ): WriteResult = writer.write(stored(*refs), origin)
+
+    suspend fun stored(vararg refs: MessageRef): List<StoredMessage> =
+        (store.read(refs.toList()) as StoreAnswer.Rows).value
+
+    fun exactOf(message: StoredMessage) = printsOf(message, OwnNumbers()).exact
+
+    fun handle(message: StoredMessage) = MessageHandle(message.ref, exactOf(message))
+
+    suspend fun rows(): List<MessageRow> = derived.dao().allRows(0, Int.MAX_VALUE)
+
+    suspend fun rowOf(ref: MessageRef): MessageRow = derived.dao().rowsAt(ref.kind, listOf(ref.id)).single()
+
+    suspend fun noteAt(ref: MessageRef): MessageDecisionRow? =
+        user.dao().notesAt(ref.kind, listOf(ref.id)).singleOrNull()
+
+    suspend fun allNotes(): List<MessageDecisionRow> = user.dao().notesById((1L..MANY_NOTES).toList())
+
+    /** A note on [message] under [providerId], as an act or an earlier import left it. */
+    suspend fun addNote(
+        message: StoredMessage,
+        providerId: Long? = message.ref.id,
+        change: (MessageDecisionRow) -> MessageDecisionRow,
+    ): Long {
+        val info = checkNotNull(user.dao().info())
+        val prints = printsOf(message, OwnNumbers())
+        val note =
+            MessageDecisionRow(
+                kind = message.ref.kind,
+                providerId = providerId,
+                fingerprint = prints.fingerprint,
+                exactPrint = prints.exact,
+                recipe = 1,
+                dateMs = message.dateMs,
+                decidedAt = 1,
+                changeSeq = info.lastChange + 1,
+            )
+        user.dao().putInfo(info.copy(lastChange = info.lastChange + 1))
+        return user.dao().insertNote(change(note))
+    }
+
+    suspend fun noteById(id: Long): MessageDecisionRow = user.dao().notesById(listOf(id)).single()
+
+    private companion object {
+        const val MANY_NOTES = 200L
+    }
+}
