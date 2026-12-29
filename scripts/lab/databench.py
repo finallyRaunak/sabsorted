@@ -97,6 +97,7 @@ class Bench:
         self.sleep = sleep
         self.api = None
         self.before = {}
+        self.rooted = False
 
     def shell(self, command, timeout=120):
         return self.device.shell(command, timeout=timeout)
@@ -221,9 +222,19 @@ class Bench:
         for permission in PERMISSIONS + (("POST_NOTIFICATIONS",) if self.api >= 33 else ()):
             self.shell("pm grant %s android.permission.%s" % (PKG, permission))
 
+    def can_root(self):
+        return self.shell("su 0 id -u 2>/dev/null || true").strip() == "0"
+
+    def kill_words(self):
+        """Ends the process `$x` at once. The shell may not signal an app's process: root does it where
+        there is root, and a force stop, which ends it with SIGKILL too, where there is none."""
+        return "su 0 kill -9 $x" if self.rooted else "am force-stop " + PKG
+
     def set_up(self, apk=APK):
         """Installs the debug build when there is one, takes the role and notes how the device was."""
         self.api = self.device.api
+        self.rooted = self.can_root()
+        self.verdict.numbers("kills made by", "kill -9 as root" if self.rooted else "am force-stop (no root)")
         if Path(apk).exists():
             self.device._adb("install", "-r", "-g", str(apk), timeout=300)
         self.before["holder"] = self.holder()

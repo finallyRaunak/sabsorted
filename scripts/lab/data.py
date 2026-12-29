@@ -45,25 +45,20 @@ def quarters(samples):
 
 def put_big_text(bench):
     """One SMS with a 3 MB text in the middle, written into the store's own file. Needs root."""
+    if not bench.rooted:
+        return False
     try:
-        bench.device._adb("root")
-        bench.sleep(3)
-        if bench.shell("id -u").strip() != "0":
-            return False
         now = int(time.time() * 1000) - 365 * 86_400_000
         sql = (
             "insert into sms(thread_id,address,date,date_sent,type,read,seen,body) "
             "select thread_id,address,%d,%d,1,1,1,%s from sms order by _id desc limit 1;" % (now, now, BIG_TEXT)
         )
-        path = bench.shell("for f in %s; do [ -f $f ] && echo $f && break; done" % " ".join(STORE_FILES)).strip()
-        bench.shell('sqlite3 %s "%s"' % (path, sql.replace('"', '\\"')), 300)
-        size = bench.shell("sqlite3 %s 'select max(length(body)) from sms'" % path).strip()
+        path = bench.shell("for f in %s; do su 0 ls $f 2>/dev/null && break; done" % " ".join(STORE_FILES)).strip()
+        bench.shell('su 0 sqlite3 %s "%s"' % (path, sql), 300)
+        size = bench.shell("su 0 sqlite3 %s 'select max(length(body)) from sms'" % path).strip()
         return int(size) >= 3_000_000
     except (labkit.LabError, ValueError):
         return False
-    finally:
-        bench.device._adb("unroot")
-        bench.sleep(3)
 
 
 def p1(bench):

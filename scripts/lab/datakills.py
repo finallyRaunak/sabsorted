@@ -46,8 +46,8 @@ def kill_after(bench, command, delay):
     script = (
         "am start -n {p}/.lab.LabActivity >/dev/null 2>&1; "
         "am broadcast -f 32 -n {p}/.lab.LabCommandReceiver --es cmd {c} >/dev/null; "
-        "sleep {d:.3f}; x=$(pidof {p}); [ -n \"$x\" ] && run-as {p} kill -9 $x && echo killed || true"
-    ).format(p=labkit.PACKAGE, c=command, d=delay)
+        "sleep {d:.3f}; x=$(pidof {p}); [ -n \"$x\" ] && {k} && echo killed || true"
+    ).format(p=labkit.PACKAGE, c=command, d=delay, k=bench.kill_words())
     return "killed" in bench.shell(script)
 
 
@@ -79,7 +79,7 @@ def kill_rounds(bench, command, unfinished, prepare, finish):
         if kills.counted >= KILLS:
             break
         longest = max(0.6, longest / 2)
-    bench.verdict.mark("at least 25 kills that count", kills.counted >= KILLS, "%d of %d" % (kills.counted, total))
+    bench.verdict.mark("at least %d kills that count" % KILLS, kills.counted >= KILLS, "%d of %d" % (kills.counted, total))
 
 
 def p2(bench):
@@ -152,7 +152,7 @@ def p4(bench):
             if total % 10 == 0:
                 v.mark("%s after kill %d: the check fits" % (kind, total), fits(bench.check()))
         v.numbers(kind + " kills counted, made, outcomes", [kills, total, outcomes])
-        v.mark(kind + ": at least 25 kills that count", kills >= KILLS, kills)
+        v.mark("%s: at least %d kills that count" % (kind, KILLS), kills >= KILLS, kills)
         v.mark(kind + ": the act is wholly there or not at all", outcomes["part"] == 0, outcomes["part"])
         bench.judge(bench.check(), kind + " after the last start")
 
