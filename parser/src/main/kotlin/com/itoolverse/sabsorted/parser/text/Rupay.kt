@@ -60,11 +60,18 @@ private fun speaksOfMoney(
 
 // What has happened to money, and the words that only do so when one of [DONE] follows.
 private val MOVED_WORDS =
-    "debited credited deposited received withdrawn spent deducted कटे कटा कटी निकाले निकाला निकाली kate kata kati"
+    "debited credited deposited received withdrawn spent deducted paid कटे कटा कटी निकाले निकाला निकाली kate kata kati"
         .split(' ')
         .toSet()
-private val MOVING_WORDS = setOf("डेबिट", "क्रेडिट", "जमा", "debit", "credit", "jama")
+private val MOVING_WORDS = setOf("डेबिट", "क्रेडिट", "जमा", "कट", "debit", "credit", "jama")
 private val DONE = "हुए हुआ हुई किए किया गए गया हो hue hua hui kiye kiya gaye gaya ho".split(' ').toSet()
+
+// `डेबिट कर दिए गए` is done, `जमा कर दें` is asked for.
+private val DID = setOf("कर", "kar")
+private val DID_DONE = setOf("दिया", "दिए", "diya", "diye")
+
+// These only say that what follows has happened.
+private val HAS_BEEN = setOf("has", "have", "been")
 private const val BESIDE_WORDS = 2
 private const val BESIDE_REACH = 40
 
@@ -81,13 +88,18 @@ internal fun isMovedMoney(
     val start = maxOf(0, from - BESIDE_REACH)
     val before = words(text.substring(start, from).takeLastWhile { it !in ENDS }).takeLast(BESIDE_WORDS)
     val rest = text.substring(to, minOf(text.length, to + BESIDE_REACH)).takeWhile { it !in ENDS }
-    // One word more, to see what follows the second.
-    val after = words(rest).take(BESIDE_WORDS + 1)
+    // Two words more, to see what follows the second.
+    val after = words(rest).dropWhile { it in HAS_BEEN }.take(BESIDE_WORDS + 2)
 
     fun moved(
         list: List<String>,
         at: Int,
-    ) = list[at] in MOVED_WORDS || (list[at] in MOVING_WORDS && list.getOrNull(at + 1).let { it == null || it in DONE })
+    ) = list[at] in MOVED_WORDS || (list[at] in MOVING_WORDS && isDone(list.getOrNull(at + 1), list.getOrNull(at + 2)))
     val said = before.indices.any { moved(before, it) } || after.indices.take(BESIDE_WORDS).any { moved(after, it) }
     return said && before.none { it in CODE_NOUNS }
 }
+
+private fun isDone(
+    next: String?,
+    afterNext: String?,
+): Boolean = next == null || next in DONE || (next in DID && afterNext in DID_DONE)
