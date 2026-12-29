@@ -91,7 +91,9 @@ private fun isTraining(
             ?.text
     val next = word(at + 1)
     val numbered = next != null && next.any { it.isDigit() }
-    return word(at) == "train" && (next in TRAINED || (word(at - 1) in TRAINERS && !numbered))
+    // A comma or a stop between them parts the train from what follows it.
+    val trained = next in TRAINED && text.between(at, at + 1).isBlank()
+    return word(at) == "train" && (trained || (word(at - 1) in TRAINERS && !numbered))
 }
 
 // A ticket alone may be for a film or a complaint: it needs a seat number or a departure time.

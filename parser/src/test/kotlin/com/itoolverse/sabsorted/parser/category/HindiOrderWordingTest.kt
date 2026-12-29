@@ -115,6 +115,9 @@ class HindiOrderWordingTest {
             "Kindly note that due to train delay your boarding time has changed.",
             "Changes to train 12951: departure delayed by 2 hours.",
             "Passengers booked to train 12951: platform changed to 4.",
+            "Due to cancellation of the train, your ticket amount will be refunded.",
+            "Sorry for the delayed train, your boarding time is now 18:40.",
+            "Platform changed for your train, our staff will assist boarding.",
         )
         all(
             false,
