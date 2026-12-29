@@ -166,7 +166,7 @@ class AndroidMessageStoreTest {
 
     @Test
     fun aTextOfThreeMegabytesHidesNeitherItselfNorItsNeighbours() =
-        runBlocking {
+        runBlocking<Unit> {
             val date = BASE_MS + 7_000 * SECOND
             val older = sms(date, body = "Made-up older.", box = Telephony.Sms.MESSAGE_TYPE_SENT)
             val big = hugeSms(date + SECOND, "x".repeat(3 * 1024 * 1024))
@@ -179,7 +179,7 @@ class AndroidMessageStoreTest {
     // The provider takes about 1 MB in one call, so a row over the 2 MB of a cursor window is made in two.
     @Test
     fun aRowTooBigForACursorWindowHidesNeitherItselfNorItsNeighbours() =
-        runBlocking {
+        runBlocking<Unit> {
             val date = BASE_MS + 8_000 * SECOND
             // 380,000 characters are 1.1 MB in the window.
             val long = "क".repeat(380_000)
