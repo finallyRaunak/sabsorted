@@ -234,6 +234,8 @@ def main(argv=None):
     parser.add_argument("--seed", type=int, default=None)
     parser.add_argument("--trial", action="store_true", help="try the script with few messages; not a result")
     args = parser.parse_args(argv)
+    # Line by line into a file too, so that a run that takes long can be followed.
+    sys.stdout.reconfigure(line_buffering=True)
     if args.trial:
         make_trial()
         print("TRIAL RUN: the sizes are not those of the proof, and nothing here is a result")

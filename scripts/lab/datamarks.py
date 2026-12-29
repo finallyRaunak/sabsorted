@@ -150,6 +150,12 @@ def judge_decisions(v, where, before, after, chosen, index_lost):
     else:
         v.not_shown(where + ": each decided message shows as before", "no decided message is named")
     others = [ref for ref in shown if moved(ref)]
+    allowed = {}
+    for ref, was in shown.items():
+        if index_lost and ref in now and not same_shown(was, now[ref]) and not moved(ref):
+            allowed[was["held"]] = allowed.get(was["held"], 0) + 1
+    if index_lost:
+        v.numbers(where + ": moves the rule for a lost index allows, by the rule that held", allowed)
     kinds = {}
     for ref in others:
         move = _move(shown[ref], now.get(ref))

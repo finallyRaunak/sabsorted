@@ -154,7 +154,8 @@ def judge_word_gone(v, files, seen_before, took):
 
 
 def judge_versions(v, jvm_status, device_output, tests):
-    v.mark("the unit test over every schema file, with its made-up schema without a migration", jvm_status == 0)
+    name = "the unit test over every schema file, with its made-up schema without a migration"
+    v.mark(name, jvm_status == 0, "gradle ended with %d" % jvm_status if jvm_status else "")
     name = "the same on the device with Android's build of the library"
     if device_output is None:
         v.not_shown(name, "no test APK: build :app:assembleFossDebugAndroidTest")
