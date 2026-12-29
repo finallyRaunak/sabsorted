@@ -15,7 +15,6 @@ import com.itoolverse.sabsorted.data.user.UserDatabase
 import kotlinx.coroutines.CancellationException
 import java.io.File
 import java.nio.file.Files
-import java.util.concurrent.atomic.AtomicBoolean
 
 /** Not safe for calls at once: the caller opens one database at a time. */
 @Suppress("LongParameterList") // Each is one thing the outside world gives.
@@ -35,6 +34,8 @@ internal class DecisionsFile(
     /** Damage was met and the file has not been moved yet. */
     private var broken = false
 
+    private var movedOnOpen = false
+
     /** `quick_check` has passed in this process. */
     private var checked = false
 
@@ -45,8 +46,14 @@ internal class DecisionsFile(
     suspend fun open(): Opened<UserDatabase>? =
         orNull {
             folder.mkdirs()
-            if (ready()) openExisting() else null
+            // A second time for a file that was found damaged only as Room opened it, and has been moved.
+            openWhenReady() ?: if (movedOnOpen) openWhenReady() else null
         }
+
+    private suspend fun openWhenReady(): Opened<UserDatabase>? {
+        movedOnOpen = false
+        return if (ready()) openExisting() else null
+    }
 
     /** Called with the database closed. */
     suspend fun setAsideDamaged() {
@@ -72,19 +79,28 @@ internal class DecisionsFile(
         }
 
     private suspend fun openExisting(): Opened<UserDatabase>? {
-        val damaged = AtomicBoolean(false)
-        val database = openUser(file.path, DamageWatch(driver) { damaged.set(true) })
+        val health = Health()
+        val database = openUser(file.path, DamageWatch(driver, health))
         var opened = false
         try {
             database.dao().ensureInfo(newGenerationId())
-            opened = !damaged.get()
+            opened = !health.spent
+        } catch (e: CancellationException) {
+            throw e
+        } catch (
+            @Suppress("TooGenericExceptionCaught") e: Exception, // Damage is answered with null below.
+        ) {
+            if (!health.damaged) throw e
         } finally {
             if (!opened) {
                 database.close()
-                if (damaged.get()) setAsideDamaged()
+                if (health.damaged) {
+                    setAsideDamaged()
+                    movedOnOpen = !broken
+                }
             }
         }
-        return if (opened) Opened(database, damaged) else null
+        return if (opened) Opened(database, health) else null
     }
 
     private suspend fun setAside(): Boolean {
@@ -109,12 +125,10 @@ internal class DecisionsFile(
         if (Files.size(file.toPath()) == 0L) return true
         return try {
             driver.open(file.path).use { connection ->
-                val damaged =
-                    connection.userVersion() == 0L ||
-                        (!checked && connection.rows("PRAGMA quick_check") != listOf("ok"))
-                if (!damaged) checked = true
-                damaged
-            }
+                connection.userVersion() == 0L
+            } || (!checked && quickCheckProvesDamage { driver.open(file.path) }.also { checked = !it })
+        } catch (e: CancellationException) {
+            throw e
         } catch (
             @Suppress("TooGenericExceptionCaught") e: Exception, // Only damage is handled here.
         ) {
@@ -131,8 +145,9 @@ internal class DecisionsFile(
         val fresh = File(file.path + ".new")
         val leftOvers = databaseFiles(fresh)
         leftOvers.forEach(files::delete)
-        val replaces = derivedNamesAnEarlierOne()
-        val database = openUser(fresh.path, driver)
+        val replaces = namesAGeneration(derived, driver)
+        // Watched for a rollback that fails, which Room would otherwise wait on for ever.
+        val database = openUser(fresh.path, DamageWatch(driver, Health()))
         try {
             database.dao().ensureInfo(newGenerationId())
         } finally {
@@ -145,20 +160,25 @@ internal class DecisionsFile(
         files.sync(folder)
         return true
     }
+}
 
-    /** Derived data that holds a `generation_id` was built from a user.db. Damaged, it may have held one. */
-    private fun derivedNamesAnEarlierOne(): Boolean {
-        if (derived.length() == 0L) return false
-        return try {
-            driver.open(derived.path).use {
-                it.rows("SELECT value FROM sync_state WHERE `key` = '${SyncKey.GENERATION_ID.name}'").isNotEmpty()
-            }
-        } catch (
-            @Suppress("TooGenericExceptionCaught") e: Exception, // A file without the table answers no.
-        ) {
-            if (isNotNow(e)) throw e
-            isDamage(e)
+/** Derived data that holds a `generation_id` was built from a user.db. Damaged, it may have held one. */
+private fun namesAGeneration(
+    derived: File,
+    driver: SQLiteDriver,
+): Boolean {
+    if (derived.length() == 0L) return false
+    return try {
+        driver.open(derived.path).use {
+            it.rows("SELECT value FROM sync_state WHERE `key` = '${SyncKey.GENERATION_ID.name}'").isNotEmpty()
         }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (
+        @Suppress("TooGenericExceptionCaught") e: Exception, // A file without the table answers no.
+    ) {
+        if (isNotNow(e)) throw e
+        isDamage(e)
     }
 }
 

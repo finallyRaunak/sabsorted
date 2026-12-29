@@ -6,10 +6,7 @@
 
 package com.itoolverse.sabsorted.data.db
 
-import androidx.sqlite.SQLiteConnection
-import androidx.sqlite.SQLiteDriver
 import androidx.sqlite.SQLiteException
-import androidx.sqlite.SQLiteStatement
 import java.io.IOException
 
 private val ERROR_CODE = Regex("""Error code: (\d+)""")
@@ -39,39 +36,11 @@ private fun codes(error: Throwable): Sequence<Int> =
         .mapNotNull { ERROR_CODE.find(it.message.orEmpty()) }
         .map { it.groupValues[1].toInt() and PRIMARY }
 
-internal fun isDamage(error: Throwable) = codes(error).any { it in DAMAGE }
-
 /** The file may be fine: try again later. */
 internal fun isNotNow(error: Throwable) =
     codes(error).any { it in NOT_NOW } || generateSequence(error) { it.cause }.any { it is IOException }
 
-/**
- * Calls [onDamage] when a connection of [inner] meets damage. So damage is put on the database whose file it
- * is, also when the caller was working on both or caught the error.
- */
-internal class DamageWatch(
-    private val inner: SQLiteDriver,
-    private val onDamage: () -> Unit,
-) : SQLiteDriver {
-    override val hasConnectionPool: Boolean get() = inner.hasConnectionPool
+internal fun isDamageCode(code: Int) = code and PRIMARY in DAMAGE
 
-    override fun open(fileName: String): SQLiteConnection {
-        val connection = watched { inner.open(fileName) }
-        return object : SQLiteConnection by connection {
-            override fun prepare(sql: String): SQLiteStatement {
-                val statement = watched { connection.prepare(sql) }
-                return object : SQLiteStatement by statement {
-                    override fun step(): Boolean = watched { statement.step() }
-                }
-            }
-        }
-    }
-
-    private fun <T> watched(work: () -> T): T =
-        try {
-            work()
-        } catch (e: SQLiteException) {
-            if (isDamage(e)) onDamage()
-            throw e
-        }
-}
+/** Damage, and nothing beside it that could have made SQLite think so. */
+internal fun isDamage(error: Throwable) = codes(error).any { it in DAMAGE } && !isNotNow(error)

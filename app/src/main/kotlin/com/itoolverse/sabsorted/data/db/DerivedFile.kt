@@ -10,7 +10,7 @@ package com.itoolverse.sabsorted.data.db
 import androidx.sqlite.SQLiteDriver
 import com.itoolverse.sabsorted.data.derived.DerivedDatabase
 import java.io.File
-import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.coroutines.cancellation.CancellationException
 
 /**
  * [noteLoss] sets `derived_lost_at` if an import had finished, and returns false when user.db cannot be
@@ -41,12 +41,14 @@ internal class DerivedFile(
      * failure says nothing about the file.
      */
     private suspend fun openOrNull(): Opened<DerivedDatabase>? {
-        val damaged = AtomicBoolean(false)
-        val database = openDerived(file.path, DamageWatch(driver) { damaged.set(true) })
+        val health = Health()
+        val database = openDerived(file.path, DamageWatch(driver, health))
         var opened = false
         try {
             database.dao().count()
-            opened = !damaged.get()
+            opened = !health.spent
+        } catch (e: CancellationException) {
+            throw e
         } catch (
             @Suppress("TooGenericExceptionCaught") e: Exception, // Room throws many kinds.
         ) {
@@ -55,7 +57,7 @@ internal class DerivedFile(
             if (!opened) database.close()
         }
         broken = !opened
-        return if (opened) Opened(database, damaged) else null
+        return if (opened) Opened(database, health) else null
     }
 
     /** False, with [broken] set, for a file that is missing, empty, cut to nothing or damaged. */
@@ -64,6 +66,8 @@ internal class DerivedFile(
             file.length() > 0L &&
                 try {
                     driver.open(file.path).use { it.userVersion() != 0L }
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (
                     @Suppress("TooGenericExceptionCaught") e: Exception, // As above.
                 ) {

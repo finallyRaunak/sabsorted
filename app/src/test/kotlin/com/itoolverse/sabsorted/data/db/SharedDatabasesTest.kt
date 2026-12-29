@@ -6,6 +6,9 @@
 
 package com.itoolverse.sabsorted.data.db
 
+import androidx.room3.useReaderConnection
+import com.itoolverse.sabsorted.data.derived.SyncKey
+import com.itoolverse.sabsorted.data.fake.note
 import com.itoolverse.sabsorted.data.user.UserDatabase
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
@@ -162,6 +165,57 @@ class SharedDatabasesTest {
 
             assertEquals(1, app.setAside().size)
         }
+
+    @Test
+    fun workThatEndsAfterDamageWasMetIsAnsweredWithNothing() =
+        runBlocking {
+            app.fill()
+            var damaged = false
+            val failOnce = HookedDriver(onStep = { if (damaged && "made_up" in it) throw sqliteError(11) })
+            val keeper = app.start(driver = failOnce)
+            val wrote = CompletableDeferred<Unit>()
+            val goOn = CompletableDeferred<Unit>()
+            val writer =
+                async {
+                    keeper.user {
+                        it.dao().insertNote(note(providerId = 77))
+                        wrote.complete(Unit)
+                        goOn.await()
+                        "DONE"
+                    }
+                }
+            wrote.await()
+            damaged = true
+            assertNull(keeper.user { it.run("SELECT 1 AS made_up") })
+            goOn.complete(Unit)
+
+            assertNull(writer.await())
+            assertEquals(1, app.setAside().size)
+            assertEquals(0, keeper.user { it.read().size })
+        }
+
+    /** Real damage in derived data, met by work nested in work on the decisions. */
+    @Test
+    fun realDamageInNestedDerivedDataLeavesTheDecisions() =
+        runBlocking {
+            app.fill()
+            val keeper = app.start()
+
+            val answer =
+                keeper.user { outer ->
+                    keeper.derived { it.dao().count() }
+                    app.derivedFile.overwrite(0, 100)
+                    app.derivedFile.resolveSibling("derived.db-wal").delete()
+                    keeper.derived { database -> SyncKey.entries.map { database.dao().state(it) } }
+                    outer.dao().info()?.generationId
+                }
+
+            assertEquals("made-up-1", answer)
+            assertEquals(emptyList<Any>(), app.setAside())
+        }
+
+    private suspend fun UserDatabase.run(sql: String) =
+        useReaderConnection { connection -> connection.usePrepared(sql) { it.step() } }
 
     /** Work on both at once must not put one database's damage on the other. */
     @Test

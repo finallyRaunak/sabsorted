@@ -13,9 +13,11 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Rule
 import org.junit.Test
 import java.io.File
+import kotlin.coroutines.cancellation.CancellationException
 
 class LostDerivedDataTest {
     @get:Rule val app = KeeperFixture()
@@ -116,7 +118,7 @@ class LostDerivedDataTest {
 
     @Test
     fun aFullDiskOrAReadErrorIsNotALoss() {
-        for (code in listOf(10, 13, 778)) {
+        for (code in listOf(5, 6, 7, 8, 10, 13, 14, 778)) {
             app.clear()
             fill(imported = true)
             val bytes = app.derivedFile.readBytes()
@@ -131,5 +133,20 @@ class LostDerivedDataTest {
             assertNull("code $code", lostAt())
             assertNotNull("code $code", runBlocking { app.start().derived { it.mark() } })
         }
+    }
+
+    @Test
+    fun aCancellationWhileOpeningIsNotALoss() {
+        fill(imported = true)
+        val bytes = app.derivedFile.readBytes()
+        val cancelling =
+            HookedDriver(onStep = { if (it.startsWith("SELECT COUNT(*) FROM message")) throw CancellationException() })
+
+        assertThrows(CancellationException::class.java) {
+            runBlocking { app.start(driver = cancelling).derived { it.dao().count() } }
+        }
+
+        assertArrayEquals(bytes, app.derivedFile.readBytes())
+        assertNull(lostAt())
     }
 }

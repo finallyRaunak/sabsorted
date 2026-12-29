@@ -12,28 +12,30 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import java.util.concurrent.atomic.AtomicBoolean
 
-/** [damaged] is set as soon as any connection of [database] meets damage. */
 internal class Opened<D : RoomDatabase>(
     val database: D,
-    val damaged: AtomicBoolean,
+    val health: Health,
 ) {
     /** Callers inside their work. Changed only under the lock. */
     var users = 0
 }
 
 /**
- * [open] makes the database, or gives null when there is none to be had now. A damaged one is closed when its
- * last user has left, and only then is [retire] called. While [refusing] is true nobody waits for it.
+ * [open] makes the database, or gives null when there is none to be had now. A spent one is closed when its
+ * last user has left, and [retire] is then called if it was damaged. While [refusing] is true nobody waits
+ * for it. [changes] goes up when one has been opened and when one has been dropped.
  */
 internal class KeptDatabase<D : RoomDatabase>(
     private val io: CoroutineDispatcher,
     private val open: suspend () -> Opened<D>?,
     private val retire: suspend () -> Unit,
+    val changes: MutableStateFlow<Long>,
     private val refusing: () -> Boolean = { false },
 ) {
     private val lock = Mutex()
@@ -42,20 +44,25 @@ internal class KeptDatabase<D : RoomDatabase>(
 
     @Volatile private var retiring = false
 
-    suspend fun <T> use(work: suspend (D) -> T): T? {
+    /** Work that ends after damage was met answers null, as what it wrote may be in the file set aside. */
+    suspend fun <T> use(work: suspend (D) -> T): T? =
+        holding { held -> work(held.database).takeUnless { held.health.damaged } }
+
+    /** [use], for work that has to know when the database is spent. */
+    suspend fun <T> holding(work: suspend (Opened<D>) -> T): T? {
         var mine: Opened<D>? = null
         try {
             // Not cancellable, and kept in a variable: a caller that is cancelled here must still be counted
             // out again, and what was opened must not be lost.
             withContext(NonCancellable + io) { mine = take() }
             currentCoroutineContext().ensureActive()
-            return mine?.let { work(it.database) }
+            return mine?.let { work(it) }
         } catch (e: CancellationException) {
             throw e
         } catch (
             @Suppress("TooGenericExceptionCaught") e: Exception, // Whatever a closed or damaged one throws.
         ) {
-            if (mine?.damaged?.get() == true || isNotNow(e)) return null
+            if (mine?.health?.spent == true || isNotNow(e)) return null
             throw e
         } finally {
             mine?.let { withContext(NonCancellable + io) { leave(it) } }
@@ -67,28 +74,32 @@ internal class KeptDatabase<D : RoomDatabase>(
         current = null
     }
 
-    /** Null without waiting while a damaged one is in use or on its way out: a user of it may be the caller. */
+    /** Null without waiting while a spent one is in use or on its way out: a user of it may be the caller. */
     private suspend fun take(): Opened<D>? {
-        if (retiring || refusing() || current?.isHeldDamaged() == true) return null
+        if (retiring || refusing() || current?.isHeldSpent() == true) return null
         return lock.withLock {
-            val opened = current ?: open()?.also { current = it }
+            val opened =
+                current ?: open()?.also {
+                    current = it
+                    changed()
+                }
             when {
                 opened == null -> null
 
-                !opened.damaged.get() -> opened.also { it.users++ }
+                !opened.health.spent -> opened.also { it.users++ }
 
-                // Damage met with nobody inside.
+                // Spent with nobody inside.
                 else -> null.also { if (opened.users == 0) drop(opened) }
             }
         }
     }
 
-    private fun Opened<D>.isHeldDamaged() = damaged.get() && users > 0
+    private fun Opened<D>.isHeldSpent() = health.spent && users > 0
 
     private suspend fun leave(mine: Opened<D>) {
         lock.withLock {
             mine.users--
-            if (mine.users == 0 && mine.damaged.get() && current === mine) drop(mine)
+            if (mine.users == 0 && mine.health.spent && current === mine) drop(mine)
         }
     }
 
@@ -97,9 +108,13 @@ internal class KeptDatabase<D : RoomDatabase>(
         try {
             current = null
             opened.database.close()
-            retire()
+            if (opened.health.damaged) retire()
         } finally {
+            // In this order: whoever the change wakes must not find it still retiring.
             retiring = false
+            changed()
         }
     }
+
+    private fun changed() = changes.update { it + 1 }
 }

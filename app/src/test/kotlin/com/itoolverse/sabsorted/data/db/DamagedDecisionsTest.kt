@@ -5,6 +5,7 @@
 package com.itoolverse.sabsorted.data.db
 
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
+import androidx.sqlite.execSQL
 import com.itoolverse.sabsorted.data.derived.SyncKey
 import com.itoolverse.sabsorted.data.user.UserDatabase
 import kotlinx.coroutines.runBlocking
@@ -204,5 +205,50 @@ class DamagedDecisionsTest {
             assertNotNull(app.start().info())
 
             assertEquals(NOW, app.phone.state.value.userDataSetAsideAt)
+        }
+
+    /** A write cut off half way leaves a journal that SQLite must play back: that is not damage. */
+    @Test
+    fun aJournalOfAProcessThatEndedMidWriteIsPlayedBackAndNothingIsMoved() =
+        runBlocking {
+            app.fill(NOTES)
+            app.start().close()
+            val journal = app.folder.resolve("user.db-journal")
+            val writer = BundledSQLiteDriver().open(app.userFile.path)
+            writer.execSQL("PRAGMA journal_mode = TRUNCATE")
+            writer.execSQL("PRAGMA cache_size = 1")
+            writer.execSQL("BEGIN IMMEDIATE")
+            writer.execSQL("UPDATE message_decision SET fingerprint = fingerprint || 'cut off'")
+            val half = app.userFile.readBytes()
+            val log = journal.readBytes()
+            writer.execSQL("ROLLBACK")
+            writer.close()
+            app.userFile.writeBytes(half)
+            journal.writeBytes(log)
+
+            val prints = app.start().user { database -> allNotes(database).map { it.fingerprint } }
+
+            assertEquals(NOTES, prints?.size)
+            assertEquals(0, prints?.count { "cut off" in it })
+            assertEquals(emptyList<File>(), app.setAside())
+        }
+
+    @Test
+    fun damageMetOnlyAsRoomOpensTheFileGivesTheSameCallTheNewOne() =
+        runBlocking {
+            app.fill()
+            var damages = 1
+            val driver =
+                HookedDriver(onStep = {
+                    if (it.startsWith("SELECT * FROM db_info") &&
+                        damages-- > 0
+                    ) {
+                        throw sqliteError(11)
+                    }
+                })
+
+            assertNotNull(app.start(driver = driver).user { it.dao().info() })
+
+            assertEquals(1, app.setAside().size)
         }
 }

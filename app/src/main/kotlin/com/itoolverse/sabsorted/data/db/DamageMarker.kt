@@ -48,7 +48,14 @@ internal class DamageMarker(
 
     private fun mark(): File {
         val folder = files.numberedFolder(damaged)
-        files.replace(marker, folder.name)
+        var written = false
+        try {
+            files.replace(marker, folder.name)
+            written = true
+        } finally {
+            // Or each try on a full disk would leave one more empty folder.
+            if (!written && named() != folder) files.delete(folder)
+        }
         return folder
     }
 
