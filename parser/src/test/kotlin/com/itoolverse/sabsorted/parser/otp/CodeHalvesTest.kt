@@ -66,6 +66,7 @@ class CodeHalvesTest {
     @Test
     fun `numbers that are two things stay two`() =
         assertBoth(
+            "Your OTP is 5521 2026 Demo Bank. Keep your 8 digit customer number ready." to "5521",
             "Your OTP is 4417, 2026" to "4417",
             "Your OTP is 4417. 2026 Demo Bank" to "4417",
             "Login OTP 4417 for FY 2025-2026" to "4417",

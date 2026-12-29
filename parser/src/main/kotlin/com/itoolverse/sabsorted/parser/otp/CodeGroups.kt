@@ -18,6 +18,13 @@ private val HYPHENS = "-‐‑–".map(Char::toString).toSet()
 private val DIGIT_WORDS =
     listOf("digit", "digits", "ank", "anko", "ankon", "अंक", "अंकों").map(TextFolding::fold).toSet()
 
+// A length is the code's only where one of these stands near it: an `8 digit customer number` is no code.
+private val CODE_NOUNS =
+    listOf("otp", "otps", "code", "passcode", "pin", "password", "ओटीपी", "कोड", "पिन", "पासवर्ड")
+        .map(TextFolding::fold)
+        .toSet()
+private const val NOUN_REACH = 3
+
 // `last 4 digits` names a card or an account, not the code.
 private val OF_SOMETHING_ELSE =
     setOf("last", "aakhri", "akhri", "aakhiri", "आखिरी", "अंतिम").map(TextFolding::fold).toSet()
@@ -125,5 +132,14 @@ private fun statedLengths(text: MessageText): Set<Int> =
                 }
             val length = figure.takeIf { it.length == 1 }?.toInt()
             val own = text.words.getOrNull(at - 1)?.text !in OF_SOMETHING_ELSE
-            length?.takeIf { it in DIGIT_LENGTHS && unit in DIGIT_WORDS && own }
+            length?.takeIf { it in DIGIT_LENGTHS && unit in DIGIT_WORDS && own && namesCode(text, at) }
         }
+
+private fun namesCode(
+    text: MessageText,
+    at: Int,
+): Boolean =
+    (at - NOUN_REACH..at + NOUN_REACH + 1).any {
+        val word = text.words.getOrNull(it)
+        word != null && word.sentence == text.words[at].sentence && word.text in CODE_NOUNS
+    }
