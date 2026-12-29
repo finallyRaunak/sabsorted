@@ -12,6 +12,7 @@ import com.itoolverse.sabsorted.data.decisions.WriterLock
 import com.itoolverse.sabsorted.data.derived.DerivedDatabase
 import com.itoolverse.sabsorted.data.derived.MessageRow
 import com.itoolverse.sabsorted.data.fake.CrashingDriver
+import com.itoolverse.sabsorted.data.fake.FakeImports
 import com.itoolverse.sabsorted.data.fake.FakeMessageStore
 import com.itoolverse.sabsorted.data.fake.FakePhone
 import com.itoolverse.sabsorted.data.fake.OpenDatabases
@@ -20,6 +21,7 @@ import com.itoolverse.sabsorted.data.identity.printsOf
 import com.itoolverse.sabsorted.data.model.MessageRef
 import com.itoolverse.sabsorted.data.model.StoredMessage
 import com.itoolverse.sabsorted.data.repository.MessageHandle
+import com.itoolverse.sabsorted.data.search.IndexCleaner
 import com.itoolverse.sabsorted.data.settings.PhoneState
 import com.itoolverse.sabsorted.data.settings.PhoneStateRepository
 import com.itoolverse.sabsorted.data.store.StoreAnswer
@@ -124,6 +126,13 @@ class SyncWorld(
 
     /** What the phone says its numbers are. */
     var reported: Map<Int, String>? = null
+
+    /** Runs each time the phone is asked for them, once in each start. */
+    var onAskedForNumbers: suspend () -> Unit = {}
+
+    val imports = FakeImports()
+    lateinit var startup: DataStartup
+        private set
 
     override fun before() {
         folder.create()
@@ -231,10 +240,43 @@ class SyncWorld(
         contacts = ContactChanges(phone, databases, lock, phone, own)
         arrivals = Arrivals(store, writer, databases, lock, contacts, phone)
         pass = LightPass(store, databases, writer, arrivals, lock, catchUp, phone, own, phone)
+        openUpkeep(countries, own)
+    }
+
+    // What brings data up to date: after the parts that write it.
+    private fun openUpkeep(
+        countries: Countries,
+        own: suspend () -> OwnNumbers,
+    ) {
         rebuild = Rebuild(store, databases, writer)
         ownNumbers =
-            OwnNumberChange({ reported }, phoneState, store, databases, lock, catchUp, countries, phone)
+            OwnNumberChange(
+                {
+                    onAskedForNumbers()
+                    reported
+                },
+                phoneState,
+                store,
+                databases,
+                lock,
+                catchUp,
+                countries,
+                phone,
+            )
         sync = MessageSync(pass, contacts, arrivals, store, rebuild)
+        startup =
+            DataStartup(
+                databases,
+                phone,
+                lock,
+                ownNumbers,
+                catchUp,
+                sync,
+                contacts,
+                imports,
+                rebuild,
+                IndexCleaner(databases),
+            )
     }
 
     private fun close() {

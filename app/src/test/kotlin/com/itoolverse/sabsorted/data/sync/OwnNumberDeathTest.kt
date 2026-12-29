@@ -30,6 +30,8 @@ class OwnNumberDeathTest {
                 world.ownNumbers.run()
                 isCut = world.driver.died
                 world.restart()
+                // Another writer may catch up before the next run comes to the numbers.
+                world.catchUp.run()
                 check(world.ownNumbers.run() == PassEnd.CLEAN) { "step $step" }
                 world.catchUp.run()
                 group.assertFollowed("step $step")
