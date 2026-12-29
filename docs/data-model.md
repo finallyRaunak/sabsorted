@@ -687,7 +687,7 @@ The index makes search fast. It is a copy of message text, so it follows the mes
 | Order | Results are newest first by `list_date_ms`. A search without text gives nothing |
 | Binned, spam, blocked | Stay indexed. Search filters by `placement` |
 | Removal | Rows are deleted in the same transaction as their `message` row. Every connection runs with `secure_delete`. After each `DELETE_FOREVER` run, and each sync pass that removed rows, before the job is marked done, the app runs FTS4 [`optimize`](https://www.sqlite.org/fts3.html) (`INSERT INTO search_index(search_index) VALUES('optimize')`), which merges the whole index into one, so removed words do not linger in old segments. Removed words are still in the write-ahead log after that, so the app then runs `PRAGMA wal_checkpoint(TRUNCATE)`. If a reader holds the checkpoint up, the job is not marked done: the app tries again later, at the latest at the next start. Receiving and alerts do not wait for it |
-| Complete or not | Search says that its answer is incomplete while old messages are being read in, and while the newest message has no row or there are fewer rows than messages |
+| Complete or not | Search says that its answer is incomplete while old messages are being read in, and while the newest message has no row or there are fewer rows than messages, and while this phone's numbers cannot be read |
 | Repair | The index can be rebuilt from Android's store at any time |
 
 ## Updates, damage and Android's own backup
@@ -699,7 +699,7 @@ The index makes search fast. It is a copy of message text, so it follows the mes
 | `derived.db` | Migrate, or delete and rebuild | Delete and rebuild. Receiving and decisions are unaffected |
 | `user.db` | An explicit migration for every step, tested from every released version. Never a destructive fallback, also not on a downgrade. A failed migration leaves the file as it is | Set aside and kept, never deleted (`DATA-39`) |
 | DataStore settings | Add keys; unknown keys are kept; missing means default | Use defaults, tell the person, suspend automatic removal (`DATA-40`) |
-| `phone_state` | Same | Consent counts as not given, the app lock is on, ask again for the folder and the bin limit. While the file can be neither read nor replaced, as when the storage is full, lists and search go on with no own numbers known, and nothing that needs them is written |
+| `phone_state` | Same | Consent counts as not given, the app lock is on, ask again for the folder and the bin limit. While the file can be neither read nor replaced, as when the storage is full, lists and search go on with no own numbers known: a picture message still counts with its row or note when their print fits it with some of its own addresses taken as this phone's. No chat is pinned or muted then, and nothing that needs the numbers is written |
 | `alert_state`, held files | Versioned. A newer version of `alert_state` means alert. A held file is never discarded for its version | Held file kept and shown as unreadable |
 
 While `user.db` is migrating or unavailable, an act that would change it is refused with a clear answer and changes nothing; the person can do it again. Receiving and alerts do not wait.
