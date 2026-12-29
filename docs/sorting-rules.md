@@ -17,7 +17,7 @@ Rules have ids (`RULE-1`). Ids are never reused or renumbered. "(Proposed)" mark
 | Sender | the originating address exactly as Android gives it; may be empty |
 | Body | all parts joined, unchanged; for MMS, its text |
 | Received time and phone time zone | used to read "today" and dates without a year |
-| Saved contact | yes, no, or not known (no contacts permission, or not read yet). "Yes", which also gives the name, needs an equal sender key ([data model](data-model.md#sender-and-chat-keys-data-41)) |
+| Saved contact | yes, no, or not known (no contacts permission, or not read yet). "Yes" needs an equal sender key ([data model](data-model.md#sender-and-chat-keys-data-41)) |
 | Person has written to this sender | yes, no, or not known |
 | Person's decisions | blocked and trusted lists, spam marks, "Not spam" marks, spam rules, corrections |
 
@@ -163,7 +163,7 @@ The stored reason is the placement step's when steps 1 to 7 matched, otherwise t
 
 ## 5. Codes
 
-**RULE-17. Quick check.** A new message is checked for a code before full sorting, so that the alert is not delayed. The quick check reads the sender text and the body, by the same code rules and on the same part of the text as full sorting (RULE-52), so both find the same codes. It does not wait for full sorting, a database migration, an import, the contacts, the sender list, your decisions or the network, nor for the word lists to be warmed up (RULE-54). It also picks the alert's channel, from the sender, the text, whether the app says one of your sender rules covers the sender, and the sender list if it is already loaded (`ALERT-4` in the [requirements](requirements-v1.md)) (Proposed). Its time on real phones is to be proven in Phase 2. Whether to alert at all is in the [requirements](requirements-v1.md).
+**RULE-17. Quick check.** A new message is checked for a code before full sorting, so that the alert is not delayed. The quick check reads the sender text and the body, by the same code rules and on the same part of the text as full sorting (RULE-52), so both find the same codes. A quick check made from another message is not used by full sorting. It does not wait for full sorting, a database migration, an import, the contacts, the sender list, your decisions or the network, nor for the word lists to be warmed up (RULE-54). It also picks the alert's channel, from the sender, the text, whether the app says one of your sender rules covers the sender, and the sender list if it is already loaded (`ALERT-4` in the [requirements](requirements-v1.md)) (Proposed). Its time on real phones is to be proven in Phase 2. Whether to alert at all is in the [requirements](requirements-v1.md).
 
 **RULE-18. Code words.**
 
@@ -336,7 +336,7 @@ Limit: a bank wording that is not listed is not read, and such a message falls t
 - Not due words: `due to`; `no dues`; `बकाया नहीं` or `bakaya nahi` unless a word for paying follows; `expires` or `ends soon` beside `offer`, `sale` or `discount`; `validity ends` in a message about a successful recharge; from a phone number, `bakaya` and `khatam ho {gaya}`.
 - It does not count with `cash on delivery`, `cod` or `pay on delivery`, with `loan of … for you`, or when an advert (`apply now`, `pre-approved`, `loan up to`) stands before the due word and its date. With no date, an advert anywhere stops it, unless an earlier sentence states `your` bill and its amount.
 - From a phone number, see "A phone number asking for money" in section 4.
-- The bill's amount is the one nearest the due word. A late fee, cashback, limit, loan amount, deposit or advert figure is never it, a minimum amount only if there is no other, and zero never. A bill may have no amount.
+- The bill's amount is the one nearest the due word; an amount above zero written as `overdue`, `overdue of` or `overdue amount of` goes before a larger sum that is outstanding. A late fee, cashback, limit, loan amount, deposit or advert figure is never it, a minimum amount only if there is no other, and zero never. A bill may have no amount.
 - It asks for nothing, and nothing is due, when the amount nearest the due word is zero and no other amount stands in a sentence with a due word.
 - Nor when the message is the receipt for the same bill: `received` with `payment` (or `received Rs 640 against`), `payment … successful`, a bill that `is cleared`, or `thank you for paying`; every due word stands in that sentence or in one with `was`; and no other amount is asked for. `Next due date` is a later bill and stays. A receipt that only may come (`ignore if payment is received`) is none.
 - In both cases the amounts of the message are read as before.
@@ -426,7 +426,7 @@ Limit: a part payment is not understood. `Your EMI of Rs 5,000: Rs 2,000 receive
 
 Limit: a delivery range or a choice (`between 12 Jan and 15 Jan`, `30 Dec or 31 Dec`) shows no date.
 
-**RULE-37. Payee.** Read only when there is an amount. For a debit, the name after `to`, `at` or `towards`; for a credit, after `from`; also at the start of a line (`To RAMESH KUMAR`). In Hindi and Hinglish, the name just before `को` or `ko` for a debit, `से` or `se` for a credit, and before `पर` or `par` for a card spend. A name in Latin letters starts with a capital; a Hindi name is one or two words; a UPI address is kept whole. It ends at punctuation, a date, `on`, `ref`, `balance` or `avl`. It is "Unknown" when nothing is left; it is longer than 40 characters; it contains a link, a phone number, an amount or a masked number; it has a word such as `your`, `available`, `account`, `a/c`, `खाते`, `आपके`; or two different names are found. Never show a fragment.
+**RULE-37. Payee.** Read only when there is an amount, and not for cash withdrawn where `ATM` is named, as what follows `at` is the machine's place. For a debit, the name after `to`, `at` or `towards`; for a credit, after `from`; also at the start of a line (`To RAMESH KUMAR`). In Hindi and Hinglish, the name just before `को` or `ko` for a debit, `से` or `se` for a credit, and before `पर` or `par` for a card spend. A name in Latin letters starts with a capital; a Hindi name is one or two words; a UPI address is kept whole. It ends at punctuation, a date, `on`, `ref`, `balance` or `avl`. It is "Unknown" when nothing is left; it is longer than 40 characters; it contains a link, a phone number, an amount or a masked number; it has a word such as `your`, `available`, `account`, `a/c`, `खाते`, `आपके`; or two different names are found. Never show a fragment.
 
 Limit: a Hindi name of three words shows "Unknown" (`रमेश कुमार शर्मा को`), as does a name after `for` or `ne`.
 

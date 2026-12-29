@@ -18,6 +18,7 @@ private const val BEFORE_LABEL = 2
 private const val BEFORE_LINKED_LABEL = 3
 
 private val MINIMUM = setOf("minimum", "min", "न्यूनतम")
+private val AMOUNT_NAMES = setOf("amount", "amt")
 
 // `outstanding balance` is what is owed, not what the account holds.
 private val OWING = setOf("outstanding", "due", "बकाया")
@@ -213,7 +214,9 @@ internal fun billAmount(
     text: MessageText,
     dueWords: List<Match>,
 ): Pair<Int, Match>? {
-    val amounts = billAmounts(text)
+    val all = billAmounts(text)
+    // What is overdue is asked for now, whatever else is outstanding.
+    val amounts = all.filter { isOverdue(text, it) }.ifEmpty { all }
     val whole = amounts.filterNot { isMinimum(text, it) }.ifEmpty { amounts }
     val dueAt = dueWords.sortedBy { it.first }
     return whole
@@ -229,6 +232,19 @@ private fun isOwedBalance(
         val word = text.words.getOrNull(it)
         word != null && word.sentence == text.words[amount].sentence && word.text in OWING
     }
+
+// `overdue amount of Rs 5`, `overdue: Rs 5`. An overdue of nothing says nothing.
+private fun isOverdue(
+    text: MessageText,
+    amount: Int,
+): Boolean {
+    var at = amount - 1
+    if (text.words.getOrNull(at)?.text in LABEL_LINKS) at--
+    if (text.words.getOrNull(at)?.text in AMOUNT_NAMES) at--
+    val word = text.words.getOrNull(at)
+    val tied = word != null && word.text == "overdue" && word.sentence == text.words[amount].sentence
+    return tied && (text.words[amount].amount?.paise ?: 0) > 0
+}
 
 private fun isMinimum(
     text: MessageText,
