@@ -9,8 +9,9 @@ Three drafts say how the planned parts must behave: [requirements](requirements-
 - Two Gradle modules, `:app` and `:parser`.
 - The app opens one screen with its name and tagline, in English and Hindi, light and dark.
 - Hilt is wired into the application and its activity.
-- Room, Roborazzi, Robolectric and the code-quality tools are in the build. The product has no database, repository, ViewModel or SMS code yet. Only a debug-only Lab of experiments exists, and release builds leave it out.
-- `:parser` sorts a message: category, codes and how long they are valid, amounts, payee, dates, warnings (the "Possible scam" mark among them), the person's own spam rules and the brand of a sender. It is a library with tests; the app does not call it yet.
+- The [data layer](#data-layer): the two databases, Android's message store, the person's decisions, first import, sync, search and damage handling. No screen or start-up code uses it yet, and there is no ViewModel, receiving or sending.
+- A debug-only Lab of experiments. Release builds leave it out.
+- `:parser` sorts a message: category, codes and how long they are valid, amounts, payee, dates, warnings (the "Possible scam" mark among them), the person's own spam rules and the brand of a sender. It is a library with tests; in the app only the data layer calls it.
 - `:parser` also holds test data: a helper to make up messages, a practice set of labelled made-up messages, and a second set held back to measure the rules (see [building](building.md)).
 - Two build variants, `foss` and `play`.
 
@@ -19,7 +20,7 @@ Three drafts say how the planned parts must behave: [requirements](requirements-
 | Module | What it holds |
 |--------|---------------|
 | `:parser` | Pure Kotlin, no Android code. Sorting, codes, bank, bill, delivery and trip messages, sender codes and brand matching. |
-| `:app` | The Android app. Planned: screens, the database, SMS and MMS send and receive, backup. It depends on `:parser`. |
+| `:app` | The Android app: the data layer so far. Planned: screens, SMS and MMS send and receive, backup. It depends on `:parser`. |
 
 A test-only `:benchmark` module is planned for the performance work.
 
@@ -40,7 +41,7 @@ A test-only `:benchmark` module is planned for the performance work.
 - No polling and no permanent service. The app wakes for a new SMS, a user action, a due reminder (from version 1.1), the weekly backup, or a short follow-up to one of these, such as a send check or a picture download retry (`PERF-10` in `docs/requirements-v1.md`).
 - Each message is sorted once and the result is stored. Lists load by page. Search uses a database full-text index.
 
-## Data (planned)
+## Data
 
 Android's shared SMS/MMS store is the main copy of every message. The inbox must show a message even when sorting failed or has not run.
 
@@ -52,6 +53,28 @@ SabSorted's own database holds two kinds of data:
 | User decisions | stars, corrections, blocked and trusted senders, archive, recycle bin, reminders (from version 1.1), settings | Cannot be rebuilt. Migrated, included in backups, and never dropped to repair derived data. |
 
 The search index is message data. It is deleted with the message.
+
+## Data layer
+
+The packages of `:app` under `data/`:
+
+| Package | What it holds |
+|---------|---------------|
+| `model` | The values shared by the others |
+| `store` | Android's side: the message store, SIMs, contacts and other facts of the phone |
+| `db` | Opening the two databases, damage, and the keeper |
+| `derived`, `user` | The tables of `derived.db` and `user.db` |
+| `settings` | The two DataStore files |
+| `identity` | Fingerprints, exact prints, sender and chat keys |
+| `decisions` | Writing the person's decisions and applying them |
+| `sync` | First import, staying in step, matching notes, writing rows |
+| `search` | Preparing text for the index and typed words for a look-up |
+| `repository` | The interfaces screens will use: lists, decisions, search |
+
+- **The keeper** (`DatabaseKeeper`) is the only way to a database. It opens them, hands them out for one turn at a time and replaces a damaged one.
+- **One writer lock** covers everything that writes `derived.db`. The order is the lock, then `user.db`, then `derived.db`.
+- Messages reach `derived.db` through `sync`. A decision goes to `user.db` first, then the catch-up places the rows again.
+- Lists and search read Android's store for which messages there are and what they say; the databases say what is known about them. See the [data model](data-model.md).
 
 ## Receiving a message (planned)
 

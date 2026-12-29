@@ -23,6 +23,7 @@ import com.itoolverse.sabsorted.data.search.timesOf
 import com.itoolverse.sabsorted.data.store.MessageStore
 import com.itoolverse.sabsorted.data.store.PhoneClock
 import com.itoolverse.sabsorted.data.store.StoreAnswer
+import com.itoolverse.sabsorted.data.sync.textOf
 import com.itoolverse.sabsorted.data.user.MessageDecisionRow
 import com.itoolverse.sabsorted.parser.Tag
 import com.itoolverse.sabsorted.parser.Warning
@@ -159,7 +160,7 @@ class StoredSearchRepository(
         handle = MessageHandle(message.ref, exactPrint),
         chatKey = row.chatKey,
         sender = message.sender,
-        body = message.body,
+        body = textOf(message),
         listDateMs = row.listDateMs,
         box = message.box,
         isRead = message.isRead,
