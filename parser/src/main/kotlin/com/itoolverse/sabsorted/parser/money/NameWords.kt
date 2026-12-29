@@ -39,6 +39,14 @@ private val NOT_FIRST =
             "manage help prevent secure earn win save",
     )
 
+// `Mob 9876`, `Info 45`: a label and its number, not the end of a name.
+private val NUMBER_LABELS = words("mob info")
+
+// What a card spend is said to be `पर` or `par`, which names no shop.
+private val NOT_SPENT_AT = words("ऑनलाइन emi किस्तों")
+private val NOT_SPENT_AT_LAST = words("तौर रूप सीमा")
+private val COUNTER = words("स्टोर काउंटर")
+
 // These alone are a time zone, a label or a currency marker.
 private val NOT_NAMES = words("ist time rs inr ₹ रु")
 
@@ -69,9 +77,19 @@ internal object NameWords {
                 lower.joinToString(" ") in BANKS ||
                 lower.any { it in NEVER } ||
                 parts.any { it in NEVER && it.length > 2 } ||
-                lower.any(::isMasked)
+                lower.any(::isMasked) ||
+                labelsNumber(lower)
         return !refused && isWritten(tokens)
     }
+
+    fun isShop(name: String): Boolean {
+        val parts = name.split(' ').map(TextFolding::lower)
+        val other = parts.any { it in NOT_SPENT_AT } || parts.last() in NOT_SPENT_AT_LAST
+        return !other && !parts.containsAll(COUNTER)
+    }
+
+    private fun labelsNumber(lower: List<String>): Boolean =
+        lower.zipWithNext().any { (word, next) -> word in NUMBER_LABELS && next.first().isDigit() }
 
     // An instruction, or a `&` that joins no second name.
     private fun opensBadly(lower: List<String>): Boolean {

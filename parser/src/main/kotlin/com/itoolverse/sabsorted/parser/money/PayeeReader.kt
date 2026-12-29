@@ -79,7 +79,8 @@ private fun moved(
     val leading = text.words.indices.filter { text.words[it].text in lines && text.startsLine(it) }
     val followed = (own.filter { text.words[it].text in before } + leading).distinct()
     val card = !credit && CARD_SPEND.isIn(text)
-    return followed.mapNotNull(names::after) +
+    // A line that begins with the word gives a name only when the name ends the line.
+    return followed.mapNotNull { names.after(it, wholeLine = text.startsLine(it)) } +
         own.filter { text.words[it].text in particles }.mapNotNull(names::before) +
         own.filter { card && text.words[it].text in PAR }.mapNotNull(names::beforePar)
 }
@@ -102,7 +103,10 @@ private class NameReader(
     private val moveWord: List<IntRange> =
         listOfNotNull(movement?.word?.let { text.words[it.first].start until text.words[it.last].end })
 
-    fun after(word: Int): String? {
+    fun after(
+        word: Int,
+        wholeLine: Boolean = false,
+    ): String? {
         val tokens = ArrayList<IntRange>()
         var at = text.words[word].end
         // `to: Name` is a label, any other mark leaves nothing to read.
@@ -118,7 +122,9 @@ private class NameReader(
             more = read(tokens, at, end)
             at = end + 1
         }
-        return name(tokens)
+        val name = name(tokens) ?: return null
+        val rest = cased.substring(tokens.first().first + name.length).substringBefore('\n')
+        return name.takeIf { !wholeLine || rest.trim(' ', '.').isEmpty() }
     }
 
     // Adds the run from [at] to [end] to the name, and says whether the name may go on.
@@ -130,7 +136,7 @@ private class NameReader(
         val cut = cutAt(at, end)
         val token = cased.substring(at, cut)
         if (tokens.isEmpty() && NameEnds.isPrefix(token)) return cut == end && cased.getOrNull(end) == ' '
-        val over = isOver(token, at, end)
+        val over = isOver(token, at)
         if (!over) tokens.add(at until cut)
         // `14:05` is a clock, and what led to it is no name either.
         if (isClock(cut)) tokens.clear()
@@ -151,12 +157,23 @@ private class NameReader(
     private fun isOver(
         token: String,
         at: Int,
-        end: Int,
-    ): Boolean = token.isEmpty() || at in dateStarts || NameEnds.ends(token, cased.substring(end))
+    ): Boolean = token.isEmpty() || at in dateStarts || NameEnds.ends(token, cased.substring(at + token.length))
 
     fun beforePar(particle: Int): String? {
-        val previous = text.words.getOrNull(particle - 1)?.cased
-        return if (previous != null && NameEnds.isBeforePar(previous)) before(particle) else null
+        val previous = text.words.getOrNull(particle - 1)?.cased ?: return null
+        val name = if (NameEnds.isBeforePar(previous)) before(particle) else null
+        return name?.takeIf { NameWords.isShop(it) && followsSpending(particle, it) }
+    }
+
+    // Whether an amount or a word for spending stands directly before [name], which ends at [particle].
+    private fun followsSpending(
+        particle: Int,
+        name: String,
+    ): Boolean {
+        val start = text.words[particle].start - 1 - name.length
+        val word = text.words.lastOrNull { it.end <= start } ?: return false
+        val direct = cased.substring(word.end, start).isBlank()
+        return direct && (word.amount != null || NameEnds.isSpending(word.cased))
     }
 
     fun before(particle: Int): String? {

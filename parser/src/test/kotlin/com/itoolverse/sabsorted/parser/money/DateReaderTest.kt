@@ -116,7 +116,6 @@ class DateReaderTest {
                 "Order placed on 05-12-26 is delivered",
                 "Order you ordered on 05-12-26 is delivered",
                 "LPG cylinder against booking dated 05-12-26 is delivered",
-                "Cylinder booked for 05-12-26 is delivered",
                 "ऑर्डर 5 दिसंबर को बुक हुआ था, डिलीवर हो गया",
             )
         bodies.forEachIndexed { case, body ->
@@ -132,6 +131,58 @@ class DateReaderTest {
                 "Rs 500 debited from a/c XX4821\n05-12-26\nBal Rs 900",
             )
         bodies.forEachIndexed { case, body -> assertEquals(day(12, 5), read(body).transactionDate, "case $case") }
+    }
+
+    @Test
+    fun `a word about paying does not hide a date that a due word stands before`() {
+        val bodies =
+            listOf(
+                "Your post paid bill of Rs 500 is due on 15-12-26",
+                "Pay your paid subscription bill of Rs 500 due on 15-12-26",
+            )
+        bodies.forEachIndexed { case, body -> assertEquals(day(12, 15), read(body).dueDate, "case $case") }
+    }
+
+    @Test
+    fun `a delivery still expected keeps its date beside a booking`() {
+        val bodies =
+            listOf(
+                "Your booking will be delivered on 12 Dec",
+                "Your booking ID 123 will be delivered on 12 Dec",
+                "Booking #9 delivery expected on 12 Dec",
+                "Your cylinder booking is confirmed and will be delivered on 12 Dec",
+                "Expected delivery date of 12 Dec",
+                "Your parcel will be delivered on the morning of 12 Dec",
+                "आपकी बुकिंग 12 दिसंबर को डिलीवर होगी",
+            )
+        bodies.forEachIndexed { case, body ->
+            assertEquals(day(12, 12), read(body, isDelivery = true).delivery?.expectedDate, "case $case")
+        }
+    }
+
+    @Test
+    fun `the day beside booked on or booking of is not the delivery date`() {
+        val bodies =
+            listOf(
+                "Cylinder booked on 12-12-26 will be delivered",
+                "Cylinder booking on 12-12-26 will be delivered",
+                "Delivery for your booking of 12-12-26",
+                "Delivery of your parcel of 12-12-26",
+            )
+        bodies.forEachIndexed { case, body ->
+            assertNull(read(body, isDelivery = true).delivery?.expectedDate, "case $case")
+        }
+    }
+
+    @Test
+    fun `a line that begins with on dates a movement only when nothing else is on it`() {
+        val debit = "Rs 500 debited from a/c XX4821\n"
+        val revised = read(debit + "On 01-11-26, we revised charges.")
+        assertFalse(revised.transactionDateStated)
+        listOf("On 01-12-26 14:05", "On 01-12-26 at 14:05:22", "On 01-12-26.", "01-12-26 14:05 hrs")
+            .forEachIndexed { case, line ->
+                assertEquals(day(12, 1), read(debit + line).transactionDate, "case $case")
+            }
     }
 
     @Test

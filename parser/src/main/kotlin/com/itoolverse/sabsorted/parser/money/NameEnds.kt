@@ -9,12 +9,16 @@ import com.itoolverse.sabsorted.parser.text.TextFolding
 // Where a name ends, after `to`, `at`, `towards` or `from`.
 private val ENDING =
     words(
-        "on ref refno balance bal avl via by using through thru upi dated date info not if is has was will " +
+        "on ref refno balance bal avl via by using through thru upi dated date not if is has was will " +
             "successful successfully success failed declined completed done went debited credited received " +
             "for from to at towards with umrn imps neft rtgs utr rrn please pls call sms dial ko se ka ke ki " +
-            "hai hua hue par को से पर का के की है txn transaction reference id no avbl avail available clr clear " +
-            "current total updated mob check download thank thanks visit",
+            "hai hua hue par को से पर का के की है txn transaction reference id no avbl check download thank thanks " +
+            "visit",
     )
+
+// These end a name only as the start of a balance or a limit: `Hotel Clear Water` is one name.
+private val BEFORE_BALANCE = words("current clear clr total mob updated available avail")
+private val BALANCE = words("bal balance limit lmt")
 
 // `in your a/c` ends a name; `in` alone may be part of one.
 private val AFTER_IN = words("your a/c account ac card upi the aapke आपके")
@@ -28,8 +32,10 @@ private val COMPANY = words("pvt ltd co")
 private val LAST_PART = words("ltd")
 
 // A reference label may have its number joined on: `Ref.No.45`.
-private val REFERENCE_LABELS = words("txn ref refno utr rrn id no info upi")
+private val REFERENCE_LABELS = words("txn ref refno utr rrn id no upi")
 private const val REFERENCE_DIGITS = 4
+
+private val SPENDING = words("खर्च kharch kharcha")
 
 // No name starts beside `link par` or `number par`.
 private val NEVER_BEFORE_PAR =
@@ -44,9 +50,13 @@ internal object NameEnds {
         rest: String,
     ): Boolean {
         val word = TextFolding.lower(token)
-        val next = TextFolding.lower(rest.trimStart().takeWhile { it != ' ' })
+        val next = TextFolding.lower(rest.trimStart(' ', ':').takeWhile { it != ' ' })
         val dash = token != "&" && (token.startsWith('-') || token.none(Char::isLetterOrDigit))
-        return word in ENDING || dash || (word == "in" && next in AFTER_IN) || isNumbered(word)
+        val balance = word in BEFORE_BALANCE && next.trimEnd('.', ':') in BALANCE
+        val inAccount = word == "in" && next in AFTER_IN
+        // `Info:` labels what follows it.
+        val info = word == "info" && rest.startsWith(':')
+        return word in ENDING || dash || balance || inAccount || info || isNumbered(word)
     }
 
     // A handle may hold any digits.
@@ -59,6 +69,8 @@ internal object NameEnds {
         token != "&" && (TextFolding.lower(token) in BEFORE_NAME || token.none(Char::isLetter))
 
     fun isBeforePar(token: String): Boolean = TextFolding.lower(token) !in NEVER_BEFORE_PAR
+
+    fun isSpending(token: String): Boolean = TextFolding.lower(token) in SPENDING
 
     fun isShortened(token: String): Boolean = TextFolding.lower(token).dropLast(1).substringAfterLast('.') in COMPANY
 

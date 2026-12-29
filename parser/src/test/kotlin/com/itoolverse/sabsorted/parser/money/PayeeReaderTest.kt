@@ -109,21 +109,20 @@ class PayeeReaderTest {
                 "RRN 45",
                 "Id 45",
                 "No. 45",
-                "Info 45",
                 "4555",
                 "XX9999",
                 "Avbl Bal Rs 9",
                 "Avail Bal Rs 9",
-                "Available Rs 9",
                 "Avl Rs 9",
                 "Clr Bal Rs 9",
                 "Clear Bal",
+                "Clr Limit",
+                "Info: 45",
                 "Current Bal",
                 "Total Bal",
                 "Updated Bal",
                 "Bal Rs 9",
                 "Balance Rs 9",
-                "Mob 45",
                 "Check app",
                 "Download app",
                 "Not you?",
@@ -133,6 +132,48 @@ class PayeeReaderTest {
             )
         names(*after.map { "$DEBIT to Ramesh $it" to "Ramesh" }.toTypedArray())
     }
+
+    @Test
+    fun `a word that only labels a balance may be part of a name`() =
+        names(
+            *listOf("The Current Affairs", "Hotel Clear Water", "Sharma Mob Shop", "Raj Info Solutions")
+                .map { "$DEBIT to $it" to it }
+                .toTypedArray(),
+            "$DEBIT to Ramesh Avbl Bal" to "Ramesh",
+        )
+
+    @Test
+    fun `a label followed by a number leaves no name`() =
+        unknown("$DEBIT to Ramesh Mob 45", "$DEBIT to Ramesh Info 45", "$DEBIT to Ramesh Available Rs 9")
+
+    @Test
+    fun `before par a name counts only directly after an amount or a word for spending`() {
+        names(
+            "Rs 500 spent on card XX4821, Rs 500 MunchMitra par" to "MunchMitra",
+            "card XX4821 se Rs 500 ka kharch MunchMitra par" to "MunchMitra",
+        )
+        unknown(
+            "आपके अनुरोध पर आपके कार्ड XX7712 से रु 500 डेबिट किए गए",
+            "कार्ड XX8876 से ₹999 का खर्च ऑनलाइन तौर पर",
+            "कार्ड XX8876 से ₹999 का खर्च स्टोर काउंटर पर",
+            "कार्ड XX8876 से ₹999 का खर्च ऑनलाइन पर",
+            "कार्ड XX8876 से ₹999 का खर्च किस्तों पर",
+            "कार्ड XX8876 से ₹999 का खर्च क्रेडिट सीमा पर",
+            "Rs 500 spent on card XX4821. Extra Reward par",
+            "Rs 500 spent on card XX4821, No Cost EMI par",
+            "Rs 500 spent on card XX4821, Rs 500 No Cost EMI par",
+            "Rs 500 spent on card XX4821, Demo MunchMitra par",
+        )
+    }
+
+    @Test
+    fun `a line that begins with To gives a name only when the name ends the line`() =
+        unknown(
+            "Rs 500 debited from a/c XX4821\nTo Raise Dispute call us",
+            "Rs 500 debited from a/c XX4821\nTo Deactivate UPI call us",
+            "Rs 500 debited from a/c XX4821\nTo Unblock, call us",
+            "Rs 500 debited from a/c XX4821\nTo Lodge Complaint call",
+        )
 
     @Test
     fun `short company forms keep a name going`() =
