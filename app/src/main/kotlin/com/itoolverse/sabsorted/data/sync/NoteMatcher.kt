@@ -47,6 +47,8 @@ internal class NotePlan(
         val ids: List<Long>,
         /** Those of [ids] whose message has a decision of its own already, which is the newer one. */
         val decided: Set<Long> = emptySet(),
+        /** The exact prints of those messages, which may be other than the note's. */
+        val prints: Set<String> = emptySet(),
     )
 
     /** A note with one compatible message: only what may follow goes there (DATA-42). */
@@ -156,7 +158,7 @@ internal class NoteMatcher(
             }
             counts +=
                 reread.map { (note, there) ->
-                    val equal = at(note.kind, note.dateMs).count { it.exactPrint == there.exactPrint }
+                    val equal = at(note.kind, note.dateMs).count { isPrintOf(there.exactPrint, it.message, own) }
                     NotePlan.Count(note.id, equal)
                 }
             val links = mutableListOf<NotePlan.Link>()
@@ -170,7 +172,8 @@ internal class NoteMatcher(
                     }
                 } else if (mayPoint(note, equal.size)) {
                     val decided = equal.filter { holdsDecision(it) }.mapTo(mutableSetOf()) { it.message.ref.id }
-                    links += NotePlan.Link(note.id, equal.map { it.message.ref.id }.sorted(), decided)
+                    val ids = equal.map { it.message.ref.id }.sorted()
+                    links += NotePlan.Link(note.id, ids, decided, equal.mapTo(mutableSetOf()) { it.exactPrint })
                 }
             }
             return NotePlan(unlink, links, follows, counts)
@@ -214,7 +217,7 @@ internal class NoteMatcher(
             notes
                 .filter { note ->
                     note.binAt != null &&
-                        ofKind.any { it.exactPrint == note.exactPrint && it.message.ref.id != note.providerId }
+                        ofKind.any { it.message.ref.id != note.providerId && it.isOf(note) }
                 }.map { note ->
                     NotePlan.Count(note.id, at(note.kind, note.dateMs).count { it.isOf(note) })
                 }

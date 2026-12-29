@@ -26,6 +26,9 @@ interface PhoneStateRepository {
 /** Typed searches are one string, so that their order is kept. No typed text holds this character. */
 private const val SEARCH_SEPARATOR = "\u0000"
 private const val SIM_SEPARATOR = "="
+
+/** No number holds this character. */
+private const val NUMBER_SEPARATOR = "\u0000"
 private const val PURGE_SUSPENDED = "purge_suspended"
 private const val PHONE_STATE_WAS_RESET = "phone_state_was_reset"
 private const val APP_LOCK = "app_lock"
@@ -34,6 +37,14 @@ private val PHONE_STATE_FIELDS: List<PreferenceField<PhoneState, *>> =
     listOf(
         bySimField("sim_countries", { simCountries }, { copy(simCountries = it) }),
         bySimField("own_numbers", { ownNumbers }, { copy(ownNumbers = it) }),
+        stringSetField(
+            "earlier_own_numbers",
+            { earlierOwnNumbers },
+            { copy(earlierOwnNumbers = it) },
+            { stored -> stored.map { it.split(NUMBER_SEPARATOR).toSet() }.toSet() },
+            { sets, _ -> sets.map { it.sorted().joinToString(NUMBER_SEPARATOR) }.toSet() },
+        ),
+        booleanField("own_numbers_unfinished", { ownNumbersUnfinished }, { copy(ownNumbersUnfinished = it) }),
         stringField(
             "recent_searches",
             { recentSearches },

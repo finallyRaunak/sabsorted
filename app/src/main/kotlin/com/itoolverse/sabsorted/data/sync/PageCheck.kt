@@ -10,7 +10,7 @@ package com.itoolverse.sabsorted.data.sync
 
 import com.itoolverse.sabsorted.data.derived.MessageRow
 import com.itoolverse.sabsorted.data.identity.OwnNumbers
-import com.itoolverse.sabsorted.data.identity.printsOf
+import com.itoolverse.sabsorted.data.identity.isExactPrintOf
 import com.itoolverse.sabsorted.data.model.MessageRef
 import com.itoolverse.sabsorted.data.model.StoredMessage
 import com.itoolverse.sabsorted.data.store.MessageStore
@@ -81,7 +81,7 @@ internal class PageCheck(
     ): Boolean {
         val ref = one.message.ref
         return fresh == null ||
-            printsOf(fresh, own).exact != one.exactPrint ||
+            !isExactPrintOf(one.exactPrint, fresh, own) ||
             fresh.box != one.message.box ||
             fresh.isRead != one.message.isRead ||
             (before[ref] != null && now[ref] == null)

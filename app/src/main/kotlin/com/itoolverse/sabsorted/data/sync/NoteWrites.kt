@@ -72,7 +72,9 @@ internal class NoteWrites(
                 unmatchedSince = null,
                 // The days of a bin entry count from the moment it is matched again.
                 binAt = note.binAt?.let { nowMs },
-                country = note.country ?: holder?.takeIf { it.exactPrint == note.exactPrint }?.country,
+                country =
+                    note.country
+                        ?: holder?.takeIf { it.exactPrint == note.exactPrint || it.exactPrint in link.prints }?.country,
             ),
         )
     }

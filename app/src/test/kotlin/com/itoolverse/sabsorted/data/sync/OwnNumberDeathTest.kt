@@ -8,35 +8,19 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Rule
 import org.junit.Test
 
-private const val STEPS_AT_LEAST = 10
+private const val STEPS_AT_LEAST = 3
 
 class OwnNumberDeathTest {
     @get:Rule
     val world = SyncWorld()
 
     @Test
-    fun `a death at each step of a changed number leaves the next run to finish it`() =
+    fun `a death at each write of a changed number leaves the next start to finish it`() =
         runBlocking<Unit> {
-            val group = Group(world)
-            group.fill()
-            world.reported = OWN_NUMBERS
-            world.keep("before")
-            var step = 1
-            var isCut = true
-            while (isCut) {
-                world.back("before")
-                world.phoneState.forgetOwnNumbers()
+            Interrupted(world).atEveryStep(STEPS_AT_LEAST) { step ->
                 world.driver.dieAt = world.driver.steps + step
-                world.ownNumbers.run()
-                isCut = world.driver.died
-                world.restart()
-                // Another writer may catch up before the next run comes to the numbers.
-                world.catchUp.run()
-                check(world.ownNumbers.run() == PassEnd.CLEAN) { "step $step" }
-                world.catchUp.run()
-                group.assertFollowed("step $step")
-                step++
+                val driver = world.driver
+                { driver.died }
             }
-            check(step > STEPS_AT_LEAST) { "too few steps: $step" }
         }
 }

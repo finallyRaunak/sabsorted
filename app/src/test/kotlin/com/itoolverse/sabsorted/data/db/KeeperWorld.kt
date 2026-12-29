@@ -43,8 +43,11 @@ import com.itoolverse.sabsorted.data.sync.OwnNumberChange
 import com.itoolverse.sabsorted.data.sync.Rebuild
 import com.itoolverse.sabsorted.data.sync.SenderFactsReader
 import com.itoolverse.sabsorted.data.sync.WriteResult
+import com.itoolverse.sabsorted.data.sync.toOwnNumbers
 import com.itoolverse.sabsorted.data.user.MessageDecisionRow
 import com.itoolverse.sabsorted.parser.MessageSorter
+import com.itoolverse.sabsorted.parser.RuleTrial
+import com.itoolverse.sabsorted.parser.WordSpamRule
 import com.itoolverse.sabsorted.parser.fixtures.phoneSender
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -84,6 +87,9 @@ class KeeperWorld(
         object : SimCards by phone {
             override suspend fun anyAbroad() = phone.anyAbroad().also { onSimsAsked() }
         }
+
+    /** Stands in for the parser's trial of a word rule where set. */
+    var tries: ((WordSpamRule, String?, String) -> RuleTrial)? = null
 
     /** Runs before each full sort. */
     var beforeSort: suspend () -> Unit = {}
@@ -147,7 +153,7 @@ class KeeperWorld(
     private fun wire() {
         val own: suspend () -> OwnNumbers = {
             val saved = settings.state.first()
-            OwnNumbers(saved.ownNumbers.values)
+            saved.toOwnNumbers()
         }
         lock = WriterLock()
         catchUp = CatchUp(keeper, lock, sims, phone)
@@ -164,6 +170,9 @@ class KeeperWorld(
                     runBlocking { beforeSort() }
                     MessageSorter().sort(message, facts)
                 },
+                { rule, sender, text ->
+                    tries?.invoke(rule, sender, text) ?: MessageSorter().tryRule(rule, sender, text)
+                },
             )
         writer =
             MessageWriter(keeper, store, access, lock, catchUp, decisions, sorting, countries, phone, own, phone)
@@ -174,7 +183,7 @@ class KeeperWorld(
         val arrivals = Arrivals(store, writer, keeper, lock, contacts, phone)
         val pass = LightPass(store, keeper, writer, arrivals, lock, catchUp, phone, own, phone)
         sync = MessageSync(pass, contacts, arrivals, store, rebuild)
-        val renaming = OwnNumberChange({ null }, settings, store, keeper, lock, catchUp, countries, phone)
+        val renaming = OwnNumberChange({ null }, settings, store, keeper, lock, countries, phone)
         startup =
             DataStartup(keeper, access, lock, renaming, catchUp, sync, contacts, imports, rebuild, cleaner)
         lists =

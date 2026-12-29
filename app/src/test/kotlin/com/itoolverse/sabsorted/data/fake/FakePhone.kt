@@ -32,6 +32,9 @@ class FakePhone :
     var contactFailures = 0
     var countryAsks = 0
 
+    /** Runs when the contacts are read. */
+    var onContactsRead: () -> Unit = {}
+
     /** The country of each SIM, by subscription id. */
     var countries: Map<Int, String> = emptyMap()
 
@@ -47,6 +50,7 @@ class FakePhone :
 
     override suspend fun all(): List<Contact>? {
         contactReads++
+        onContactsRead()
         check(contactFailures-- <= 0) { "made-up failure" }
         return contacts
     }

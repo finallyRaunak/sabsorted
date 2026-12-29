@@ -17,16 +17,30 @@ private const val EVERY_CHOICE_UP_TO = 8
 /**
  * True when [print] is the exact print of [message], or was before some of its parts could be read: kind, id,
  * date, addresses, subject and every other part then agree. It is not true the other way round, for a part that
- * was read then and is not now, as nothing kept can tell that message from another.
+ * was read then and is not now, as nothing kept can tell that message from another. A print made while other
+ * numbers were this phone's is of the message too.
  */
 fun isPrintOf(
     print: String,
     message: StoredMessage,
     ownNumbers: OwnNumbers,
 ): Boolean {
-    fun isIts(reading: StoredMessage) = exactPrintOf(reading, ownNumbers) == print
+    fun isIts(reading: StoredMessage) = isExactPrintOf(print, reading, ownNumbers)
     return isIts(message) || (message.ref.kind == MessageKind.MMS && message.withPartsUnread().any(::isIts))
 }
+
+/** [isPrintOf] for the message as it is read now, with no part taken as unread. */
+internal fun isExactPrintOf(
+    print: String,
+    message: StoredMessage,
+    ownNumbers: OwnNumbers,
+): Boolean =
+    // Nothing of an SMS hangs on this phone's numbers.
+    if (message.ref.kind == MessageKind.SMS) {
+        exactPrintOf(message, ownNumbers) == print
+    } else {
+        ownNumbers.setsFor(message).any { exactPrintOf(message, it) == print }
+    }
 
 /** Whether a part of it could not be read. */
 internal fun StoredMessage.isPartUnread(): Boolean = parts.any { it.text == null && it.sha256 == null }

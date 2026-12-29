@@ -119,10 +119,9 @@ abstract class DerivedDao {
     ): Int
 
     /** The exact print and the chat of a message hang on which numbers are this phone's. */
-    @Query("UPDATE message SET exact_print = :exactPrint, chat_key = :chatKey WHERE row_id = :rowId")
-    abstract suspend fun updateIdentity(
+    @Query("UPDATE message SET chat_key = :chatKey WHERE row_id = :rowId")
+    abstract suspend fun updateChatKey(
         rowId: Long,
-        exactPrint: String,
         chatKey: String,
     ): Int
 

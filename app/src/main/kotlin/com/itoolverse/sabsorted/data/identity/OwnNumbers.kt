@@ -4,6 +4,7 @@
 
 package com.itoolverse.sabsorted.data.identity
 
+import com.itoolverse.sabsorted.data.model.StoredMessage
 import com.itoolverse.sabsorted.parser.sender.senderIdentity
 
 /** What Android stores in place of this phone's number on a picture message it sends. */
@@ -12,11 +13,28 @@ internal const val OWN_ADDRESS_TOKEN = "insert-address-token"
 private const val COMPARED_DIGITS = 10
 private const val INTERNATIONAL_PREFIX = "00"
 
-/** This phone's numbers, each as written in full, with the country code when it is known. */
+/**
+ * This phone's numbers, each as written in full, with the country code when it is known.
+ *
+ * [earlier] holds the sets that were this phone's numbers before. Only [numbers] count as own, and new prints
+ * are made by them; a stored print may also have been made by an earlier set, or with no number known.
+ */
 class OwnNumbers(
     numbers: Collection<String> = emptyList(),
+    earlier: Collection<Collection<String>> = emptyList(),
 ) {
     private val own = numbers.mapNotNull(::read)
+    private val former by lazy { earlier.map { OwnNumbers(it) } + OwnNumbers() }
+
+    /** This set, then each former one that leaves out other addresses of [message]: only those read it anew. */
+    internal fun setsFor(message: StoredMessage): Sequence<OwnNumbers> =
+        sequence {
+            yield(this@OwnNumbers)
+            val tried = mutableSetOf(leftOut(message))
+            former.forEach { if (tried.add(it.leftOut(message))) yield(it) }
+        }
+
+    private fun leftOut(message: StoredMessage) = message.parties.map { isOwn(it.address) }
 
     /**
      * Whole numbers are compared when both carry a country code, so that a number of another country is
