@@ -57,7 +57,14 @@ internal class AmountJoiner private constructor(
         val numberEnd = span.start + number.end
         // A marker that the amount before has taken is not taken again.
         val taken = out.lastOrNull()?.takeIf { it.amount != null }?.end ?: 0
-        val markerStart = if (number.start > 0) span.start else markerBefore(index)?.takeIf { it >= taken }
+        val markerStart =
+            if (number.start >
+                0
+            ) {
+                span.start
+            } else {
+                markerBefore(index)?.takeIf { it >= taken && !choice.isRefused(it) }
+            }
         val tail = readTail(index, number.tail, numberEnd)
         val written = text.substring(numberStart, numberEnd)
         val marked = markerStart != null || tail.marked || followsMovement(index, written)

@@ -9,6 +9,7 @@ package com.itoolverse.sabsorted.parser.text
 import java.math.BigDecimal
 
 private const val HUNDRED = 100L
+private const val LARGE_DIGITS = 3
 private val CRORE_DOUBT_BELOW = BigDecimal.valueOf(HUNDRED)
 private val MONTHS =
     (
@@ -17,13 +18,29 @@ private val MONTHS =
             "अक्टूबर अक्तूबर नवंबर नवम्बर दिसंबर दिसम्बर"
     ).split(" ").toSet()
 
-/** `.50` is not 50 rupees. The point in `rs.50` follows the marker, not a space. */
+/**
+ * `.50` is not 50 rupees. The point in `rs.50` follows the marker, not a space, and the one in
+ * `₹.500` is too far from the digits to mean paise.
+ */
 internal fun startsWithPoint(
     text: String,
     numberStart: Int,
-): Boolean =
-    text.getOrNull(numberStart - 1) == '.' &&
-        text.getOrNull(numberStart - 2)?.let { WordSplitter.isWordChar(it.code) } != true
+): Boolean {
+    val before = text.getOrNull(numberStart - 2)
+    val pointed = text.getOrNull(numberStart - 1) == '.' && before?.let { WordSplitter.isWordChar(it.code) } != true
+    return pointed && !(before == '₹' && startsLargeNumber(text, numberStart))
+}
+
+// Three digits or more, or a comma group.
+private fun startsLargeNumber(
+    text: String,
+    start: Int,
+): Boolean {
+    var at = start
+    while (text.getOrNull(at)?.isDigit() == true) at++
+    val grouped = text.getOrNull(at) == ',' && text.getOrNull(at + 1)?.isDigit() == true
+    return grouped || at - start >= LARGE_DIGITS
+}
 
 /**
  * `₹2 Cr` may be two crore as well as a credit of two rupees, so it is no amount. [end] is where

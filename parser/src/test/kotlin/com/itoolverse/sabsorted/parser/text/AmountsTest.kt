@@ -160,6 +160,32 @@ class AmountsTest {
     }
 
     @Test
+    fun `a reference, a time or a code before the marker is not the money`() {
+        reads(50_000, "Card ending 4821 Rs 500 min due, pay by 5 Jan", "4821")
+        reads(180_000, "Your card ending 4821 Rs 1800 27-12-26 debited", "4821")
+        reads(180_000, "Ref 4821 Rs 1800 27-12", "4821")
+        reads(186_000, "A/c ending 4821 Rs 1860 2 items", "4821")
+        reads(50_000, "Spent at 10.30 Rs 500 on card", "10.30")
+        reads(50_000, "Txn on 27.12 Rs 500 debited", "27.12")
+        reads(500_000, "OTP for txn at 10:30 Rs 5000 is 482913", "482913")
+        reads(250_000, "482913 is OTP for purchase on 27-12-26 Rs 2500", "482913")
+        reads(500_000, "OTP 482913 Rs 5000 txn", "482913")
+    }
+
+    @Test
+    fun `when neither number can be the money a prefix marker takes the one after`() {
+        reads(200, "order 4821 rs 2 din", "4821")
+        none("order 4821 rupees 2 din", "XX-4821 रुपये 30 मिनट")
+    }
+
+    @Test
+    fun `a point between the rupee sign and a whole amount is read`() {
+        check(50_000, "₹.500", "₹.500/-", "Rs.500")
+        check(120_000, "₹.1,200")
+        none("₹.50", "Rs. .50")
+    }
+
+    @Test
     fun `a marker before a new sentence stays with the number before it`() {
         reads(50_000, "Txn of 500 INR. 2 left", "2")
     }
