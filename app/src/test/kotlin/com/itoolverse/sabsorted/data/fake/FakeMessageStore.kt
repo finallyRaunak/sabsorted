@@ -61,6 +61,8 @@ class FakeMessageStore : MessageStore {
             ),
         )
 
+    fun clear() = messages.clear()
+
     fun remove(ref: MessageRef) {
         if (messages.remove(ref) != null) changed.tryEmit(Unit)
     }

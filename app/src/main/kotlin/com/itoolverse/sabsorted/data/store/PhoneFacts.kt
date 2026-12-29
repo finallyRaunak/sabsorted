@@ -35,8 +35,11 @@ interface SimCards {
     /** Two capital letters, or null when the SIM is unknown or names no country. */
     suspend fun countryOf(subId: Int?): String?
 
-    /** Whether any SIM in this phone is set to a country other than India. */
-    suspend fun anyAbroad(): Boolean
+    /**
+     * Whether any SIM in this phone is set to a country other than India. Null when that cannot be known, so
+     * that the last known answer is kept.
+     */
+    suspend fun anyAbroad(): Boolean?
 }
 
 interface PhoneClock {
