@@ -82,11 +82,11 @@ private fun MessageText.afterOwnColon(
 }
 
 // `Verification: 482915`, but not `Verification desk: 612233` or `Registration no: 612233`.
-private fun MessageText.afterProof(code: Candidate): Boolean {
+internal fun MessageText.afterProof(code: Candidate): Boolean {
+    if (code.first == 0 || ':' !in between(code.first - 1, code.first)) return false
     var label = code.first - 1
     if (words[label].text in LINK_WORDS) label--
-    val colon = ':' in between(code.first - 1, code.first)
-    return colon && (label downTo label - LONGEST_PROOF + 1).any { PROVING.at(this, it)?.last == label }
+    return (label downTo label - LONGEST_PROOF + 1).any { PROVING.at(this, it)?.last == label }
 }
 
 /** The words between the candidate and the code word. */

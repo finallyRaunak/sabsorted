@@ -39,6 +39,8 @@ class CodeNextLineSortingTest {
             listOf(
                 "OTP generated.\nVerification: 482915",
                 "Please use the OTP sent.\nYour login: 482915",
+                "Do not share this OTP with anyone.\nVerification: 482915",
+                "Never share your OTP. Your login: 482915",
             )
         for ((case, body) in bodies.withIndex()) {
             val quick = sorter.quickCheck(SENDER, body, ARRIVAL, ZONE, coveredBySenderRule = true)
@@ -46,6 +48,7 @@ class CodeNextLineSortingTest {
             assertEquals(AlertChannel.CODES, quick.channel, "case $case")
             assertEquals(listOf("482915"), quick.codes.codes.map { it.value }, "case $case")
             assertEquals(listOf("482915"), full.codes.codes.map { it.value }, "case $case")
+            assertEquals(true, full.codes.isProtected, "case $case")
             assertEquals(Placement.INBOX, full.placement, "case $case")
         }
     }

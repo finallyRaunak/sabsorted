@@ -73,11 +73,17 @@ internal class CodeChoice(
             true
         }
 
-    // `Do not share this OTP. 482915`: nothing but warnings, and one number they can mean.
+    // `Do not share this OTP. 482915`: nothing but warnings, and one number they can mean. They mean it
+    // when a warning speaks of this code, or a label of proof stands before it.
     private fun warnedOfThis(numbers: List<Candidate>): Candidate? {
-        val only = numbers.singleOrNull()?.takeIf { words.warnsOfThisCode && !isPromotion(text) } ?: return null
+        val only =
+            numbers
+                .singleOrNull()
+                ?.takeIf { words.meansStated(text.afterProof(it)) && !isPromotion(text) }
+                ?: return null
         val account = !text.beginsSentence(only) && weak.speaksOfAccount(only)
-        val fits = only.shape.plain && !isUnfit(only) && !account && text.standsAlone(only, words.all)
+        val standing = text.standsAlone(only, words.all, byProof = true)
+        val fits = only.shape.plain && !isUnfit(only) && !account && standing
         return only.takeIf { fits && exclusions.bareReference(it) == null }
     }
 

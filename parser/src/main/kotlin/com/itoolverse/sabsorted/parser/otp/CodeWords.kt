@@ -206,6 +206,9 @@ internal class CodeWords(
     val warnsOfThisCode: Boolean =
         all.isNotEmpty() && all.all { it.warned } && all.any { it.besideACode || speaksOfThis(it.match) }
 
+    /** Whether warnings alone may still mean a stated number: of `this` code, or [proven] by its label. */
+    fun meansStated(proven: Boolean): Boolean = warnsOfThisCode || (proven && all.isNotEmpty() && unwarned.isEmpty())
+
     private fun speaksOfThis(word: Match): Boolean {
         val before = text.words.getOrNull(word.first - 1)?.text
         val after = text.words.getOrNull(word.last + 1)?.text
