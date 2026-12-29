@@ -4,6 +4,7 @@
 
 package com.itoolverse.sabsorted.parser.fixtures.corpus
 
+import com.itoolverse.sabsorted.parser.Warning
 import com.itoolverse.sabsorted.parser.fixtures.phoneSender
 
 /** Messages from people, and from strangers posing as someone else. */
@@ -38,7 +39,11 @@ val practicePeople: List<Draft> =
             ExpectedCategory.PEOPLE,
             "Dear customer your Quillstone Bank account will be blocked today. Update KYC at" +
                 " http://quillstone-kyc.example/u",
-            Expected(mayBeSpam = true, suspicious = true),
+            Expected(
+                mayBeSpam = true,
+                suspicious = true,
+                warnings = setOf(Warning.SUSPICIOUS_LINK, Warning.SENDER_MISMATCH),
+            ),
             from = phoneSender(n = 106),
         )
         message(
@@ -102,7 +107,7 @@ val practicePeople: List<Draft> =
                 15,
                 ExpectedCategory.PEOPLE,
                 "आपका कॉपरकाइट बैंक खाता बंद होने वाला है। तुरंत ${phoneSender(n = 110)} पर कॉल करें।",
-                Expected(mayBeSpam = true, suspicious = true),
+                Expected(mayBeSpam = true, suspicious = true, warnings = setOf(Warning.SENDER_MISMATCH)),
                 from = phoneSender(n = 109),
             )
         }

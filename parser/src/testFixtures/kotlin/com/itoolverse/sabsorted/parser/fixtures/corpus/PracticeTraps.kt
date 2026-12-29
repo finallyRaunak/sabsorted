@@ -68,7 +68,7 @@ val practiceTraps: List<Draft> =
                 23,
                 ExpectedCategory.OTP,
                 "Your OTP for PennyPouch is K7P42Q. Valid for 10 minutes.",
-                Expected(codes = listOf("K7P42Q")),
+                Expected(codes = listOf("K7P42Q"), validMinutes = 10),
             )
             message(
                 24,

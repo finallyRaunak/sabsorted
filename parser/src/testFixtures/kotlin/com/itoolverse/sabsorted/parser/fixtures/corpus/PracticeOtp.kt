@@ -52,7 +52,7 @@ val practiceOtp: List<Draft> =
                 14,
                 ExpectedCategory.OTP,
                 "MunchMitra login ke liye aapka code 4471 hai, 5 minute tak chalega.",
-                Expected(codes = listOf("4471")),
+                Expected(codes = listOf("4471"), validMinutes = 5),
             )
             message(
                 15,
@@ -101,7 +101,7 @@ val practiceOtp: List<Draft> =
                 21,
                 ExpectedCategory.OTP,
                 "आपका सत्यापन कोड 884120 है। यह 10 मिनट तक मान्य है।",
-                Expected(codes = listOf("884120")),
+                Expected(codes = listOf("884120"), validMinutes = 10),
                 from = "50999",
             )
         }
