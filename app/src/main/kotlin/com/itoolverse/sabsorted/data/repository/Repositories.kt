@@ -133,6 +133,10 @@ class SpamRule(
 /**
  * Everything the person decides. Each call is saved in user.db before it returns [DecisionOutcome.DONE]. An act
  * on several messages leaves out those that changed, and is [DecisionOutcome.MESSAGE_CHANGED] if none is left.
+ *
+ * An act first looks the messages up in the store, which takes a while in a large one, and saves at its end. A
+ * caller cancelled before that saves nothing, and nothing says so afterwards. A screen calls these from a scope
+ * that outlives it, such as the application's, so that an act is not lost when the person leaves.
  */
 @Suppress("TooManyFunctions") // One for each decision a person can make.
 interface DecisionRepository {
@@ -194,7 +198,10 @@ interface DecisionRepository {
     fun listed(list: SenderList): Flow<List<String>?>
 }
 
-/** [complete] is false while old messages are still being read in. */
+/**
+ * [complete] is false while the index may not hold every message: old ones still being read in, or new ones not
+ * yet written there.
+ */
 class SearchPage(
     val messages: List<ShownMessage>,
     val next: SearchPosition?,
@@ -212,7 +219,7 @@ data class SearchFilter(
 )
 
 interface SearchRepository {
-    /** Newest first. Never finds a message in the recycle bin. */
+    /** Newest first. Never finds a message in the recycle bin. Throws [ListUnavailable] when it cannot say. */
     suspend fun search(
         typed: String,
         filter: SearchFilter,
