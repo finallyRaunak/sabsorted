@@ -171,13 +171,26 @@ class LinksTest {
     }
 
     @Test
-    fun `a short form after its word is not a name ending in no or id`() {
-        for (body in listOf("Ref.no 482915", "txn.id 4829", "Consumer.no: 44", "Mob.no 98", "call PH.NO 98")) {
-            assertEquals(emptyList<String>(), hosts(body), body)
+    fun `a bare name ending in no or id is no link`() {
+        val bodies =
+            listOf(
+                "A/c.no.XX4821",
+                "Ac.no.XX4821",
+                "Cons.no 12345",
+                "emp.id.TS4821",
+                "Ref.no 482915",
+                "txn.id 4829",
+                "Consumer.no: 44",
+                "Mob.no 98",
+                "call PH.NO 98",
+                "see nila.no today",
+                "Consumer no.in.48291",
+                "no.in.Please keep",
+            )
+        for (body in bodies) assertEquals(emptyList<String>(), hosts(body), body)
+        for (body in listOf("https://nila.no", "www.nila.no", "shop.id/offer", "see ref.no/x")) {
+            assertEquals(1, hosts(body).size, body)
         }
-        assertEquals(listOf("nila.no"), hosts("see nila.no today"))
-        assertEquals(listOf("shop.id"), hosts("see shop.id/offer"))
-        assertEquals(listOf("ref.no"), hosts("see ref.no/x"))
     }
 
     @Test

@@ -6,14 +6,8 @@ package com.itoolverse.sabsorted.parser.text
 
 /** Which names are domain names (RULE-9). */
 internal object DomainNames {
-    // `Ref.no` and the like: a short form after the word it belongs to, not a name and its ending.
+    // `Ref.no`, `emp.id` and the like are written far more often than a bare address with these endings.
     private val SHORT_ENDINGS = setOf("no", "id")
-    private val BEFORE_SHORT_ENDINGS =
-        (
-            "ref txn trxn order consumer customer cust client bill invoice acc acct card loan policy folio " +
-                "mob mobile ph phone tel sl sr s reg regd application complaint request booking ticket seat coach " +
-                "train flight tracking awb pnr user login member employee student roll room flat house plot token"
-        ).split(" ").toSet()
 
     private const val FILE = "/com/itoolverse/sabsorted/parser/domain-endings.txt"
 
@@ -47,9 +41,9 @@ internal object DomainNames {
         var kept = labels.size
         while (kept > 2 && labels[kept - 1][0].isLetter() && isGlued(labels[kept - 1])) kept--
         val rest = labels.subList(0, kept)
-        // `.in` is too common to refuse, except when a word is glued after it, as in `no.in.Please`.
-        val shortIn = rest.last().lowercase() == "in" && rest[rest.size - 2].lowercase() in BEFORE_SHORT_ENDINGS
-        val found = kept < labels.size && !shortIn && isBareDomain(rest, false)
+        // `no.in` before a glued word is `no.` and `in`, not a name.
+        val numberIn = rest[rest.size - 2].equals("no", ignoreCase = true)
+        val found = kept < labels.size && !numberIn && isBareDomain(rest, false)
         return if (found) rest.sumOf { it.length } + kept - 1 else 0
     }
 
@@ -66,8 +60,7 @@ internal object DomainNames {
         val codeLike =
             before.all(Char::isDigit) ||
                 (!hasPath && before.any(Char::isDigit) && before.none(Char::isLowerCase))
-        val shortForm =
-            !hasPath && ending.lowercase() in SHORT_ENDINGS && before.lowercase() in BEFORE_SHORT_ENDINGS
+        val shortForm = !hasPath && ending.lowercase() in SHORT_ENDINGS
         return ending.lowercase() in endings && !codeLike && !shortForm && (hasPath || !isCapitalised(ending))
     }
 
