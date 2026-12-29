@@ -39,6 +39,35 @@ class SenderIdentityTest {
     }
 
     @Test
+    fun `a number has one identity however it is written`() {
+        val plain = senderIdentity("+915550000001")
+        listOf(
+            "(+91) 55500 00001",
+            "[+91] 55500/00001",
+            "\u202A+91 55500 00001\u202C",
+            "\u2066+91\u200F5550000001\u2069",
+            "\uFEFF+91\u00005550000001",
+            "\uFF0B91\uFF0855500\uFF09\uFF0D00001",
+            "+91\u201155500\u221200001",
+        ).forEachIndexed { case, sender -> assertEquals(plain, senderIdentity(sender), "case $case") }
+        assertEquals("SHORT_CODE:650001", senderIdentity("\u200E650001\u200E"))
+    }
+
+    @Test
+    fun `only the letters a to z are upper-cased`() {
+        assertNotEquals(senderIdentity("DEMOINFO"), senderIdentity("DEMO\u0131NFO"))
+        assertNotEquals(senderIdentity("DEMOSS"), senderIdentity("DEMO\u00DF"))
+        assertEquals("UNRECOGNISED_HEADER:DEMO\u00DF", senderIdentity("demo\u00DF"))
+    }
+
+    @Test
+    fun `digits of another script in a name stay as they are`() {
+        assertEquals("UNRECOGNISED_HEADER:AX-NILAB१", senderIdentity("ax-nilab१"))
+        assertNotEquals(senderIdentity("AX-NILAB1"), senderIdentity("AX-NILAB१"))
+        assertNotEquals(senderIdentity("AX-NILAB1"), senderIdentity("AX-NILAB１"))
+    }
+
+    @Test
     fun `other sender text is trimmed and upper-cased`() {
         assertEquals("UNRECOGNISED_HEADER:DEMO ALERTS", senderIdentity("  Demo Alerts "))
         assertEquals("UNRECOGNISED_HEADER:AX-NILABK-X", senderIdentity("ax-nilabk-x"))

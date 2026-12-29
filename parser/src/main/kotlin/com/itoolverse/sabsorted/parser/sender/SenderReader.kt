@@ -23,11 +23,15 @@ internal class SenderName(
 private val BUSINESS_HEADER = Regex("[A-Za-z]{2}-([A-Za-z0-9]{3,11})(?:-([PSTGpstg]))?")
 
 private const val SHORT_CODE_DIGITS = 8
-private const val NUMBER_SEPARATORS = "-.()"
+
+// Besides spaces: ASCII marks, the dashes U+2010 to U+2015, the minus sign, and fullwidth hyphen and brackets.
+private const val NUMBER_SEPARATORS =
+    "-.()[]/\u2010\u2011\u2012\u2013\u2014\u2015\u2212\uFF0D\uFF08\uFF09"
+private const val PLUS_SIGNS = "+\uFF0B"
 private const val DECIMAL = 10
 
 internal fun readSender(sender: String?): SenderName {
-    val name = normalisedSender(sender) ?: return other(SenderKind.UNKNOWN)
+    val name = trimmedSender(sender) ?: return other(SenderKind.UNKNOWN)
     val header = BUSINESS_HEADER.matchEntire(name)?.destructured
     return if (header == null) {
         other(kindWithoutHeader(name))
@@ -38,10 +42,10 @@ internal fun readSender(sender: String?): SenderName {
 }
 
 private fun kindWithoutHeader(name: String): SenderKind {
-    val digits = digitsIfNumber(name)
+    val number = readNumber(name)
     return when {
-        digits == null -> SenderKind.UNRECOGNISED_HEADER
-        digits <= SHORT_CODE_DIGITS -> SenderKind.SHORT_CODE
+        number == null -> SenderKind.UNRECOGNISED_HEADER
+        number.removePrefix("+").length <= SHORT_CODE_DIGITS -> SenderKind.SHORT_CODE
         else -> SenderKind.PHONE_NUMBER
     }
 }
@@ -58,25 +62,47 @@ internal fun senderCheck(
     }
 
 /**
- * The sender without spaces around it and with ASCII digits, or null when it shows nothing.
- * Invisible characters inside a name stay, so that they cannot make it pass for another one.
+ * The sender without spaces around it, or null when it shows nothing. Nothing else changes, so that
+ * invisible characters and digits of other scripts cannot make a name pass for another one.
  */
-internal fun normalisedSender(sender: String?): String? {
-    if (sender == null || sender.all(::isUnseen)) return null
-    val trimmed = sender.trim { TextFolding.isSpace(it.code) }
-    val out = StringBuilder(trimmed.length)
-    var i = 0
-    while (i < trimmed.length) {
-        val point = trimmed.codePointAt(i)
-        i += Character.charCount(point)
-        val digit = if (Character.isDigit(point)) Character.digit(point, DECIMAL) else -1
-        if (digit >= 0) out.append(digit) else out.appendCodePoint(point)
-    }
-    return out.toString()
-}
+internal fun trimmedSender(sender: String?): String? =
+    sender?.takeUnless { it.all(::isUnseen) }?.trim { TextFolding.isSpace(it.code) }
 
 private fun isUnseen(char: Char): Boolean =
     TextFolding.isSpace(char.code) || char.isISOControl() || char.category == CharCategory.FORMAT
+
+/**
+ * The number a name writes, as ASCII digits with at most a leading plus, or null when it is not a number
+ * (RULE-10). Phones wrap numbers in direction marks, so invisible characters are skipped here.
+ */
+internal fun readNumber(name: String): String? {
+    val out = StringBuilder(name.length)
+    var digits = 0
+    var i = 0
+    while (i < name.length) {
+        val point = name.codePointAt(i)
+        i += Character.charCount(point)
+        if (Character.isDigit(point)) {
+            out.append(Character.digit(point, DECIMAL))
+            digits++
+        } else if (isPlus(point) && out.isEmpty()) {
+            out.append('+')
+        } else if (!isIgnoredInNumber(point)) {
+            return null
+        }
+    }
+    return out.toString().takeIf { digits > 0 }
+}
+
+private fun isPlus(point: Int): Boolean = Character.isBmpCodePoint(point) && point.toChar() in PLUS_SIGNS
+
+private fun isIgnoredInNumber(point: Int): Boolean {
+    val type = Character.getType(point)
+    return TextFolding.isSpace(point) ||
+        type == Character.CONTROL.toInt() ||
+        type == Character.FORMAT.toInt() ||
+        (Character.isBmpCodePoint(point) && point.toChar() in NUMBER_SEPARATORS)
+}
 
 private fun other(kind: SenderKind) = SenderName(kind, MessageType.NONE, code = null)
 
@@ -88,18 +114,3 @@ private fun messageType(ending: String): MessageType =
         "G" -> MessageType.GOVERNMENT
         else -> MessageType.NONE
     }
-
-// The number of digits, when the name is digits with separators and at most a leading plus (RULE-10).
-private fun digitsIfNumber(name: String): Int? {
-    var digits = 0
-    for (at in name.indices) {
-        val char = name[at]
-        when {
-            char in '0'..'9' -> digits++
-            char == '+' && at == 0 -> Unit
-            char in NUMBER_SEPARATORS || TextFolding.isSpace(char.code) -> Unit
-            else -> return null
-        }
-    }
-    return digits.takeIf { it > 0 }
-}

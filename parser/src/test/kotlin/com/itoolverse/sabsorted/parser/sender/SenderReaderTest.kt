@@ -36,14 +36,13 @@ class SenderReaderTest {
             "AX-650001-P",
             "ax-nilabk-s",
             "  AX-NILABK-T  ",
-        ).forEach { assertKind(SenderKind.BUSINESS_HEADER, it, it) }
+        ).forEachIndexed { case, sender -> assertKind(SenderKind.BUSINESS_HEADER, sender, "case $case") }
     }
 
     @Test
     fun `digits of 8 or fewer make a short code, with a leading plus and separators ignored`() {
-        listOf("1", "650001", "65000123", "+650001", "650-001", "(650) 001", "65.00.01", "६५०००१").forEach {
-            assertKind(SenderKind.SHORT_CODE, it, it)
-        }
+        val senders = listOf("1", "650001", "65000123", "+650001", "650-001", "(650) 001", "65.00.01", "६५०००१")
+        senders.forEachIndexed { case, sender -> assertKind(SenderKind.SHORT_CODE, sender, "case $case") }
     }
 
     @Test
@@ -56,7 +55,7 @@ class SenderReaderTest {
             "+91-55500-00001",
             "(0555) 000-001",
             "+९१५५५००००००१",
-        ).forEach { assertKind(SenderKind.PHONE_NUMBER, it, it) }
+        ).forEachIndexed { case, sender -> assertKind(SenderKind.PHONE_NUMBER, sender, "case $case") }
     }
 
     @Test
@@ -83,7 +82,39 @@ class SenderReaderTest {
             "---",
             "AX-NIL\u0410BK-S",
             "AX-NIL\u200BABK-S",
-        ).forEach { assertKind(SenderKind.UNRECOGNISED_HEADER, it, it) }
+        ).forEachIndexed { case, sender -> assertKind(SenderKind.UNRECOGNISED_HEADER, sender, "case $case") }
+    }
+
+    @Test
+    fun `a number is read through invisible characters and other separators`() {
+        val wrappers = listOf('\u200E', '\u200F', '\uFEFF', '\u0000') + ('\u202A'..'\u202E') + ('\u2066'..'\u2069')
+        wrappers.forEachIndexed { case, mark ->
+            val wrapped = "$mark+91${mark}55500 00001$mark"
+            assertKind(SenderKind.PHONE_NUMBER, wrapped, "mark $case")
+        }
+        val separators = ('\u2010'..'\u2015') + '\u2212' + '/' + '\u00A0' + '\u2009' + '\u3000' + '\uFF0D'
+        separators.forEachIndexed { case, mark ->
+            assertKind(SenderKind.PHONE_NUMBER, "+91${mark}55500${mark}00001", "separator $case")
+        }
+        listOf(
+            "(+91) 55500 00001",
+            "[+91] 55500 00001",
+            "\uFF0B91 55500 00001",
+            "\uFF0891\uFF09 55500 00001",
+        ).forEachIndexed { case, sender -> assertKind(SenderKind.PHONE_NUMBER, sender, "form $case") }
+        assertKind(SenderKind.SHORT_CODE, "\u200E650\u2013001", "short code")
+    }
+
+    @Test
+    fun `only one plus may stand before the first digit`() {
+        listOf("++915550000001", "+(+91) 5550000001", "91+5550000001", "\uFF0B+915550000001")
+            .forEachIndexed { case, sender -> assertKind(SenderKind.UNRECOGNISED_HEADER, sender, "case $case") }
+    }
+
+    @Test
+    fun `a header is matched on the untouched name`() {
+        listOf("\u200EAX-NILABK-S\u200E", "AX-NILAB१", "AX-NILAB１", "AX-६५०००१", "AX\u2010NILABK")
+            .forEachIndexed { case, sender -> assertKind(SenderKind.UNRECOGNISED_HEADER, sender, "case $case") }
     }
 
     @Test
@@ -99,13 +130,15 @@ class SenderReaderTest {
             "AX-NILABK-X" to MessageType.NONE,
             "650001" to MessageType.NONE,
             "DEMOINFO" to MessageType.NONE,
-        ).forEach { (sender, type) -> assertEquals(type, readSender(sender).type, sender) }
+        ).entries.forEachIndexed { case, (sender, type) ->
+            assertEquals(type, readSender(sender).type, "case $case")
+        }
     }
 
     @Test
     fun `only a business header has a code, with its letter case kept`() {
         assertEquals("NilaBk", readSender("ax-NilaBk-s").code)
-        assertEquals("650001", readSender("AX-६५०००१").code)
+        assertEquals("650001", readSender("AX-650001").code)
         listOf("650001", phoneSender(n = 1), "DEMOINFO", "AX-NILABK-X", "", null).forEachIndexed { case, sender ->
             assertNull(readSender(sender).code, "case $case")
         }
