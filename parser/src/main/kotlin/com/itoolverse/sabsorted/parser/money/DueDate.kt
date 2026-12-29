@@ -30,19 +30,36 @@ internal class Dated(
     val at: Int,
 )
 
+private const val SPAN_REACH = 3
+private val DAYS = setOf("din", "days", "दिन")
+
 // A word that says the bill was made gives the date only when no other due word has one.
 internal fun dueDate(
     text: MessageText,
     dates: List<DateHit>,
     dueWords: List<Match>,
 ): Dated? {
-    val stated = dates.filterNot { isWhenMade(text, it) || isWhenPaid(text, it) }
+    val ahead = dueWords.any { isDaysAhead(text, it) }
+    val stated =
+        dates.filterNot { isWhenMade(text, it) || isWhenPaid(text, it) || (ahead && it.relative == RelativeDay.TODAY) }
     val asking = dueWords.filter { MADE_WORDS.at(text, it.first) == null }
     val made = MADE_WORDS.all(text).map { it.last }.toSet()
     val others =
         stated.filterNot { hit -> (hit.words.first - MADE_REACH - 1 until hit.words.first).any { it in made } }
     return date(text, others, asking) ?: date(text, stated, dueWords)
 }
+
+// `2 din mein khatam hone wala hai. Aaj hi recharge karein`: it ends in two days, so `aaj` only urges.
+private fun isDaysAhead(
+    text: MessageText,
+    due: Match,
+): Boolean =
+    (due.first - SPAN_REACH until due.first).any {
+        text.words.getOrNull(it)?.text in DAYS && text.words
+            .getOrNull(it - 1)
+            ?.text
+            ?.all(Char::isDigit) == true
+    }
 
 // `generated on 1 Dec`, `dated 01-12-26`.
 private fun isWhenMade(

@@ -44,7 +44,7 @@ class CodeIndianWordingTest {
     }
 
     @Test
-    fun `DAC is a code word only beside a delivery or a word that hands the number over`() {
+    fun `DAC speaks of a code except beside a place, an event or a year`() {
         check("meeting", emptyList(), "DAC meeting at 4482 hall")
         check("report", emptyList(), "Flat 1203 - DAC 2026 report")
         check("cylinder", listOf("4482"), "DAC for your cylinder refill 4482")

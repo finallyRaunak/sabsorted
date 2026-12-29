@@ -64,6 +64,8 @@ class Moves(
  * [inSpam] is where the message was before a rule update, a contact change or a restore. It is null when
  * the person has just done something themselves: their older rules and marks then count again, and no
  * automatic pattern runs. [codeProtected] holds in every case.
+ *
+ * [EarlierResult.inSpam]: the app keeps its stored automatic-spam result when the person did something else.
  */
 class EarlierResult(
     val inSpam: Boolean?,

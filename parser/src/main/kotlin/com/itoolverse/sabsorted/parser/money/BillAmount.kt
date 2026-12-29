@@ -45,14 +45,43 @@ private val OTHER_BEFORE =
     )
 private val OTHER_AFTER = Phrases("late fee", "cashback", "कैशबैक", "लेट फीस", "tak", "तक")
 private val LABEL_LINKS = setOf("of", "is", "a", "flat", "hai", "है")
-private val PLEASE = setOf("please", "pls", "plz", "kindly")
+
+// `security deposit` names money held, where a bare `deposit` asks for payment.
+private val DEPOSIT_KINDS =
+    setOf("security", "caution", "refundable", "initial", "fixed", "booking", "your", "a", "the")
+
+// `without late fee` labels the amount that is asked for.
+private val LEFT_OUT = setOf("without", "excluding", "excl", "bina", "बिना")
+
+// In a sentence with one of these an amount is what is held out to the reader, not what is owed.
+private val LURES = Phrases("pre-approved", "unlock", "offer", "offers", "win", "ऑफ़र")
+private val LOANS = Phrases("loan", "लोन")
+private val INSTALMENTS =
+    Phrases("emi", "instalment", "installment", "kist", "kisht", "किस्त", "किश्त", "ईएमआई")
+private const val INSTALMENT_REACH = 4
 private const val LONGEST_LABEL = 3
 
 /** The amounts that a label says are not what a bill asks for. */
-internal fun neverBillAmounts(text: MessageText): Set<Int> =
-    text.words.indices
-        .filter { text.words[it].amount != null && (isLabelledBefore(text, it) || isLabelledAfter(text, it)) }
-        .toSet()
+internal fun neverBillAmounts(text: MessageText): Set<Int> {
+    fun sentences(phrases: Phrases) = phrases.all(text).map { text.words[it.first].sentence }.toSet()
+    val lures = sentences(LURES)
+    // Beside an advert, a loan is what is offered; `loan EMI Rs 500` is still the reader's instalment.
+    val loans = if (ADVERT.isIn(text)) sentences(LOANS) else emptySet()
+    return text.words.indices
+        .filter {
+            val sentence = text.words[it].sentence
+            text.words[it].amount != null &&
+                (
+                    sentence in lures || (sentence in loans && !isInstalment(text, it)) ||
+                        isLabelledBefore(text, it) || isLabelledAfter(text, it)
+                )
+        }.toSet()
+}
+
+private fun isInstalment(
+    text: MessageText,
+    amount: Int,
+): Boolean = (amount - INSTALMENT_REACH until amount).any { INSTALMENTS.at(text, it) != null }
 
 private fun isLabelledBefore(
     text: MessageText,
@@ -63,9 +92,17 @@ private fun isLabelledBefore(
     val sentence = text.words[amount].sentence
     return (end downTo end - LONGEST_LABEL + 1).any { start ->
         val label = OTHER_BEFORE.at(text, start)?.takeIf { it.last == end && text.words[start].sentence == sentence }
-        // `please deposit Rs 500` asks for the bill itself.
-        label != null && !(text.words[start].text == "deposit" && text.words.getOrNull(start - 1)?.text in PLEASE)
+        label != null && !isAskedFor(text, start)
     }
+}
+
+private fun isAskedFor(
+    text: MessageText,
+    label: Int,
+): Boolean {
+    val before = text.words.getOrNull(label - 1)?.text
+    val asks = text.words[label].text == "deposit" && before !in DEPOSIT_KINDS
+    return asks || before in LEFT_OUT
 }
 
 private fun isLabelledAfter(

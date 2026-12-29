@@ -106,11 +106,17 @@ internal object NameEnds {
         return word in ENDING || dash || labels || inAccount || info || isNumbered(word)
     }
 
-    // Only the sentence of the name, up to a footer such as `For queries call`, can ask for something.
-    fun asksForAction(rest: String): Boolean {
-        val sentence = rest.substringBefore(". ").substringBefore("! ").substringBefore("? ")
+    // With [ownSentence], as after `At`, only the sentence of the name, up to a footer such as
+    // `For queries call`, can ask for something. After `To` the whole line can.
+    fun asksForAction(
+        rest: String,
+        ownSentence: Boolean,
+    ): Boolean {
+        val sentence =
+            if (ownSentence) rest.substringBefore(". ").substringBefore("! ").substringBefore("? ") else rest
         val words = sentence.split(' ', ',', '.', ':', '(', ')', ';', '!', '-').map(TextFolding::lower)
-        val footer = words.zipWithNext().indexOfFirst { (word, next) -> word == "for" && next in HELP }
+        val footer =
+            words.zipWithNext().indexOfFirst { (word, next) -> ownSentence && word == "for" && next in HELP }
         val asking = if (footer < 0) words else words.take(footer)
         val first = asking.firstOrNull { it in ACTIONS || it in DETAILS || it.any(Char::isDigit) }
         return first in ACTIONS

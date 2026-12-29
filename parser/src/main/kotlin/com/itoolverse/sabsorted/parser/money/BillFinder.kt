@@ -47,7 +47,7 @@ internal fun findBill(
     val dueWord = asked?.second ?: date?.due ?: dueWords.first()
     val billWord = billWords.minBy { wordsBetween(it.word, dueWord) }
     val bill = Bill(kindOf(text, billWord), billWord.word, dueWord, owed, date?.date)
-    return bill.takeUnless { isAdvertised(text, date, dueWord) }
+    return bill.takeUnless { isAdvertised(text, date, dueWord, owed) }
 }
 
 private fun isLoanOffer(text: MessageText): Boolean {
@@ -60,17 +60,20 @@ private fun isLoanOffer(text: MessageText): Boolean {
 }
 
 // An advert stops a dated bill only when it leads the sentence that asks: `Apply now for a loan, first EMI due`.
-// An undated bill is also left standing when it is the reader's own and the advert comes in a later sentence.
+// An undated bill is also left standing when the sentence that asks calls it the reader's own and states its
+// amount, and the advert comes in a later sentence.
 private fun isAdvertised(
     text: MessageText,
     date: Dated?,
     dueWord: Match,
+    owed: Int?,
 ): Boolean {
     val adverts = ADVERT.all(text)
     if (date == null) {
         val asking = text.words[dueWord.first].sentence
         val own = OWN_BILL.all(text).any { text.words[it.first].sentence == asking }
-        return adverts.any { !own || text.words[it.first].sentence <= asking }
+        val stated = owed != null && text.words[owed].sentence == asking
+        return adverts.any { !own || !stated || text.words[it.first].sentence <= asking }
     }
     val asked = text.words[date.due.first].sentence
     return adverts.any {
@@ -103,14 +106,35 @@ private fun dueWords(
         val offerEnds = nearOffer && EXPIRY_WORDS.at(text, due.first) != null
         val nothing = text.words[due.first].text in DUE_NOUNS && saysNone(text, due.first - 1)
         (dueTo && text.words[due.first].text == "due") || offerEnds || nothing || due.first in over ||
-            isDenied(text, due) || isUpTo(text, due.first) || (done && VALIDITY_WORDS.at(text, due.first) != null)
+            isDenied(text, due) || isUpTo(text, due.first) || (done && VALIDITY_WORDS.at(text, due.first) != null) ||
+            isSaidInPassing(text, due, sender)
     }
 }
 
 private fun isDenied(
     text: MessageText,
     due: Match,
-): Boolean = text.words[due.first].text in DENIED_AFTER && text.words.getOrNull(due.last + 1)?.text in DENYING
+): Boolean {
+    val denying = due.last + 1
+    val denied = text.words[due.first].text in DENIED_AFTER && text.words.getOrNull(denying)?.text in DENYING
+    // `बकाया नहीं भरने पर` says that it is not yet paid, so the clause has to end here, or with `है`.
+    return denied &&
+        text.words.getOrNull(denying + 1).let { next ->
+            next == null || next.sentence != text.words[denying].sentence || next.text in IS_SO ||
+                ',' in text.between(denying, denying + 1)
+        }
+}
+
+// A friend's `bakaya`, and `Pay before you fly!`, ask for no bill.
+private fun isSaidInPassing(
+    text: MessageText,
+    due: Match,
+    sender: SenderKind,
+): Boolean {
+    val word = text.words[due.first].text
+    val friend = sender == SenderKind.PHONE_NUMBER && word in FRIENDS_OWE
+    return friend || (word == "pay" && text.words.getOrNull(due.last + 1)?.text in YOU)
+}
 
 private fun isUpTo(
     text: MessageText,

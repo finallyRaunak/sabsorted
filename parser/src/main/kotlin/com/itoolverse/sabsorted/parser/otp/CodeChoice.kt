@@ -17,7 +17,7 @@ internal class CodeChoice(
     val words = CodeWords(text)
     private val exclusions = CodeExclusions(text, arrival, words)
     private val forms = DirectForms(text)
-    private val strong = words.all.filter { it.strong && !it.warned && !it.describes }
+    private val strong = words.all.filter { it.strong && !it.warned }
 
     fun choose(): List<Candidate> {
         val numbers = numbers()

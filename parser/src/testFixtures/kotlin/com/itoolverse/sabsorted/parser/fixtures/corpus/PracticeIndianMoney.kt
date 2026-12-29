@@ -171,7 +171,6 @@ val practiceIndianMoney: List<Draft> =
                     "karein.",
                 Expected(
                     amountPaise = paise("350"),
-                    dueDate = on("2026-11-10"),
                 ),
             )
         } +

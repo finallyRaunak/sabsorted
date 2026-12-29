@@ -127,7 +127,7 @@ private class NameReader(
         }
         val name = name(tokens) ?: return null
         val rest = cased.substring(tokens.first().first + name.length).substringBefore('\n')
-        return name.takeIf { !opensLine || !NameEnds.asksForAction(rest) }
+        return name.takeIf { !opensLine || !NameEnds.asksForAction(rest, text.words[word].text == "at") }
     }
 
     // Adds the run from [at] to [end] to the name, and says whether the name may go on.

@@ -38,11 +38,14 @@ private val FAILURES =
 private val CHARGES = setOf("charge", "charges", "charged", "fee", "penalty", "शुल्क")
 private val PAID_FOR = setOf("for", "towards")
 
-// What fails by itself and is then charged for: `auto-debit failed, Rs 590 debited`.
-private val CHARGED_AFTER = Phrases("auto debit", "autopay", "mandate", "ecs", "nach")
+// `failed, Rs 590 debited as charges`: the money paid for the failure.
+private val AS = setOf("as")
+private const val AS_REACH = 2
 
-// With one of these the money of the failed payment is on its way back.
-private val COMING_BACK = setOf("reversed", "reverse", "refunded", "refund", "return", "returned", "वापस", "wapas")
+// These may speak of what the money was for: `debited, but your recharge could not be completed`.
+private val OF_SOMETHING_ELSE = Phrases("could not be placed", "could not be completed", "was not done")
+private val TURNS = setOf("but", "however", "lekin", "लेकिन")
+private val PAYMENTS = setOf("payment", "transaction", "txn", "debit", "transfer")
 
 // `no charges apply` names no charge.
 private val NOTHING_CHARGED = setOf("no", "nil", "zero")
@@ -70,15 +73,10 @@ internal class Failures(
             .runningFold(0) { count, index -> count + if (isBreak(index)) 1 else 0 }
             .drop(1)
 
-    private val comingBack =
-        text.words
-            .filter { it.text in COMING_BACK }
-            .map { it.sentence }
-            .toSet()
-
     fun stops(movement: Match): Boolean =
         failed[sentence(movement.first)].orEmpty().take(PER_SENTENCE).any { failure ->
-            !isPaidFor(failure) && !isSetApartFromCharge(movement, failure) && !isThenCharged(movement, failure)
+            !isPaidFor(failure) && !isSetApartFromCharge(movement, failure) && !isOfSomethingElse(movement, failure) &&
+                !isThenCharged(movement, failure)
         }
 
     private fun sentence(index: Int) = text.words[index].sentence
@@ -102,6 +100,26 @@ internal class Failures(
         return before != null && before.sentence == sentence(failure.first) && before.text in PAID_FOR
     }
 
+    private fun isThenCharged(
+        movement: Match,
+        failure: Match,
+    ): Boolean {
+        val parted = failure.last < movement.first && breaks[movement.first] > breaks[failure.last]
+        return parted &&
+            (movement.last + 1 until text.words.size)
+                .asSequence()
+                .takeWhile { sentence(it) == sentence(movement.first) }
+                .any { at -> isCharge(at) && (at - AS_REACH until at).any { text.words[it].text in AS } }
+    }
+
+    private fun isOfSomethingElse(
+        movement: Match,
+        failure: Match,
+    ): Boolean =
+        OF_SOMETHING_ELSE.at(text, failure.first) != null &&
+            text.words[failure.first - 1].text !in PAYMENTS &&
+            (movement.last + 1 until failure.first).any { text.words[it].text in TURNS }
+
     private fun isCharge(index: Int): Boolean =
         text.words[index].text in CHARGES && text.words.getOrNull(index - 1)?.text !in NOTHING_CHARGED
 
@@ -109,16 +127,6 @@ internal class Failures(
         val word = text.words[index].text
         val reason = word in REASONS || (word == "due" && text.words.getOrNull(index + 1)?.text == "to")
         return reason || (index > 0 && ',' in text.between(index - 1, index))
-    }
-
-    private fun isThenCharged(
-        movement: Match,
-        failure: Match,
-    ): Boolean {
-        val subject =
-            (failure.first - 2 until failure.first).any { CHARGED_AFTER.at(text, it)?.last == failure.first - 1 }
-        val parted = failure.last < movement.first && breaks[movement.first] > breaks[failure.last]
-        return subject && parted && sentence(movement.first) !in comingBack
     }
 
     // `towards charges, mandate not processed`, but not `for exam fee failed`. The movement word `charged`

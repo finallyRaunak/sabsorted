@@ -83,6 +83,7 @@ internal val DUE_WORDS =
         "to be paid by",
         "scheduled to be debited",
         "will be auto debited",
+        "ऑटो-डेबिट",
         "validity ends",
         "validity expires",
     )
@@ -99,7 +100,13 @@ internal val UNTIL = setOf("तक", "tak")
 
 // A recharge that went through says how long it lasts and asks for nothing.
 internal val VALIDITY_WORDS = Phrases("validity ends", "validity expires")
-internal val WENT_WELL = setOf("successful", "successfully")
+internal val WENT_WELL =
+    setOf("successful", "successfully", "done", "complete", "completed", "activated", "safal", "सफल")
+internal val IS_SO = setOf("है", "हैं", "hai", "hain")
+internal val YOU = setOf("you", "u")
+
+// From a phone number these are a person's words for what a friend owes.
+internal val FRIENDS_OWE = setOf("bakaya", "bakaaya")
 
 internal val NOTHING = setOf("no", "nil", "zero")
 internal val EXPIRY_WORDS = Phrases("expires", "expiring", "ends soon")

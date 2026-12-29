@@ -6,8 +6,6 @@ package com.itoolverse.sabsorted.parser.text
 
 private val MOVED = setOf("debited", "credited")
 private val BY_WITH = setOf("by", "with")
-private val BEFORE_A_CARD = setOf("card", "ending", "no", "a/c", "कार्ड")
-private val OF_A_CARD = setOf("card", "cards", "platinum", "classic", "select", "global", "कार्ड")
 
 internal class Amount(
     val paise: Long,
@@ -148,7 +146,7 @@ internal class AmountJoiner private constructor(
                         it.start == at &&
                             (
                                 word(following) in MARKERS ||
-                                    isRupay(word(index - 1), word(following), word(following + 1), word(following + 2))
+                                    isRupay(text, spans, following)
                             )
                     }
                 }
@@ -179,15 +177,6 @@ internal class AmountJoiner private constructor(
         ): List<Span> = AmountJoiner(text, spans).run()
     }
 }
-
-// `500 rupay` is a spelling of rupees; `RuPay` also names a card, so it counts after a number only,
-// and not beside a word of the card.
-private fun isRupay(
-    before: String,
-    marker: String,
-    next: String,
-    afterNext: String,
-): Boolean = marker == "rupay" && before !in BEFORE_A_CARD && next !in OF_A_CARD && afterNext != "card"
 
 /** True when only spaces, or the characters of [allowed], lie between the two offsets. */
 private fun String.onlyBetween(

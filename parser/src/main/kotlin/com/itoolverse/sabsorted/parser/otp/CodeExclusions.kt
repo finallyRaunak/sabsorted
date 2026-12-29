@@ -17,7 +17,7 @@ private fun words(list: String): Set<String> = list.split(' ').map(TextFolding::
 
 private val MOVEMENTS = words("debited credited")
 private val BY_WITH = words("by with")
-private val AMOUNT_MARKERS = words((MARKERS + "rupay").joinToString(" "))
+private val AMOUNT_MARKERS = words(MARKERS.joinToString(" "))
 private val TIME_UNITS = words("seconds sec secs minutes mins min hours hrs days सेकंड मिनट घंटे दिन")
 private val SEND_WORDS = words("block call dial sms to helpline कॉल")
 private val MONTHS =
@@ -41,6 +41,7 @@ internal class CodeExclusions(
     codeWords: CodeWords,
 ) {
     private val labelled = LabelledNumbers(text, codeWords.hasStrong)
+    private val onlyDac = codeWords.onlyDac
     private val hasUseWord = codeWords.hasUseWord
     private val dated = BooleanArray(text.words.size)
     private val addressed = BooleanArray(text.words.size)
@@ -75,6 +76,8 @@ internal class CodeExclusions(
             followsSendWord(code) ||
             (!hasUseWord && isPostalPin(text, code)) ||
             closesAddress(text, code) ||
+            countsSomething(text, code) ||
+            (onlyDac && isPlaceOrYear(text, code)) ||
             labelled.excludes(code) ||
             isInAddress(code)
 

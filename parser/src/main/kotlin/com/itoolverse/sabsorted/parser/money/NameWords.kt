@@ -38,7 +38,7 @@ private val NOT_FIRST =
         "a an any all unsubscribe avoid stay stop block unblock report raise lodge deactivate disable deregister " +
             "know view pay check continue keep get register " +
             "enjoy claim update verify apply activate dispute confirm cancel complete recharge renew track see " +
-            "manage help prevent secure earn win save team टीम",
+            "manage help prevent secure earn win save team टीम switch",
     )
 
 // What a card spend is said to be `पर` or `par`, which names no shop.

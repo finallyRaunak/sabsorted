@@ -33,14 +33,6 @@ private val STRONG =
         "लॉगिन कोड",
     )
 
-// `DAC` is also a committee or a course: it is the delivery code only beside one of these, a word of
-// use, or a number stated after it.
-private val DAC_CONTEXT =
-    Phrases("delivery", "deliver", "cylinder", "refill", "gas", "lpg", "डिलीवरी", "डिलिवरी", "सिलेंडर", "गैस")
-
-// `OTP-based login` describes a service and states no code.
-private val DESCRIBING: Set<String> = listOf("based", "बेस्ड").map(TextFolding::fold).toSet()
-
 private val WEAK = Phrases("code", "codes", "pin", "password", "कोड", "पिन", "पासवर्ड")
 
 internal val USE =
@@ -153,8 +145,6 @@ internal class CodeWord(
     /** Stands in a warning that comes before it, or after it. */
     val warnedAhead: Boolean = false,
     val warnedBehind: Boolean = false,
-    /** Stands in `OTP-based`: it protects the message but speaks of no number. */
-    val describes: Boolean = false,
 ) {
     val warned: Boolean get() = warnedAhead || warnedBehind
 }
@@ -172,7 +162,14 @@ internal class CodeWords(
     val hasUseWord: Boolean = USE.isIn(text)
 
     /** The code words that can make a number near them a code. */
-    val active: List<CodeWord> = all.filter { !it.warned && !it.describes && (it.strong || hasUseWord) }
+    val active: List<CodeWord> = all.filter { !it.warned && (it.strong || hasUseWord) }
+
+    /** `DAC` is the one strong word there is. */
+    val onlyDac: Boolean =
+        all.filter { it.strong }.let { found ->
+            found.isNotEmpty() &&
+                found.all { text.words[it.match.first].text == "dac" }
+        }
 
     /** The code words that only warn. */
     val warnings: List<CodeWord> = all.filter { it.warned }
@@ -187,7 +184,7 @@ internal class CodeWords(
     }
 
     private fun find(): List<CodeWord> {
-        val strong = STRONG.all(text).filterNot(::isOtherDac)
+        val strong = STRONG.all(text)
         val weak = WEAK.all(text).filterNot { isOtherKind(it.first) }
         val ahead = WARNS_AHEAD.all(text)
         val behind = WARNS_BEHIND.all(text)
@@ -197,15 +194,7 @@ internal class CodeWords(
         for ((match, isStrong) in inOrder) {
             if (match.first <= covered) continue
             covered = match.last
-            found.add(
-                CodeWord(
-                    match,
-                    isStrong,
-                    isWarnedAhead(match, ahead),
-                    isWarnedBehind(match, behind),
-                    text.words.getOrNull(match.last + 1)?.text in DESCRIBING,
-                ),
-            )
+            found.add(CodeWord(match, isStrong, isWarnedAhead(match, ahead), isWarnedBehind(match, behind)))
         }
         return warnedAsLists(found)
     }
@@ -221,14 +210,7 @@ internal class CodeWords(
         for (at in found.size - 2 downTo 0) {
             behind[at] = behind[at] || (behind[at + 1] && listed(found[at], found[at + 1]))
         }
-        return found.mapIndexed { at, word -> CodeWord(word.match, word.strong, ahead[at], behind[at], word.describes) }
-    }
-
-    private fun isOtherDac(match: Match): Boolean {
-        val next = text.words.getOrNull(match.last + 1)
-        val stated = next != null && (next.text in LINK_WORDS || ':' in text.between(match.last, match.last + 1))
-        val dac = match.first == match.last && text.words[match.first].text == "dac"
-        return dac && !stated && !DAC_CONTEXT.isIn(text) && !USE.isIn(text)
+        return found.mapIndexed { at, word -> CodeWord(word.match, word.strong, ahead[at], behind[at]) }
     }
 
     private fun listed(
