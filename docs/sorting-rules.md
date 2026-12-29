@@ -108,7 +108,7 @@ Codes and bank alerts arrive with both `-S` and `-T`, so both are found from the
 
 Any other `PHONE_NUMBER` has no sender check result.
 
-**RULE-14. Brand match.** A brand name or logo is shown only when the whole sender is a `BUSINESS_HEADER` and its code equals a code in our bundled list exactly, letter case included (Proposed). The prefix and ending do not choose the brand. A `PHONE_NUMBER`, `SHORT_CODE`, `UNRECOGNISED_HEADER` or `UNKNOWN` sender never gets a brand, whatever the text says. No look-alike matching. Without a match: initials. A logo is shipped only with a recorded source and terms (Proposed).
+**RULE-14. Brand match.** A brand name or logo is shown only when the whole sender is a `BUSINESS_HEADER` and its code equals a code in our bundled list exactly, letter case included (Proposed). The prefix and ending do not choose the brand. A `PHONE_NUMBER`, `SHORT_CODE`, `UNRECOGNISED_HEADER` or `UNKNOWN` sender never gets a brand, whatever the text says. No look-alike matching. Without a match: initials. A logo is shipped only with a recorded source and terms.
 
 The bundled list holds a code, brand name, source and default category per entry. Entries are recorded one by one with a source; the regulator's header list is not bundled (Proposed).
 
@@ -268,7 +268,7 @@ The order in section 4 decides. This section gives the words and examples.
 | Hindi | `आपके खाते 4821 में ₹52,000 जमा हुए।` | `MONEY_MOVED` |
 | Hinglish | `Suvidha Power bill Rs 2,180 ka due hai, last date 2 Jan.` | `BILL_DUE` |
 
-**RULE-26. `ORDERS`.** Orders, deliveries, refunds, bookings, appointments and trips. Trips and bookings belong here (Proposed). Not: "your cart is waiting" or "order now".
+**RULE-26. `ORDERS`.** Orders, deliveries, refunds, bookings, appointments and trips. Trips and bookings belong here. Not: "your cart is waiting" or "order now".
 
 | Language | Message | Reason |
 |---|---|---|
@@ -361,15 +361,15 @@ So `School bus cancelled tomorrow` is not travel.
 
 **RULE-38. Tags.** The row shows at most one. A warning wins over any tag. Otherwise the first that applies: `CODE`, `REFUND`, `DEBIT`, `CREDIT`, `DUE`, `DELIVERY`, `TRAVEL`, `GOVERNMENT`, `OFFER`. `CODE` follows a found code; `GOVERNMENT` only the `-G` ending; `OFFER` the `OFFERS` category; the others follow steps 13 to 17.
 
-**RULE-39. Delivery and due wording** follows ["Dates in tags" in the handoff](../design/handoff.md#dates-in-tags). The result stores dates and facts, not words. "Delivered" is set only when the message says so. In version 1 the delivery tag reads one message only (Proposed).
+**RULE-39. Delivery and due wording** follows ["Dates in tags" in the handoff](../design/handoff.md#dates-in-tags). The result stores dates and facts, not words. "Delivered" is set only when the message says so. In version 1 the delivery tag reads one message only.
 
 ## 8. Automatic spam and warnings
 
-**RULE-40. Automatic spam** is allowed only when all of these are true (Proposed). For 2 and 3 the check is wider than for showing a contact's name: a number with the same last 10 digits also counts as that contact, or as written to.
+**RULE-40. Automatic spam** is allowed only when all of these are true. For 2 and 3 the check is wider than for showing a contact's name: a number with the same last 10 digits also counts as that contact, or as written to.
 1. the sender is a `PHONE_NUMBER`;
 2. it is known not to be a saved contact;
 3. it is known that you never wrote to it;
-4. it is not trusted, and you have not said "Not spam" for one of its messages (Proposed);
+4. it is not trusted, and you have not said "Not spam" for one of its messages;
 5. the message has no code (RULE-63);
 6. a pattern below matches.
 
@@ -441,9 +441,9 @@ Registered senders' links are checked by operators under a [TRAI direction](http
 - **a sender**: a business sender (RULE-61), a phone number, or another sender text, never an empty or hidden one. It catches every message from it that has no code (RULE-63);
 - **words**: one or more words or phrases, matched as in RULE-5 and RULE-6, any one being enough. A word rule also skips money movements and `-G` senders.
 
-No spam rule or spam mark ever moves a message with a code (RULE-63); only `BLOCKED` covers codes (Proposed). "Mark as spam" on a chat marks its messages that have no code and adds a sender rule that you can see and remove, so later messages without a code go to Spam. Messages with a code stay in the inbox.
+No spam rule or spam mark ever moves a message with a code (RULE-63); only `BLOCKED` covers codes. "Mark as spam" on a chat marks its messages that have no code and adds a sender rule that you can see and remove, so later messages without a code go to Spam. Messages with a code stay in the inbox.
 
-A trusted sender is never caught by any rule (Proposed). Between "Not spam" and a spam rule, the later choice wins; making a sender rule does not clear an earlier "Not spam": one older than the spam mark or rule is ignored while that stands, and counts again after Undo or once it is removed. "Not spam" on a message also removes your sender rule for that sender, and stops automatic spam for it from then on (Proposed). It does not stop your own word rules: to do that, trust the sender or change the rule. In a group chat "Not spam" covers only the messages chosen. A sender cannot be both blocked and trusted; the later choice replaces the earlier.
+A trusted sender is never caught by any rule (Proposed). Between "Not spam" and a spam rule, the later choice wins; making a sender rule does not clear an earlier "Not spam": one older than the spam mark or rule is ignored while that stands, and counts again after Undo or once it is removed. "Not spam" on a message also removes your sender rule for that sender, and stops automatic spam for it from then on. It does not stop your own word rules: to do that, trust the sender or change the rule. In a group chat "Not spam" covers only the messages chosen. A sender cannot be both blocked and trusted; the later choice replaces the earlier.
 
 **RULE-45. Test a rule.** You can type or paste a sample message, with an optional sender, and see whether the rule catches it and why, including when the code guard (any rule) or the money or government guard (word rules) stops it. The sample is not saved or sent.
 
@@ -503,19 +503,16 @@ A trusted sender is never caught by any rule (Proposed). Between "Not spam" and 
 |---|---|
 | RULE-1 | a sent message is `PEOPLE` with no reason |
 | RULE-10 | 8 or fewer digits is a short code |
-| RULE-14 | brand codes match letter case exactly; logos only with recorded source and terms; sender list recorded entry by entry, regulator's list not bundled |
+| RULE-14 | brand codes match letter case exactly; sender list recorded entry by entry, regulator's list not bundled |
 | step 21 | offer wording does not move a phone number's message to Offers |
 | RULE-16 | under `-P`, bills, trips, deliveries and orders need a reference |
 | RULE-17 | quick check picks the alert's channel |
 | RULE-63 | a clear code word protects a message without a readable code |
 | RULE-21 | no stated validity: Copy for 24 hours, then a plain "Code" tag |
 | RULE-22 | a code from a saved contact stays in People |
-| RULE-26 | trips and bookings are in Orders |
-| RULE-39 | delivery tag reads one message only |
-| RULE-40 | automatic spam is on, limited as written; spam is kept and sorted on the phone only; "Not spam" stops it for that sender |
-| RULE-44 | no spam rule or mark moves a code; word rules also skip money movements and government senders; trusted senders skip all rules |
+| RULE-44 | word rules also skip money movements and government senders; trusted senders skip all rules |
 | RULE-46 | a correction moves one message unless ticked |
-| RULE-60 | a shown alert is updated silently when the message is found to be spam |
+| RULE-60 | a shown alert is updated silently when the message is found to be spam; spam is kept, and sorted on the phone only |
 | RULE-61 | business sender identity is the code with its ending |
 | RULE-51 | re-sorting never moves a message into Spam |
 | RULE-52 | the quick check and full sorting read 4,000 characters |
