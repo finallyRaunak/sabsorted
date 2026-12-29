@@ -297,14 +297,16 @@ Other apps, and Android, can change messages while SabSorted is not running. The
 | Change | How it is found | What happens |
 |--------|-----------------|--------------|
 | New row | `_id` above the marker, per kind, or a row below it with no `message` entry | Insert into `message`, apply decisions, sort. `code_alerted` as in `DATA-16` |
-| Reused or changed row | A light pass over `_id`, `date`, box and read state, page by page | A row whose date differs, that changed between incoming and outgoing, or that became a draft is a different message: recalculate, re-sort, re-match notes. For rows that are hidden or carry a decision the pass also reads the content and compares `exact_print`, because another app can change a message without changing its date |
+| Reused or changed row | A light pass over `_id`, `date`, box, read state and thread id, page by page | A row whose date differs, that changed between incoming and outgoing, or that became a draft is a different message: recalculate, re-sort, re-match notes. For rows that are hidden or carry a decision the pass also reads the content and compares `exact_print`, because another app can change a message without changing its date. A row with another thread than the store's, or with none where the store has one, is read and compared in the same way, as Android can give messages new thread ids: the same message gets the new thread id and nothing else changes |
 | Read or box changed | Same pass | Update the copy |
 | Row gone | Same pass | Delete its `message`, extracted values and index rows. Decisions stay, unlinked and marked unmatched |
 | Not yet sorted | A `message` row whose `category` is empty | Sort it |
 
 A `message` row is used for a store row only if it fits it ([lists](#lists-data-43)). Otherwise the message shows as not yet sorted, so what was known about an earlier message with that id never hides it.
 
-The new-row marker alone is not enough, because a reused id can sit below it. The light pass runs after an outside change and when the app is opened **(Proposed)**.
+The new-row marker alone is not enough, because a reused id can sit below it. The light pass runs after an outside change, when the app is opened and when the first import finishes **(Proposed)**. While an import has begun and is not finished, it takes only what the import will not come to.
+
+It does not notice when another app changes only the text, subject or address of an ordinary inbox message. The list still shows such a message, with the text of the store, but as not yet sorted, and search does not find it. One whose sending time alone was changed stays at its old place in the list.
 
 **`DATA-14`: absence proves nothing without the role.** Nothing is removed from any table if the role is not held, a query failed, or it returned no cursor. Without the role Android hides drafts, failed and waiting messages ([source](https://android.googlesource.com/platform/packages/providers/TelephonyProvider/+/refs/heads/android17-release/src/com/android/providers/telephony/ProviderUtil.java)), and Android 17 [delays one-time codes](https://developer.android.com/about/versions/17/behavior-changes-17) from most apps other than the default one for three hours.
 
