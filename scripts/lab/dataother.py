@@ -58,9 +58,6 @@ def open_during_import(bench):
     bench.device.wait_for(lambda: bench.status().get("rows", 0) > 0, 120, 0.5)
 
 
-def importing(bench):
-    return bench.status().get("importFinished") == 0
-
 
 def way_in(bench):
     way = bench.run("data-way-in", 120, front=False, count=20)
@@ -70,12 +67,14 @@ def way_in(bench):
 
 def way_in_stays_free(bench):
     v = bench.verdict
-    bench.fill(SEARCH_SIZE)
+    # Twice as many as elsewhere, so that the import still runs when the hold begins on a fast emulator.
+    bench.fill(2 * SEARCH_SIZE)
 
     open_during_import(bench)
     way = way_in(bench)
     v.numbers("way in during an import, nothing held", way)
-    judge_lists_measured(v, way, importing(bench))
+    # Unfinished when the saving began: the lists were read right after it.
+    judge_lists_measured(v, way, way.get("importFinished") == 0)
 
     open_during_import(bench)
     bench.run_as("rm -f %s/held" % FOLDER)
@@ -83,9 +82,8 @@ def way_in_stays_free(bench):
     bench.device.wait_for(lambda: bench.ask_app("ls " + FOLDER).split().count("held"), 120, 0.1)
     way = way_in(bench)
     hold = bench.answer("data-hold", 120)
-    during = importing(bench)
     v.numbers("way in during an import, both databases and the writer lock held", way)
-    judge_way_in(v, way, hold, during)
+    judge_way_in(v, way, hold, hold.get("importFinished") == 0)
     brought_up_to_date(v, "after the hold", app_brings_up_to_date(bench, "after the hold", IMPORT_SECONDS))
     found = bench.check()
     bench.judge(found, "after the hold")

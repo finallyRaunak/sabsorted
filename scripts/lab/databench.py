@@ -25,6 +25,8 @@ APP_DATA = "databases no_backup files/datastore files/damaged"
 # What adb ends with when the connection, not the command on the device, failed.
 LOST = "status 255"
 TRIES = 4
+# Commands that only read: sent again when the connection failed while they were sent.
+READS = ("data-status", "data-quick", "data-check", "data-digest")
 CLOCK_SLACK = 60
 
 
@@ -95,8 +97,14 @@ class Bench:
 
     def send(self, command, /, **args):
         """Starts a command. Its answer is read with `answer`."""
-        self.run_as("rm -f %s/%s.json" % (FOLDER, command))
-        self.device.command(command, **args)
+        for attempt in range(TRIES):
+            try:
+                self.run_as("rm -f %s/%s.json" % (FOLDER, command))
+                return self.device.command(command, **args)
+            except labkit.LabError as error:
+                if command not in READS or LOST not in str(error) or attempt == TRIES - 1:
+                    raise
+                self.sleep(2 * (attempt + 1))
 
     def answer(self, command, seconds=300):
         end = time.monotonic() + seconds
@@ -159,7 +167,8 @@ class Bench:
     def fill(self, count, **args):
         answer = self.run("data-fill", 3600, count=count, seed=self.seed, **args)
         self.verdict.numbers("fill", answer)
-        if answer.get("added") != count:
+        # More than asked is something else writing at the same time, which the marks on the store bear.
+        if answer.get("added", 0) < count:
             raise labkit.LabError("The store took only a part of the messages")
         self.filled += count
 
@@ -250,7 +259,7 @@ class Bench:
 
     def set_up(self, apk=APK):
         """Installs the debug build when there is one, takes the role and notes how the device was."""
-        self.api = self.device.api
+        self.api = int(self.ask("getprop ro.build.version.sdk").strip())
         self.rooted = self.can_root()
         self.verdict.numbers("kills made by", "kill -9 as root" if self.rooted else "am force-stop (no root)")
         self.set_clock()
@@ -270,6 +279,8 @@ class Bench:
 
     def tear_down(self):
         """The store as it was: what the Lab filled, then whatever else is above the ids of the start."""
+        # A command that a broken run left going would write beside the removal.
+        self.device.force_stop()
         self.grant()
         self.give_role(PKG)
         self.empty()

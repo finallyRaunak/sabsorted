@@ -101,6 +101,8 @@ def large_imports(bench):
         samples = bench.answer("data-memory", 60)
         kb = (bench.read("samples.json") or samples).get("kb", [])
         v.numbers("memory KB, every 2 s", kb)
+        lists = bench.run("data-lists", 3600)
+        v.numbers("%d: lists, tabs and searches, ms (not judged)" % size, {k: x for k, x in lists.items() if k != "plan"})
         bench.judge(bench.check(), str(size))
         peaks[size] = judge_memory(v, size, kb)
         remove_big_text(bench)
