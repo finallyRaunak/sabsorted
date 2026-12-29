@@ -129,7 +129,7 @@ class DeliveryFinderTest {
 
     @Test
     fun `cash on delivery alone is not a delivery`() {
-        none("Pay by cash on delivery", "Your parcel is undelivered")
+        none("Pay by cash on delivery")
     }
 
     @Test
@@ -223,5 +223,22 @@ class DeliveryFinderTest {
             "Your order is delivered, how was it?",
         )
         delivered(false, "Parcel delivered kya", "पार्सल डिलीवर हुआ क्या", "Delivered: no need")
+    }
+
+    @Test
+    fun `a delivery that did not happen is a delivery and not delivered`() {
+        delivered(
+            false,
+            "We tried to deliver your shipment today but you were not available. We will try again tomorrow.",
+            "We attempted to deliver your parcel",
+            "Delivery attempt failed",
+            "We were unable to deliver your package",
+            "Courier could not deliver it",
+            "Your parcel could not be delivered",
+            "Your parcel is undelivered",
+        )
+        assertEquals(false, find("Tried to deliver your parcel", SenderKind.PHONE_NUMBER)?.delivered)
+        val talk = listOf("I tried to deliver the news", "Unable to deliver. Parcel kal", "It went undelivered")
+        talk.forEachIndexed { case, body -> assertNull(find(body, SenderKind.PHONE_NUMBER), "case $case") }
     }
 }

@@ -45,6 +45,14 @@ private val ENOUGH_ALONE =
         "delivery kar diya",
         "delivery kar di",
         "delivery kar diye",
+        // Tried and not done: news of a parcel all the same.
+        "tried to deliver",
+        "attempted to deliver",
+        "delivery attempt",
+        "unable to deliver",
+        "could not deliver",
+        "could not be delivered",
+        "undelivered",
     )
 
 /** Words that make a delivery only when said of one of [things]. */

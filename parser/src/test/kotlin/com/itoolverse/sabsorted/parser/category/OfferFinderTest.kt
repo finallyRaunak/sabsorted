@@ -162,4 +162,24 @@ class OfferFinderTest {
             "Grab this offer a day. Seat covers Rs 500",
         )
     }
+
+    @Test
+    fun `a failed recharge, bill, booking or order is never an offer`() {
+        none("Aapka recharge fail ho gaya. Dobara karein, 5% cashback")
+        val words =
+            listOf(
+                "recharge",
+                "रिचार्ज",
+                "bill",
+                "बिल",
+                "booking",
+                "बुकिंग",
+                "order",
+                "ऑर्डर",
+                "emi",
+                "autopay",
+                "refund",
+            )
+        none(*words.map { "Your $it failed. Get 10% off" }.toTypedArray())
+    }
 }

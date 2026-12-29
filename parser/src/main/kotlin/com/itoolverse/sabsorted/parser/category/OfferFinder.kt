@@ -109,17 +109,29 @@ private val PAYMENTS =
         "भुगतान",
         "लेनदेन",
         "चेक",
+        "recharge",
+        "रिचार्ज",
+        "bill",
+        "बिल",
+        "booking",
+        "बुकिंग",
+        "order",
+        "ऑर्डर",
+        "emi",
+        "autopay",
+        "refund",
     )
 private val PAID_OUT = Phrases("disbursed", "sanctioned")
 
-internal fun findOffer(text: MessageText): Match? {
-    if (isAboutMoneyOwned(text)) return null
-    return ENOUGH_ALONE.first(text)
+internal fun findOffer(text: MessageText): Match? = if (isAboutMoneyOwned(text)) null else offerWording(text)
+
+/** The offer words alone, also in a message about money that failed: they still advertise. */
+internal fun offerWording(text: MessageText): Match? =
+    ENOUGH_ALONE.first(text)
         ?: spacedPercentOff(text)
         ?: freeForAPeriod(text)
         ?: free(text)
         ?: withSignal(text)
-}
 
 private fun isAboutMoneyOwned(text: MessageText): Boolean {
     val failed = FAILURES.isIn(text) && PAYMENTS.isIn(text)

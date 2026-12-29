@@ -63,7 +63,7 @@ internal fun findRefund(
     if (words.isEmpty() || !isUnderWay(text)) return null
     val conditions = conditionStarts(text)
     val doneAt = DONE_WORDS.all(text).associate { text.words[it.first].sentence to it.first }
-    val offered = findOffer(text) != null
+    val offered = offerWording(text) != null
     return words.firstOrNull { refund ->
         val sentence = text.words[refund.first].sentence
         val conditional = (conditions[sentence] ?: refund.first) < refund.first
