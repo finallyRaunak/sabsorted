@@ -34,6 +34,7 @@ import com.itoolverse.sabsorted.parser.SortResult
 import com.itoolverse.sabsorted.parser.WordSpamRule
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.rules.ExternalResource
 import org.junit.rules.TemporaryFolder
@@ -111,6 +112,8 @@ class SyncWorld(
         private set
     lateinit var sync: MessageSync
         private set
+    lateinit var rebuild: Rebuild
+        private set
 
     override fun before() {
         folder.create()
@@ -177,7 +180,7 @@ class SyncWorld(
         lock = WriterLock()
         databases = OpenDatabases({ user }, { derived })
         catchUp = CatchUp(databases, lock, phone, phone)
-        val own: suspend () -> OwnNumbers = { OwnNumbers() }
+        val own: suspend () -> OwnNumbers = { OwnNumbers(phoneState.state.first().ownNumbers.values) }
         decisions = DecisionWriter(databases, store, Countries(phoneState, phone), phone, own, phone)
         val countries = Countries(phoneState, phone)
         senders = SenderFactsReader(phone, store, phone, own)
@@ -215,6 +218,7 @@ class SyncWorld(
         contacts = ContactChanges(phone, databases, lock, phone, own)
         arrivals = Arrivals(store, writer, databases, lock, contacts, phone)
         pass = LightPass(store, databases, writer, arrivals, lock, catchUp, phone, own, phone)
+        rebuild = Rebuild(store, databases, writer)
         sync = MessageSync(pass, contacts, arrivals, store)
     }
 
