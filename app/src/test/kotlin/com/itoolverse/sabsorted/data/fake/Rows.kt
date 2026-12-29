@@ -1,0 +1,82 @@
+// SabSorted: SMS Organizer
+// Copyright (C) 2026 The SabSorted authors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package com.itoolverse.sabsorted.data.fake
+
+import com.itoolverse.sabsorted.data.derived.MessageRow
+import com.itoolverse.sabsorted.data.model.MessageBox
+import com.itoolverse.sabsorted.data.model.MessageKind
+import com.itoolverse.sabsorted.data.model.MessagePlace
+import com.itoolverse.sabsorted.data.user.MessageDecisionRow
+import com.itoolverse.sabsorted.parser.Category
+
+/** A sorted row in the inbox. Keys and prints are made up and only have to differ. */
+@Suppress("LongParameterList") // One for each thing a test varies.
+fun messageRow(
+    providerId: Long,
+    rowId: Long = 0,
+    kind: MessageKind = MessageKind.SMS,
+    chatKey: String = "chat-a",
+    senderKey: String? = "sender-a",
+    listDateMs: Long = providerId * 1_000,
+    fingerprint: String = "print-$providerId",
+    wordRuleIds: String = "",
+    rulesSeq: Long = 0,
+    ruleVersion: Int = 1,
+) = MessageRow(
+    rowId = rowId,
+    kind = kind,
+    providerId = providerId,
+    fingerprint = fingerprint,
+    exactPrint = "exact-$providerId",
+    recipe = 1,
+    chatKey = chatKey,
+    senderKey = senderKey,
+    keyAssumed = false,
+    dateMs = listDateMs,
+    listDateMs = listDateMs,
+    box = MessageBox.INBOX,
+    isRead = false,
+    simSubId = null,
+    threadId = null,
+    senderKind = null,
+    messageType = null,
+    senderCheck = null,
+    brandId = null,
+    ruleCategory = Category.GENERAL,
+    ruleReason = null,
+    ruleWarnings = "",
+    scamFinding = null,
+    codeProtected = false,
+    codeAlerted = false,
+    wordRuleIds = wordRuleIds,
+    rulesSeq = rulesSeq,
+    ruleVersion = ruleVersion,
+    sortedAt = null,
+    tags = "",
+    category = Category.GENERAL,
+    reason = null,
+    placement = MessagePlace.INBOX,
+    warnings = "",
+)
+
+@Suppress("LongParameterList") // One for each thing a test varies.
+fun note(
+    providerId: Long?,
+    changeSeq: Long = 1,
+    id: Long = 0,
+    fingerprint: String = "print-$providerId",
+    kind: MessageKind = MessageKind.SMS,
+    starredAt: Long? = null,
+) = MessageDecisionRow(
+    id = id,
+    kind = kind,
+    providerId = providerId,
+    fingerprint = fingerprint,
+    exactPrint = "exact-$providerId",
+    recipe = 1,
+    dateMs = 1_000,
+    starredAt = starredAt,
+    changeSeq = changeSeq,
+)

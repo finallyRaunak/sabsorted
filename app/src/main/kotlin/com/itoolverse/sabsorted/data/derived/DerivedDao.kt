@@ -1,0 +1,198 @@
+// SabSorted: SMS Organizer
+// Copyright (C) 2026 The SabSorted authors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package com.itoolverse.sabsorted.data.derived
+
+import androidx.room3.Dao
+import androidx.room3.Insert
+import androidx.room3.OnConflictStrategy
+import androidx.room3.Query
+import androidx.room3.Transaction
+import androidx.room3.Update
+import com.itoolverse.sabsorted.data.model.MessageBox
+import com.itoolverse.sabsorted.data.model.MessageKind
+import com.itoolverse.sabsorted.data.model.MessagePlace
+import com.itoolverse.sabsorted.parser.Category
+import com.itoolverse.sabsorted.parser.Reason
+
+/**
+ * Lists of ids, keys and prints are of at most one page. A query with `afterRow` goes on from the last row
+ * number of the page before, and starts at 0.
+ */
+@Dao
+@Suppress("TooManyFunctions") // One for each thing done with derived.db.
+abstract class DerivedDao {
+    @Query("SELECT * FROM message WHERE kind = :kind AND provider_id IN (:ids) ORDER BY provider_id")
+    abstract suspend fun rowsAt(
+        kind: MessageKind,
+        ids: List<Long>,
+    ): List<MessageRow>
+
+    /** At most [limit] from [firstId] on. The next page starts after the last number returned. */
+    @Query(
+        "SELECT * FROM message WHERE kind = :kind AND provider_id BETWEEN :firstId AND :lastId " +
+            "ORDER BY provider_id LIMIT :limit",
+    )
+    abstract suspend fun rowsBetween(
+        kind: MessageKind,
+        firstId: Long,
+        lastId: Long,
+        limit: Int,
+    ): List<MessageRow>
+
+    @Query("SELECT * FROM message WHERE kind = :kind AND provider_id > :id ORDER BY provider_id LIMIT :limit")
+    abstract suspend fun rowsAfterId(
+        kind: MessageKind,
+        id: Long,
+        limit: Int,
+    ): List<MessageRow>
+
+    /** Every row with one of [prints]: the candidates for a note that lost its message. */
+    @Query("SELECT * FROM message WHERE fingerprint IN (:prints) AND +kind = :kind ORDER BY provider_id")
+    abstract suspend fun rowsWithFingerprint(
+        kind: MessageKind,
+        prints: List<String>,
+    ): List<MessageRow>
+
+    @Query("SELECT * FROM message WHERE sender_key = :key AND row_id > :afterRow ORDER BY row_id LIMIT :limit")
+    abstract suspend fun rowsWithSender(
+        key: String,
+        afterRow: Long,
+        limit: Int,
+    ): List<MessageRow>
+
+    @Query("SELECT * FROM message WHERE chat_key = :chatKey AND row_id > :afterRow ORDER BY row_id LIMIT :limit")
+    abstract suspend fun rowsInChat(
+        chatKey: String,
+        afterRow: Long,
+        limit: Int,
+    ): List<MessageRow>
+
+    /** Rows that a word rule of the person catches. */
+    @Query("SELECT * FROM message WHERE row_id > :afterRow AND word_rule_ids != '' ORDER BY row_id LIMIT :limit")
+    abstract suspend fun rowsWithWordRules(
+        afterRow: Long,
+        limit: Int,
+    ): List<MessageRow>
+
+    @Query("SELECT * FROM message WHERE row_id > :afterRow ORDER BY row_id LIMIT :limit")
+    abstract suspend fun allRows(
+        afterRow: Long,
+        limit: Int,
+    ): List<MessageRow>
+
+    @Query(
+        "UPDATE message SET category = :category, reason = :reason, placement = :placement, " +
+            "warnings = :warnings WHERE row_id = :rowId",
+    )
+    abstract suspend fun updatePlacement(
+        rowId: Long,
+        category: Category?,
+        reason: Reason?,
+        placement: MessagePlace,
+        warnings: String,
+    ): Int
+
+    /** What can change in Android's store without the message becoming another one. */
+    @Query("UPDATE message SET box = :box, is_read = :isRead WHERE row_id = :rowId")
+    abstract suspend fun updateState(
+        rowId: Long,
+        box: MessageBox,
+        isRead: Boolean,
+    ): Int
+
+    /** Makes the rows of these senders stale, so that they are sorted again. */
+    @Query("UPDATE message SET rule_version = 0 WHERE sender_key IN (:senderKeys)")
+    abstract suspend fun markStale(senderKeys: List<String>): Int
+
+    /** For a user.db that is new or was replaced: its numbers and word rule ids mean nothing here. */
+    @Transaction
+    open suspend fun resetGeneration() {
+        clearRuleMarks()
+        putState(SyncKey.APPLIED_CHANGE, "0")
+    }
+
+    @Query("UPDATE message SET rules_seq = 0, word_rule_ids = ''")
+    protected abstract suspend fun clearRuleMarks()
+
+    /** Returns the row number. Fails when the message already has a row. */
+    @Insert
+    abstract suspend fun insertRow(row: MessageRow): Long
+
+    @Update
+    abstract suspend fun updateRow(row: MessageRow): Int
+
+    /** A row never goes without its values and its words in the index. */
+    @Transaction
+    open suspend fun deleteRows(rowIds: List<Long>) {
+        deleteValues(rowIds)
+        deleteSearch(rowIds)
+        deleteMessages(rowIds)
+    }
+
+    @Query("DELETE FROM message WHERE row_id IN (:rowIds)")
+    protected abstract suspend fun deleteMessages(rowIds: List<Long>)
+
+    /** Adds or replaces by row, name and position. To drop values that are gone, delete first. */
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    abstract suspend fun putValues(values: List<ExtractedValueRow>)
+
+    @Query("SELECT * FROM extracted_value WHERE row_id IN (:rowIds) ORDER BY row_id, name, position")
+    abstract suspend fun values(rowIds: List<Long>): List<ExtractedValueRow>
+
+    @Query("DELETE FROM extracted_value WHERE row_id IN (:rowIds)")
+    abstract suspend fun deleteValues(rowIds: List<Long>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    abstract suspend fun putSearch(rows: List<SearchRow>)
+
+    @Query("DELETE FROM search_index WHERE rowid IN (:rowIds)")
+    abstract suspend fun deleteSearch(rowIds: List<Long>)
+
+    /**
+     * Rows sorted by rules older than [version], or before the word rule of [rulesSeq], newest first. To go on
+     * past rows that could not be sorted, pass the date and row number of the last one.
+     */
+    @Query(
+        "SELECT * FROM message WHERE row_id IN (" +
+            "SELECT row_id FROM message WHERE rule_version < :version " +
+            "UNION SELECT row_id FROM message WHERE rules_seq < :rulesSeq) " +
+            "AND (list_date_ms < :beforeDateMs OR (list_date_ms = :beforeDateMs AND row_id < :beforeRow)) " +
+            "ORDER BY list_date_ms DESC, row_id DESC LIMIT :limit",
+    )
+    abstract suspend fun staleRows(
+        version: Int,
+        rulesSeq: Long,
+        limit: Int,
+        beforeDateMs: Long = Long.MAX_VALUE,
+        beforeRow: Long = Long.MAX_VALUE,
+    ): List<MessageRow>
+
+    @Query("SELECT value FROM sync_state WHERE `key` = :key")
+    abstract suspend fun state(key: SyncKey): String?
+
+    @Query("INSERT OR REPLACE INTO sync_state (`key`, value) VALUES (:key, :value)")
+    abstract suspend fun putState(
+        key: SyncKey,
+        value: String,
+    )
+
+    @Query("SELECT * FROM known_contact ORDER BY sender_key, name")
+    abstract suspend fun knownContacts(): List<KnownContactRow>
+
+    @Transaction
+    open suspend fun replaceContacts(contacts: List<KnownContactRow>) {
+        deleteContacts()
+        insertContacts(contacts)
+    }
+
+    @Query("DELETE FROM known_contact")
+    protected abstract suspend fun deleteContacts()
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    protected abstract suspend fun insertContacts(contacts: List<KnownContactRow>)
+
+    @Query("SELECT COUNT(*) FROM message")
+    abstract suspend fun count(): Int
+}
