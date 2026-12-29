@@ -14,6 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import data  # noqa: E402
 import databench  # noqa: E402
 import datachanges  # noqa: E402
+import datadevice  # noqa: E402
 import datakills  # noqa: E402
 import datamarks  # noqa: E402
 import dataother  # noqa: E402
@@ -268,6 +269,27 @@ class AccessTest(unittest.TestCase):
         rows = "Row: 0 _id=1, thread_id=5\nRow: 1 _id=2, thread_id=6\n"
         self.assertEqual({"s1": 5, "s2": 6}, dataother.thread_ids(bench(rows)[0]))
         self.assertEqual({"s2"}, dataother.changed_threads({"s1": 5, "s2": 6, "s3": 7}, {"s1": 5, "s2": 8, "s4": 1}))
+
+
+class RoleTest(unittest.TestCase):
+    LISTED = """2 receivers found:
+  Receiver #0:
+    priority=0 preferredOrder=0 match=0x108000 specificIndex=-1 isDefault=false
+    %s
+  Receiver #1:
+    priority=0 preferredOrder=0 match=0x108000 specificIndex=-1 isDefault=false
+    %s
+"""
+    OURS = labkit.PACKAGE + "/.lab.receive.LabSmsDeliverReceiver"
+
+    def test_the_other_sms_app_is_found_wherever_it_stands(self):
+        other = "com.example.texts/.shared.DeliverReceiver"
+        for pair in ((other, self.OURS), (self.OURS, other)):
+            self.assertEqual("com.example.texts", datadevice.other_sms_app(self.LISTED % pair))
+
+    def test_no_other_sms_app_is_no_name(self):
+        self.assertEqual("", datadevice.other_sms_app("1 receivers found:\n    %s\n" % self.OURS))
+        self.assertEqual("", datadevice.other_sms_app("No receivers found"))
 
 
 class CareTest(unittest.TestCase):

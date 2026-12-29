@@ -14,6 +14,16 @@ from receive import PERMISSIONS, SMS_ROLE, role_holder
 PKG = labkit.PACKAGE
 APK = Path(__file__).resolve().parents[2] / "app/build/outputs/apk/foss/debug/app-foss-debug.apk"
 CLOCK_SLACK = 60
+DELIVER = "android.provider.Telephony.SMS_DELIVER"
+
+
+def other_sms_app(receivers):
+    """The first package but ours in what `cmd package query-receivers --brief` prints, or ""."""
+    for line in receivers.splitlines():
+        package, slash, _ = line.strip().partition("/")
+        if slash and " " not in package and package != PKG:
+            return package
+    return ""
 
 
 class OnDevice:
@@ -58,7 +68,9 @@ class OnDevice:
             verb, who = ("add", package) if package else ("remove", PKG)
             self.shell("cmd role %s-role-holder %s %s" % (verb, SMS_ROLE, who))
         else:
-            self.shell("settings put secure sms_default_application " + (package or "null"))
+            # Before Android 10 a role that is only cleared goes straight back to the app: another one is named.
+            named = package or other_sms_app(self.ask("cmd package query-receivers --brief -a " + DELIVER))
+            self.shell("settings put secure sms_default_application " + (named or "null"))
             if package:
                 self.shell("appops set %s WRITE_SMS allow" % package)
             if package != PKG:
