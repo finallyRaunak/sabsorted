@@ -14,6 +14,19 @@ private val BEFORE_LINKS: Set<String> = LINK_WORDS + "as"
 private const val WORDS_BEFORE_NOUN = 3
 private const val CLAUSE_BREAKS = ",;"
 private const val DASHES = "-–—"
+private const val POSTAL_FIGURES = 6
+private const val LINE_ENDERS = ".।"
+
+// Nothing but space and a colon before the number, on a new line, and nothing after it on its line.
+private fun MessageText.standsOnOwnLine(
+    before: Int,
+    code: Candidate,
+): Boolean {
+    val lead = between(before, code.first)
+    val tail = if (code.last + 1 < words.size) between(code.last, code.last + 1) else "\n"
+    return '\n' in lead && lead.all { it.isWhitespace() || it == ':' } &&
+        '\n' in tail && tail.substringBefore('\n').all { it.isWhitespace() || it in LINE_ENDERS }
+}
 
 /** Whether the number stands directly after `is`, `:` and the like. */
 internal fun MessageText.isStated(code: Candidate): Boolean {
@@ -58,6 +71,8 @@ internal class CodePairing(
         // A warned word speaks of the number it states, or of one after a colon later on.
         step(words.warnings) { besideAfter(it) ?: afterColon(it) }
         directWithoutWord()
+        // A code on a line of its own: any code word that does not warn, with or without a use word.
+        step(words.unwarned, ::onNextLine)
         // 2. `4417 is the OTP`.
         step(words.active, ::statedBefore)
         // 3. `OTP for your trip is 4417`.
@@ -91,6 +106,16 @@ internal class CodePairing(
     }
 
     private fun free(number: Candidate?): Candidate? = number?.takeIf { it !in taken }
+
+    // `Your code is:` at the end of a line, and the number alone on the next one.
+    private fun onNextLine(word: CodeWord): Candidate? {
+        var end = word.match.last
+        if (text.sameSentence(end, end + 1) && text.words[end + 1].text in LINK_WORDS) end++
+        val number = free(startingAt[end + 1])?.takeIf { text.standsOnOwnLine(end, it) } ?: return null
+        val postal = number.value.length == POSTAL_FIGURES && words.isBarePin(word)
+        val unfit = !word.strong && (weak.needsStatement(number) || isBalance(text, number))
+        return number.takeUnless { postal || unfit }
+    }
 
     private fun directWith(word: CodeWord): Candidate? =
         direct.firstOrNull { (code, noun) -> noun in word.match.first..word.match.last && code !in taken }?.first

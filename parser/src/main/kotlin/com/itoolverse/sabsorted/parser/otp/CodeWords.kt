@@ -171,6 +171,12 @@ internal class CodeWords(
                 found.all { text.words[it.match.first].text == "dac" }
         }
 
+    val unwarned: List<CodeWord> = all.filterNot { it.warned }
+
+    /** `PIN` on its own, which also closes an address. */
+    fun isBarePin(word: CodeWord): Boolean =
+        word.match.first == word.match.last && text.words[word.match.first].text in PIN
+
     /** The code words that only warn. */
     val warnings: List<CodeWord> = all.filter { it.warned }
 

@@ -196,6 +196,8 @@ Each code word speaks of one number (Proposed). The first of these that fits:
 3. the first number stated later in the same part of the sentence, with no comma between (`OTP for trip 88213 is 4417`);
 4. the number directly before it (`482915 OTP for login`).
 
+**A code on its own line.** A code word that ends its line, also with `is`, `:`, `है` or `hai` after it, speaks of the number that begins the next line that is not empty, when that number stands alone on its line. A weak code word needs no use word for this. A warning does not do it, and everything under "never a code" still holds. A bare `PIN` with 6 digits, and after a weak word a year, a balance or a labelled number, are not taken this way. So `Your code is:` with `338812` on the next line has a code; `Promo code:` with `4826`, and `Your code:` with `Rs 500`, have none.
+
 A list joined by `and`, `or` or `/` goes together, also by commas after `codes` or `OTPs`. If no code word got a number this way, one number is taken: the nearest within 8 words in the same sentence; else, with a strong word, a number that stands on its own in another sentence.
 
 It is never a code when it is:
