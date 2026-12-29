@@ -86,7 +86,7 @@ class RunsTest {
                 "date-wrong" to 0,
                 "date-missed" to 0,
                 "code-time-wrong" to 1,
-                "code-time-missed" to 1,
+                "code-time-missed" to 2,
                 "brand-wrong-sender" to 2,
                 "brand-on-phone" to 1,
                 "fell-to-general" to 0,

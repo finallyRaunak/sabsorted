@@ -11,6 +11,7 @@ import com.itoolverse.sabsorted.parser.text.DateHit
 import com.itoolverse.sabsorted.parser.text.MessageText
 import com.itoolverse.sabsorted.parser.text.Phrases
 import com.itoolverse.sabsorted.parser.text.RelativeDay
+import com.itoolverse.sabsorted.parser.text.TextFolding
 import com.itoolverse.sabsorted.parser.text.timesIn
 import java.time.LocalDate
 
@@ -50,19 +51,27 @@ private val ASKED_OF = setOf("order", "booking", "parcel", "shipment", "package"
 // `against booking dated`, `बुक हुआ था`: the day in such a clause is the day it was asked for.
 private val BOOKED = Phrases("booked", "booking", "बुक", "book {hua}")
 
-// `after 2 pm` is no time to expect it by.
-// `13 to 15 Dec`, `13-15 Dec`: the date ends a range of days.
+// `13 to 15 Dec`, `28 Dec or 31 Dec`: the date ends a range of days, or is one of a choice.
 private val DASHES = setOf("-", "–", "—")
-private val UP_TO = setOf("to", "and", "or", "&", "से", "se")
+private val UP_TO = setOf("to", "and", "or", "&", "से", "se", "और", "या", "aur", "ya")
+private val WEEKDAYS =
+    (
+        "mon tue tues wed thu thur thurs fri sat sun monday tuesday wednesday thursday friday saturday sunday " +
+            "सोमवार मंगलवार बुधवार गुरुवार शुक्रवार शनिवार रविवार"
+    ).split(" ").map(TextFolding::fold).toSet()
 private const val LAST_DAY = 31
 
+// `after 2 pm` is no time to expect it by.
 private val FROM_THEN = setOf("after", "from", "since")
 
 private fun endsRange(
     text: MessageText,
     hit: DateHit,
+    // The last words of the message's dates.
+    dates: Set<Int>,
 ): Boolean {
-    val before = hit.words.first - 1
+    var before = hit.words.first - 1
+    if (wordAt(text, before) in WEEKDAYS) before--
     val word = wordAt(text, before) ?: return false
 
     fun isDay(at: Int) =
@@ -72,8 +81,11 @@ private fun endsRange(
             ?.removeSuffix("rd")
             ?.removeSuffix("th")
             ?.toIntOrNull() in 1..LAST_DAY
-    val dashed = isDay(before) && text.between(before, before + 1).trim() in DASHES
-    return dashed || (word in UP_TO && isDay(before - 1))
+
+    // A whole date may open the range too: `28 Dec - 31 Dec`, `28 Dec to 31 Dec`.
+    fun isDated(at: Int) = at in dates
+    val dashed = (isDay(before) || isDated(before)) && text.between(before, before + 1).trim() in DASHES
+    return dashed || (word in UP_TO && (isDay(before - 1) || isDated(before - 1)))
 }
 
 // The day something was ordered or booked.
@@ -119,9 +131,10 @@ internal fun readDelivery(
     }
     // Two different days, such as a range or a change of day, leave none to show.
     val arrivals = dates.filter(::isArrival)
+    val dateEnds = dates.map { it.words.last }.toSet()
     val date =
         arrivals
-            .takeIf { hits -> hits.none { endsRange(text, it) } }
+            .takeIf { hits -> hits.none { endsRange(text, it, dateEnds) } }
             .orEmpty()
             .map { if (it.relative == RelativeDay.KAL) it.date.plusDays(1) else it.date }
             // Once it has arrived, a later day is for something else.

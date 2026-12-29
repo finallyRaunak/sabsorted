@@ -49,15 +49,23 @@ internal fun readDates(
     bill: Bill?,
     isDelivery: Boolean,
     arrival: LocalDate,
+    today: LocalDate = arrival,
 ): DateDetails {
+    // The days on which a payment can have been made.
+    val happened = arrival.minusDays(OLDEST_DAYS)..today
     val stated =
         when {
-            movement != null -> movedOn(text, dates, movement, bill, arrival)
-            bill == null -> paidOn(text, dates, arrival)
+            // Nothing has moved yet, so no day is that of a movement.
+            movement?.requested == true -> null
+
+            movement != null -> movedOn(text, dates, movement, bill, happened)
+
+            bill == null -> paidOn(text, dates, happened)
+
             else -> null
         }
     return DateDetails(
-        transactionDate = stated ?: arrival.takeIf { movement != null },
+        transactionDate = stated ?: arrival.takeIf { movement?.requested == false },
         transactionDateStated = stated != null,
         dueDate = bill?.dueDate,
         delivery = if (isDelivery) readDelivery(text, dates, arrival) else null,
@@ -70,7 +78,7 @@ private fun movedOn(
     dates: List<DateHit>,
     movement: Movement,
     bill: Bill?,
-    arrival: LocalDate,
+    happened: ClosedRange<LocalDate>,
 ): LocalDate? {
     val word = movement.word
     val sentences = setOf(text.words[word.first].sentence, text.words[movement.amount].sentence)
@@ -89,7 +97,7 @@ private fun movedOn(
                         RelativeDay.KAL -> hit.date.minusDays(1).takeIf { apart <= KAL_REACH }
                         RelativeDay.TOMORROW -> null
                     }
-                date?.takeIf { isPast(it, arrival) }
+                date?.takeIf { it in happened }
             }
     // Two different days leave no way to tell which one it was.
     return found.distinct().singleOrNull()
@@ -142,20 +150,22 @@ private fun mayFollow(rest: String): Boolean {
 private fun paidOn(
     text: MessageText,
     dates: List<DateHit>,
-    arrival: LocalDate,
+    happened: ClosedRange<LocalDate>,
 ): LocalDate? {
     val paid = MONEY_DONE.all(text).map { text.words[it.first].sentence }.toSet()
     val coming = STILL_TO_COME.all(text).map { text.words[it.first].sentence }.toSet()
+    val asked by lazy { CodeRequests(text).sentences }
     return dates
         .filter { it.relative == null && wordAt(text, it.words.first - 1) in AFTER_ON }
         .filter { text.words[it.words.first].sentence in paid - coming }
-        .filter { !isOtherDay(text, it) && isPast(it.date, arrival) }
+        .filter { text.words[it.words.first].sentence !in asked }
+        .filter { !isOtherDay(text, it) && it.date in happened }
         .map { it.date }
         .distinct()
         .singleOrNull()
 }
 
-// A day after arrival has not happened; one day is allowed for a clock in another zone.
+// For what has arrived, one day after arrival is allowed, for a clock in another zone.
 internal fun isPast(
     date: LocalDate,
     arrival: LocalDate,

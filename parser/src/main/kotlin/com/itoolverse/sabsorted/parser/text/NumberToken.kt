@@ -48,7 +48,7 @@ internal class NumberToken(
         private const val MAX_DIGITS = 30
         private const val PAISE = 100L
         private const val LAST_GROUP = 3
-        private val MIDDLE_GROUP = 2..LAST_GROUP
+        private const val INDIAN_GROUP = 2
 
         fun of(word: String): NumberToken? {
             val start = if (word.firstOrNull()?.isDigit() == true) 0 else gluedMarker(word) ?: return null
@@ -76,12 +76,15 @@ internal class NumberToken(
             return if (fits) value.toLong() else null
         }
 
-        // Plain digits, or groups of two or three with three digits last.
+        // Plain digits, or three digits last and before them all threes, or all twos with at most two first.
         private fun wellGrouped(whole: String): Boolean {
             val groups = whole.split(',')
             if (groups.size == 1) return whole.isNotEmpty()
-            val ends = groups.first().length in 1..LAST_GROUP && groups.last().length == LAST_GROUP
-            return ends && groups.subList(1, groups.size - 1).all { it.length in MIDDLE_GROUP }
+            val first = groups.first().length
+            val middle = groups.subList(1, groups.size - 1)
+            val international = first in 1..LAST_GROUP && middle.all { it.length == LAST_GROUP }
+            val indian = first in 1..INDIAN_GROUP && middle.all { it.length == INDIAN_GROUP }
+            return groups.last().length == LAST_GROUP && (international || indian)
         }
     }
 }

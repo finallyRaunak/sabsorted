@@ -116,16 +116,19 @@ private class Judged(
         count(wrong, offered.size, unmatched.size)
     }
 
+    // Each labelled code by itself. A sole code is judged by what is offered, whatever its value.
     private fun codeLifetime() {
-        val labelled = expected.validMinutes
-        val code =
-            result.codes.codes
-                .firstOrNull()
-                ?.takeIf { it.expiryStated }
-        val read = code?.let { Duration.between(Instant.ofEpochMilli(message.sms.receivedAtMillis), it.expiresAt) }
-        check(Mistake.CODE_TIME_MISSED, labelled != null, read == null)
-        val differs = labelled != null && read != Duration.ofMinutes(labelled.toLong())
-        check(Mistake.CODE_TIME_WRONG, labelled != null && read != null, differs)
+        val arrival = Instant.ofEpochMilli(message.sms.receivedAtMillis)
+        expected.codes.ifEmpty { listOf("") }.forEach { value ->
+            val labelled = expected.minutesByCode[value] ?: expected.validMinutes
+            val offered = result.codes.codes
+            val found = offered.firstOrNull { it.value == value }
+            val code = (found ?: offered.firstOrNull().takeIf { expected.codes.size < 2 })?.takeIf { it.expiryStated }
+            val read = code?.let { Duration.between(arrival, it.expiresAt) }
+            check(Mistake.CODE_TIME_MISSED, labelled != null, read == null)
+            val differs = labelled != null && read != Duration.ofMinutes(labelled.toLong())
+            check(Mistake.CODE_TIME_WRONG, labelled != null && read != null, differs)
+        }
     }
 
     private fun values() {

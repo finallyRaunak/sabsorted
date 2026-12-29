@@ -16,6 +16,8 @@ import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import java.util.TreeMap
+import java.util.TreeSet
 
 /** How long Copy stays (RULE-21). */
 internal class CodeValidity(
@@ -67,28 +69,83 @@ private val UNTIL = Phrases("valid till", "valid until", "valid upto", "valid up
 private val UNTIL_AFTER = Phrases("तक मान्य", "तक वैध", "tak valid")
 private const val LONGEST_NUMBER = 6
 
-/** [codeSentences] are those with a code word: a length there wins over one elsewhere. */
-internal fun validityOf(
+/**
+ * One lifetime for each of [codes], in their order. [codeSentences] are those with a code word: a length
+ * there wins over one elsewhere.
+ */
+internal fun validitiesOf(
     text: MessageText,
     receivedAt: Instant,
     zone: ZoneId,
     codeSentences: Set<Int>,
-): CodeValidity {
-    val stated = lengthStated(text, codeSentences)?.let(receivedAt::plus) ?: timeStated(text, receivedAt, zone)
-    return if (stated == null) CodeValidity(receivedAt.plus(UNSTATED), false) else CodeValidity(stated, true)
+    codes: List<Candidate>,
+): List<CodeValidity> {
+    val lengths = lengthsStated(text)
+    val time by lazy { timeStated(text, receivedAt, zone) }
+    val own = if (codes.size > 1) OwnLengths(text, lengths, codes) else null
+    return codes.map { code ->
+        val length = if (own != null) own.of(code) else anyLength(text, lengths, codeSentences)
+        val stated = length?.let(receivedAt::plus) ?: time
+        if (stated == null) CodeValidity(receivedAt.plus(UNSTATED), false) else CodeValidity(stated, true)
+    }
 }
 
-private fun lengthStated(
-    text: MessageText,
-    codeSentences: Set<Int>,
-): Duration? {
-    val led = LEADS.all(text).mapNotNull { lead -> durationAt(text, lead.last + 1)?.let { lead.first to it.second } }
+/** A length and the word it is written at. */
+private class Stated(
+    val at: Int,
+    val length: Duration,
+)
+
+private fun lengthsStated(text: MessageText): List<Stated> {
+    val led =
+        LEADS.all(text).mapNotNull { lead ->
+            durationAt(text, lead.last + 1)?.let { Stated(lead.first, it.second) }
+        }
     val tailed =
         text.words.indices.mapNotNull { at ->
-            durationAt(text, at)?.takeIf { TAILS.at(text, it.first) != null }?.let { at to it.second }
+            durationAt(text, at)?.takeIf { TAILS.at(text, it.first) != null }?.let { Stated(at, it.second) }
         }
-    val all = led + tailed
-    return (all.firstOrNull { text.words[it.first].sentence in codeSentences } ?: all.firstOrNull())?.second
+    return led + tailed
+}
+
+private fun anyLength(
+    text: MessageText,
+    lengths: List<Stated>,
+    codeSentences: Set<Int>,
+): Duration? = (lengths.firstOrNull { text.words[it.at].sentence in codeSentences } ?: lengths.firstOrNull())?.length
+
+// For several codes: its own sentence first, the length after the code before one in front of it. Without
+// one there, a sentence that names no code: the one after this code and before the next, or else any such.
+// Read once, as a message may hold many codes and many lengths.
+private class OwnLengths(
+    private val text: MessageText,
+    lengths: List<Stated>,
+    codes: List<Candidate>,
+) {
+    private val starts = TreeSet(codes.map { it.first })
+    private val bySentence = lengths.sortedBy { it.at }.groupBy { sentence(it.at) }
+    private val apart: TreeMap<Int, Stated>
+    private val anyApart: Stated?
+
+    init {
+        val named = starts.map(::sentence).toSet()
+        val free = lengths.filter { sentence(it.at) !in named }
+        apart = TreeMap(free.associateBy { it.at })
+        anyApart = free.firstOrNull()
+    }
+
+    fun of(code: Candidate): Duration? {
+        val own = bySentence[sentence(code.first)]
+        val following = apart.higherEntry(code.last)?.value
+        val next = starts.higher(code.last) ?: text.words.size
+        val found =
+            own?.let { lengths -> lengths.firstOrNull { it.at > code.last } ?: lengths.first() }
+                ?: following?.takeIf { it.at < next }
+                ?: anyApart
+        return found?.length
+    }
+
+    private fun sentence(at: Int) = text.words[at].sentence
 }
 
 private val JOINS = setOf("and", "aur", TextFolding.fold("और"), "&")

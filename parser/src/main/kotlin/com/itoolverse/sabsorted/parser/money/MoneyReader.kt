@@ -70,9 +70,13 @@ internal fun readMoney(
         payee = readPayee(text, movement, chosen),
         accountDigits = accountDigits(text, movement?.direction),
         balancePaise = paise(balance(text)),
-        availableLimitPaise = paise(statedLimits(text).minOrNull() ?: cashLimits(text).minOrNull()),
+        availableLimitPaise = paise(limit(text)),
     )
 }
+
+// The first limit stated, a cash limit only without another, and none that is below zero.
+private fun limit(text: MessageText): Int? =
+    (statedLimits(text).minOrNull() ?: cashLimits(text).minOrNull())?.takeUnless { isNegative(text, it) }
 
 // Without a movement or a bill's own amount: one that is not 0, a balance or a limit.
 private fun otherAmount(
@@ -119,14 +123,6 @@ private fun isAsked(
         .mapNotNull { text.words.getOrNull(it) }
         .takeWhile { it.amount == null && it.sentence == text.words[label].sentence }
         .any { it.text in NOT_HELD }
-
-// `-Rs 500`, or an overdrawn `Rs 500 Dr`.
-private fun isNegative(
-    text: MessageText,
-    amount: Int,
-): Boolean =
-    text.cased.getOrNull(text.words[amount].start - 1) == '-' ||
-        text.words.getOrNull(amount + 1)?.text == "dr"
 
 // The one account named. Of several, the reader's own; null when that cannot be told.
 private fun accountDigits(

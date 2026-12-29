@@ -43,6 +43,7 @@ internal class MessageText private constructor(
         const val READ_LIMIT = 4_000
         private const val UNFINISHED_TAIL = 200
         private const val STOPS = ".!?।"
+        private val LINKS = listOf("Is ", "Hai ")
         private val GLUED_SHORT_FORMS = listOf("rs", "रु", "रू")
         private val SHORT_FORMS =
             setOf("rs", "re", "no", "dr", "mr", "mrs", "ms", "st", "ref", "avl", "bal", "acct", "txn", "रु", "रू")
@@ -62,10 +63,14 @@ internal class MessageText private constructor(
             var sentence = 0
             var previousEnd = -1
             var previous = ""
-            return AmountJoiner.join(lower, WordSplitter.split(lower)).map { span ->
-                if (previousEnd >= 0 && sentenceEnds(cased, previousEnd, span.start, previous)) sentence++
+            var spelt = false
+            return AmountJoiner.join(lower, ShortForms.join(lower, WordSplitter.split(lower))).map { span ->
+                // The last point of `O.T.P.` ends a sentence only where a new one is seen to begin.
+                val goesOn = spelt && !opensSentence(cased, span.start)
+                if (previousEnd >= 0 && sentenceEnds(cased, previousEnd, span.start, previous, goesOn)) sentence++
                 previousEnd = span.end
-                previous = lower.substring(span.start, span.end)
+                spelt = span.word != null
+                previous = span.word ?: lower.substring(span.start, span.end)
                 Word(previous, cased.substring(span.start, span.end), span.start, span.end, sentence, span.amount)
             }
         }
@@ -76,13 +81,23 @@ internal class MessageText private constructor(
             from: Int,
             to: Int,
             word: String,
+            goesOn: Boolean = false,
         ): Boolean =
             (from until to).any { at ->
                 val char = cased[at]
                 val spaced = at + 1 == cased.length || cased[at + 1] == ' ' || cased[at + 1] == '\n'
-                val shortForm = char == '.' && at == from && isShortForm(word.substringAfterLast(' '))
+                val shortForm = char == '.' && at == from && (goesOn || isShortForm(word.substringAfterLast(' ')))
                 char == '\n' || (char in STOPS && spaced && !shortForm)
             }
+
+        // A capital and then a small letter, as in `Do`. `Is` and `Hai` say what the word before them is.
+        private fun opensSentence(
+            cased: String,
+            at: Int,
+        ): Boolean {
+            val titled = cased[at].isUpperCase() && cased.getOrNull(at + 1)?.isLowerCase() == true
+            return titled && LINKS.none { cased.startsWith(it, at) }
+        }
 
         // `rs` and `रु` are also written against the number: `500rs.`.
         private fun isShortForm(word: String): Boolean =

@@ -18,28 +18,34 @@ import java.time.ZoneId
 /** The alert channels of ALERT-4. */
 enum class AlertChannel { CODES, SPAM, OFFERS, PEOPLE, MONEY, ORDERS, OTHER }
 
+/**
+ * What the quick check found. To tell which message that was, it holds the message text: keep it only until
+ * that message is sorted, and never store it or pass it on.
+ */
 class QuickCheck(
     val codes: CodeResult,
     val channel: AlertChannel,
     val failed: Boolean,
 ) {
-    /** Tells which message this was made from, without keeping any of it. */
-    private var madeFrom: Int? = null
+    // Compared in full, as two texts can share a hash code. Not part of any `toString`.
+    private var madeFrom: Source? = null
 
     internal fun madeFrom(
         body: String,
         receivedAt: Instant,
         zone: ZoneId,
-    ): QuickCheck = apply { madeFrom = markOf(body, receivedAt, zone) }
+    ): QuickCheck = apply { madeFrom = Source(body, receivedAt, zone) }
 
     internal fun isOf(message: IncomingMessage): Boolean =
-        madeFrom == markOf(message.body, message.receivedAt, message.zone)
+        madeFrom?.let {
+            it.receivedAt == message.receivedAt && it.zone == message.zone && it.body == message.body
+        } == true
 
-    private fun markOf(
-        body: String,
-        receivedAt: Instant,
-        zone: ZoneId,
-    ): Int = listOf(body, receivedAt, zone).hashCode()
+    private class Source(
+        val body: String,
+        val receivedAt: Instant,
+        val zone: ZoneId,
+    )
 }
 
 /** [brands] is null while the list is not loaded: the quick check never waits for it. */
