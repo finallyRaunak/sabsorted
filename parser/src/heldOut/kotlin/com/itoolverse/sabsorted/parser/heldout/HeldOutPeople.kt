@@ -4,6 +4,7 @@
 
 package com.itoolverse.sabsorted.parser.heldout
 
+import com.itoolverse.sabsorted.parser.Warning
 import com.itoolverse.sabsorted.parser.fixtures.corpus.Draft
 import com.itoolverse.sabsorted.parser.fixtures.corpus.Expected
 import com.itoolverse.sabsorted.parser.fixtures.corpus.ExpectedCategory
@@ -46,7 +47,12 @@ val heldOutPeople: List<Draft> =
             ExpectedCategory.PEOPLE,
             "Harbourlight reward points worth 4,850 rupees lapse tonight! Redeem: " +
                 "http://harbourlight-points.example/r",
-            Expected(amountPaise = paise("4850"), mayBeSpam = true, suspicious = true),
+            Expected(
+                amountPaise = paise("4850"),
+                mayBeSpam = true,
+                suspicious = true,
+                warnings = setOf(Warning.SENDER_MISMATCH, Warning.SUSPICIOUS_LINK),
+            ),
             from = phoneSender(n = 216),
         )
     } +

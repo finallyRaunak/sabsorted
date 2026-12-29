@@ -63,7 +63,7 @@ val heldOutTraps: List<Draft> =
                 15,
                 ExpectedCategory.OTP,
                 "PennyPouch verification code: 7QX4M2. It expires in 5 minutes.",
-                Expected(codes = listOf("7QX4M2")),
+                Expected(codes = listOf("7QX4M2"), validMinutes = 5),
             )
             message(
                 16,
