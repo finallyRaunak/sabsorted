@@ -29,6 +29,12 @@ private val FAILURES =
 private val CHARGES = setOf("charge", "charges", "charged", "fee", "penalty", "शुल्क")
 private val PAID_FOR = setOf("for", "towards")
 
+// `no charges apply` names no charge.
+private val NOTHING_CHARGED = setOf("no", "nil", "zero")
+
+// What sets a failure apart from the charge: `charges since mandate failed`. So do a comma and `due to`.
+private val REASONS = setOf("as", "since", "because")
+
 // More than one sentence has any use for; a bound, so that a long run is read once.
 private const val PER_SENTENCE = 4
 
@@ -37,13 +43,21 @@ internal class Failures(
 ) {
     private val failed = bySentence()
 
-    // How many charge words stand before each word.
-    private val charges =
-        text.words.runningFold(0) { count, word -> if (word.text in CHARGES) count + 1 else count }
+    // For each word, the last charge word up to it, or -1.
+    private val lastCharge =
+        text.words.indices
+            .runningFold(-1) { last, index -> if (isCharge(index)) index else last }
+            .drop(1)
+
+    // How many commas and words of reason stand up to each word.
+    private val breaks =
+        text.words.indices
+            .runningFold(0) { count, index -> count + if (isBreak(index)) 1 else 0 }
+            .drop(1)
 
     fun stops(movement: Match): Boolean =
         failed[sentence(movement.first)].orEmpty().take(PER_SENTENCE).any { failure ->
-            !isPaidFor(failure) && !isChargeBetween(movement, failure)
+            !isPaidFor(failure) && !isSetApartFromCharge(movement, failure)
         }
 
     private fun sentence(index: Int) = text.words[index].sentence
@@ -65,13 +79,28 @@ internal class Failures(
         return before != null && before.sentence == sentence(failure.first) && before.text in PAID_FOR
     }
 
-    // `towards charges, mandate not processed`. The movement word `charged` stands outside the range.
-    private fun isChargeBetween(
+    private fun isCharge(index: Int): Boolean =
+        text.words[index].text in CHARGES && text.words.getOrNull(index - 1)?.text !in NOTHING_CHARGED
+
+    private fun isBreak(index: Int): Boolean {
+        val word = text.words[index].text
+        val reason = word in REASONS || (word == "due" && text.words.getOrNull(index + 1)?.text == "to")
+        return reason || (index > 0 && ',' in text.between(index - 1, index))
+    }
+
+    // `towards charges, mandate not processed`, but not `for exam fee failed`. The movement word `charged`
+    // is not such a charge itself.
+    private fun isSetApartFromCharge(
         movement: Match,
         failure: Match,
     ): Boolean {
-        val from = minOf(movement.last, failure.last) + 1
-        val to = maxOf(movement.first, failure.first)
-        return from < to && charges[to] > charges[from]
+        val after = failure.first > movement.last
+        var charge = lastCharge.getOrNull((if (after) failure.first else movement.first) - 1) ?: -1
+        if (charge in movement.first..movement.last) charge = lastCharge.getOrNull(movement.first - 1) ?: -1
+        return when {
+            charge < 0 || sentence(charge) != sentence(failure.first) -> false
+            after -> breaks[failure.first] > breaks[maxOf(charge, movement.last)]
+            else -> charge > failure.last && breaks[charge] > breaks[failure.last]
+        }
     }
 }

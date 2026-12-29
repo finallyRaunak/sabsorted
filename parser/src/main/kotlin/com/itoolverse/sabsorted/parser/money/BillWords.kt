@@ -96,6 +96,7 @@ internal val OWED = Phrases("बकाया", "देय")
 internal val ADVERT = Phrases("apply now", "apply karein", "अभी अप्लाई", "pre-approved")
 
 internal val LOAN_OF = Phrases("loan of")
+internal val LOAN_UP_TO = Phrases("loan up to", "loan upto", "loan of up to")
 internal val FOR_YOU = Phrases("for you")
 
 // These say that a bill was made, so a date beside them is not when it is due.

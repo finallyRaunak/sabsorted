@@ -295,4 +295,18 @@ class BillFinderTest {
     fun `no before a point or a number means number`() {
         bills("Bill no. 4821 due on 5 Jan Rs 500", "Card no. due on 5 Jan Rs 500")
     }
+
+    @Test
+    fun `a loan on offer is not a bill`() {
+        none(
+            "Personal loan up to Rs 5,00,000, last date 31 Dec, apply now",
+            "Personal loan upto Rs 5,00,000, last date 31 Dec",
+            "A loan of up to Rs 5,00,000, last date 31 Dec",
+        )
+    }
+
+    @Test
+    fun `alerts that carry a minimum keep their amount`() {
+        assertEquals(2_311_000L, paise("CARD XX4821 TOTAL DUES 23,110.00 MIN DUE 1,155.00 PAYABLE BY 08-12-26"))
+    }
 }

@@ -42,6 +42,7 @@ private val TALKERS =
     Phrases("i", "i've", "hum", "हम", "maine", "मैंने", "mene", "मैने", "mai ne", "main ne")
 private val WE = Phrases("we")
 private val BANK_VOICE = Phrases("dear customer", "प्रिय ग्राहक", "debited")
+private val WAITING = setOf("pending", "registered")
 private val THINGS_RECEIVED = setOf("request", "application", "order", "complaint", "query", "documents")
 
 /** Reads the message once, then answers for each movement word. */
@@ -61,6 +62,18 @@ internal class MovementDoubts(
             .map(::sentence)
             .toSet()
 
+    // For each sentence with a `request`, where the first one stands; and the sentences still waiting.
+    private val requestAt =
+        text.words.indices
+            .filter { text.words[it].text == "request" }
+            .asReversed()
+            .associateBy { sentence(it) }
+    private val waiting =
+        text.words
+            .filter { it.text in WAITING }
+            .map { it.sentence }
+            .toSet()
+
     // Sentences in which a person is talking or asking.
     private val talk = if (person) talkSentences() else emptySet()
 
@@ -71,9 +84,18 @@ internal class MovementDoubts(
             ON_CONDITION.at(text, match.last + 1) != null ||
             failures.stops(match) ||
             isTalk(match) ||
-            isReceiptOfRequest(match)
+            isReceiptOfRequest(match) ||
+            isRequestOnly(match)
 
     private fun sentence(index: Int) = text.words[index].sentence
+
+    // `your request of Rs 5 is received` takes a request down; no money came.
+    private fun isRequestOnly(match: Match): Boolean {
+        val asked = requestAt[sentence(match.first)] ?: return false
+        val taken = text.words[match.first].text == "received" && asked < match.first
+        val held = sentence(match.first) in waiting && CREDIT_WORDS.at(text, match.first) != null
+        return taken || held
+    }
 
     private fun isHopedFor(match: Match): Boolean =
         (match.first - BEFORE_REACH - 1 until match.first).any {

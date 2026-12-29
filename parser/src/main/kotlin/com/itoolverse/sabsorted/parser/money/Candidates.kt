@@ -68,7 +68,8 @@ private class CandidateList(
     fun advertised() {
         val selling = text.sentencesWith(SELLING_TALK)
         val numbered = numberedSentences(text)
-        val adverts = selling + text.sentencesWith(PERCENTAGE) - numbered
+        val unrewarded = numbered - text.sentencesWith(REWARD_TALK)
+        val adverts = selling + text.sentencesWith(PERCENTAGE) - unrewarded
 
         fun told(matches: List<Match>) = matches.filterNot { sentence(it) in adverts }
 
@@ -87,7 +88,6 @@ private class CandidateList(
             USING.all(text).filter { match ->
                 (match.last + 1..match.last + CARD_AFTER_USING + 1).any { it in cardAt }
             }
-        val unrewarded = numbered - text.sentencesWith(REWARD_TALK)
         val counted = using.filter { sentence(it) in unrewarded || sentence(it) !in selling }
         add(counted, MoneyDirection.DEBIT) { _, amount -> wordAt(amount - 1) == "for" }
         add(used(USED.all(text).filter { sentence(it) in withCard }), MoneyDirection.DEBIT)

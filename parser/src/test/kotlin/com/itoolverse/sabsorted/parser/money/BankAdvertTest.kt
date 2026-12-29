@@ -158,4 +158,64 @@ class BankAdvertTest {
         still(*talk.map { "Using your card XX4821 for Rs 2000 $it" }.toTypedArray())
         still("Get 5% off using your card XX4821 for Rs 2000")
     }
+
+    @Test
+    fun `discounts and spending floors sell something too`() {
+        still(
+            "Instant 10% discount using your card for Rs 5000 and above",
+            "Flat 10% back using your card for Rs 2000",
+        )
+        val talk = listOf("discount", "discounts", "5% back", "and above", "or above")
+        val wordings =
+            listOf("Purchase of Rs 500 on card", "Using your card for Rs 500", "card use hua Rs 500")
+        still(*wordings.flatMap { wording -> talk.map { "$wording $it" } }.toTypedArray())
+    }
+
+    @Test
+    fun `an offer that names the card still sells something`() {
+        still(
+            "Offer on card XX4821: purchase of Rs 3000 and get Rs 300 back",
+            "Do a txn of Rs 500 on card XX4821 to win a gift",
+        )
+        val talk = listOf("off", "get", "gets", "offer", "cashback", "discount", "to win")
+        val wordings =
+            listOf(
+                "Purchase of Rs 500 on card XX4821",
+                "Txn of Rs 500 on card XX4821",
+                "Transaction of Rs 500 on card XX4821",
+                "card XX4821 se Rs 500 ka kharcha",
+                "Using your card XX4821 for Rs 500",
+            )
+        still(*wordings.flatMap { wording -> talk.map { "$wording $it" } }.toTypedArray())
+    }
+
+    @Test
+    fun `a charge lifts a failure only when the failure is set apart from it`() {
+        moves(
+            DEBIT,
+            "Rs 590 debited from a/c XX4821 towards charges, mandate not processed",
+            "ECS return charges Rs 590 debited from a/c XX4821 as mandate failed",
+            "Penalty of Rs 590 debited from a/c XX4821, ECS mandate declined",
+            "Rs 590 debited from a/c XX4821 as charges since mandate failed",
+            "Rs 590 debited from a/c XX4821 as charges because mandate failed",
+            "Rs 590 debited from a/c XX4821 as charges due to mandate failed",
+        )
+        still(
+            "Txn of Rs 500 on card XX4821 for exam fee failed",
+            "Rs 500 debit from a/c XX4821 towards school fee declined",
+            "Rs 500 debited from a/c XX4821 towards school fee declined",
+            "Rs 500 debit from a/c XX4821 failed, no charges apply",
+            "Rs 500 debited from a/c XX4821 failed, no charges apply",
+            "Payment failed, no charges debited from a/c XX4821 Rs 500",
+        )
+    }
+
+    @Test
+    fun `a request that was only taken down is no credit`() {
+        val words = listOf("received", "is received", "pending", "registered")
+        still(*words.map { "Your withdrawal request of Rs 500 from your wallet is $it" }.toTypedArray())
+        still(*words.map { "Your request of Rs 500 to your a/c is $it" }.toTypedArray())
+        still("Your withdrawal request of Rs 500 from your wallet is received")
+        moves(CREDIT, "Rs 500 received in a/c XX4821 on your request")
+    }
 }
