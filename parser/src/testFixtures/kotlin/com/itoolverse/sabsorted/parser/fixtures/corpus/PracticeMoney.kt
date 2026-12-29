@@ -51,7 +51,7 @@ val practiceMoney: List<Draft> =
                 70,
                 ExpectedCategory.MONEY,
                 "वॉक्सवेव: आपका प्रीपेड प्लान कल समाप्त होगा। ₹239 से रिचार्ज करें।",
-                Expected(amountPaise = paise("239")),
+                Expected(amountPaise = paise("239"), dueDate = on("2026-11-11")),
                 from = businessSender("DMVOXW", SenderType.SERVICE),
             )
         }

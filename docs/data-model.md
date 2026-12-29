@@ -137,8 +137,8 @@ A key starts with its sender kind ([sorting rules](sorting-rules.md#3-senders)),
 | Phone number that starts with `+` | `+` and its digits |
 | Phone number without a country code | The full international form, made by [`formatNumberToE164`](https://developer.android.com/reference/android/telephony/PhoneNumberUtils) with the country chosen below |
 | A number Android says is not valid for that country, and every short code | The digits as they are, with no country added |
-| `BUSINESS_HEADER` | The two operator letters and their hyphen are dropped and the ending is kept, upper-cased, so a rule follows a business across operators but blocking its `-P` messages does not block its `-T` messages |
-| Anything else | Trimmed and upper-cased |
+| `BUSINESS_HEADER` | The two operator letters and their hyphen are dropped and the ending is kept, with `a` to `z` upper-cased, so a rule follows a business across operators but blocking its `-P` messages does not block its `-T` messages |
+| Anything else | Trimmed, with `a` to `z` upper-cased |
 
 **Which country**, first that applies:
 
@@ -151,7 +151,7 @@ A key starts with its sender kind ([sorting rules](sorting-rules.md#3-senders)),
   - while any SIM on this phone is set to another country, **no blocked, muted, spam or category rule for a sender acts on an assumed key**. The message shows as normal;
   - blocking or marking from such a message first shows the full number, so the person can confirm or change the country.
 - One function makes every key: received and sent messages, group members, typed and picked numbers, contacts, import and restore.
-- **Contacts.** A contact's number is read with the message's country. Only an equal key shows the contact's name. To keep people out of automatic spam, the check is deliberately wider: the same last 10 digits also counts as a contact, and as someone written to.
+- **Contacts.** A contact's number is read with the message's country. Only an equal key shows the contact's name. To keep people from being marked "Possible scam", the check is deliberately wider: the same last 10 digits also counts as a contact, and as someone written to.
 - A rule made from a typed or picked number is saved in full international form, shown before saving.
 
 | `chat_key` | Used by |
@@ -179,7 +179,8 @@ The cost of two databases: the effective category and placement are copied into 
 | `date_ms`, `box`, `is_read`, `sim_sub_id`, `thread_id` | Copied from Android's store. `thread_id` never groups anything |
 | `list_date_ms` | The time a person sees and every order they see: `date_ms`, or the sent time ([a message's time](#a-messages-time)) |
 | `sender_kind`, `message_type`, `sender_check`, `brand_id` | Sender match |
-| `rule_category`, `rule_reason`, `rule_spam` | What the rules said |
+| `rule_category`, `rule_reason` | What the rules said |
+| `scam_finding` | What a pattern matched when `warnings` has `POSSIBLE_SCAM` ([RULE-40](sorting-rules.md#8-possible-scam-and-warnings)); empty otherwise |
 | `code_protected`, `code_alerted` | A code, or a clear code word ([RULE-63](sorting-rules.md#5-codes)); whether the codes channel has alerted it |
 | `category`, `reason`, `placement` | The effective result after user decisions. `category` is empty until sorted |
 | `tags`, `warnings` | Names from [sorting-rules.md](sorting-rules.md) |
@@ -205,7 +206,7 @@ Rows in the decision tables are cleared or marked removed, not deleted, when the
 
 - At start, apply every change above `applied_change`.
 - Whenever a `message` row is inserted (receive, sync, import, restore, XML import, rebuild), apply its decisions in the same step. A recorded `country` is a decision too: applying it remakes the keys.
-- `user.db` carries a random `generation_id`, made when the file is created. If it differs from the one in `sync_state`, first clear `rule_spam` on every row whose old placement was not `SPAM`, so that losing a "Not spam" or a trusted sender hides nothing. Then recompute the category and placement of **every** row, start `applied_change` again, and record the new id when all are done.
+- `user.db` carries a random `generation_id`, made when the file is created. If it differs from the one in `sync_state`, recompute the category and placement of **every** row, start `applied_change` again, and record the new id when all are done.
 - If `derived.db` is lost or new, run `FIRST_IMPORT` again; the insert rule above applies the decisions. If `imported_at` shows it was filled before, write `derived_lost_at` first.
 
 A committed state must survive a power cut, so `user.db` needs [`synchronous=FULL`](https://www.sqlite.org/pragma.html#pragma_synchronous) on every connection of the pool. Room 3 sets `synchronous` itself on each connection, to `NORMAL` with a write-ahead log and `FULL` otherwise ([source](https://dl.google.com/dl/android/maven2/androidx/room3/room3-runtime-android/3.0.3/room3-runtime-android-3.0.3-sources.jar)). So `user.db` uses the rollback journal (`TRUNCATE` mode) **(Proposed)**; `derived.db` uses a write-ahead log. In `TRUNCATE` mode with full sync, SQLite also [syncs the truncated journal at commit](https://sqlite.org/src/raw/src/pager.c?ci=release).
@@ -244,16 +245,16 @@ One placement per message, first match wins:
 |-----------|------|
 | `BIN` | `bin_at` set |
 | `BLOCKED` | The sender is on the blocked list. In a group chat, that means the member who sent the message |
-| `SPAM` | The message is not protected as a code (RULE-63), and: the person marked it; or the sender is not trusted and a `spam_rule` matches, or `rule_spam` is set and the sender is not in `NOT_SPAM`. For a message that arrived before `derived_lost_at`, a `spam_rule` made before that time does not count and `rule_spam` is never set. A "Not spam" on the message newer than the mark and every matching rule overrides this |
+| `SPAM` | The message is not protected as a code (RULE-63), and: the person marked it; or the sender is not trusted and a `spam_rule` matches. For a message that arrived before `derived_lost_at`, a `spam_rule` made before that time does not count. A "Not spam" on the message newer than the mark and every matching rule overrides this |
 | `ARCHIVE` | `archived_at` set |
 | `INBOX` | Otherwise |
 
 - The category is `corrected_category`, else the sender correction **in force when the message arrived** (`created_at` before its time, `removed_at` empty or after it), else `rule_category`. So a later choice, an import of old messages or a rebuild never changes what an earlier message got. Leaving spam returns a message to its category.
 - **"Mark as spam"** marks the chat's messages from that `sender_key` and adds a sender row to `spam_rule`, which the person can see and remove. It does not clear an earlier "Not spam": one older than the mark or the sender rule is ignored while they stand, and counts again after Undo or once they are removed.
 - **A message with a code is never moved to Spam**, by that mark or by any rule. Only the blocked list moves it. Here and in every Spam, mute and alert rule below, "a code" includes a clear code word with no readable number ([RULE-63](sorting-rules.md#5-codes)).
-- A trusted sender is skipped by every spam rule and by automatic spam. A rule made of words also skips money movements and government senders, as [sorting-rules.md](sorting-rules.md) says.
-- **"Not spam"** sets `not_spam_at`, clears the mark, removes the person's own sender rule for that sender and puts the sender on the `NOT_SPAM` list, which stops **automatic** spam (`rule_spam`) for it from then on. The person's own word rules still apply. Undo takes all of this back. In a group it does only the first two: no member's rule or list entry changes. Only a newer "Not spam" replaces `not_spam_at`. A restore keeps the original `not_spam_at`, `marked_spam_at` and rule `created_at`, so the same order holds.
-- Automatic spam never applies while contacts or earlier sent messages cannot be checked.
+- A trusted sender is skipped by every spam rule and is never marked "Possible scam". A rule made of words also skips money movements and government senders, as [sorting-rules.md](sorting-rules.md) says.
+- **"Not spam"** sets `not_spam_at`, clears the mark, removes the person's own sender rule for that sender and puts the sender on the `NOT_SPAM` list, which takes the "Possible scam" mark away from its messages for good. The person's own word rules still apply. Undo takes all of this back. In a group it does only the first two: no member's rule or list entry changes. Only a newer "Not spam" replaces `not_spam_at`. A restore keeps the original `not_spam_at`, `marked_spam_at` and rule `created_at`, so the same order holds.
+- No pattern places a message. A match only adds `POSSIBLE_SCAM` to `warnings`, and is never added while contacts or earlier sent messages cannot be checked. Trusting the sender, or "Not spam" on the message or on one of the sender's messages, takes the warning and `scam_finding` away when the decision is applied (`DATA-11`).
 - **Groups.** Blocking works on senders only: a group is never blocked, and a blocked member's messages in it get `BLOCKED`. "Mark as spam" in a group marks its messages and makes no sender rule, so no member is marked for what another sent.
 - Muting a single sender is a `sender_rule`. Muting a group chat is `chat_decision.muted_at` and mutes only that group.
 - Archiving a chat marks each message now in it. A chat is listed under Archive only when its newest message (by `list_date_ms`) in `INBOX` or `ARCHIVE` is archived; otherwise the whole chat shows in the inbox, archived messages included. A message newly received or sent by the person always brings the chat back, decided by its arrival, never by `list_date_ms`. `archived_at` is then cleared on all its messages, so binning the newest one cannot send the chat back to Archive **(Proposed)**.
@@ -348,7 +349,7 @@ The short gap between Android handing over the message and our write finishing c
   - A row whose alert Android dropped, and that the summary does not count, goes back to `seen`=0 too, for `DATA-18`. One the person swiped away stays seen.
 - **The channel** **(Proposed)** comes from what is already in memory, first match wins: a code → codes; a sender in a `spam_rule` and not trusted → spam; ending `-P` with no money movement word (`RULE-27`) → offers; an ordinary phone number → people; a sender code the app's own list files under Money → money, under Orders → orders; anything else, or a list not loaded yet → other. Sorting may later update the alert, without sound.
 - **A code found late.** The quick check and full sorting read the same text by the same rules (RULE-17), so they normally agree. If the quick check failed or ran out of time and full sorting finds the message protected as a code, the sender is not blocked and the first alert made no sound, the app alerts once more on the codes channel, under the same tag. A message never gets more than this one extra alert; `code_alerted` in `message` is set once the codes channel has alerted it, by the first alert or by this one, and only once the alert is showing. Each start, and each light pass once it has sorted new rows, also looks for messages not older than 24 hours that are protected, not `code_alerted`, unread, at or after the alert floor, not another app's and not from a blocked sender, skips those in hand (`DATA-18`) or whose receive steps are still running in this process, and alerts the rest, so a crash in between does not silence a code. Import and restore write their rows as `code_alerted`, so old codes never ring. Sync does too, except for unread incoming rows, not older than 24 hours, at or after the floor that are not another app's (`DATA-18`): such a code may not have sounded yet. If it already had, it can sound once more.
-- If full sorting then places the message in `SPAM`, automatically or by a word rule, the alert already posted is updated without sound to say it moved to Spam. A message with a code is never treated this way.
+- If full sorting then marks the message "Possible scam", the alert already posted is updated without sound, and its links and buttons follow the mark ([RULE-43](sorting-rules.md#8-possible-scam-and-warnings)). If a word rule places it in `SPAM`, the alert is updated without sound to say it moved to Spam. A message with a code is never treated either way.
 - **Notification tag:** `kind`, `provider_id` and the arrival time in milliseconds (for picture messages the stored time, which Android keeps in whole seconds), so an alert can never be updated or removed for another message that reused the id. A held message has no id yet, so its alert has a tag of its own (`DATA-19`). Never the fingerprint: apps with notification access [can read tags](https://developer.android.com/reference/android/service/notification/StatusBarNotification), and could try every code against it.
 
 | Snapshot rule, used on receive and by `DATA-18` | Alert |
@@ -629,9 +630,9 @@ A message that cannot be sorted is stored with `GENERAL` and `SORTING_FAILED`, a
 | Sort the batch | `rule_version` on each row | Old results stay | Select again |
 | Under the writer lock, in one transaction: read the decisions, then replace each row's result, extracted values and index with decisions applied | the old rows | Rows not replaced keep the old result | The rest are still on the old version |
 
-The old result stays visible until the new one replaces it. A rebuild never alerts and never writes to Android's store. **A rebuild never hides a message that was showing** (RULE-51). A row that was not in Spam never gets `rule_spam`, and `code_protected` is never taken away, by a rebuild, a contact change or a restore. Only a new act of the person can move such a row to Spam.
+The old result stays visible until the new one replaces it. A rebuild never alerts and never writes to Android's store. **A rebuild never hides a message that was showing** (RULE-51). A `POSSIBLE_SCAM` warning hides nothing, so sorting again may add or remove it. `code_protected` is never taken away, by a rebuild, a contact change or a restore. Only a new act of the person can move such a row to Spam.
 
-**When `derived.db` was lost**, nobody knows what was showing. For messages that arrived before the loss, only the person's direct acts then hide a message: its own spam mark, the bin, archive and the blocked list. Spam rules and automatic spam are not applied to them **(Proposed)**. So old spam may show in the inbox again, but no real message disappears. `derived_lost_at` keeps this true for every later recalculation (`DATA-12`).
+**When `derived.db` was lost**, nobody knows what was showing. For messages that arrived before the loss, only the person's direct acts then hide a message: its own spam mark, the bin, archive and the blocked list. Spam rules are not applied to them **(Proposed)**. So old spam may show in the inbox again, but no real message disappears. `derived_lost_at` keeps this true for every later recalculation (`DATA-12`).
 
 ## Search index
 
@@ -929,7 +930,6 @@ The fields below follow that page. Whether real files from other tools read well
 | Restored bin entries | Days counted from when they are written to this phone; an entry matched again starts anew |
 | Doubt whether two messages are the same | Restore skips a message only if it is exact, or the only one that fits and nothing contradicts; only an exact match may hide or delete |
 | No room for a held message | A reserve file made in advance |
-| "Not spam" for later messages | No more automatic spam from that sender; own word rules still apply |
 | Lost `derived.db` | Spam rules not applied to messages from before the loss |
 | Damaged file | Partial restore only on request, messages only |
 | Hostile file limits | As in the table above |

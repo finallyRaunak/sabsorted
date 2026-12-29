@@ -118,11 +118,12 @@ fun contentProblems(
     messages: List<LabelledSms>,
     brands: BrandList,
 ): List<String> {
-    val id = Regex("$set-(${ExpectedCategory.entries.joinToString("|") { it.name.lowercase() }})-\\d{3}")
+    val categories = ExpectedCategory.entries.joinToString("|") { it.name.lowercase() }
+    val id = Regex("$set-($categories|$EVERYDAY)-\\d{3}")
     return repeated(messages, "same id") { it.id } +
         repeated(messages, "same body") { it.sms.body } +
         problemsIn(messages, "id has the wrong form") {
-            id.matchEntire(it.id)?.groupValues?.get(1) != it.category.name.lowercase()
+            id.matchEntire(it.id)?.groupValues?.get(1) !in setOf(it.category.name.lowercase(), EVERYDAY)
         } +
         problemsIn(messages, "blank body") { it.sms.body.isBlank() } +
         problemsIn(messages, "an expected code is not in the body") { message ->
@@ -139,7 +140,7 @@ fun contentProblems(
         problemsIn(messages, "has a code, but is not protected") {
             it.expected.codes.isNotEmpty() && !it.expected.codeProtected
         } +
-        // Only a number known to be a stranger may be put in spam, and never a message with a code.
+        // Only a number known to be a stranger may be marked, and never a message with a code.
         problemsIn(messages, "may be spam, but must not be") {
             it.expected.mayBeSpam && (!it.isStranger() || it.expected.codeProtected)
         } +

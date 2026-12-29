@@ -9,7 +9,7 @@ SabSorted is built in small phases. Each phase ends with something that can be c
 | 0 | Foundation | Done |
 | 1 | Requirements and data model | Drafts, corrected by the emulator part of Phase 2 |
 | 2 | Proving the risky parts | In progress: tried on emulators, real phones still to come |
-| 3 | Parser | Not started |
+| 3 | Parser | Built and measured on made-up messages; not yet used by the app |
 | 4 | Data layer | Not started |
 | 5 | SMS, MMS and notifications | Not started |
 | 6 | Backup engine | Not started |

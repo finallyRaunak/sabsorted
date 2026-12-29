@@ -105,12 +105,13 @@ Also not in version 1 **(Proposed)**: choosing an app icon, a true black theme, 
 ## ALERT: notifications
 
 - **ALERT-1** Each kind of alert is its own notification channel: codes, people, money, orders, offers, other messages, spam, and problems (not sent, backup). The person sets sound and pop-up in the phone's settings, and the app cannot change them afterwards ([channels](https://developer.android.com/develop/ui/views/notifications/channels)).
-- **ALERT-2** Offers are silent by default. **(Proposed)** A promotion the first quick check cannot recognise may still ring once (see `ALERT-4`).
-- **ALERT-3** Spam makes no sound and no pop-up, and a count shows on Spam in More. **(Proposed)**
-  - The alert goes out before full sorting. A message that turns out to be automatic spam may therefore have alerted once as an ordinary message. The alert is then updated without sound to say it moved to Spam. It is not withdrawn. The same is true of your own word rules, which are checked during full sorting.
+- **ALERT-2** Offers are silent by default. A promotion the first quick check cannot recognise may still ring once (see `ALERT-4`).
+- **ALERT-3** Spam makes no sound and no pop-up, and a count shows on Spam in More.
+  - The alert goes out before full sorting. A message that turns out to be a possible scam (`SPAM-1`) has therefore alerted as an ordinary message. The alert is then updated without sound, and its links and buttons follow the mark. It is not spam, so it moves nowhere.
+  - A message caught by your own word rule, which is checked during full sorting, may have alerted once too. That alert is updated without sound to say it moved to Spam. It is not withdrawn.
 - **ALERT-4** The alert is posted with what is known at that moment. When sorting finishes, it is updated quietly and does not sound again. The one exception: if a code is found only then, and the first alert made no sound, it alerts once more on the codes channel.
   - A quick check picks the channel without waiting, first match wins **(Proposed)**: a code (or a clear code word, `OTP-10`): codes. A sender covered by your spam rule: spam. A sender ending in -P, unless the text says money moved (such as "debited" or "credited"): offers. An ordinary phone number: people. A sender the app's own list knows as a bank: money; as a shop or delivery company: orders. Anything else, or the list not loaded yet: other.
-  - For spam found later, see `ALERT-3`.
+  - For a mark or a rule match found later, see `ALERT-3`.
   - If the app cannot read its sender lists and alert settings, it alerts anyway and behaves as if app lock were on (`LOCK-4`).
 - **ALERT-5** If a category's alerts are turned off, its messages still arrive and show unread. A code always uses the codes channel, whatever the sender's category.
   - If the codes channel is off or silent, Settings under OTPs says so and links to the phone's settings.
@@ -133,19 +134,19 @@ Also not in version 1 **(Proposed)**: choosing an app icon, a true black theme, 
 - **OTP-3** When a message holds several codes, each is shown with its own "Copy". The alert offers the first two; the rest are copied from the message. **(Proposed)** Each button shows which code it copies, unless codes are hidden.
 - **OTP-4** If the message states how long the code is valid, "Copy" shows until then, and after that a grey "Expired at" tag.
 - **OTP-5** If no time is stated, the app makes none up and never says "Expired". The chat keeps "Copy"; the list row shows "Copy" for 24 hours and then a plain "Code" tag. **(Proposed)**
-- **OTP-6** "Copy codes automatically" is off by default. **(Proposed)** When on, it says that it replaces whatever was copied last. It does nothing while app lock is on, or while the phone is locked unless `OTP-8` is on.
+- **OTP-6** "Copy codes automatically" is off by default. When on, it says that it replaces whatever was copied last. It does nothing while app lock is on, or while the phone is locked unless `OTP-8` is on.
   - If Android does not allow copying in the background, the alert's "Copy" button still works. To be proven in Phase 2.
-- **OTP-7** "Delete old codes" is off by default. **(Proposed)** When on, the whole message moves to the recycle bin after 24 hours, with any payment details in it, and the setting says so. **(Proposed)**
+- **OTP-7** "Delete old codes" is off by default. When on, the whole message moves to the recycle bin after 24 hours, with any payment details in it, and the setting says so. **(Proposed)**
   - Only messages in the OTPs category are moved, never one in People. Unread and starred messages are not moved. **(Proposed)** Nor is a message in which no code was read, for example one moved to OTPs by hand. A message you take back out of the bin is not moved again.
 - **OTP-8** "Copy codes while the phone is locked" is off by default. **(Proposed)** When off, "Copy" asks to unlock first. This is about the phone's own lock only; for app lock see `LOCK-4`.
 - **OTP-9** "Lock the OTP list" asks for unlock before the OTPs tab opens. It is off, and can be turned on only when app lock is on.
-- **OTP-10** A code is never put in spam, automatically or by the person's own spam rules or "Mark as spam", and is never held back by a mute. Only blocking the sender stops it.
+- **OTP-10** A code is never marked as a possible scam, never put in spam by the person's own spam rules or "Mark as spam", and never held back by a mute. Only blocking the sender stops it.
   - The same protection covers a message that clearly speaks of a code, such as "OTP for order 4821", even when the app cannot read a code from it. It alerts on the codes channel, without "Copy". A warning such as "never share your OTP" does not count. **(Proposed)**
 - **OTP-11** "Copy button in alerts" is on by default. When off, the alert has no "Copy"; the chat and list still do.
 
 ## INBOX: list, tabs and selecting
 
-- **INBOX-1** All is always the first tab and shows every category. The other tabs are People, Money, Orders, Offers and OTPs. Messages in `GENERAL` show only in All. Government notices are among them. **(Proposed)**: that government notices have no tab of their own.
+- **INBOX-1** All is always the first tab and shows every category. The other tabs are People, Money, Orders, Offers and OTPs. Messages in `GENERAL` show only in All. Government notices are among them and have no tab of their own.
 - **INBOX-2** The bottom bar holds All, the first three visible categories, and More. The other categories sit in More. **(Proposed)** More also holds Starred, Archive, Spam, Blocked, Recycle bin and Settings.
 - **INBOX-3** Each row is one chat: sender, newest message of that tab, time, unread mark, and at most one tag. A warning wins over a tag. On a phone with two SIMs the SIM is marked where it matters.
 - **INBOX-4** Money also shows refunds, which belong to Orders. Counts use each message's one category, so they add up.
@@ -168,7 +169,7 @@ Also not in version 1 **(Proposed)**: choosing an app icon, a true black theme, 
   - Messages with no sender are one chat called "Unknown sender".
 - **CHAT-2** Each sent message shows its state: see `SEND-6`.
 - **CHAT-3** Holding a message offers copy, forward, star, delete, details and "Why is this here?".
-- **CHAT-4** Links open only when tapped. A link marked suspicious is switched off (see [sorting rules](sorting-rules.md)).
+- **CHAT-4** Links open only when tapped. A link marked suspicious, and every link and number in a message marked "Possible scam", is switched off (see [sorting rules](sorting-rules.md)).
   - If no app can open a link, the app says so.
 - **CHAT-5** Chats with people offer a few short quick replies. Tapping one puts it in the box; the person still taps Send. **(Proposed)**
 - **CHAT-6** Whether a chat has a message box depends on the kind of sender.
@@ -191,7 +192,7 @@ Also not in version 1 **(Proposed)**: choosing an app icon, a true black theme, 
 - **SEND-3** The box shows the characters left and how many SMS the text needs. Hindi and many emoji fit far fewer characters per SMS than plain English: about 70 instead of 160, and less in each part of a long message ([Android's limits](https://android.googlesource.com/platform/frameworks/base/+/refs/heads/android17-release/telephony/java/android/telephony/SmsMessage.java)).
 - **SEND-4** Unfinished text is kept as a draft, one for each chat. It survives leaving the chat, closing the app and a restart, and the list shows "Draft". Drafts stay visible in SabSorted even when it is not the SMS app.
   - If a draft cannot be saved, the app says so while the text is still on screen.
-- **SEND-5** "Undo before send" is off by default; choices are off, 3, 5 and 10 seconds. **(Proposed)** While it counts, the message says "Sending" with "Undo". Undo returns the text to the box; if something new has been typed there, the returned text goes first and the new text after it. There is no undo after that time.
+- **SEND-5** "Undo before send" is off by default; choices are off, 3, 5 and 10 seconds. While it counts, the message says "Sending" with "Undo". Undo returns the text to the box; if something new has been typed there, the returned text goes first and the new text after it. There is no undo after that time.
   - Leaving the app, or the screen turning off, stops the count and nothing is sent. The text goes back in the box as a draft, as with Undo, and the list shows "Draft". So a message left behind too early waits there until the person taps Send again.
   - A see-through window of another app over SabSorted is not leaving: the count goes on. **(Proposed)**
   - A reply from an alert or the call screen has no undo time and goes at once.
@@ -215,7 +216,7 @@ Also not in version 1 **(Proposed)**: choosing an app icon, a true black theme, 
   - If a result arrives later, the state is corrected. If an earlier try turns out to have been sent, the message shows "Sent", even if a later try failed.
   - An unsent message that SabSorted has no record of sending, for example one left by another app, also shows "Not sure if sent" and warns before it is tried again.
   - No other SMS app should send it by itself either; it is saved in the phone's store as not sent.
-- **SEND-9** "Delivery reports" is off by default, because some networks charge for them. **(Proposed)**
+- **SEND-9** "Delivery reports" is off by default, because some networks charge for them.
   - If no report comes, or it says the network is still trying, the message stays "Sent". That does not mean it failed.
   - If a report says it could not be delivered, the message shows "Sent, but the network could not deliver it". It is never sent again by itself.
 - **SEND-10** On a two-SIM phone the chosen SIM is always visible. A new chat uses the phone's default SMS SIM, or asks if the phone has none; after that a chat keeps the SIM last chosen in it. **(Proposed)** The setting "SIM for new chats" offers: the phone's default, SIM 1, SIM 2, or ask each time. **(Proposed)** The app never switches SIM by itself.
@@ -232,7 +233,7 @@ Also not in version 1 **(Proposed)**: choosing an app icon, a true black theme, 
   - If it cannot be sent, a "Not sent" alert appears and the text is kept in the chat.
 - **SEND-16** Android may ask the person to confirm a message to a paid short code.
   - If the person says no, or Android refuses, the message shows "Not sent", unless an earlier try may have gone.
-- **SEND-17** A signature can be added to outgoing messages. It is off by default. **(Proposed)**
+- **SEND-17** A signature can be added to outgoing messages. It is off by default.
 - **SEND-18** If the phone is too full to save a message before sending, it is not sent, the text stays in the box and the app says why.
 - **SEND-19** "Sound when a message is sent" is off by default. **(Proposed)**
 
@@ -282,8 +283,8 @@ Also not in version 1 **(Proposed)**: choosing an app icon, a true black theme, 
 
   Spam is not a category; see `SPAM`.
 - **SORT-2** Anything unknown, or a failure while sorting, goes to `GENERAL`. It is never hidden.
-- **SORT-3** A row shows at most one tag, such as Debited, Credited, Refund, Due, a delivery date, Offer or Government. Date wording follows the [design handoff](../design/handoff.md). Government notices show in All only, with "Government". **(Proposed)**
-- **SORT-4** A delivery tag comes from its own message only; a later "delivered" message does not change an earlier one. **(Proposed)**
+- **SORT-3** A row shows at most one tag, such as Debited, Credited, Refund, Due, a delivery date, Offer or Government. Date wording follows the [design handoff](../design/handoff.md). Government notices show in All only, with "Government".
+- **SORT-4** A delivery tag comes from its own message only; a later "delivered" message does not change an earlier one.
 - **SORT-5** If a payee cannot be read, the app shows "Unknown". If a stated value such as a limit cannot be found, it shows "Not found". It never shows a text fragment or a made-up 0.
 - **SORT-6** "Why is this here?" shows the category, exactly one reason in a sentence, and the words that decided it.
   - If the reason is that nothing matched, it says so plainly.
@@ -295,7 +296,7 @@ Also not in version 1 **(Proposed)**: choosing an app icon, a true black theme, 
 
 ## SENDER: sender check, blocked, trusted and muted
 
-- **SENDER-1** Tapping the sender's name opens the sender check, with one of three results. An ordinary number with no warning has no result, and the check shows only the number. The result comes from the sender's name; the mismatch warning also looks at whether the message says it is from a bank or business. It never checks links or whether the message is true.
+- **SENDER-1** Tapping the sender's name opens the sender check, with one of three results. An ordinary number with no mismatch warning has no result, and the check shows only the number. The result comes from the sender's name; the mismatch warning also looks at whether the message says it is from a bank or business. It never checks links or whether the message is true.
 
   | Result | Meaning |
   |---|---|
@@ -305,14 +306,14 @@ Also not in version 1 **(Proposed)**: choosing an app icon, a true black theme, 
 
 - **SENDER-2** The app never calls a sender or message safe. A recognised format does not prove that.
 - **SENDER-3** A mismatch warning stays on the message and offers "Block sender" and "See why". The explanation gives the cybercrime helpline 1930 for lost money ([Sanchar Saathi](https://sancharsaathi.gov.in/sfc/)). The app never offers a number or link taken from a suspicious message.
-- **SENDER-4** A known business shows its logo only when the whole sender is in the official format and its code matches exactly. An ordinary phone number never gets a logo, whatever the text says. Logos are used only with a recorded source and terms; initials otherwise. **(Proposed)** for the source rule.
+- **SENDER-4** A known business shows its logo only when the whole sender is in the official format and its code matches exactly. An ordinary phone number never gets a logo, whatever the text says. Logos are used only with a recorded source and terms; initials otherwise. Several sender codes of one business share one name and logo.
 - **SENDER-5** A saved contact shows its name and photo. A business with no logo shows initials.
 - **SENDER-6** "Block" keeps the sender's messages, lists them under Blocked, and sends no alert. SabSorted uses its own block list, so nothing is thrown away.
   - If the person unblocks, the kept messages return to the inbox.
   - If the app is not sure which country a number is from, it shows the full number first, so the person can confirm or change the country before blocking.
-- **SENDER-7** "Trust" means the sender is never put in spam automatically. Warnings still show.
+- **SENDER-7** "Trust" means the sender is never caught by a spam rule or marked "Possible scam". Other warnings still show.
 - **SENDER-8** "Mute" keeps a chat in the inbox with no sound. A code from it still alerts.
-  - Muting a group chat mutes only that group. A group cannot be blocked as a whole; the app offers to block a member, whose messages in the group then go to Blocked. **(Proposed)**
+  - Muting a group chat mutes only that group. A group cannot be blocked as a whole; the app offers to block a member, whose messages in the group then go to Blocked.
 - **SENDER-9** One Settings page lists blocked, trusted and muted senders, with add and remove for each. It also lists senders the person said are not spam, with remove.
   - A message with no sender cannot be blocked, trusted or muted, and no rule or "Also move future messages" can be made for it. Single messages can still be marked as spam or moved.
 - **SENDER-10** A business name is shown instead of the code only when the whole sender is in the official format and its code matches our list exactly. The code stays visible in the chat header and the sender check. Otherwise the sender text itself is shown. An ordinary number never gets a business name.
@@ -320,11 +321,11 @@ Also not in version 1 **(Proposed)**: choosing an app icon, a true black theme, 
 
 ## SPAM
 
-- **SPAM-1** Automatic spam is on and narrow: only an ordinary phone number that is not a contact, that the person never wrote to and has not trusted, and whose message matches a strong scam or bulk pattern. **(Proposed)** See [sorting rules](sorting-rules.md).
-  - If contacts or "never wrote to" cannot be checked, for example contacts access is refused or the first import has not finished, there is no automatic spam.
-- **SPAM-2** Never put in spam automatically: a government sender, a trusted sender, a message with a code. Language or script never raises the risk. Also never: a business sender in the official format. **(Proposed)** for this last one. "A message with a code" includes one that clearly speaks of a code (`OTP-10`).
-- **SPAM-3** Spam is kept until the person deletes it. **(Proposed)** It is listed under Spam in More, with a count, and search still finds it.
-- **SPAM-4** "Not spam" returns the message to its own category, and it stays out after updates and re-sorting. It also removes a spam rule the person made for that sender, and automatic spam no longer applies to that sender. **(Proposed)**
+- **SPAM-1** No message is moved to Spam by an automatic pattern. A message that matches a strong scam or bulk pattern stays in the inbox with the mark "Possible scam". Its links and numbers cannot be tapped, one tap on "Mark as spam" (`SPAM-5`) moves it to Spam, and "Why is this marked?" says what matched. The mark is narrow: only for an ordinary phone number that is not a contact, that the person never wrote to and has not trusted. See [sorting rules](sorting-rules.md).
+  - If contacts or "never wrote to" cannot be checked, for example contacts access is refused or the first import has not finished, there is no mark.
+- **SPAM-2** Never marked "Possible scam": a government sender, a trusted sender, a message with a code. Language or script never raises the risk. Also never: a business sender in the official format. "A message with a code" includes one that clearly speaks of a code (`OTP-10`).
+- **SPAM-3** Spam, which holds only what the person marked or their rules caught, is kept until the person deletes it. **(Proposed)** It is listed under Spam in More, with a count, and search still finds it.
+- **SPAM-4** "Not spam" returns the message to its own category, and it stays out after updates and re-sorting. It also removes a spam rule the person made for that sender, and takes the "Possible scam" mark away from that sender's messages for good.
   - The person's own word rules still work. If one caught the message, the app says which, and offers to change it or to trust the sender.
   - In a group chat it covers only the chosen messages; no rule for a member changes.
 - **SPAM-5** "Mark as spam" moves the chat's messages to Spam, with "Undo". Later messages from that sender go there too: it adds a sender spam rule that the person can see and remove. "Undo" removes that rule too.
@@ -341,7 +342,7 @@ Also not in version 1 **(Proposed)**: choosing an app icon, a true black theme, 
 - **BIN-2** "Star" marks a message. Starring never moves it. Starred lists messages only, not chats, in version 1. **(Proposed)**
 - **BIN-3** "Delete" moves messages to the recycle bin. They stay in the phone's shared store and are only hidden in SabSorted. The page says: other SMS apps can still see them, and uninstalling SabSorted brings them back.
 - **BIN-4** A binned message can be restored to where it was.
-- **BIN-5** The bin is emptied 30 days after deleting. Choices are 7, 30, 90 days, or never. **(Proposed)**
+- **BIN-5** The bin is emptied 30 days after deleting. Choices are 7, 30, 90 days, or never.
   - If SabSorted is not the SMS app when the time comes, nothing is deleted until it is again.
   - A message deleted while the phone's clock was behind counts its days from no earlier than when the clock was put right. **(Proposed)**
   - Automatic emptying also waits, and the Recycle bin page says so, when settings were damaged, while a restore or import is unfinished, after a restore that did not bring settings, or when the phone's clock is more than 7 days ahead of when the app last ran (also after the phone was off that long). It goes on once the person opens the recycle bin or confirms the limit. **(Proposed)**
@@ -479,30 +480,24 @@ These are targets, to be confirmed in Phase 2, mainly on a phone with 4 GB of me
 | `RECV-13` | A message that cannot be read is kept as it arrived; readable parts are saved with a note |
 | `RECV-14` | A clock far behind: show and alert by the network's time, until a later message shows the clock is right |
 | `RECV-6` | A reserve of space for messages the phone cannot save |
-| `ALERT-2` | Offers silent |
-| `ALERT-3` | Spam silent, with a count |
 | `ALERT-4` | The channel is picked by a quick check, before sorting |
 | `ALERT-7` | At Android's limit, ordinary alerts give way first, then the oldest code; the codes showing are always the newest ones: codes received since the app's process started go by when they were received, all others by message time, so a code just received is the newest whatever the phone's clock says |
 | `ALERT-8` | Which buttons an alert drops when there are more than three |
 | `ALERT-9` | Content hidden on the lock screen |
 | `OTP-3` | Alert offers Copy for two codes at most |
 | `OTP-5` | No stated time: Copy in the list for 24 hours, then "Code" |
-| `OTP-6` | Automatic copy off |
-| `OTP-7` | Deleting old codes off; after 24 hours; unread and starred kept |
+| `OTP-7` | Old codes deleted after 24 hours; unread and starred kept |
 | `OTP-8` | Copy while locked off |
 | `OTP-10` | A clear code word protects a message even when no code can be read |
-| `INBOX-1` | Government notices show only in All |
 | `INBOX-2` | First three categories in the bottom bar, rest in More |
 | `INBOX-5` | Open on All |
 | `INBOX-6` | Pinned in every tab where the chat shows, no limit |
 | `INBOX-8` | Swipe defaults and choices |
 | `CHAT-5` | Quick replies only fill the box |
-| `SEND-5` | Undo off; 3, 5 or 10 seconds; a see-through window over the app is not leaving |
-| `SEND-9` | Delivery reports off |
+| `SEND-5` | A see-through window over the app is not leaving |
 | `SEND-10` | SIM rule for new and existing chats, and its setting |
 | `SEND-14` | Shared text added after an existing draft |
 | `SEND-15` | Two SIMs and the call's SIM unknown: nothing sent, the person chooses |
-| `SEND-17` | Signature off |
 | `SEND-19` | Sound on sending off |
 | `MMS-2` | Pictures shrunk to the network's limit |
 | `MMS-5` | Group picture messages by default |
@@ -510,22 +505,14 @@ These are targets, to be confirmed in Phase 2, mainly on a phone with 4 GB of me
 | `MMS-9` | A message gone from the server is said to be gone |
 | `MMS-11` | The download is acknowledged until the holding time ends |
 | `MMS-14` | Missed picture message alerts follow `RECV-8` |
-| `SORT-1` | Trips and bookings in Orders |
-| `SORT-3` | Government notices in All with a tag |
-| `SORT-4` | Delivery tag reads one message |
 | `SORT-7` | A correction moves one message unless ticked |
 | `SORT-8` | Default category order |
-| `SENDER-4` | Logos only with a recorded source and terms |
-| `SENDER-8` | Group mute covers one group; no blocking a whole group |
 | `SENDER-11` | Block, trust, mute, corrections and spam rules cover one sender code with one ending |
-| `SPAM-1` | Narrow automatic spam |
-| `SPAM-2` | No automatic spam for official business senders |
 | `SPAM-3` | Spam kept until deleted |
-| `SPAM-4` | "Not spam" also stops automatic spam from that sender, but not own word rules |
 | `SPAM-7` | No spam reporting. Indian rules limit call-management apps that offer it without passing reports to operators ([TRAI regulations](https://trai.gov.in/sites/default/files/2026-11/CR_10112026.pdf), regulation 34A); whether a local Spam list is affected needs a legal reading |
 | `BIN-1` | A new message brings an archived chat back, decided by arrival |
 | `BIN-2` | Starred lists messages only |
-| `BIN-5` | Bin kept 30 days; 7, 30, 90 or never; when automatic emptying waits; days not counted from a clock that was behind |
+| `BIN-5` | When automatic emptying waits; days not counted from a clock that was behind |
 | `BIN-7` | Clean-up groups, ages and what is never included |
 | `SEARCH-2` | Devanagari and ordinary digits match |
 | `SEARCH-6` | Search covers archive, spam and blocked, not the bin |

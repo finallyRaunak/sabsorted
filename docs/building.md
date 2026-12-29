@@ -83,6 +83,8 @@ The same folder holds a labelled set of made-up messages to write sorting rules 
 ./gradlew :parser:heldOutTest
 ```
 
+Both sets write a report in plain words to `parser/build/reports/sorting/`: what was put in the wrong place, which codes were missed, which values were not read. The practice test fails when a message does worse than in `parser/src/test/resources/practice-baseline.txt`. After a change that is meant, copy `practice-counts.txt` from the report folder over that file and look at the difference before you commit it. The report of the second set holds counts only. Do not change a rule because of it.
+
 A unit test class that takes more than 10 seconds is a defect. CI checks this with `scripts/ci/check-test-budget.py`:
 
 ```bash

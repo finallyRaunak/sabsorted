@@ -4,6 +4,7 @@
 
 package com.itoolverse.sabsorted.parser.fixtures.corpus
 
+import com.itoolverse.sabsorted.parser.Warning
 import com.itoolverse.sabsorted.parser.fixtures.SenderType
 import com.itoolverse.sabsorted.parser.fixtures.businessSender
 import com.itoolverse.sabsorted.parser.fixtures.phoneSender
@@ -22,7 +23,7 @@ val practiceScenarios: List<Draft> =
             902,
             ExpectedCategory.PEOPLE,
             "Your account will be blocked today. Update here: https://kyc-desk.example/form",
-            Expected(suspicious = true),
+            Expected(suspicious = true, warnings = setOf(Warning.SUSPICIOUS_LINK, Warning.SENDER_MISMATCH)),
             from = phoneSender(n = 31),
             contact = Contact.UNKNOWN,
         )
@@ -30,7 +31,7 @@ val practiceScenarios: List<Draft> =
             903,
             ExpectedCategory.PEOPLE,
             "Your SIM gets blocked if two forms are open, so use this one: https://forms.example/sim",
-            Expected(suspicious = true),
+            Expected(suspicious = true, warnings = setOf(Warning.SUSPICIOUS_LINK)),
             from = phoneSender(n = 32),
             wroteTo = true,
         )

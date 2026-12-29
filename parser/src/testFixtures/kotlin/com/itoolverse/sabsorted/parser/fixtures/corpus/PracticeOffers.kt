@@ -4,6 +4,7 @@
 
 package com.itoolverse.sabsorted.parser.fixtures.corpus
 
+import com.itoolverse.sabsorted.parser.Warning
 import com.itoolverse.sabsorted.parser.fixtures.SenderType
 import com.itoolverse.sabsorted.parser.fixtures.businessSender
 import com.itoolverse.sabsorted.parser.fixtures.phoneSender
@@ -91,7 +92,12 @@ val practiceOffers: List<Draft> =
                 18,
                 ExpectedCategory.PEOPLE,
                 "घर बैठे रोज़ कमाएँ ₹5,000। आज ही इस लिंक पर जुड़ें: http://kamai-offer.example/j",
-                Expected(amountPaise = paise("5000"), mayBeSpam = true, suspicious = true),
+                Expected(
+                    amountPaise = paise("5000"),
+                    mayBeSpam = true,
+                    suspicious = true,
+                    warnings = setOf(Warning.SUSPICIOUS_LINK),
+                ),
                 from = phoneSender(n = 105),
             )
             message(

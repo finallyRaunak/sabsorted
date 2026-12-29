@@ -1,0 +1,30 @@
+# SabSorted: SMS Organizer
+# Copyright (C) 2026 The SabSorted authors
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Sender codes: the middle part of a business sender name, one per line, tab-separated.
+# Columns: code <tab> brand id <tab> category (MONEY, ORDERS or -) <tab> source
+# The source is the page that states the code, or the word "received" for a code that a maintainer has seen
+# in a real message. Every page was read in December 2026. Letter case is as the page or message writes it.
+HDFCBK	hdfc	MONEY	https://www.hdfc.bank.in/h-security
+HDFCBN	hdfc	MONEY	https://www.hdfc.bank.in/h-security
+AXISBK	axis	MONEY	https://application.axis.bank.in/docs/Axis_Bank_RBI_Notice_Booklet.pdf
+AXISMR	axis	-	https://application.axis.bank.in/docs/Axis_Bank_RBI_Notice_Booklet.pdf
+BOBTXN	bob	MONEY	https://bobworld.bankofbaroda.bank.in/
+BOBSMS	bob	-	https://bobworld.bankofbaroda.bank.in/
+BOBOTP	bob	MONEY	https://bobworld.bankofbaroda.bank.in/
+INDBNK	indian_bank	MONEY	https://indianbank.bank.in/en/indian-bank-contact-numbers-a-complete-guide-to-customer-care-services
+BAJAJF	bajaj_finance	-	https://www.bajajfinserv.in/insights/fraud-awareness-savdhan-rahein
+RBISAY	rbi	-	https://www.rbi.org.in/commonman/English/Scripts/PressReleases.aspx?Id=2432
+BSESRP	bses_rajdhani	-	https://www.bsesdelhi.com/web/brpl/be-cyber-safe
+BSESRD	bses_rajdhani	-	https://www.bsesdelhi.com/web/brpl/be-cyber-safe
+BSESYP	bses_yamuna	-	https://www.bsesdelhi.com/web/bypl/be-cyber-safe
+MSEDCL	msedcl	-	https://www.mahadiscom.in/en/home/
+KSEBIT	kseb	-	https://wss.kseb.in/selfservices/paymentgatewaycall
+WBSEDCL	wbsedcl	-	https://www.wbsedcl.in/irj/go/km/docs/internet/new_website/Home.html
+WBSEDC	wbsedcl	-	https://www.wbsedcl.in/irj/go/km/docs/internet/new_website/pdf/Advisory%20Notice_10_09.pdf
+SBIBNK	sbi	MONEY	received
+SBICRD	sbi	MONEY	received
+SBIMFD	sbi	MONEY	received
+SBICGV	sbi	-	received
+SBIPSG	sbi	-	received

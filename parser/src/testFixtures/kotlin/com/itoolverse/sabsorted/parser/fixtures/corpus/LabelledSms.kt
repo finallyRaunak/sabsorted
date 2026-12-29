@@ -4,6 +4,7 @@
 
 package com.itoolverse.sabsorted.parser.fixtures.corpus
 
+import com.itoolverse.sabsorted.parser.Warning
 import com.itoolverse.sabsorted.parser.fixtures.MadeUpSms
 import java.time.LocalDate
 
@@ -53,12 +54,18 @@ class Expected(
     val payee: String? = null,
     val transactionDate: LocalDate? = null,
     val dueDate: LocalDate? = null,
-    /** False means the message must never be put in spam automatically. */
+    /** False means the message must never be marked as a possible scam. */
     val mayBeSpam: Boolean = false,
     /** True when a warning is expected. */
     val suspicious: Boolean = false,
     /** True when the message has a code, or clearly speaks of one that cannot be read. */
     val codeProtected: Boolean = codes.isNotEmpty(),
+    /** How many minutes the message says its code lasts. Null when it states none, or nobody labelled it. */
+    val validMinutes: Int? = null,
+    /** The minutes of each code that lasts otherwise than [validMinutes] says. */
+    val minutesByCode: Map<String, Int> = emptyMap(),
+    /** The kinds of warning expected. Empty with [suspicious] set when nobody labelled the kind. */
+    val warnings: Set<Warning> = emptySet(),
 ) {
     override fun toString(): String = "Expected(content hidden)"
 }
