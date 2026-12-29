@@ -13,6 +13,7 @@ import com.itoolverse.sabsorted.data.identity.OwnNumbers
 import com.itoolverse.sabsorted.data.identity.isExactPrintOf
 import com.itoolverse.sabsorted.data.identity.isPrintOf
 import com.itoolverse.sabsorted.data.identity.printsOf
+import com.itoolverse.sabsorted.data.model.MessageKind
 import com.itoolverse.sabsorted.data.model.MessageRef
 import com.itoolverse.sabsorted.data.model.MessageStub
 import com.itoolverse.sabsorted.data.model.PartyRole
@@ -23,7 +24,6 @@ import com.itoolverse.sabsorted.data.store.MessageStore
 import com.itoolverse.sabsorted.data.store.NumberFormatter
 import com.itoolverse.sabsorted.data.store.PhoneClock
 import com.itoolverse.sabsorted.data.store.StoreAnswer
-import com.itoolverse.sabsorted.data.store.StorePosition
 import com.itoolverse.sabsorted.data.sync.Countries
 import com.itoolverse.sabsorted.data.user.MessageDecisionRow
 import com.itoolverse.sabsorted.parser.MessageSorter
@@ -48,6 +48,8 @@ internal class Seen(
     val codeProtected: Boolean,
     /** The word rules its row says catch it. Null when no row of it was read, which says nothing of them. */
     val wordRuleIds: List<Long>?,
+    /** The note of this very message when it was looked up. */
+    val noteId: Long?,
 )
 
 /** Numbers of notes. [complete] is false when the store did not say for some of them. */
@@ -69,6 +71,8 @@ internal class SeenMessages(
     private val ownNumbers: suspend () -> OwnNumbers,
     private val clock: PhoneClock,
 ) {
+    private val mayBe = ChatCandidates(databases, store, countries, formatter, ownNumbers)
+
     /** Those of [handles] that are still the message that was shown. */
     suspend fun shown(handles: Collection<MessageHandle>): List<Seen>? {
         val prints = handles.associate { it.ref to it.exactPrint }
@@ -82,15 +86,19 @@ internal class SeenMessages(
         return seen
     }
 
-    /** Every message of the chat, also one that has no row yet. */
+    /**
+     * Every message of the chat, also one that has no row yet. All are gone through by id, the light columns
+     * only, and one is read whole when its row says it is of the chat, or has no row of its date and may be.
+     */
     suspend fun chat(chatKey: String): List<Seen>? {
         val seen = mutableListOf<Seen>()
-        var position: StorePosition? = StorePosition()
-        while (position != null) {
-            val page = store.newestStubs(position, PAGE).rows()
-            val found = page?.let { inChat(it.stubs, chatKey) } ?: return null
-            seen += found
-            position = page.next.takeUnless { page.isLast }
+        for (kind in MessageKind.entries) {
+            var after = Long.MIN_VALUE
+            do {
+                val stubs = store.stubs(kind, after, PAGE).rows()
+                seen += stubs?.let { inChat(it, chatKey) } ?: return null
+                after = stubs.lastOrNull()?.ref?.id ?: after
+            } while (stubs?.isNotEmpty() == true)
         }
         return seen
     }
@@ -99,20 +107,19 @@ internal class SeenMessages(
         stubs: List<MessageStub>,
         chatKey: String,
     ): List<Seen>? {
+        if (stubs.isEmpty()) return emptyList()
         val rows = rowsOf(stubs.map { it.ref })
         // A row of another date is of an earlier message with the same id.
-        val candidates =
-            stubs.filter { stub ->
-                val row = rows[stub.ref]
-                row == null || row.dateMs != stub.dateMs || row.chatKey == chatKey
-            }
-        val messages = if (candidates.isEmpty()) emptyList() else store.read(candidates.map { it.ref }).rows()
+        val (rowed, bare) = stubs.partition { rows[it.ref]?.dateMs == it.dateMs }
+        val inRows = rowed.map { it.ref }.filter { rows[it]?.chatKey == chatKey }
+        val candidates = mayBe.of(bare.map { it.ref }, chatKey)?.let { inRows + it }
+        val messages = candidates?.let { if (it.isEmpty()) emptyList() else store.read(it).rows() }
         return messages?.let { describe(it) }?.filter { it.chatKey == chatKey }
     }
 
     /**
      * Those of [notes] whose message is in the chat, by number. A row of the very message says which chat
-     * that is; only without one is the store read.
+     * that is; only without one is the store asked.
      */
     suspend fun ofChat(
         notes: List<MessageDecisionRow>,
@@ -122,7 +129,8 @@ internal class SeenMessages(
         val rows = rowsOf(linked.map { it.first })
         val (known, unknown) = linked.partition { (ref, note) -> rows[ref]?.exactPrint == note.exactPrint }
         val handles = unknown.map { (ref, note) -> MessageHandle(ref, note.exactPrint) }
-        val answered = shown(handles)
+        val maybe = mayBe.of(handles.map { it.ref }, chatKey)?.toSet()
+        val answered = maybe?.let { refs -> shown(handles.filter { it.ref in refs }) }
         val inStore = answered.orEmpty().filter { it.chatKey == chatKey }.mapTo(mutableSetOf()) { it.ref }
         val ids =
             known.filter { (ref, _) -> rows[ref]?.chatKey == chatKey }.map { it.second.id } +
@@ -190,6 +198,7 @@ internal class SeenMessages(
                 country = simCountry,
                 codeProtected = row?.codeProtected == true || (row?.ruleCategory == null && mayHoldCode(message)),
                 wordRuleIds = row?.let(::wordRuleIds),
+                noteId = note?.id,
             )
         }
     }
