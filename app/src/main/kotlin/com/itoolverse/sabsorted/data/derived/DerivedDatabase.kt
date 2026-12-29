@@ -21,4 +21,6 @@ const val DERIVED_VERSION = 1
 )
 abstract class DerivedDatabase : RoomDatabase() {
     abstract fun dao(): DerivedDao
+
+    abstract fun search(): SearchDao
 }
