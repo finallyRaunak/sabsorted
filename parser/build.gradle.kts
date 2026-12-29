@@ -2,6 +2,7 @@
 // Copyright (C) 2026 The SabSorted authors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import org.gradle.api.tasks.testing.logging.TestExceptionFormat
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -38,6 +39,8 @@ detekt {
 
 tasks.test {
     useJUnitPlatform()
+    // Shows a failure's message, such as the number of a wrong line in a brand file.
+    testLogging { exceptionFormat = TestExceptionFormat.FULL }
 }
 
 tasks.register<Test>("heldOutTest") {
