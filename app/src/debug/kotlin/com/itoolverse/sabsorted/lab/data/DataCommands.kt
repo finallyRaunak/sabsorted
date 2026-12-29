@@ -24,6 +24,7 @@ import com.itoolverse.sabsorted.lab.LabCommand
 import com.itoolverse.sabsorted.lab.LabLog
 import com.itoolverse.sabsorted.lab.LabStep
 import com.itoolverse.sabsorted.parser.RULE_VERSION
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import java.io.File
@@ -33,6 +34,8 @@ private const val MMS_EVERY = 50
 private const val HOLD_SECONDS = 5
 private const val WAY_IN_COUNT = 20
 private const val MEMORY_SECONDS = 600
+private const val STILL_LIMIT = 300
+private const val SECOND_MS = 1_000L
 
 private class DataCall(
     val context: Context,
@@ -91,6 +94,7 @@ private suspend fun DataCall.start(): Map<String, Any> {
     var answer = mapOf<String, Any>()
     watched(context, data) {
         val result = data.startup().run()
+        if (result.isImportDue) awaitImport(data)
         answer =
             mapOf(
                 "failedSteps" to result.failed.map { it.name },
@@ -99,6 +103,26 @@ private suspend fun DataCall.start(): Map<String, Any> {
             )
     }
     return answer
+}
+
+// The import runs on its own: watched until it ends, access goes, or nothing moves for minutes.
+private suspend fun awaitImport(data: DataEntryPoint) {
+    var rows = -1L
+    var still = 0
+    while (still < STILL_LIMIT && data.phone().isReady()) {
+        val state = stateOf(data)
+        if (state["importFinished"] == 1L) return
+        still = if (state["rows"] == rows) still + 1 else 0
+        rows = state["rows"] ?: rows
+        delay(SECOND_MS)
+    }
+}
+
+// Whether two messages, named as `s12`, are in one chat.
+private suspend fun DataCall.sameChat(): Map<String, Any> {
+    val wanted = listOf(checkNotNull(args.getString("id")), checkNotNull(args.getString("other")))
+    val rows = everyRow(data).filter { MessageRef(it.kind, it.providerId).short() in wanted }
+    return mapOf("rows" to rows.size, "same" to (rows.map { it.chatKey }.toSet().size == 1))
 }
 
 private suspend fun DataCall.staleAll(): Map<String, Any> {
@@ -144,7 +168,7 @@ private suspend fun DataCall.status(): Map<String, Any?> {
         mapOf(
             "access" to data.phone().isReady(),
             "userSetAside" to (state.userDataSetAsideAt != null),
-            "derivedLost" to (data.databases().user { it.dao().info()?.derivedLostAt != null }),
+            "derivedLostAt" to (data.databases().user { it.dao().info()?.derivedLostAt ?: 0 }),
             "storeCount" to
                 (data.store().count() as? StoreAnswer.Rows)?.value,
             "imported" to (data.databases().derived { it.dao().state(SyncKey.IMPORT_FINISHED) != null }),
@@ -197,6 +221,7 @@ internal val dataCommands: List<LabCommand> =
                 actOnBigChat(context, data, checkNotNull(args.getString("kind")), int("count", BIG_CHAT))
             }
         },
+        command("data-chats") { sameChat() },
         command("data-check") {
             val result = data.check(context).run()
             writeAtOnce(File(dataDirectory(context), "listed.txt"), result.listed.joinToString("") { "$it\n" })

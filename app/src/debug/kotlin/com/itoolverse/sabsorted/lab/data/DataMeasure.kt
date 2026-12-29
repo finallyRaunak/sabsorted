@@ -152,20 +152,28 @@ internal suspend fun wayIn(
         }
         if (wasHeld && flag.exists()) duringHold++
     }
-    // Read while the databases may still be held, as a screen would.
+    // Read while the databases may still be held, as a screen would: the first page of the inbox, then the chat.
+    val listing = mutableListOf<Long>()
     val listed =
-        everything(data.messages().chats(MessagePlace.INBOX))
-            .map { it.chatKey }
-            .filter { it.endsWith(phoneSender(WAY_IN_NUMBER)) }
-            .flatMap { everything(data.messages().chat(it)) }
-            .mapTo(HashSet()) { it.handle.ref.id }
+        timed(listing) {
+            data
+                .messages()
+                .chats(MessagePlace.INBOX)
+                .next(FIRST_PAGE)
+                .map { it.chatKey }
+                .filter { it.endsWith(phoneSender(WAY_IN_NUMBER)) }
+                .flatMap { data.messages().chat(it).next(SEARCH_PAGE) }
+                .mapTo(HashSet()) { it.handle.ref.id }
+        }
+    val heldWhenListed = flag.exists()
     File(dataDirectory(context), "filled.txt").appendText(ids.filter { it > 0 }.joinToString("") { "s$it\n" })
     return mapOf(
         "asked" to count,
         "saved" to ids.count { it > 0 },
         "slowestMs" to (times.maxOrNull() ?: -1),
         "duringHold" to duringHold,
-        "heldAtEnd" to flag.exists(),
+        "heldWhenListed" to heldWhenListed,
+        "listedMs" to listing[0],
         "listed" to ids.count { it in listed },
         "ids" to ids.filter { it > 0 }.map { "s$it" },
     )

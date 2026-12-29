@@ -103,9 +103,9 @@ internal suspend fun actOnBigChat(
     watched(context, data) {
         outcome =
             if (kind == "block") {
-                on = before["blocked"] == 0L
+                on = before["bigBlocked"] == 0L
                 decisions.setOnList(key, SenderList.BLOCKED, on).outcome
-            } else if (before["notesMarked"] == 0L) {
+            } else if (before["bigMarked"] == 0L) {
                 on = true
                 decisions.markSpam(rows.first().chatKey).outcome
             } else {
