@@ -22,11 +22,23 @@ import java.io.File
 private const val PAGE = 4096
 private const val NOTES = 200
 
+private const val INTERIOR_TABLE_PAGE: Byte = 5
+private const val RIGHT_MOST_POINTER = 8
+
+/** Points the last branch of an interior page past the end of the file. */
+private fun breakAPagePointer(file: File) {
+    val bytes = file.readBytes()
+    val page = (PAGE until bytes.size step PAGE).first { bytes[it] == INTERIOR_TABLE_PAGE }
+    bytes.fill(0x7F, page + RIGHT_MOST_POINTER, page + RIGHT_MOST_POINTER + Int.SIZE_BYTES)
+    file.writeBytes(bytes)
+}
+
 /** The ways user.db can be found damaged. Each leaves it as the damage did. */
 internal val DAMAGES: Map<String, (File) -> Unit> =
     mapOf(
         "header overwritten" to { it.overwrite(0, 100) },
         "a middle page overwritten" to { it.overwrite(2 * PAGE, PAGE) },
+        "a broken page pointer" to ::breakAPagePointer,
         "cut short" to { it.writeBytes(it.readBytes().copyOf(it.length().toInt() / 2)) },
         "cut inside the header" to { it.writeBytes(it.readBytes().copyOf(50)) },
         "empty" to { it.writeBytes(ByteArray(0)) },

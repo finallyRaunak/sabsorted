@@ -44,9 +44,16 @@ internal class KeptDatabase<D : RoomDatabase>(
 
     @Volatile private var retiring = false
 
+    /** Goes up when work of [use] has ended on a database that is still good. Observers do not raise it. */
+    val used = MutableStateFlow(0L)
+
     /** Work that ends after damage was met answers null, as what it wrote may be in the file set aside. */
     suspend fun <T> use(work: suspend (D) -> T): T? =
-        holding { held -> work(held.database).takeUnless { held.health.damaged } }
+        holding { held ->
+            val answer = work(held.database)
+            if (!held.health.spent) used.update { it + 1 }
+            answer.takeUnless { held.health.damaged }
+        }
 
     /** [use], for work that has to know when the database is spent. */
     suspend fun <T> holding(work: suspend (Opened<D>) -> T): T? {

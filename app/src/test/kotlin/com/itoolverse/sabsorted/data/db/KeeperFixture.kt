@@ -146,6 +146,7 @@ class KeeperFixture : ExternalResource() {
         mortal: Steps? = null,
         driver: SQLiteDriver? = null,
         io: CoroutineDispatcher = Dispatchers.IO,
+        files: SafeFiles? = null,
     ): DatabaseKeeper {
         end()
         steps = mortal ?: Steps()
@@ -158,7 +159,7 @@ class KeeperFixture : ExternalResource() {
                 clock = { now },
                 newGenerationId = { "made-up-${++ids}" },
                 driver = driver ?: mortals ?: GuardedDriver(BundledSQLiteDriver()),
-                files = mortal?.let { MortalFiles(it) } ?: SafeFiles(),
+                files = files ?: mortal?.let { MortalFiles(it) } ?: SafeFiles(),
                 io = io,
             )
         opened += keeper

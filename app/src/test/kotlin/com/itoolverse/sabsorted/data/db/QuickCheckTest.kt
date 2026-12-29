@@ -36,6 +36,11 @@ private val NOT_PROOF: Map<String, List<String>> =
         "a read error in a later row" to listOf("row 1 missing from index made_up", unread(10)),
         "no rows" to emptyList(),
         "a blank row" to listOf(""),
+        "a page that could not be fetched" to listOf(PREFIX + "failed to get page 7"),
+        "a page that could not be fetched and what it hid" to
+            listOf(PREFIX + "failed to get page 7\nPage 8: never used\nPage 9: never used"),
+        "a page that could not be fetched beside corruption" to
+            listOf(unread(11) + "\nTree 4 page 4: failed to get page 7"),
     )
 
 private val PROOF: Map<String, List<String>> =
@@ -47,7 +52,7 @@ private val PROOF: Map<String, List<String>> =
     )
 
 /** Text without a code. */
-private val PLAIN = listOf(PREFIX + "failed to get page 7", "row 1 missing from index made_up")
+private val PLAIN = listOf(PREFIX + "Failed to read ptrmap key=7", "row 1 missing from index made_up")
 
 class QuickCheckTest {
     @get:Rule val app = KeeperFixture()
