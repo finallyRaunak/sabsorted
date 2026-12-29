@@ -28,5 +28,8 @@ class PrizeNeedsAWayTest {
             "You won Rs 5,000! Claim at https://prize.example/win",
             "You won Rs 5,000! Claim now, call ${phoneSender(n = 12)}",
             "You have won a lottery of Rs 5,00,000. Claim: call ${phoneSender(n = 13)}",
+            "You won Rs 10,000! Claim here https://claim.example/c",
+            "You won Rs 25,000! To claim, call ${phoneSender(n = 14)}",
+            "Congratulations, you won Rs 5,000. Collect now: https://gift.example/c",
         )
 }
