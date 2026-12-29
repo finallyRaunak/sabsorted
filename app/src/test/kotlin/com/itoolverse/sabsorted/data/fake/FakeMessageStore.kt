@@ -46,6 +46,12 @@ class FakeMessageStore : MessageStore {
     /** How many whole messages were asked for by their refs. */
     var messagesRead = 0
 
+    /** How many messages were asked for without their text. */
+    var partiesRead = 0
+
+    /** Messages whose parties are left out of an answer, as when they cannot be read. */
+    var withoutParties = emptySet<MessageRef>()
+
     fun add(message: StoredMessage): MessageRef {
         require(message.ref !in messages) { "A message with this ref is there already" }
         put(message.ref, message)
@@ -144,6 +150,16 @@ class FakeMessageStore : MessageStore {
 
     override suspend fun read(refs: Collection<MessageRef>): StoreAnswer<List<StoredMessage>> =
         answer("read") { refs.distinct().mapNotNull(messages::get).also { messagesRead += it.size } }
+
+    override suspend fun readParties(refs: Collection<MessageRef>): StoreAnswer<List<StoredMessage>> =
+        answer("readParties") {
+            refs
+                .distinct()
+                .mapNotNull(messages::get)
+                .also { partiesRead += it.size }
+                .filterNot { it.ref in withoutParties }
+                .map { it.copy(body = "", subject = null, parts = emptyList(), notice = null) }
+        }
 
     override suspend fun highestIds(): StoreAnswer<HighestIds> =
         answer("highestIds") { HighestIds(highestId(MessageKind.SMS), highestId(MessageKind.MMS)) }

@@ -25,9 +25,6 @@ import kotlin.coroutines.cancellation.CancellationException
 /** No page and no list of ids is longer. */
 private const val MAX_PAGE = 500
 
-private val SMS_URI = Telephony.Sms.CONTENT_URI
-private val MMS_URI = Telephony.Mms.CONTENT_URI
-
 // Sent, outbox, failed and, for an SMS, queued. Not drafts, which were never sent.
 private const val SMS_WRITTEN = "type IN (2,4,5,6)"
 private const val MMS_WRITTEN = "msg_box IN (2,4,5)"
@@ -143,6 +140,9 @@ class AndroidMessageStore(
     override suspend fun read(refs: Collection<MessageRef>): StoreAnswer<List<StoredMessage>> =
         answer { byKindAndIds(refs).flatMap { (kind, ids) -> messages(kind, idSelection(ids), ids) } }
 
+    override suspend fun readParties(refs: Collection<MessageRef>): StoreAnswer<List<StoredMessage>> =
+        answer { byKindAndIds(refs).flatMap { (kind, ids) -> resolver.partiesOf(kind, ids, idSelection(ids)) } }
+
     override suspend fun highestIds(): StoreAnswer<HighestIds> =
         answer {
             fun highest(
@@ -162,7 +162,7 @@ class AndroidMessageStore(
                 addresses += listOfNotNull(row.text("address"))
             }
             everyPage(MMS_URI, arrayOf("_id"), mmsWhere(MMS_WRITTEN)) { row ->
-                addresses += parties(row.id).filter { it.role != PartyRole.FROM }.map { it.address }
+                addresses += resolver.addressesOf(row.id).filter { it.role != PartyRole.FROM }.map { it.address }
             }
             addresses.filterNotTo(mutableSetOf()) { it.equals(OWN_ADDRESS_TOKEN, ignoreCase = true) }
         }
@@ -256,17 +256,10 @@ class AndroidMessageStore(
         val parts =
             resolver.rows("content://mms/${row.id}/part".toUri(), PART_COLUMNS, null, "seq, _id", read = ::partRow)
         val stored = storedParts(parts) { resolver.openInputStream("content://mms/part/$it".toUri()) }
-        return wholeMmsOf(row, parties(row.id), stored) {
+        return wholeMmsOf(row, resolver.addressesOf(row.id), stored) {
             resolver.rowCount(MMS_URI, mmsWhere("_id=${row.id}")) > 0
         }
     }
-
-    private fun parties(messageId: Long) =
-        mmsParties(
-            resolver.rows("content://mms/$messageId/addr".toUri(), ADDRESS_COLUMNS, null, "_id") {
-                it.copied(ADDRESS_COLUMNS)
-            },
-        )
 
     private fun everyPage(
         uri: Uri,
@@ -282,8 +275,6 @@ class AndroidMessageStore(
             last = rows.lastOrNull()?.id ?: last
         } while (rows.size == MAX_PAGE)
     }
-
-    private fun mmsWhere(selection: String?) = if (selection == null) MMS_MESSAGES else "$MMS_MESSAGES AND $selection"
 
     /** Access is asked for before and after: without it the store answers with less and raises no error. */
     @Suppress("TooGenericExceptionCaught", "SwallowedException") // Its message could quote a message.
