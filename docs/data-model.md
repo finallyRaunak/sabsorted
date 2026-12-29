@@ -4,7 +4,14 @@ Status: draft. Fixed only after the device tests of Phase 2.
 
 This page says what SabSorted stores, where, and what happens when something goes wrong half way. The one aim above all others is that no message is ever lost. What a person sees is in [requirements-v1.md](requirements-v1.md). How a message is sorted is in [sorting-rules.md](sorting-rules.md).
 
-Nothing described here is built yet. Choices marked **(Proposed)** are collected in [Proposed choices](#proposed-choices), and things only a real phone can show are in [To be proven in Phase 2](#to-be-proven-in-phase-2). Jobs and rules carry `DATA-number` ids, which are never reused.
+Parts of this page are built:
+
+| State | Parts |
+|-------|-------|
+| Built, with tests. No screen or start-up code uses it yet | The two databases, reading and writing [Android's store](#keeping-in-step-with-androids-store), the person's decisions, first import, sync, rebuilding a lost or damaged `derived.db`, search, and handling a damaged database |
+| Not built | The job that sorts old results again after a rule update (`DATA-24`), [operations](#operations), [receiving](#receiving), [sending](#sending), [download of picture messages](#downloading-a-picture-message), [removal from the recycle bin](#recycle-bin-and-delete-forever), [backup](#backup-file), [restore](#restore) and [XML](#xml-import-and-export) |
+
+What is not yet proven is listed under [To be proven in Phase 2](#to-be-proven-in-phase-2). Choices marked **(Proposed)** are collected in [Proposed choices](#proposed-choices). Jobs and rules carry `DATA-number` ids, which are never reused.
 
 Contents: [Rules](#rules-that-hold-everywhere) · [Kinds of data](#kinds-of-data) · [Message identity](#message-identity) · [Tables](#databases-and-tables) · [Sync](#keeping-in-step-with-androids-store) · [Operations](#operations) · [Receiving](#receiving) · [Picture messages](#downloading-a-picture-message) · [Sending](#sending) · [Recycle bin](#recycle-bin-and-delete-forever) · [Import and rebuild](#first-import-and-rebuild) · [Search](#search-index) · [Updates](#updates-damage-and-androids-own-backup) · [Backup file](#backup-file) · [Restore](#restore) · [XML](#xml-import-and-export)
 
@@ -977,6 +984,7 @@ Only real phones can show these. Some are confirmed again when the code is writt
 | Leaving during undo | The text is saved as a draft when the app goes off screen, and nothing is handed over, also when the app is closed from recent apps or the screen is turned off |
 | Picture notice | Content location and SIM read back as written, so a repeat is found |
 | Search `optimize` | How long it and the checkpoint take on a large index, and that removed words are gone from the database and its log |
+| Large message stores | How long the first import, a pass over all messages, and a list worked out from all ids and dates take on a phone with many messages |
 
 ## Related
 
