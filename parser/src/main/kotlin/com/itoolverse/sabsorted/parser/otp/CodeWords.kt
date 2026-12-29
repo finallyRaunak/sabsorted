@@ -88,6 +88,26 @@ private val WARNS_AHEAD =
         "will never ask",
     )
 
+// As above. Messages with these often state the code on its own, as `482915. Do not reveal OTP`.
+private val ALSO_WARNS_AHEAD = Phrases("do not reveal", "don't reveal", "never reveal", "never asks", "never ask")
+
+// Warnings that hold the code word itself.
+private val WARNS_ACROSS =
+    Phrases(
+        "without otp",
+        "without an otp",
+        "without any otp",
+        "without your otp",
+        "beware of otp",
+        "beware of fake otp",
+        "beware of sharing otp",
+    )
+
+// `kisi ko OTP na batayein`: the code word stands between whom not to tell and the telling.
+private val NOBODY = Phrases("किसी को", "kisi ko")
+private val NOT_TOLD =
+    Phrases("न बता~", "ना बता~", "मत बता~", "na bata~", "mat bata~", "साझा न {karein}", "share na {karein}")
+
 // A warning that stands after the code word.
 private val WARNS_BEHIND =
     Phrases(
@@ -145,6 +165,8 @@ internal class CodeWord(
     /** Stands in a warning that comes before it, or after it. */
     val warnedAhead: Boolean = false,
     val warnedBehind: Boolean = false,
+    /** The warning is one that a stated code often stands beside. */
+    val besideACode: Boolean = false,
 ) {
     val warned: Boolean get() = warnedAhead || warnedBehind
 }
@@ -181,7 +203,8 @@ internal class CodeWords(
     val warnings: List<CodeWord> = all.filter { it.warned }
 
     /** Every code word only warns, and one warning speaks of `this` code. */
-    val warnsOfThisCode: Boolean = all.isNotEmpty() && all.all { it.warned } && all.any { speaksOfThis(it.match) }
+    val warnsOfThisCode: Boolean =
+        all.isNotEmpty() && all.all { it.warned } && all.any { it.besideACode || speaksOfThis(it.match) }
 
     private fun speaksOfThis(word: Match): Boolean {
         val before = text.words.getOrNull(word.first - 1)?.text
@@ -194,13 +217,29 @@ internal class CodeWords(
         val weak = WEAK.all(text).filterNot { isOtherKind(it.first) }
         val ahead = WARNS_AHEAD.all(text)
         val behind = WARNS_BEHIND.all(text)
+        val also = ALSO_WARNS_AHEAD.all(text)
+        val across = WARNS_ACROSS.all(text)
+        val nobody = NOBODY.all(text)
+        val notTold = NOT_TOLD.all(text)
         val found = ArrayList<CodeWord>()
         var covered = -1
         val inOrder = (strong.map { it to true } + weak.map { it to false }).sortedBy { it.first.first }
         for ((match, isStrong) in inOrder) {
             if (match.first <= covered) continue
             covered = match.last
-            found.add(CodeWord(match, isStrong, isWarnedAhead(match, ahead), isWarnedBehind(match, behind)))
+            val older = isWarnedAhead(match, ahead)
+            val olderBehind = isWarnedBehind(match, behind)
+            val newAhead = isWarnedAhead(match, also) || across.any { match.first > it.first && match.last <= it.last }
+            val between = isWarnedAhead(match, nobody) && isWarnedBehind(match, notTold)
+            found.add(
+                CodeWord(
+                    match,
+                    isStrong,
+                    warnedAhead = older || newAhead,
+                    warnedBehind = olderBehind || between,
+                    besideACode = (newAhead && !older) || (between && !olderBehind),
+                ),
+            )
         }
         return warnedAsLists(found)
     }
@@ -216,7 +255,9 @@ internal class CodeWords(
         for (at in found.size - 2 downTo 0) {
             behind[at] = behind[at] || (behind[at + 1] && listed(found[at], found[at + 1]))
         }
-        return found.mapIndexed { at, word -> CodeWord(word.match, word.strong, ahead[at], behind[at]) }
+        return found.mapIndexed { at, word ->
+            CodeWord(word.match, word.strong, ahead[at], behind[at], word.besideACode)
+        }
     }
 
     private fun listed(
