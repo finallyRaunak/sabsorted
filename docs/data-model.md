@@ -929,7 +929,6 @@ The fields below follow that page. Whether real files from other tools read well
 | Restored bin entries | Days counted from when they are written to this phone; an entry matched again starts anew |
 | Doubt whether two messages are the same | Restore skips a message only if it is exact, or the only one that fits and nothing contradicts; only an exact match may hide or delete |
 | No room for a held message | A reserve file made in advance |
-| "Not spam" for later messages | No more automatic spam from that sender; own word rules still apply |
 | Lost `derived.db` | Spam rules not applied to messages from before the loss |
 | Damaged file | Partial restore only on request, messages only |
 | Hostile file limits | As in the table above |
