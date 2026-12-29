@@ -45,7 +45,11 @@ private val ENOUGH_ALONE =
         "delivery kar diya",
         "delivery kar di",
         "delivery kar diye",
-        // Tried and not done: news of a parcel all the same.
+    )
+
+// Tried and not done: news of a parcel all the same, unless it is something sent to a phone or inbox.
+private val ATTEMPTS =
+    Phrases(
         "tried to deliver",
         "attempted to deliver",
         "delivery attempt",
@@ -54,6 +58,7 @@ private val ENOUGH_ALONE =
         "could not be delivered",
         "undelivered",
     )
+private val NOT_PARCELS = Phrases("email", "e-mail", "sms", "message", "statement", "e-statement", "mail", "alert")
 
 /** Words that make a delivery only when said of one of [things]. */
 private class Moving(
@@ -165,8 +170,18 @@ internal fun findDelivery(
     val person = sender == SenderKind.PHONE_NUMBER
     val parcels = if (person) PARCEL_WORDS.all(text).filterNot { isNoOrder(text, it) } else null
     val arrived = told(text, arrivals(text), parcels)
-    val words = arrived ?: told(text, ENOUGH_ALONE.all(text), parcels) ?: moving(text, person)
+    val words = arrived ?: told(text, singleWordings(text), parcels) ?: moving(text, person)
     return words?.let { Delivery(it, delivered = arrived != null) }
+}
+
+// The wordings that need no moving word, in text order.
+private fun singleWordings(text: MessageText): List<Match> {
+    val attempts = ATTEMPTS.all(text)
+    // `could not be delivered` holds `delivered`: it counts as the attempt or not at all.
+    val inAttempt = attempts.flatMap { it.first..it.last }.toSet()
+    val elsewhere = NOT_PARCELS.all(text).map { text.words[it.first].sentence }.toSet()
+    val counted = attempts.filterNot { text.words[it.first].sentence in elsewhere }
+    return (ENOUGH_ALONE.all(text).filterNot { it.first in inAttempt } + counted).sortedBy { it.first }
 }
 
 // [parcels] is null for a business, whose wording needs nothing beside it.

@@ -62,20 +62,20 @@ internal fun findRefund(
     val words = if (sender == SenderKind.PHONE_NUMBER) emptyList() else REFUND_WORDS.all(text)
     if (words.isEmpty() || !isUnderWay(text)) return null
     val conditions = conditionStarts(text)
-    val doneAt = DONE_WORDS.all(text).associate { text.words[it.first].sentence to it.first }
+    val doneIn = DONE_WORDS.all(text).map { text.words[it.first].sentence }.toSet()
     val offered = offerWording(text) != null
     return words.firstOrNull { refund ->
         val sentence = text.words[refund.first].sentence
         val conditional = (conditions[sentence] ?: refund.first) < refund.first
         val followedByIf = text.words.getOrNull(refund.last + 1)?.text == "if"
-        val done = doneAt[sentence]
-        val boast = offered && (done == null || done < refund.first) && isBoasted(text, refund)
+        val done = sentence in doneIn
+        val boast = offered && !done && isBoasted(text, refund)
         !conditional &&
             !followedByIf &&
             !(movement != null && isPromised(text, refund)) &&
             !isDenied(text, refund) &&
             !boast &&
-            !isGeneralTalk(text, refund, offered, done != null)
+            !isGeneralTalk(text, refund, offered, done)
     }
 }
 
@@ -125,15 +125,15 @@ private fun isDenied(
     }
 }
 
+// The number follows `no`, or the word it numbers stands right before it, in the same phrase.
 private fun isNumberLabel(
     text: MessageText,
     no: Int,
-): Boolean =
-    text.words
-        .getOrNull(no + 1)
-        ?.text
-        ?.any { it.isDigit() } == true ||
-        text.words.getOrNull(no - 1)?.text in NUMBERED
+): Boolean {
+    val sentence = text.words[no].sentence
+    val numberNext = wordIn(text, sentence, no + 1)?.any { it.isDigit() } == true
+    return numberNext || (wordIn(text, sentence, no - 1) in NUMBERED && ',' !in text.between(no - 1, no))
+}
 
 private fun isBoasted(
     text: MessageText,

@@ -182,4 +182,31 @@ class OfferFinderTest {
             )
         none(*words.map { "Your $it failed. Get 10% off" }.toTypedArray())
     }
+
+    @Test
+    fun `more ways to say a payment failed`() {
+        none(
+            "Transaction failure on card XX4821 for Rs 500 at Deal Mart",
+            "आपका ₹500 का पेमेंट फेल हो गया, सेल",
+            "Your auto-pay of Rs 499 failed. 10% off",
+            "Your payment of Rs 500 did not go through. Get 10% off",
+            "Payment of Rs 500 didn't go through. Get 10% off",
+            "Your SIP of Rs 500 for Deal Fund failed",
+            "Your premium of Rs 900 for Deal Cover was dishonoured",
+            "Your premium of Rs 900 for Deal Cover was dishonored",
+            "Aapka Rs 500 ka payment nahi ho paya. Deal Store",
+        )
+        val failures =
+            listOf(
+                "nahi ho payi",
+                "nahi ho paye",
+                "नहीं हो पाया",
+                "नहीं हो पाई",
+                "नहीं हो पाए",
+                "nahi hua",
+                "नहीं हुआ",
+            )
+        none(*failures.map { "payment $it, 10% off" }.toTypedArray())
+        none(*listOf("auto pay", "ट्रांजैक्शन", "ट्रांज़ैक्शन").map { "$it failed, 10% off" }.toTypedArray())
+    }
 }

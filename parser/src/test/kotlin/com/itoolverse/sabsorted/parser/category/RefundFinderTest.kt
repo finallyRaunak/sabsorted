@@ -164,4 +164,22 @@ class RefundFinderTest {
             "Refund related to failed orders, Rs 500",
         )
     }
+
+    @Test
+    fun `no is a label only beside its number word, in one phrase`() {
+        none(
+            "Non-refundable booking. No refund after confirmation. Rs 500",
+            "For this booking, no refund of Rs 500 applies",
+            "Your ticket. No refund of Rs 500",
+        )
+        refunds("Order No 4821 refund Rs 500", "Ref no 88213 refund of Rs 500 to your card")
+    }
+
+    @Test
+    fun `a done word before the refund lifts a boast too`() {
+        refunds(
+            "We have issued a full refund of Rs 899. Get 10% off your next order",
+            "We have processed your full refund of Rs 899. Use code SAVE for 10% off",
+        )
+    }
 }

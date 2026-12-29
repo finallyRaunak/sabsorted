@@ -241,4 +241,18 @@ class DeliveryFinderTest {
         val talk = listOf("I tried to deliver the news", "Unable to deliver. Parcel kal", "It went undelivered")
         talk.forEachIndexed { case, body -> assertNull(find(body, SenderKind.PHONE_NUMBER), "case $case") }
     }
+
+    @Test
+    fun `an undelivered email, message or statement is no parcel`() {
+        none(
+            "We were unable to deliver your e-statement to your email ID",
+            "We could not deliver your SMS alert",
+            "Your message is undelivered",
+            "Your e-mail could not be delivered",
+            "Delivery attempt of your mail",
+            "We tried to deliver a statement",
+            "Attempted to deliver an alert",
+        )
+        delivered(false, "Your parcel could not be delivered. SMS us to retry")
+    }
 }
