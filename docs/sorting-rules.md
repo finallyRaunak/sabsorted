@@ -319,6 +319,7 @@ It does not count when:
 - it is denied (`not`, `never`, `नहीं`, `nahi` just before or after it);
 - the same sentence says the payment failed (`failed`, `declined`, `unsuccessful`, `not processed`, `विफल`, `fail ho`, `bounced`, `dishonoured`, `returned unpaid`, `rejected`, `did not go through` and similar; "as requested" does not count). One list of these words serves money and offers (RULE-33). For the words from `bounced` on, the movement stays when `as`, `since`, `because` or `due to` stands between it and the failure (`credited as your booking was rejected`), when the failure is only supposed (`in case of`, `agar`, `यदि`), and in `without fail`. A charge taken for a failed payment still counts when the message marks it as a charge (`Rs 590 charged to a/c XX4821 for unsuccessful auto-debit`, `debited for your cheque returned unpaid`);
 - it is only a request or its receipt (`received your request`, `withdrawal request`);
+- a code is asked for it: `purchase`, `txn`, `transaction`, `withdrawal`, `transfer`, `payment`, `debit` or `credit` with `for`, `to` or `of` before it, after a code word in the same sentence (`OTP for purchase of Rs 500`). The amount and payee are read, but there is no direction, no `DEBIT` or `CREDIT` tag and no transaction date, as nothing has moved. A past form in another sentence still counts;
 - it is a card's name (`debit card`, `credit limit`, `क्रेडिट कार्ड`);
 - it reads as an advert: `purchase`, `txn of`, `using … card` or `kharch` beside `off`, `get`, `offer`, `cashback`, `win` and the like.
 

@@ -66,7 +66,7 @@ internal fun readMoney(
         }
     return MoneyDetails(
         amountPaise = paise(chosen),
-        direction = movement?.direction,
+        direction = movement?.moved,
         payee = readPayee(text, movement, chosen),
         accountDigits = accountDigits(text, movement?.direction),
         balancePaise = paise(balance(text)),
