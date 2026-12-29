@@ -2,11 +2,11 @@
   "formatVersion": 1,
   "database": {
     "version": 1,
-    "identityHash": "498d3f5bd5074ee18bc740b49292ef22",
+    "identityHash": "5143e491bc5bfd4af6bee81aa2054e92",
     "entities": [
       {
         "tableName": "message",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`row_id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `kind` TEXT NOT NULL, `provider_id` INTEGER NOT NULL, `fingerprint` TEXT NOT NULL, `exact_print` TEXT NOT NULL, `recipe` INTEGER NOT NULL, `chat_key` TEXT NOT NULL, `sender_key` TEXT, `key_assumed` INTEGER NOT NULL, `date_ms` INTEGER NOT NULL, `list_date_ms` INTEGER NOT NULL, `box` TEXT NOT NULL, `is_read` INTEGER NOT NULL, `sim_sub_id` INTEGER, `thread_id` INTEGER, `sender_kind` TEXT, `message_type` TEXT, `sender_check` TEXT, `brand_id` TEXT, `rule_category` TEXT, `rule_reason` TEXT, `rule_warnings` TEXT NOT NULL, `scam_finding` TEXT, `code_protected` INTEGER NOT NULL, `code_alerted` INTEGER NOT NULL, `word_rule_at` INTEGER, `rules_seq` INTEGER NOT NULL, `rule_version` INTEGER NOT NULL, `sorted_at` INTEGER, `tags` TEXT NOT NULL, `category` TEXT, `reason` TEXT, `placement` TEXT NOT NULL, `warnings` TEXT NOT NULL)",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`row_id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `kind` TEXT NOT NULL, `provider_id` INTEGER NOT NULL, `fingerprint` TEXT NOT NULL, `exact_print` TEXT NOT NULL, `recipe` INTEGER NOT NULL, `chat_key` TEXT NOT NULL, `sender_key` TEXT, `key_assumed` INTEGER NOT NULL, `date_ms` INTEGER NOT NULL, `list_date_ms` INTEGER NOT NULL, `box` TEXT NOT NULL, `is_read` INTEGER NOT NULL, `sim_sub_id` INTEGER, `thread_id` INTEGER, `sender_kind` TEXT, `message_type` TEXT, `sender_check` TEXT, `brand_id` TEXT, `rule_category` TEXT, `rule_reason` TEXT, `rule_warnings` TEXT NOT NULL, `scam_finding` TEXT, `code_protected` INTEGER NOT NULL, `code_alerted` INTEGER NOT NULL, `word_rule_ids` TEXT NOT NULL, `rules_seq` INTEGER NOT NULL, `rule_version` INTEGER NOT NULL, `sorted_at` INTEGER, `tags` TEXT NOT NULL, `category` TEXT, `reason` TEXT, `placement` TEXT NOT NULL, `warnings` TEXT NOT NULL)",
         "fields": [
           {
             "fieldPath": "rowId",
@@ -149,9 +149,10 @@
             "notNull": true
           },
           {
-            "fieldPath": "wordRuleAt",
-            "columnName": "word_rule_at",
-            "affinity": "INTEGER"
+            "fieldPath": "wordRuleIds",
+            "columnName": "word_rule_ids",
+            "affinity": "TEXT",
+            "notNull": true
           },
           {
             "fieldPath": "rulesSeq",
@@ -451,7 +452,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '498d3f5bd5074ee18bc740b49292ef22')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '5143e491bc5bfd4af6bee81aa2054e92')"
     ]
   }
 }

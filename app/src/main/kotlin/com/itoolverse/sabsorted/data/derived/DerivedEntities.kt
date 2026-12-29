@@ -70,8 +70,8 @@ class MessageRow(
     @ColumnInfo(name = "scam_finding") val scamFinding: SpamFinding?,
     @ColumnInfo(name = "code_protected") val codeProtected: Boolean,
     @ColumnInfo(name = "code_alerted") val codeAlerted: Boolean,
-    /** When the newest of the person's word rules that catches this message was made. */
-    @ColumnInfo(name = "word_rule_at") val wordRuleAt: Long?,
+    /** Ids of the person's word rules that catch this message, with a comma after each. */
+    @ColumnInfo(name = "word_rule_ids") val wordRuleIds: String,
     /** The newest change of a word rule that sorting knew of. */
     @ColumnInfo(name = "rules_seq") val rulesSeq: Long,
     @ColumnInfo(name = "rule_version") val ruleVersion: Int,
@@ -152,6 +152,9 @@ enum class SyncKey {
     IMPORT_TOTAL,
     IMPORT_FINISHED,
     APPLIED_CHANGE,
+
+    /** Whether a SIM of another country was in the phone when rows were last placed. */
+    ANY_ABROAD,
     GENERATION_ID,
 
     /** Rows were removed and the index is not yet cleaned of their words. */

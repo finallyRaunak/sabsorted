@@ -195,6 +195,14 @@ class MessagePrintsTest {
     }
 
     @Test
+    fun aPictureThatCannotBeReadEqualsOnlyItself() {
+        fun unreadable(id: Long) = storedMms(id = id, parts = listOf(filePart(0, null)))
+
+        assertEquals(prints(unreadable(1)).exact, prints(unreadable(1)).exact)
+        assertOnlyExactDiffers("another unreadable one", unreadable(1), unreadable(2))
+    }
+
+    @Test
     fun aPictureNotDownloadedIsKnownByItsTransactionAndSize() {
         fun notice(
             transaction: String? = "t1",

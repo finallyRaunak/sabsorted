@@ -84,6 +84,8 @@ private fun exactPrintOf(
             text(it.text)
             number(it.byteLength)
             text(it.sha256)
+            // Content that cannot be read proves nothing, so such a message equals only itself.
+            if (it.text == null && it.sha256 == null) number(message.ref.id)
         }
         message.notice?.let {
             print.text("notice")

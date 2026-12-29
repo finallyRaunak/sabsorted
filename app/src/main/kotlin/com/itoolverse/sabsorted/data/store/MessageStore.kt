@@ -41,6 +41,12 @@ class StorePage(
     val isLast: Boolean,
 )
 
+class StubPage(
+    val stubs: List<MessageStub>,
+    val next: StorePosition,
+    val isLast: Boolean,
+)
+
 data class HighestIds(
     val sms: Long,
     val mms: Long,
@@ -61,12 +67,25 @@ class NewSms(
  * Android's shared store, the main copy of every message (DATA-1). Every call checks the SMS role and the
  * permission first. Nothing here deletes a message or changes its text.
  */
+@Suppress("TooManyFunctions") // One for each thing asked of the store.
 interface MessageStore {
     /** Both kinds together, newest first by `date`, then by id. Never more than [limit] messages. */
     suspend fun newestFirst(
         after: StorePosition,
         limit: Int,
     ): StoreAnswer<StorePage>
+
+    /** As [newestFirst], the light columns only. */
+    suspend fun newestStubs(
+        after: StorePosition,
+        limit: Int,
+    ): StoreAnswer<StubPage>
+
+    /** Every message of [kind] at exactly [dateMs], for counting equal ones. */
+    suspend fun readAt(
+        kind: MessageKind,
+        dateMs: Long,
+    ): StoreAnswer<List<StoredMessage>>
 
     /** By id, starting after [afterId]. An empty list means the end. */
     suspend fun stubs(

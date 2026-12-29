@@ -17,10 +17,18 @@ import com.itoolverse.sabsorted.parser.Warning
 import kotlinx.coroutines.flow.Flow
 import java.time.YearMonth
 
+/** The message that was shown. Android can give its id to another one, so an act checks the print too. */
+class MessageHandle(
+    val ref: MessageRef,
+    val exactPrint: String,
+) {
+    override fun toString() = "MessageHandle(${ref.kind}, ${ref.id})"
+}
+
 /** [category] is null while the message is not sorted: it still shows, without a tag. */
 @Suppress("LongParameterList") // One value for each thing a row shows.
 class ShownMessage(
-    val ref: MessageRef,
+    val handle: MessageHandle,
     val chatKey: String,
     val sender: String?,
     val body: String,
@@ -34,7 +42,7 @@ class ShownMessage(
     val warnings: Set<Warning>,
     val isStarred: Boolean,
 ) {
-    override fun toString() = "ShownMessage(${ref.kind}, ${ref.id})"
+    override fun toString() = "ShownMessage(${handle.ref.kind}, ${handle.ref.id})"
 }
 
 /** [newest] is the newest message of the list asked for. */
@@ -103,57 +111,83 @@ enum class DecisionOutcome {
     UNAVAILABLE,
 }
 
-/** Everything the person decides. Each call is saved in user.db before it returns [DecisionOutcome.DONE]. */
+/** What an act changed, with the values from before. It lives as long as the undo bar. */
+interface Undo
+
+/** [undo] is null when nothing was changed. */
+class Decided(
+    val outcome: DecisionOutcome,
+    val undo: Undo? = null,
+)
+
+/** Exactly one of [senderKey] and [words] is set. */
+class SpamRule(
+    val id: Long,
+    val senderKey: String?,
+    val words: List<String>,
+    val createdAt: Long,
+) {
+    override fun toString() = "SpamRule($id)"
+}
+
+/**
+ * Everything the person decides. Each call is saved in user.db before it returns [DecisionOutcome.DONE]. An act
+ * on several messages leaves out those that changed, and is [DecisionOutcome.MESSAGE_CHANGED] if none is left.
+ */
 @Suppress("TooManyFunctions") // One for each decision a person can make.
 interface DecisionRepository {
     suspend fun setStarred(
-        ref: MessageRef,
+        message: MessageHandle,
         starred: Boolean,
-    ): DecisionOutcome
+    ): Decided
 
     /** [alsoFuture] also stores a choice for messages of this sender that arrive later. */
     suspend fun moveTo(
-        ref: MessageRef,
+        message: MessageHandle,
         category: Category,
         alsoFuture: Boolean,
-    ): DecisionOutcome
+    ): Decided
 
     suspend fun setArchived(
         chatKey: String,
         archived: Boolean,
-    ): DecisionOutcome
+    ): Decided
 
-    suspend fun moveToBin(refs: List<MessageRef>): DecisionOutcome
+    suspend fun moveToBin(messages: List<MessageHandle>): Decided
 
-    suspend fun takeOutOfBin(refs: List<MessageRef>): DecisionOutcome
+    suspend fun takeOutOfBin(messages: List<MessageHandle>): Decided
 
     /** Marks the chat's messages that hold no code and, except in a group, makes a sender rule. */
-    suspend fun markSpam(chatKey: String): DecisionOutcome
+    suspend fun markSpam(chatKey: String): Decided
 
-    suspend fun undoMarkSpam(chatKey: String): DecisionOutcome
-
-    suspend fun notSpam(refs: List<MessageRef>): DecisionOutcome
+    suspend fun notSpam(messages: List<MessageHandle>): Decided
 
     /** Blocking removes trust and the other way round. */
     suspend fun setOnList(
         senderKey: String,
         list: SenderList,
         listed: Boolean,
-    ): DecisionOutcome
+    ): Decided
 
     suspend fun setGroupMuted(
         chatKey: String,
         muted: Boolean,
-    ): DecisionOutcome
+    ): Decided
 
     suspend fun setPinned(
         chatKey: String,
         pinned: Boolean,
-    ): DecisionOutcome
+    ): Decided
 
-    suspend fun addWordRule(words: List<String>): DecisionOutcome
+    suspend fun addWordRule(words: List<String>): Decided
 
-    suspend fun removeSpamRule(id: Long): DecisionOutcome
+    suspend fun removeSpamRule(id: Long): Decided
+
+    /** Takes [undo]'s act back, except where something newer was decided since. */
+    suspend fun undo(undo: Undo): DecisionOutcome
+
+    /** The person's own spam rules now, newest first. */
+    fun spamRules(): Flow<List<SpamRule>>
 
     /** The keys on [list] now. */
     fun listed(list: SenderList): Flow<List<String>>

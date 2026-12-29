@@ -17,6 +17,7 @@ import com.itoolverse.sabsorted.data.store.NewSms
 import com.itoolverse.sabsorted.data.store.StoreAnswer
 import com.itoolverse.sabsorted.data.store.StorePage
 import com.itoolverse.sabsorted.data.store.StorePosition
+import com.itoolverse.sabsorted.data.store.StubPage
 import com.itoolverse.sabsorted.parser.fixtures.MadeUpSms
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.Flow
@@ -73,9 +74,15 @@ class FakeMessageStore : MessageStore {
     override suspend fun newestFirst(
         after: StorePosition,
         limit: Int,
+    ): StoreAnswer<StorePage> = page("newestFirst", after, limit)
+
+    private fun page(
+        method: String,
+        after: StorePosition,
+        limit: Int,
     ): StoreAnswer<StorePage> {
         maxPageAsked = maxOf(maxPageAsked, limit)
-        return answer("newestFirst") {
+        return answer(method) {
             val left = messages.values.filter { isAfter(it, after) }.sortedWith(NEWEST_FIRST)
             val page = left.take(limit)
 
@@ -88,6 +95,30 @@ class FakeMessageStore : MessageStore {
         }
     }
 
+    override suspend fun newestStubs(
+        after: StorePosition,
+        limit: Int,
+    ): StoreAnswer<StubPage> =
+        when (val page = page("newestStubs", after, limit)) {
+            is StoreAnswer.Rows -> {
+                StoreAnswer.Rows(StubPage(page.value.messages.map(::stubOf), page.value.next, page.value.isLast))
+            }
+
+            StoreAnswer.NoAccess -> {
+                StoreAnswer.NoAccess
+            }
+
+            StoreAnswer.Failed -> {
+                StoreAnswer.Failed
+            }
+        }
+
+    override suspend fun readAt(
+        kind: MessageKind,
+        dateMs: Long,
+    ): StoreAnswer<List<StoredMessage>> =
+        answer("readAt") { messages.values.filter { it.ref.kind == kind && it.dateMs == dateMs } }
+
     override suspend fun stubs(
         kind: MessageKind,
         afterId: Long,
@@ -99,7 +130,7 @@ class FakeMessageStore : MessageStore {
                 .filter { it.ref.kind == kind && it.ref.id > afterId }
                 .sortedBy { it.ref.id }
                 .take(limit)
-                .map { MessageStub(it.ref, it.dateMs, it.box, it.isRead) }
+                .map(::stubOf)
         }
     }
 
@@ -148,6 +179,8 @@ class FakeMessageStore : MessageStore {
         onCall("changes")
         return changed
     }
+
+    private fun stubOf(message: StoredMessage) = MessageStub(message.ref, message.dateMs, message.box, message.isRead)
 
     private fun <T> answer(
         method: String,
