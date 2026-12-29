@@ -22,7 +22,7 @@ import org.junit.jupiter.api.Test
 
 class PracticeSpamTest {
     private class Read(
-        val automaticSpam: Boolean,
+        val marked: Boolean,
         val warned: Boolean,
         val pattern: Boolean,
     )
@@ -57,7 +57,7 @@ class PracticeSpamTest {
         val kind = readSender(message.sms.sender).kind
         val facts = facts(message)
         val pattern = findPattern(text, links, callBackNumbersIn(text).isNotEmpty())
-        val allowed = mayBeAutomaticSpam(kind, facts, false, false, message.expected.codeProtected)
+        val allowed = mayBeMarked(kind, facts, false, false, message.expected.codeProtected)
         val namesBrand = brands.namedIn(text)
         val input = WarningInput(kind, facts, findMovement(text, kind), pattern, namesBrand)
         val warned = findWarnings(text, links, input).isNotEmpty()
@@ -65,8 +65,8 @@ class PracticeSpamTest {
     }
 
     @Test
-    fun `no message that must stay out of spam is automatic spam`() {
-        val wrong = PracticeSet.all.filter { !it.expected.mayBeSpam && read(it).automaticSpam }.map { it.id }
+    fun `no message that must stay out of spam is marked as possible scam`() {
+        val wrong = PracticeSet.all.filter { !it.expected.mayBeSpam && read(it).marked }.map { it.id }
         assertEquals(emptyList<String>(), wrong)
     }
 

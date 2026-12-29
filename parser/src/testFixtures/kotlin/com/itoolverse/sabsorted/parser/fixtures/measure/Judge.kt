@@ -10,6 +10,7 @@ package com.itoolverse.sabsorted.parser.fixtures.measure
 import com.itoolverse.sabsorted.parser.Category
 import com.itoolverse.sabsorted.parser.Placement
 import com.itoolverse.sabsorted.parser.Reason
+import com.itoolverse.sabsorted.parser.Warning
 import com.itoolverse.sabsorted.parser.fixtures.corpus.ExpectedCategory
 import com.itoolverse.sabsorted.parser.fixtures.corpus.LabelledSms
 import com.itoolverse.sabsorted.parser.fixtures.corpus.SenderKind
@@ -90,7 +91,9 @@ private class Judged(
         val inSpam = result.placement == Placement.SPAM
         val inOffers = result.category == Category.OFFERS
         check(Mistake.REAL_IN_SPAM, !expected.mayBeSpam, inSpam)
-        check(Mistake.SPAM_MISSED, expected.mayBeSpam, !inSpam)
+        val marked = Warning.POSSIBLE_SCAM in result.warnings
+        check(Mistake.REAL_MARKED, !expected.mayBeSpam, marked)
+        check(Mistake.SPAM_NOT_MARKED, expected.mayBeSpam, !marked)
         check(Mistake.REAL_IN_OFFERS, isReal(message, IN_RULE_57), inOffers)
         check(Mistake.OTHER_IN_OFFERS, isReal(message, OTHERS), inOffers)
     }
@@ -154,14 +157,16 @@ private class Judged(
     }
 
     private fun warnings() {
+        // The mark has its own two counts, from the spam label.
+        val given = result.warnings - Warning.POSSIBLE_SCAM
         val wanted = expected.warnings
         val none = wanted.isEmpty() && !expected.suspicious
-        check(Mistake.WARNING_WRONG, none, result.warnings.isNotEmpty())
-        check(Mistake.WARNING_OTHER_KIND, wanted.isNotEmpty(), (result.warnings - wanted).isNotEmpty())
+        check(Mistake.WARNING_WRONG, none, given.isNotEmpty())
+        check(Mistake.WARNING_OTHER_KIND, wanted.isNotEmpty(), (given - wanted).isNotEmpty())
         if (wanted.isEmpty()) {
-            check(Mistake.WARNING_MISSED, expected.suspicious, result.warnings.isEmpty())
+            check(Mistake.WARNING_MISSED, expected.suspicious, given.isEmpty())
         } else {
-            count(Mistake.WARNING_MISSED, wanted.size, (wanted - result.warnings).size)
+            count(Mistake.WARNING_MISSED, wanted.size, (wanted - given).size)
         }
     }
 

@@ -3,12 +3,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 // The warnings of RULE-41 and RULE-42. A warning never moves or hides a message.
+// The mark of RULE-40 is given beside them, by the sorter.
 
 package com.itoolverse.sabsorted.parser.spam
 
 import com.itoolverse.sabsorted.parser.Known
 import com.itoolverse.sabsorted.parser.SenderFacts
 import com.itoolverse.sabsorted.parser.SenderKind
+import com.itoolverse.sabsorted.parser.SpamFinding
 import com.itoolverse.sabsorted.parser.Warning
 import com.itoolverse.sabsorted.parser.money.Movement
 import com.itoolverse.sabsorted.parser.text.Link
@@ -51,7 +53,7 @@ internal class WarningInput(
     val kind: SenderKind,
     val facts: SenderFacts,
     val movement: Movement?,
-    val pattern: SpamHit?,
+    val pattern: SpamFinding?,
     val namesBrand: Boolean,
 )
 

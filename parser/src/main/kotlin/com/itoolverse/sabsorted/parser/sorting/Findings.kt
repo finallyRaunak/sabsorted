@@ -9,6 +9,7 @@ package com.itoolverse.sabsorted.parser.sorting
 import com.itoolverse.sabsorted.parser.CodeResult
 import com.itoolverse.sabsorted.parser.MessageType
 import com.itoolverse.sabsorted.parser.SenderKind
+import com.itoolverse.sabsorted.parser.SpamFinding
 import com.itoolverse.sabsorted.parser.brand.BrandDirectory
 import com.itoolverse.sabsorted.parser.brand.BrandMatch
 import com.itoolverse.sabsorted.parser.category.Delivery
@@ -24,7 +25,6 @@ import com.itoolverse.sabsorted.parser.money.findBill
 import com.itoolverse.sabsorted.parser.money.findMovement
 import com.itoolverse.sabsorted.parser.money.hasMovementWording
 import com.itoolverse.sabsorted.parser.sender.SenderName
-import com.itoolverse.sabsorted.parser.spam.SpamHit
 import com.itoolverse.sabsorted.parser.spam.findPattern
 import com.itoolverse.sabsorted.parser.text.DateHit
 import com.itoolverse.sabsorted.parser.text.Link
@@ -41,7 +41,7 @@ internal class Findings(
     val sender: SenderName,
     val codes: CodeResult,
     val links: List<Link>,
-    val pattern: SpamHit?,
+    val pattern: SpamFinding?,
     val brand: BrandMatch?,
     val namesBrand: Boolean,
     val movement: Movement?,

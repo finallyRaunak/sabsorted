@@ -54,7 +54,7 @@ class Expected(
     val payee: String? = null,
     val transactionDate: LocalDate? = null,
     val dueDate: LocalDate? = null,
-    /** False means the message must never be put in spam automatically. */
+    /** False means the message must never be marked as a possible scam. */
     val mayBeSpam: Boolean = false,
     /** True when a warning is expected. */
     val suspicious: Boolean = false,

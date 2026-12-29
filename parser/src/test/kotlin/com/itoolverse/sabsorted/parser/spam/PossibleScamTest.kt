@@ -14,7 +14,7 @@ import com.itoolverse.sabsorted.parser.sender.readSender
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 
-class AutomaticSpamTest {
+class PossibleScamTest {
     private val senders =
         listOf(phoneSender(n = 1), "56161", "", "NILABK", businessSender("NILABK", null)) +
             SenderType.entries.map { businessSender("NILABK", it) }
@@ -53,18 +53,18 @@ class AutomaticSpamTest {
 
     private fun allowed(case: Case): Boolean {
         val kind = readSender(case.sender).kind
-        return mayBeAutomaticSpam(kind, case.facts, case.trusted, case.notSpam, case.code)
+        return mayBeMarked(kind, case.facts, case.trusted, case.notSpam, case.code)
     }
 
     @Test
-    fun `automatic spam needs every condition of RULE-40`() {
+    fun `the mark needs every condition of RULE-40`() {
         assertEquals(senders.size * 27 * 8, cases.size)
         assertEquals(emptyList<String>(), cases.filter { allowed(it) != expected(it) }.map { it.toString() })
         assertEquals(1, cases.count(::allowed))
     }
 
     @Test
-    fun `nothing known about the contact or earlier messages means not spam`() {
-        assertEquals(false, mayBeAutomaticSpam(SenderKind.PHONE_NUMBER, SenderFacts(), false, false, false))
+    fun `nothing known about the contact or earlier messages means no mark`() {
+        assertEquals(false, mayBeMarked(SenderKind.PHONE_NUMBER, SenderFacts(), false, false, false))
     }
 }

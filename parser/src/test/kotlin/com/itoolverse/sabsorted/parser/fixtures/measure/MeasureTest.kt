@@ -57,15 +57,39 @@ class MeasureTest {
         val advert = labelled(2, expected = Expected(mayBeSpam = true))
         val measured = counted(result(real, placement = Placement.SPAM), result(advert, placement = Placement.SPAM))
 
-        assertEquals(listOf(1, 0), measured.of("real-in-spam.all", "spam-missed.all"))
+        assertEquals(listOf(1), measured.of("real-in-spam.all"))
         assertEquals(listOf(real.id), measured.ids("real-in-spam.all"))
     }
 
     @Test
-    fun `spam left in the inbox is missed spam`() {
-        val advert = labelled(expected = Expected(mayBeSpam = true))
+    fun `a real message marked as possible scam counts, and marked spam does not`() {
+        val mark = setOf(Warning.POSSIBLE_SCAM)
+        val real = labelled(1)
+        val advert = labelled(2, expected = Expected(mayBeSpam = true))
+        val measured = counted(result(real, warnings = mark), result(advert, warnings = mark))
 
-        assertEquals(listOf(1, 0), counted(result(advert)).of("spam-missed.all", "real-in-spam.all"))
+        assertEquals(listOf(1, 0, 0), measured.of("real-marked.all", "spam-not-marked.all", "real-in-spam.all"))
+        assertEquals(listOf(real.id), measured.ids("real-marked.all"))
+        assertEquals(listOf(1, 1), measured.possible("real-marked", "spam-not-marked"))
+    }
+
+    @Test
+    fun `spam without the mark is not marked`() {
+        val advert = labelled(expected = Expected(mayBeSpam = true))
+        val measured = counted(result(advert, warnings = setOf(Warning.SUSPICIOUS_LINK)))
+
+        assertEquals(listOf(1, 0), measured.of("spam-not-marked.all", "real-marked.all"))
+    }
+
+    @Test
+    fun `the mark is counted by its own counts, never among the other warnings`() {
+        val labels = Expected(suspicious = true, warnings = setOf(Warning.SUSPICIOUS_LINK))
+        val marked = setOf(Warning.SUSPICIOUS_LINK, Warning.POSSIBLE_SCAM)
+        val expected = result(labelled(1, expected = labels), warnings = marked)
+        val unexpected = result(labelled(2), warnings = setOf(Warning.POSSIBLE_SCAM))
+        val measured = counted(expected, unexpected)
+
+        assertEquals(listOf(0, 0, 0), measured.of("warning-wrong.all", "warning-kind.all", "warning-missed.all"))
     }
 
     @Test

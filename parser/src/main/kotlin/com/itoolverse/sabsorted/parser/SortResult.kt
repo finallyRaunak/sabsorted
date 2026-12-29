@@ -22,8 +22,6 @@ enum class Reason {
     USER_NOT_SPAM,
     USER_TRUSTED_SENDER,
     USER_SPAM_RULE,
-    SPAM_SCAM_PATTERN,
-    SPAM_BULK_NUMBER,
     USER_MOVED_MESSAGE,
     USER_MOVED_SENDER,
     SORTING_FAILED,
@@ -46,7 +44,7 @@ enum class Reason {
 /** In the order that decides which one a row shows (RULE-38). */
 enum class Tag { CODE, REFUND, DEBIT, CREDIT, DUE, DELIVERY, TRAVEL, GOVERNMENT, OFFER }
 
-enum class Warning { SUSPICIOUS_LINK, SENDER_MISMATCH }
+enum class Warning { SUSPICIOUS_LINK, SENDER_MISMATCH, POSSIBLE_SCAM }
 
 enum class SenderKind { UNKNOWN, BUSINESS_HEADER, SHORT_CODE, PHONE_NUMBER, UNRECOGNISED_HEADER }
 
@@ -56,7 +54,22 @@ enum class SenderCheck { RECOGNISED, UNKNOWN_FORMAT, MISMATCH }
 
 enum class MoneyDirection { DEBIT, CREDIT }
 
-enum class SpamFinding { ACCOUNT_THREAT, POWER_CUT, PRIZE, EASY_MONEY, APP_FILE, BETTING, LOANS_OR_CARDS, PROPERTY }
+/** The two groups of patterns of RULE-40. */
+enum class PatternKind { SCAM, BULK }
+
+/** What a pattern found, for "Why is this marked?". */
+enum class SpamFinding(
+    val kind: PatternKind,
+) {
+    ACCOUNT_THREAT(PatternKind.SCAM),
+    POWER_CUT(PatternKind.SCAM),
+    PRIZE(PatternKind.SCAM),
+    EASY_MONEY(PatternKind.SCAM),
+    APP_FILE(PatternKind.SCAM),
+    BETTING(PatternKind.BULK),
+    LOANS_OR_CARDS(PatternKind.BULK),
+    PROPERTY(PatternKind.BULK),
+}
 
 enum class BillKind { BILL, INSTALMENT, CARD, RECHARGE, FEE, OTHER }
 
@@ -112,15 +125,13 @@ class SenderDetails(
  */
 class Evidence(
     val words: String? = null,
-    val finding: SpamFinding? = null,
     val bill: BillKind? = null,
 )
 
-/** What the rules alone say, before the person's decisions. [spam] is null when no automatic pattern matched. */
+/** What the rules alone say, before the person's decisions. */
 class RuleOutcome(
     val category: Category,
     val reason: Reason,
-    val spam: Reason?,
 )
 
 @Suppress("LongParameterList") // The whole result of one message (RULE-2).
@@ -136,5 +147,7 @@ class SortResult(
     val dates: DateDetails,
     val sender: SenderDetails,
     val byRules: RuleOutcome,
+    /** Not null exactly when [warnings] has [Warning.POSSIBLE_SCAM]. */
+    val possibleScam: SpamFinding?,
     val ruleVersion: Int,
 )

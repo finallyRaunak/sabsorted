@@ -10,10 +10,10 @@ import com.itoolverse.sabsorted.parser.CodeResult
 import com.itoolverse.sabsorted.parser.DateDetails
 import com.itoolverse.sabsorted.parser.MoneyDetails
 import com.itoolverse.sabsorted.parser.RULE_VERSION
-import com.itoolverse.sabsorted.parser.Reason
 import com.itoolverse.sabsorted.parser.RuleOutcome
 import com.itoolverse.sabsorted.parser.SenderDetails
 import com.itoolverse.sabsorted.parser.SortResult
+import com.itoolverse.sabsorted.parser.SpamFinding
 import com.itoolverse.sabsorted.parser.Tag
 import com.itoolverse.sabsorted.parser.Warning
 import com.itoolverse.sabsorted.parser.brand.BrandMatch
@@ -29,12 +29,12 @@ internal fun senderDetails(
     mismatch: Boolean,
 ) = SenderDetails(sender.kind, sender.type, senderCheck(sender.kind, mismatch), brand?.brand?.id, brand?.brand?.name)
 
-/** The two decisions of RULE-15, and what the rules alone say. [spam] is the automatic pattern, if allowed. */
+/** The two decisions of RULE-15, what the rules alone say, and what a pattern marks. */
 internal class Decided(
     val byRules: CategoryDecision,
     val shown: CategoryDecision,
     val placement: PlacementDecision,
-    val spam: Reason?,
+    val possibleScam: SpamFinding?,
 )
 
 internal fun fullResult(
@@ -64,7 +64,8 @@ internal fun fullResult(
         money = money,
         dates = dates,
         sender = senderDetails(found.sender, found.brand, Warning.SENDER_MISMATCH in warnings),
-        byRules = RuleOutcome(decided.byRules.category, decided.byRules.reason, decided.spam),
+        byRules = RuleOutcome(decided.byRules.category, decided.byRules.reason),
+        possibleScam = decided.possibleScam,
         ruleVersion = RULE_VERSION,
     )
 }
@@ -86,6 +87,7 @@ internal fun failedResult(
     money = MoneyDetails(null, null, null, null, null, null),
     dates = DateDetails(null, false, null, null),
     sender = senderDetails(sender, brand = null, mismatch = false),
-    byRules = RuleOutcome(SORTING_FAILED.category, SORTING_FAILED.reason, null),
+    byRules = RuleOutcome(SORTING_FAILED.category, SORTING_FAILED.reason),
+    possibleScam = null,
     ruleVersion = RULE_VERSION,
 )

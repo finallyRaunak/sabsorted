@@ -62,26 +62,19 @@ class Moves(
 
 /** Where an already sorted message was, or why it is sorted again. */
 enum class EarlierPlace {
-    /** Shown, before a rule update, a contact change or a restore. No pattern and no older rule hides it. */
+    /** Shown, before a rule update, a contact change or a restore. No older rule hides it. */
     SHOWN,
 
     /** In Spam, before one of the same. */
     SPAM,
 
-    /**
-     * The person has just done something themselves: their rules and marks count again, and no automatic
-     * pattern runs. The result therefore says nothing about automatic spam: `byRules.spam` is null and
-     * `placement` does not count a pattern.
-     */
+    /** The person has just done something themselves: their rules and marks count again. */
     JUST_ACTED,
 }
 
 /**
  * What an earlier run said, for sorting again (RULE-51). [codeProtected] holds in every case.
- *
- * The app stores the `placement` and `byRules.spam` of a result. After [EarlierPlace.JUST_ACTED] it keeps
- * its stored `byRules.spam`, and a message that is in Spam by that stays there unless what the person did
- * moves it, as `Not spam` does.
+ * [Warning.POSSIBLE_SCAM] hides nothing, so it is worked out afresh each time.
  */
 class EarlierResult(
     val place: EarlierPlace,

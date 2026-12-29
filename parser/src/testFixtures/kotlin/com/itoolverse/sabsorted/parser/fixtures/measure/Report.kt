@@ -29,6 +29,7 @@ private val CATEGORY_WORDS =
 private val WORST =
     listOf(
         Mistake.REAL_IN_SPAM,
+        Mistake.REAL_MARKED,
         Mistake.CODE_MISSED,
         Mistake.QUICK_CODE_MISSED,
         Mistake.WRONG_CODE,
@@ -45,7 +46,7 @@ private val SHOWN_FOR_BOTH =
             Mistake.BRAND_WRONG_SENDER,
             Mistake.BRAND_ON_PHONE,
             Mistake.FELL_TO_GENERAL,
-            Mistake.SPAM_MISSED,
+            Mistake.SPAM_NOT_MARKED,
             Mistake.SORTING_FAILED,
         )
 

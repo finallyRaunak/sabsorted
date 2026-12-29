@@ -75,7 +75,8 @@ class RunsTest {
         val expected =
             mapOf(
                 "real-in-spam" to 1,
-                "spam-missed" to 1,
+                "real-marked" to 1,
+                "spam-not-marked" to 1,
                 "code-missed" to 2,
                 "wrong-code" to 1,
                 "amount-wrong" to 1,
@@ -129,8 +130,8 @@ class RunsTest {
             }
         val measured = measure(numbered("practice", drafts), BANKS)
 
-        assertEquals(emptyList<String>(), measured.known.ids("spam-missed.all"))
-        assertEquals(listOf("practice-people-001"), measured.unknown.ids("spam-missed.all"))
+        assertEquals(emptyList<String>(), measured.known.ids("spam-not-marked.all"))
+        assertEquals(listOf("practice-people-001"), measured.unknown.ids("spam-not-marked.all"))
         assertEquals(emptyList<String>(), measured.known.ids("category-money-missed.all"))
         assertEquals(listOf("practice-money-003"), measured.unknown.ids("category-money-missed.all"))
         assertEquals(listOf("practice-people-002"), measured.unknown.ids("category-people-missed.all"))
