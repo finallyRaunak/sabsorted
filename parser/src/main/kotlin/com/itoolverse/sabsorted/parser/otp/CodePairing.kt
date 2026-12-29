@@ -102,16 +102,14 @@ internal class CodePairing(
         if (!text.sameSentence(word.match.last, next)) return null
         val linked = text.words[next].text in STATING_WORDS
         val number = startingAt[next] ?: startingAt[next + 1].takeIf { linked }
-        return free(number?.takeIf { text.sameSentence(word.match.last, it.first) })
+        return number?.takeIf { text.sameSentence(word.match.last, it.first) }.free(taken)
     }
-
-    private fun free(number: Candidate?): Candidate? = number?.takeIf { it !in taken }
 
     // `Your code is:` at the end of a line, and the number alone on the next one.
     private fun onNextLine(word: CodeWord): Candidate? {
         var end = word.match.last
         if (text.sameSentence(end, end + 1) && text.words[end + 1].text in LINK_WORDS) end++
-        val number = free(startingAt[end + 1])?.takeIf { text.standsOnOwnLine(end, it) } ?: return null
+        val number = startingAt[end + 1].free(taken)?.takeIf { text.standsOnOwnLine(end, it) } ?: return null
         val postal = number.value.length == POSTAL_FIGURES && words.isBarePin(word)
         val unfit = !word.strong && (weak.needsStatement(number) || isBalance(text, number))
         return number.takeUnless { postal || unfit }
@@ -139,7 +137,7 @@ internal class CodePairing(
                 .takeWhile { text.sameSentence(last, it) }
                 .firstNotNullOfOrNull { at ->
                     colon = colon || ':' in text.between(at - 1, at)
-                    free(startingAt[at]).takeIf { colon }
+                    startingAt[at].free(taken).takeIf { colon }
                 }
         return number?.takeUnless { weak.needsStatement(it) || weak.speaksOfAccount(it) }
     }
@@ -148,7 +146,9 @@ internal class CodePairing(
         val first = word.match.first
         return (first - 1 downTo first - 1 - WORDS_BEFORE_NOUN)
             .filter { it > 0 && text.sameSentence(first, it) && text.words[it].text in BEFORE_LINKS }
-            .firstNotNullOfOrNull { link -> free(endingAt[link - 1]?.takeIf { text.sameSentence(first, it.last) }) }
+            .firstNotNullOfOrNull { link ->
+                endingAt[link - 1]?.takeIf { text.sameSentence(first, it.last) }.free(taken)
+            }
     }
 
     // A number stated later in the clause of the word: after `is` before one after a colon.
@@ -159,13 +159,15 @@ internal class CodePairing(
 
     private fun besideBefore(word: CodeWord): Candidate? {
         val first = word.match.first
-        val number = free(endingAt[first - 1]) ?: return null
+        val number = endingAt[first - 1].free(taken) ?: return null
         val apart = text.between(first - 1, first).any { it == ':' || it in DASHES }
         return number.takeIf { text.sameSentence(first, it.last) && !apart }
     }
 }
 
 // The first number after [last] in its clause that no word has taken. The list is in text order.
+private fun Candidate?.free(taken: Set<Candidate>): Candidate? = this?.takeIf { it !in taken }
+
 private fun List<Candidate>.firstInClause(
     clauses: IntArray,
     last: Int,

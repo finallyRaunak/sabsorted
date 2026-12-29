@@ -40,7 +40,11 @@ private fun isReceipted(
 ): Boolean {
     val receipts = receiptSentences(text)
     if (receipts.isEmpty()) return false
-    val past = text.words.filter { it.text in PAST }.map { it.sentence }.toSet()
+    val past =
+        text.words
+            .filter { it.text in PAST }
+            .map { it.sentence }
+            .toSet()
     val sameBill =
         dueWords.all { due ->
             val own = sentence(text, due.first)
@@ -68,7 +72,7 @@ private fun receiptSentences(text: MessageText): Set<Int> {
         words.indices.filter { at ->
             val own = words[at].sentence
             when (words[at].text) {
-                "received" -> own in paying || words.getOrNull(at + 1)?.amount != null && isAgainst(text, at + 2)
+                "received" -> own in paying || (words.getOrNull(at + 1)?.amount != null && isAgainst(text, at + 2))
                 "successful" -> own in paying
                 "cleared" -> own in billed && words.getOrNull(at - 1)?.text in CLEARED_AFTER
                 else -> false

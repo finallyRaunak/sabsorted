@@ -30,9 +30,7 @@ private val AAPKA = words("आपका aapka apka")
 private val HAI_WORDS = words("hai है")
 private val OF_HINDI = words("ka का")
 private val JOURNEYS = words("ride trip")
-private val THE_OR_YOUR = words("the your")
-private val COLLECTING = words("collect")
-private const val COLLECT_WORDS = 5
+private val TO_COLLECT = Phrases("is the code to collect", "is your code to collect")
 private const val NOUN_IN_COLLECT = 3
 internal val VERIFY_VERBS = Phrases("verify", "log in", "login", "sign in", "confirm", "continue")
 internal val ACT_VERBS =
@@ -136,6 +134,12 @@ private fun MessageText.aapkaCodeIs(code: Candidate): Int? {
     return noun.takeIf { owned }
 }
 
+// `N is the code to collect your report`.
+private fun MessageText.codeToCollect(code: Candidate): Int? {
+    val formed = at(code.last + 1, code) != null && TO_COLLECT.at(this, code.last + 1) != null
+    return (code.last + NOUN_IN_COLLECT).takeIf { formed }
+}
+
 /** What [DirectForms.nounOf] says of a form that has no code word, as `use 4821 to verify`. */
 private const val NO_NOUN = -1
 
@@ -160,7 +164,7 @@ internal class DirectForms(
             ?: kindOfCode(code)
             ?: isKindOfCode(code)
             ?: plainCode(code)
-            ?: codeToCollect(code)
+            ?: text.codeToCollect(code)
             ?: text.aapkaCodeHai(code)
             ?: text.aapkaCodeIs(code)
             ?: NO_NOUN.takeIf { enterToVerify(code) }
@@ -221,15 +225,6 @@ internal class DirectForms(
         // `delivery ka code`.
         val owned = kind in OF_HINDI && text.at(noun - 2, code) in DELIVERY_KINDS
         return noun.takeIf { text.isNoun(it, code) && (kind in DELIVERY_KINDS || pickUp || owned) }
-    }
-
-    // `N is the code to collect your report`.
-    private fun codeToCollect(code: Candidate): Int? {
-        val words = (1..COLLECT_WORDS).map { text.at(code.last + it, code) }
-        val formed =
-            words[0] == "is" && words[1] in THE_OR_YOUR && words[2] in CODE_WORD && words[3] == "to" &&
-                words[4] in COLLECTING
-        return (code.last + NOUN_IN_COLLECT).takeIf { formed }
     }
 
     // `code N`, `PIN: N` and `code is N`, at the start of a sentence or after a few words.

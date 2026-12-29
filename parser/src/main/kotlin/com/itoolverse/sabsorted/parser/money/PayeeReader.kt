@@ -6,8 +6,8 @@ package com.itoolverse.sabsorted.parser.money
 
 import com.itoolverse.sabsorted.parser.MoneyDirection
 import com.itoolverse.sabsorted.parser.text.MessageText
-import com.itoolverse.sabsorted.parser.text.TextFolding
 import com.itoolverse.sabsorted.parser.text.Phrases
+import com.itoolverse.sabsorted.parser.text.TextFolding
 import com.itoolverse.sabsorted.parser.text.callBackNumbersIn
 import com.itoolverse.sabsorted.parser.text.datesIn
 import com.itoolverse.sabsorted.parser.text.linksIn

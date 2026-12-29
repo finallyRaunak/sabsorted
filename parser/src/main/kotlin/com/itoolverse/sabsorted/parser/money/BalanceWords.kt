@@ -18,7 +18,8 @@ private val LINKS = words("is of hai है राशि rashi")
 // `in your a/c XX4821`, `on card ending 4821`.
 private val LEADS_TO_ACCOUNT = words("in of on for")
 private val ACCOUNT_NAMES = words("a/c acct account ac card wallet खाते खाता कार्ड khata khate")
-private val ACCOUNT_PARTS = words("your my aapke aapka apke apka आपके आपका credit debit savings bank prepaid no number ending")
+private val ACCOUNT_PARTS =
+    words("your my aapke aapka apke apka आपके आपका credit debit savings bank prepaid no number ending")
 private const val LONGEST_PHRASE = 8
 
 // `as on 28 Dec`.
@@ -64,15 +65,12 @@ private fun figureAfter(
     from: Int,
     dates: () -> List<DateHit>,
 ): Int? {
-    var at = from
-    var next: Int? = from
-    while (next != null && at - from <= 2 * LONGEST_PHRASE) {
-        at = next
-        if (!sameClause(text, label, at)) return null
-        if (text.words[at].amount != null) return at
-        next = past(text, at, dates)
+    var at: Int? = from
+    while (at != null && at - from <= 2 * LONGEST_PHRASE && sameClause(text, label, at)) {
+        if (text.words[at].amount != null) break
+        at = past(text, at, dates)
     }
-    return null
+    return at?.takeIf { sameClause(text, label, it) && text.words[it].amount != null }
 }
 
 // Commas and new sentences end what a label says.
@@ -111,8 +109,8 @@ private fun pastAccount(
 ): Int? {
     var at = from
     var named = false
-    while (at - from < LONGEST_PHRASE) {
-        val word = text.words.getOrNull(at) ?: break
+    while (at - from < LONGEST_PHRASE && at < text.words.size) {
+        val word = text.words[at]
         val number = word.amount == null && word.text.any(Char::isDigit)
         val account = word.text in ACCOUNT_NAMES || number || isAccountNumber(text.words, at)
         if (!account && word.text !in ACCOUNT_PARTS) break
@@ -158,7 +156,11 @@ internal fun isStillOwed(
 
 /** The figures of a raised credit limit, which is neither money nor what is left to spend. */
 internal fun raisedLimits(text: MessageText): Set<Int> {
-    val raised = text.words.filter { it.text in RAISED }.map { it.sentence }.toSet()
+    val raised =
+        text.words
+            .filter { it.text in RAISED }
+            .map { it.sentence }
+            .toSet()
     return CREDIT_LIMIT
         .all(text)
         .filter { text.words[it.first].sentence in raised }

@@ -95,12 +95,11 @@ private fun receivedAmount(text: MessageText): Int? {
 }
 
 // The first labelled balance that is what the account holds.
-private fun balance(text: MessageText): Int? {
-    return namedBalances(text)
+private fun balance(text: MessageText): Int? =
+    namedBalances(text)
         .sortedBy { it.amount }
         .firstOrNull { !isStillOwed(text, it) && !isAsked(text, it.label) && !isNegative(text, it.amount) }
         ?.amount
-}
 
 // `below the Rs 1,000 minimum`: beside a balance, a figure the account should hold is not the amount.
 private fun minimumAmounts(text: MessageText): Set<Int> =

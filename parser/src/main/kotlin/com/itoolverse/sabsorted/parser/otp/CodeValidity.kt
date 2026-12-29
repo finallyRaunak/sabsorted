@@ -9,8 +9,8 @@ import com.itoolverse.sabsorted.parser.text.MessageText
 import com.itoolverse.sabsorted.parser.text.Phrases
 import com.itoolverse.sabsorted.parser.text.RelativeDay
 import com.itoolverse.sabsorted.parser.text.TextFolding
-import com.itoolverse.sabsorted.parser.text.datesIn
 import com.itoolverse.sabsorted.parser.text.TimeHit
+import com.itoolverse.sabsorted.parser.text.datesIn
 import com.itoolverse.sabsorted.parser.text.timesIn
 import java.time.Duration
 import java.time.Instant
@@ -153,15 +153,27 @@ private fun timeStated(
     val (hit, named) =
         timesIn(text)
             .map { it to dayBeside(text, dates, it.words) }
-            .firstOrNull { (time, named) -> isLimit(text, time.words, named) } ?: return null
-    if (named.unsure) return null
+            .firstOrNull { (time, named) -> isLimit(text, time.words, named) }
+            ?.takeUnless { it.second.unsure } ?: return null
     val date = named.date
     val first = (date?.let { dayOf(it, day) } ?: day).atTime(hit.time).atZone(zone).toInstant()
     val end =
         when {
-            first.isAfter(receivedAt) -> first
-            date == null -> day.plusDays(1).atTime(hit.time).atZone(zone).toInstant()
-            else -> null
+            first.isAfter(receivedAt) -> {
+                first
+            }
+
+            date == null -> {
+                day
+                    .plusDays(1)
+                    .atTime(hit.time)
+                    .atZone(zone)
+                    .toInstant()
+            }
+
+            else -> {
+                null
+            }
         }
     return end?.takeIf { Duration.between(receivedAt, it) <= LONGEST }
 }
@@ -183,9 +195,10 @@ private class Day(
 private val AFTER_TIME = setOf("on", "hrs", "ist")
 private val BEFORE_TIME = setOf("at", "ko", TextFolding.fold("को"))
 private val OTHER_DAYS =
-    ("monday tuesday wednesday thursday friday saturday sunday next day parso " +
-        "सोमवार मंगलवार बुधवार गुरुवार शुक्रवार शनिवार रविवार अगले परसों")
-        .split(' ')
+    (
+        "monday tuesday wednesday thursday friday saturday sunday next day parso " +
+            "सोमवार मंगलवार बुधवार गुरुवार शुक्रवार शनिवार रविवार अगले परसों"
+    ).split(' ')
         .map(TextFolding::fold)
         .toSet()
 private val ORDINALS = listOf("st", "nd", "rd", "th")
@@ -222,7 +235,11 @@ private fun isLimit(
     day: Day,
 ): Boolean {
     // `valid till 30 Dec 18:30`: the day stands between the words and the time.
-    val first = day.date?.takeIf { day.before }?.words?.first ?: time.first
+    val first =
+        day.date
+            ?.takeIf { day.before }
+            ?.words
+            ?.first ?: time.first
     val led = (first - UNTIL_REACH until first).any { UNTIL.at(text, it)?.last == first - 1 }
     return led || UNTIL_AFTER.at(text, time.last + 1) != null
 }
