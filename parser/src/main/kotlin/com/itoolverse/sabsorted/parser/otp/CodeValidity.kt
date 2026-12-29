@@ -4,13 +4,17 @@
 
 package com.itoolverse.sabsorted.parser.otp
 
+import com.itoolverse.sabsorted.parser.text.DateHit
 import com.itoolverse.sabsorted.parser.text.MessageText
 import com.itoolverse.sabsorted.parser.text.Phrases
+import com.itoolverse.sabsorted.parser.text.RelativeDay
 import com.itoolverse.sabsorted.parser.text.TextFolding
+import com.itoolverse.sabsorted.parser.text.datesIn
 import com.itoolverse.sabsorted.parser.text.TimeHit
 import com.itoolverse.sabsorted.parser.text.timesIn
 import java.time.Duration
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 
 /** How long Copy stays (RULE-21). */
@@ -63,27 +67,58 @@ private val UNTIL = Phrases("valid till", "valid until", "valid upto", "valid up
 private val UNTIL_AFTER = Phrases("तक मान्य", "तक वैध", "tak valid")
 private const val LONGEST_NUMBER = 6
 
+/** [codeSentences] are those with a code word: a length there wins over one elsewhere. */
 internal fun validityOf(
     text: MessageText,
     receivedAt: Instant,
     zone: ZoneId,
+    codeSentences: Set<Int>,
 ): CodeValidity {
-    val stated = lengthStated(text)?.let(receivedAt::plus) ?: timeStated(text, receivedAt, zone)
+    val stated = lengthStated(text, codeSentences)?.let(receivedAt::plus) ?: timeStated(text, receivedAt, zone)
     return if (stated == null) CodeValidity(receivedAt.plus(UNSTATED), false) else CodeValidity(stated, true)
 }
 
-private fun lengthStated(text: MessageText): Duration? {
-    val led = LEADS.all(text).firstNotNullOfOrNull { durationAt(text, it.last + 1)?.second }
-    return led ?: text.words.indices.firstNotNullOfOrNull { at ->
-        durationAt(text, at)?.takeIf { TAILS.at(text, it.first) != null }?.second
-    }
+private fun lengthStated(
+    text: MessageText,
+    codeSentences: Set<Int>,
+): Duration? {
+    val led = LEADS.all(text).mapNotNull { lead -> durationAt(text, lead.last + 1)?.let { lead.first to it.second } }
+    val tailed =
+        text.words.indices.mapNotNull { at ->
+            durationAt(text, at)?.takeIf { TAILS.at(text, it.first) != null }?.let { at to it.second }
+        }
+    val all = led + tailed
+    return (all.firstOrNull { text.words[it.first].sentence in codeSentences } ?: all.firstOrNull())?.second
 }
 
-// The length written at [at], as `10 minutes` or `10mins`, and the index of the word after it.
+private val JOINS = setOf("and", "aur", TextFolding.fold("और"), "&")
+
+// `2 hours 30 minutes`: a smaller unit that follows adds to the first.
 private fun durationAt(
     text: MessageText,
     at: Int,
 ): Pair<Int, Duration>? {
+    val first = unitAt(text, at) ?: return null
+    val next = first.next + if (text.words.getOrNull(first.next)?.text in JOINS) 1 else 0
+    val second =
+        unitAt(text, next)?.takeIf {
+            it.unit < first.unit && text.words[next].sentence == text.words[at].sentence
+        }
+    val length = first.length + (second?.length ?: Duration.ZERO)
+    return ((second ?: first).next to length).takeIf { length <= LONGEST }
+}
+
+private class Length(
+    val next: Int,
+    val length: Duration,
+    val unit: Long,
+)
+
+// The length written at [at], as `10 minutes` or `10mins`, and the index of the word after it.
+private fun unitAt(
+    text: MessageText,
+    at: Int,
+): Length? {
     val word =
         text.words
             .getOrNull(at)
@@ -102,39 +137,94 @@ private fun durationAt(
                     .orEmpty()
             },
         ]
-    val length = if (number == null || unit == null) Duration.ZERO else Duration.ofSeconds(number * unit)
+    if (number == null || number == 0L || unit == null) return null
     val next = if (glued.isEmpty()) at + 2 else at + 1
-    return (next to length).takeIf { !length.isZero && length <= LONGEST }
+    return Length(next, Duration.ofSeconds(number * unit), unit)
 }
 
-// `valid till 14:30`: the first such time after arrival.
+// `valid till 14:30`: the first such time after arrival, unless a day is named beside it.
 private fun timeStated(
     text: MessageText,
     receivedAt: Instant,
     zone: ZoneId,
 ): Instant? {
-    val times = timesIn(text)
-    val hit = times.firstOrNull { isLimit(text, it) } ?: return null
     val day = receivedAt.atZone(zone).toLocalDate()
-    val today = day.atTime(hit.time).atZone(zone).toInstant()
-    return if (today.isAfter(receivedAt)) {
-        today
-    } else {
-        day
-            .plusDays(1)
-            .atTime(hit.time)
-            .atZone(zone)
-            .toInstant()
-    }
+    val dates = datesIn(text, day)
+    val (hit, named) =
+        timesIn(text)
+            .map { it to dayBeside(text, dates, it.words) }
+            .firstOrNull { (time, named) -> isLimit(text, time.words, named) } ?: return null
+    if (named.unsure) return null
+    val date = named.date
+    val first = (date?.let { dayOf(it, day) } ?: day).atTime(hit.time).atZone(zone).toInstant()
+    val end =
+        when {
+            first.isAfter(receivedAt) -> first
+            date == null -> day.plusDays(1).atTime(hit.time).atZone(zone).toInstant()
+            else -> null
+        }
+    return end?.takeIf { Duration.between(receivedAt, it) <= LONGEST }
+}
+
+// `kal` beside an end that is still to come is tomorrow.
+private fun dayOf(
+    hit: DateHit,
+    arrival: LocalDate,
+): LocalDate = if (hit.relative == RelativeDay.KAL) arrival.plusDays(1) else hit.date
+
+/** The day named beside a time: [unsure] when one is named that cannot be read. */
+private class Day(
+    val date: DateHit?,
+    val before: Boolean,
+    val unsure: Boolean,
+)
+
+// What may stand between a time and its day: `18:30 hrs on 30 Dec`, `tomorrow at 6 pm`.
+private val AFTER_TIME = setOf("on", "hrs", "ist")
+private val BEFORE_TIME = setOf("at", "ko", TextFolding.fold("को"))
+private val OTHER_DAYS =
+    ("monday tuesday wednesday thursday friday saturday sunday next day parso " +
+        "सोमवार मंगलवार बुधवार गुरुवार शुक्रवार शनिवार रविवार अगले परसों")
+        .split(' ')
+        .map(TextFolding::fold)
+        .toSet()
+private val ORDINALS = listOf("st", "nd", "rd", "th")
+
+private fun dayBeside(
+    text: MessageText,
+    dates: List<DateHit>,
+    time: IntRange,
+): Day {
+    val sentence = text.words[time.first].sentence
+
+    fun word(at: Int) =
+        text.words
+            .getOrNull(at)
+            ?.takeIf { it.sentence == sentence }
+            ?.text
+
+    var after = time.last + 1
+    var on = false
+    while (word(after) in AFTER_TIME) on = word(after++) == "on" || on
+    var before = time.first - 1
+    while (word(before) in BEFORE_TIME) before--
+    val later = dates.firstOrNull { it.words.first == after && word(after) != null }
+    val earlier = dates.firstOrNull { it.words.last == before && word(before) != null }
+    val next = word(after).orEmpty()
+    val numbered = next.firstOrNull()?.isDigit() == true && (on || ORDINALS.any(next::endsWith))
+    val unsure = later == null && (numbered || next in OTHER_DAYS || word(before) in OTHER_DAYS)
+    return Day(later ?: earlier, later == null && earlier != null, unsure)
 }
 
 private fun isLimit(
     text: MessageText,
-    time: TimeHit,
+    time: IntRange,
+    day: Day,
 ): Boolean {
-    val first = time.words.first
+    // `valid till 30 Dec 18:30`: the day stands between the words and the time.
+    val first = day.date?.takeIf { day.before }?.words?.first ?: time.first
     val led = (first - UNTIL_REACH until first).any { UNTIL.at(text, it)?.last == first - 1 }
-    return led || UNTIL_AFTER.at(text, time.words.last + 1) != null
+    return led || UNTIL_AFTER.at(text, time.last + 1) != null
 }
 
 private const val UNTIL_REACH = 3
