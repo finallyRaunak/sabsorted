@@ -39,7 +39,7 @@ class Prints(
 
 fun printsOf(
     message: StoredMessage,
-    ownNumbers: OwnNumbers = OwnNumbers(),
+    ownNumbers: OwnNumbers,
 ): Prints = Prints(fingerprintOf(message), exactPrintOf(message, ownNumbers))
 
 private fun fingerprintOf(message: StoredMessage): String {

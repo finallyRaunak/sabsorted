@@ -38,7 +38,7 @@ class SenderKey(
 /** The one function that makes keys. */
 class KeyMaker(
     private val formatter: NumberFormatter,
-    private val ownNumbers: OwnNumbers = OwnNumbers(),
+    private val ownNumbers: OwnNumbers,
 ) {
     /** [country]: recorded for the message or set for its SIM; null means India, and the key is assumed. */
     fun senderKey(
