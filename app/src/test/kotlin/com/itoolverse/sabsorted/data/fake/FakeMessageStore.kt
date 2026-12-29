@@ -46,6 +46,12 @@ class FakeMessageStore : MessageStore {
     /** How many whole messages were asked for by their refs. */
     var messagesRead = 0
 
+    /** How many messages were asked for without their text. */
+    var partiesRead = 0
+
+    /** Messages whose parties are left out of an answer, as when they cannot be read. */
+    var withoutParties = emptySet<MessageRef>()
+
     fun add(message: StoredMessage): MessageRef {
         require(message.ref !in messages) { "A message with this ref is there already" }
         put(message.ref, message)
@@ -75,6 +81,14 @@ class FakeMessageStore : MessageStore {
         ref: MessageRef,
         message: StoredMessage,
     ) = put(ref, message.copy(ref = ref))
+
+    /** As [replace], with nothing announced yet. */
+    fun replaceUnannounced(
+        ref: MessageRef,
+        message: StoredMessage,
+    ) {
+        messages[ref] = message.copy(ref = ref)
+    }
 
     override suspend fun newestFirst(
         after: StorePosition,
@@ -145,6 +159,16 @@ class FakeMessageStore : MessageStore {
     override suspend fun read(refs: Collection<MessageRef>): StoreAnswer<List<StoredMessage>> =
         answer("read") { refs.distinct().mapNotNull(messages::get).also { messagesRead += it.size } }
 
+    override suspend fun readParties(refs: Collection<MessageRef>): StoreAnswer<List<StoredMessage>> =
+        answer("readParties") {
+            refs
+                .distinct()
+                .mapNotNull(messages::get)
+                .also { partiesRead += it.size }
+                .filterNot { it.ref in withoutParties }
+                .map(::withoutText)
+        }
+
     override suspend fun highestIds(): StoreAnswer<HighestIds> =
         answer("highestIds") { HighestIds(highestId(MessageKind.SMS), highestId(MessageKind.MMS)) }
 
@@ -187,6 +211,9 @@ class FakeMessageStore : MessageStore {
         onCall("changes")
         return changed
     }
+
+    private fun withoutText(message: StoredMessage) =
+        with(message) { StoredMessage(ref, box, parties, "", dateMs, dateSentMs, isRead, subId, threadId) }
 
     private fun stubOf(message: StoredMessage) =
         MessageStub(message.ref, message.dateMs, message.box, message.isRead, message.threadId)

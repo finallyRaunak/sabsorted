@@ -83,9 +83,10 @@ class MessagePagerTest {
         val pager = world.repository(ListReading(pageSize = 2)).chat(world.key(1))
         runBlocking { assertEquals(listOf(5L, 4L), pager.ids(2)) }
 
-        sync.store.failNext = 1
+        sync.store.onCall = { if (it == "read") sync.store.failNext = 1 }
         assertThrows(ListUnavailable::class.java) { runBlocking { pager.next(2) } }
 
+        sync.store.onCall = {}
         runBlocking {
             assertEquals(listOf(3L, 2L), pager.ids(2))
             sync.store.ready = false

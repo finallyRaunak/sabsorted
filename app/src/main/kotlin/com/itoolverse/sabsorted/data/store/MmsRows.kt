@@ -24,9 +24,9 @@ internal const val MMS_MESSAGES = "m_type IN (128,130,132)"
 
 internal val MMS_STUB_COLUMNS = arrayOf("_id", "date", "msg_box", "read", "thread_id")
 
-internal val MMS_COLUMNS =
-    MMS_STUB_COLUMNS +
-        arrayOf("date_sent", "sub_id", "m_type", "sub", "sub_cs", "tr_id", "ct_l", "m_size")
+internal val MMS_PARTY_COLUMNS = MMS_STUB_COLUMNS + arrayOf("date_sent", "sub_id")
+
+internal val MMS_COLUMNS = MMS_PARTY_COLUMNS + arrayOf("m_type", "sub", "sub_cs", "tr_id", "ct_l", "m_size")
 
 internal val ADDRESS_COLUMNS = arrayOf("address", "type")
 
@@ -54,13 +54,31 @@ internal fun mmsStub(row: Row) =
         row.number("thread_id"),
     )
 
+/** As [mmsMessage] without what the text, subject and parts would take. */
+internal fun mmsHeader(
+    row: Row,
+    parties: List<Party>,
+) = mmsOf(row, parties, emptyList(), subject = null, notice = null)
+
 internal fun mmsMessage(
     row: Row,
     parties: List<Party>,
     parts: List<StoredPart>,
 ): StoredMessage {
-    val stub = mmsStub(row)
     val isNotice = row.number("m_type") == NOTIFICATION
+    val notice =
+        if (isNotice) PictureNotice(row.text("tr_id"), row.text("ct_l"), row.number("m_size")) else null
+    return mmsOf(row, parties, parts, subjectOf(row.text("sub"), row.number("sub_cs")), notice)
+}
+
+private fun mmsOf(
+    row: Row,
+    parties: List<Party>,
+    parts: List<StoredPart>,
+    subject: String?,
+    notice: PictureNotice?,
+): StoredMessage {
+    val stub = mmsStub(row)
     return StoredMessage(
         ref = stub.ref,
         box = stub.box,
@@ -71,14 +89,9 @@ internal fun mmsMessage(
         isRead = stub.isRead,
         subId = row.subId,
         threadId = stub.threadId,
-        subject = subjectOf(row.text("sub"), row.number("sub_cs")),
+        subject = subject,
         parts = parts,
-        notice =
-            if (isNotice) {
-                PictureNotice(row.text("tr_id"), row.text("ct_l"), row.number("m_size"))
-            } else {
-                null
-            },
+        notice = notice,
     )
 }
 

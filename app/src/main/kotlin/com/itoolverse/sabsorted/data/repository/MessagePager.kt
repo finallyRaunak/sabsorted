@@ -50,8 +50,8 @@ internal class ListWalk(
     /** Batches of the source read so far. */
     val pages: Int get() = batches
 
-    /** The next message, or null at the end, and also when more would have to be read and [mayRead] is false. */
-    suspend fun next(mayRead: Boolean): ListEntry? {
+    /** The next message, or null at the end, and also when more would have to be read and [mayRead] says no. */
+    suspend fun next(mayRead: () -> Boolean): ListEntry? {
         while (true) {
             if (late.isEmpty() && hasLate) {
                 readLate()
@@ -60,7 +60,7 @@ internal class ListWalk(
             val entry = takeNewest()
             if (entry != null) {
                 if (given.add(entry.ref)) return entry
-            } else if (isSourceRead || !mayRead) {
+            } else if (isSourceRead || !mayRead()) {
                 return null
             } else {
                 readBatch()
@@ -147,7 +147,7 @@ internal class ListPager<T>(
         overlay.begin()
         val before = walk.pages
         while (held.size < size) {
-            val entry = walk.next(mayRead = held.isEmpty() || walk.pages - before < reading.pagesPerCall) ?: break
+            val entry = walk.next { held.isEmpty() || walk.pages - before < reading.pagesPerCall } ?: break
             take(entry)?.let(held::add)
         }
         // Nothing hidden was found and only the rows were asked: that there is nothing cannot be said.
