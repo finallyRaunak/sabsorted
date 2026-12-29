@@ -29,7 +29,7 @@ class CodeEverydayTest {
             "4410 is your start OTP. Driver arriving in 3 min, car 4421" to "4410",
             "Your parcel 66201 will arrive today. Delivery code 9043" to "9043",
             "Use code 773120 to verify your PennyPouch account. Support: 14448" to "773120",
-            "Demo Gas: your DAC is 5012 for refill booking 66120" to "",
+            "Demo Gas: your DAC is 5012 for refill booking 66120" to "5012",
             "SwiftDrop: pickup OTP is 2290 for AWB 55120998" to "2290",
             "आपका ओटीपी 614203 है, राशि Rs 500, बैलेंस: 12000" to "614203",
             "614203 आपका ओटीपी है। ऑर्डर 771203 के लिए" to "614203",

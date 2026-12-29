@@ -15,7 +15,7 @@ internal class CodeChoice(
     arrival: LocalDate,
 ) {
     val words = CodeWords(text)
-    private val exclusions = CodeExclusions(text, arrival, words.hasStrong)
+    private val exclusions = CodeExclusions(text, arrival, words)
     private val forms = DirectForms(text)
     private val strong = words.all.filter { it.strong && !it.warned }
 

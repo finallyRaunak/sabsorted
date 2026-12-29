@@ -14,7 +14,7 @@ private fun words(list: String): Set<String> = list.split(' ').map(TextFolding::
 
 // After these a number in a sentence of its own stands like a code, and these may follow one that begins it.
 private val LEADING = words("use enter is")
-private val FOLLOWING = words("is for to as")
+private val FOLLOWING = words("is for to as valid do never don't kisi किसी isse इसे")
 
 // `enter` follows the number in Hindi and Hinglish.
 private val ENTER_AFTER = Phrases("डाल~", "दर्ज", "daal~", "dal~")

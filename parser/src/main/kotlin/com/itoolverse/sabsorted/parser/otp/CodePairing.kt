@@ -111,17 +111,18 @@ internal class CodePairing(
             .firstNotNullOfOrNull { link -> free(endingAt[link - 1]?.takeIf { text.sameSentence(first, it.last) }) }
     }
 
-    // The first number stated later in the clause of the word.
+    // A number stated later in the clause of the word: after `is` before one after a colon.
     private fun statedLater(word: CodeWord): Candidate? {
         val last = word.match.last
-        return (last + 1 until text.words.size)
-            .asSequence()
-            .takeWhile {
-                text.sameSentence(last, it) &&
-                    text.between(it - 1, it).none { mark ->
-                        mark in CLAUSE_BREAKS
-                    }
-            }.firstNotNullOfOrNull { at -> free(startingAt[at])?.takeIf(text::isStated) }
+        val stated =
+            (last + 1 until text.words.size)
+                .asSequence()
+                .takeWhile {
+                    text.sameSentence(last, it) &&
+                        text.between(it - 1, it).none { mark -> mark in CLAUSE_BREAKS }
+                }.mapNotNull { at -> free(startingAt[at])?.takeIf(text::isStated) }
+                .toList()
+        return stated.firstOrNull { text.words[it.first - 1].text in STATING_WORDS } ?: stated.firstOrNull()
     }
 
     private fun besideBefore(word: CodeWord): Candidate? {

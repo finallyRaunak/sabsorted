@@ -31,15 +31,16 @@ private val EVERYDAY_MONTHS = words("may mar")
 private val YEAR_WORDS = words("year")
 
 /**
- * What RULE-19 says can never be a code. [hasStrong] says whether the message has a strong code
- * word, which lets `account: 4821` be one.
+ * What RULE-19 says can never be a code. A strong code word lets `account: 4821` be one, and a
+ * word of use lets `PIN: 482915` be one.
  */
 internal class CodeExclusions(
     private val text: MessageText,
     arrival: LocalDate,
-    hasStrong: Boolean,
+    codeWords: CodeWords,
 ) {
-    private val labelled = LabelledNumbers(text, hasStrong)
+    private val labelled = LabelledNumbers(text, codeWords.hasStrong)
+    private val hasUseWord = codeWords.hasUseWord
     private val dated = BooleanArray(text.words.size)
     private val addressed = BooleanArray(text.words.size)
 
@@ -71,6 +72,7 @@ internal class CodeExclusions(
             isYear(code) ||
             isDuration(code) ||
             followsSendWord(code) ||
+            (!hasUseWord && isPostalPin(text, code)) ||
             labelled.excludes(code) ||
             isInAddress(code)
 

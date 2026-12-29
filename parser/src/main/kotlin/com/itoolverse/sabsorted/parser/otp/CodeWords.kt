@@ -22,6 +22,8 @@ private val STRONG =
         "security code",
         "login code",
         "passcode",
+        "dac",
+        "delivery authentication code",
         "ओटीपी",
         "वन टाइम पासवर्ड",
         "सत्यापन कोड",
@@ -91,14 +93,24 @@ private val WARNS_BEHIND =
 internal val OTHER_CODE_KINDS: Set<String> =
     (
         "pin postal zip area promo coupon offer discount referral employee customer student product branch " +
-            "error ifsc पिन"
+            "error status ifsc पिन"
     ).split(' ').map(TextFolding::fold).toSet()
 
-/** Whether the word before [at] is one of [kinds] that names what stands there; a colon ends a name. */
+// These name the code also as a label, as in `Error: code 5003`.
+private val ACROSS_COLON: Set<String> =
+    listOf("error", "promo", "status", "coupon", "offer").map(TextFolding::fold).toSet()
+
+/**
+ * Whether the word before [at] is one of [kinds] that names what stands there. A colon ends a name,
+ * except after a word that works as a label.
+ */
 internal fun MessageText.namesKind(
     at: Int,
     kinds: Set<String>,
-): Boolean = at > 0 && words.getOrNull(at - 1)?.text in kinds && ':' !in between(at - 1, at)
+): Boolean {
+    val kind = words.getOrNull(at - 1)?.text ?: return false
+    return kind in kinds && (kind in ACROSS_COLON || ':' !in between(at - 1, at))
+}
 
 /** The words that say what follows them is the value, as in `OTP is 4821`. */
 internal val LINK_WORDS: Set<String> = listOf("is", "hai", "है").map(TextFolding::fold).toSet()
@@ -133,7 +145,7 @@ internal class CodeWords(
     val hasStrong: Boolean = all.any { it.strong && !it.warned }
 
     /** Without one of these, a weak code word counts only in a direct form. */
-    private val hasUseWord: Boolean = USE.isIn(text)
+    val hasUseWord: Boolean = USE.isIn(text)
 
     /** The code words that can make a number near them a code. */
     val active: List<CodeWord> = all.filter { !it.warned && (it.strong || hasUseWord) }
