@@ -10,6 +10,7 @@ import com.itoolverse.sabsorted.data.db.DatabaseAccess
 import com.itoolverse.sabsorted.data.derived.MessageRow
 import com.itoolverse.sabsorted.data.identity.KeyMaker
 import com.itoolverse.sabsorted.data.identity.OwnNumbers
+import com.itoolverse.sabsorted.data.identity.isExactPrintOf
 import com.itoolverse.sabsorted.data.identity.isPrintOf
 import com.itoolverse.sabsorted.data.identity.printsOf
 import com.itoolverse.sabsorted.data.model.MessageRef
@@ -175,7 +176,11 @@ internal class SeenMessages(
             Seen(
                 ref = message.ref,
                 // The prints of the note there is, so that the act lands on it.
-                exactPrint = note?.exactPrint ?: prints.exact,
+                // Else the row's, so that the new note agrees with it.
+                exactPrint =
+                    note?.exactPrint
+                        ?: row?.exactPrint?.takeIf { isExactPrintOf(it, message, own) }
+                        ?: prints.exact,
                 fingerprint = note?.fingerprint ?: prints.fingerprint,
                 dateMs = message.dateMs,
                 incoming = incoming,

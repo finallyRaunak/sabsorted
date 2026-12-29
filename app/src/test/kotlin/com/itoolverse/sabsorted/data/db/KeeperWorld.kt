@@ -8,6 +8,7 @@ import com.itoolverse.sabsorted.data.decisions.CatchUp
 import com.itoolverse.sabsorted.data.decisions.DecisionWriter
 import com.itoolverse.sabsorted.data.decisions.WriterLock
 import com.itoolverse.sabsorted.data.derived.MessageRow
+import com.itoolverse.sabsorted.data.fake.FakeImports
 import com.itoolverse.sabsorted.data.fake.FakeMessageStore
 import com.itoolverse.sabsorted.data.fake.FakePhone
 import com.itoolverse.sabsorted.data.fake.MADE_UP_TIME
@@ -30,6 +31,7 @@ import com.itoolverse.sabsorted.data.store.StoreAnswer
 import com.itoolverse.sabsorted.data.sync.Arrivals
 import com.itoolverse.sabsorted.data.sync.ContactChanges
 import com.itoolverse.sabsorted.data.sync.Countries
+import com.itoolverse.sabsorted.data.sync.DataStartup
 import com.itoolverse.sabsorted.data.sync.FakePhoneState
 import com.itoolverse.sabsorted.data.sync.FirstImport
 import com.itoolverse.sabsorted.data.sync.LightPass
@@ -37,12 +39,18 @@ import com.itoolverse.sabsorted.data.sync.MessageSorting
 import com.itoolverse.sabsorted.data.sync.MessageSync
 import com.itoolverse.sabsorted.data.sync.MessageWriter
 import com.itoolverse.sabsorted.data.sync.Origin
+import com.itoolverse.sabsorted.data.sync.OwnNumberChange
+import com.itoolverse.sabsorted.data.sync.Rebuild
 import com.itoolverse.sabsorted.data.sync.SenderFactsReader
 import com.itoolverse.sabsorted.data.sync.WriteResult
+import com.itoolverse.sabsorted.data.sync.toOwnNumbers
 import com.itoolverse.sabsorted.data.user.MessageDecisionRow
 import com.itoolverse.sabsorted.parser.MessageSorter
+import com.itoolverse.sabsorted.parser.RuleTrial
+import com.itoolverse.sabsorted.parser.WordSpamRule
 import com.itoolverse.sabsorted.parser.fixtures.phoneSender
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -80,6 +88,9 @@ class KeeperWorld(
             override suspend fun anyAbroad() = phone.anyAbroad().also { onSimsAsked() }
         }
 
+    /** Stands in for the parser's trial of a word rule where set. */
+    var tries: ((WordSpamRule, String?, String) -> RuleTrial)? = null
+
     /** Runs before each full sort. */
     var beforeSort: suspend () -> Unit = {}
 
@@ -105,6 +116,11 @@ class KeeperWorld(
         private set
     lateinit var sync: MessageSync
         private set
+    lateinit var rebuild: Rebuild
+        private set
+    lateinit var startup: DataStartup
+        private set
+    val imports = FakeImports()
     lateinit var lists: StoredMessageRepository
         private set
 
@@ -135,7 +151,10 @@ class KeeperWorld(
     }
 
     private fun wire() {
-        val own: suspend () -> OwnNumbers = { OwnNumbers() }
+        val own: suspend () -> OwnNumbers = {
+            val saved = settings.state.first()
+            saved.toOwnNumbers()
+        }
         lock = WriterLock()
         catchUp = CatchUp(keeper, lock, sims, phone)
         val countries = Countries(settings, phone)
@@ -151,15 +170,22 @@ class KeeperWorld(
                     runBlocking { beforeSort() }
                     MessageSorter().sort(message, facts)
                 },
+                { rule, sender, text ->
+                    tries?.invoke(rule, sender, text) ?: MessageSorter().tryRule(rule, sender, text)
+                },
             )
         writer =
             MessageWriter(keeper, store, access, lock, catchUp, decisions, sorting, countries, phone, own, phone)
         import = FirstImport(store, keeper, writer, phone, pageSize)
         cleaner = IndexCleaner(keeper)
         contacts = ContactChanges(phone, keeper, lock, phone, own)
+        rebuild = Rebuild(store, keeper, writer)
         val arrivals = Arrivals(store, writer, keeper, lock, contacts, phone)
         val pass = LightPass(store, keeper, writer, arrivals, lock, catchUp, phone, own, phone)
-        sync = MessageSync(pass, contacts, arrivals, store)
+        sync = MessageSync(pass, contacts, arrivals, store, rebuild)
+        val renaming = OwnNumberChange({ null }, settings, store, keeper, lock, countries, phone)
+        startup =
+            DataStartup(keeper, access, lock, renaming, catchUp, sync, contacts, imports, rebuild, cleaner)
         lists =
             StoredMessageRepository(
                 keeper,

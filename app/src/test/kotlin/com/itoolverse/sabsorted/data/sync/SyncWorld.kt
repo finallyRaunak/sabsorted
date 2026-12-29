@@ -12,6 +12,7 @@ import com.itoolverse.sabsorted.data.decisions.WriterLock
 import com.itoolverse.sabsorted.data.derived.DerivedDatabase
 import com.itoolverse.sabsorted.data.derived.MessageRow
 import com.itoolverse.sabsorted.data.fake.CrashingDriver
+import com.itoolverse.sabsorted.data.fake.FakeImports
 import com.itoolverse.sabsorted.data.fake.FakeMessageStore
 import com.itoolverse.sabsorted.data.fake.FakePhone
 import com.itoolverse.sabsorted.data.fake.OpenDatabases
@@ -20,6 +21,7 @@ import com.itoolverse.sabsorted.data.identity.printsOf
 import com.itoolverse.sabsorted.data.model.MessageRef
 import com.itoolverse.sabsorted.data.model.StoredMessage
 import com.itoolverse.sabsorted.data.repository.MessageHandle
+import com.itoolverse.sabsorted.data.search.IndexCleaner
 import com.itoolverse.sabsorted.data.settings.PhoneState
 import com.itoolverse.sabsorted.data.settings.PhoneStateRepository
 import com.itoolverse.sabsorted.data.store.StoreAnswer
@@ -34,22 +36,36 @@ import com.itoolverse.sabsorted.parser.SortResult
 import com.itoolverse.sabsorted.parser.WordSpamRule
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.rules.ExternalResource
 import org.junit.rules.TemporaryFolder
 import java.io.File
 
 class FakePhoneState : PhoneStateRepository {
+    var writable = true
+
+    /** Saves allowed before one fails; then saving works again. */
+    var savesBeforeFailure = Int.MAX_VALUE
+    var saves = 0
+        private set
     private val values = MutableStateFlow(PhoneState())
     override val state: Flow<PhoneState> = values
+
+    fun forgetOwnNumbers() {
+        values.value =
+            values.value.copy(ownNumbers = emptyMap(), earlierOwnNumbers = emptySet(), ownNumbersUnfinished = false)
+    }
 
     fun setCountries(countries: Map<Int, String>) {
         values.value = values.value.copy(simCountries = countries)
     }
 
     override suspend fun update(change: (PhoneState) -> PhoneState): Boolean {
-        values.value = change(values.value)
-        return true
+        val isSaved = writable && savesBeforeFailure-- != 0
+        saves++
+        if (isSaved) values.value = change(values.value)
+        return isSaved
     }
 }
 
@@ -111,6 +127,20 @@ class SyncWorld(
         private set
     lateinit var sync: MessageSync
         private set
+    lateinit var rebuild: Rebuild
+        private set
+    lateinit var ownNumbers: OwnNumberChange
+        private set
+
+    /** What the phone says its numbers are. */
+    var reported: Map<Int, String>? = null
+
+    /** Runs each time the phone is asked for them, once in each start. */
+    var onAskedForNumbers: suspend () -> Unit = {}
+
+    val imports = FakeImports()
+    lateinit var startup: DataStartup
+        private set
 
     override fun before() {
         folder.create()
@@ -163,6 +193,17 @@ class SyncWorld(
         open()
     }
 
+    /** From now on an empty derived.db is handed out, as after a damaged one was replaced. */
+    fun replaceDerived() {
+        derived = openDerived(folder.root.resolve("derived-new.db").path, driver)
+    }
+
+    /** No more faults from the store or the phone state. */
+    fun disarm() {
+        store.onCall = {}
+        phoneState.savesBeforeFailure = Int.MAX_VALUE
+    }
+
     /** derived.db is lost; user.db and the store stay. */
     fun loseDerived() {
         close()
@@ -177,7 +218,10 @@ class SyncWorld(
         lock = WriterLock()
         databases = OpenDatabases({ user }, { derived })
         catchUp = CatchUp(databases, lock, phone, phone)
-        val own: suspend () -> OwnNumbers = { OwnNumbers() }
+        val own: suspend () -> OwnNumbers = {
+            val saved = phoneState.state.first()
+            saved.toOwnNumbers()
+        }
         decisions = DecisionWriter(databases, store, Countries(phoneState, phone), phone, own, phone)
         val countries = Countries(phoneState, phone)
         senders = SenderFactsReader(phone, store, phone, own)
@@ -215,7 +259,39 @@ class SyncWorld(
         contacts = ContactChanges(phone, databases, lock, phone, own)
         arrivals = Arrivals(store, writer, databases, lock, contacts, phone)
         pass = LightPass(store, databases, writer, arrivals, lock, catchUp, phone, own, phone)
-        sync = MessageSync(pass, contacts, arrivals, store)
+        openUpkeep(countries)
+    }
+
+    // What brings data up to date: after the parts that write it.
+    private fun openUpkeep(countries: Countries) {
+        rebuild = Rebuild(store, databases, writer)
+        ownNumbers =
+            OwnNumberChange(
+                {
+                    onAskedForNumbers()
+                    reported
+                },
+                phoneState,
+                store,
+                databases,
+                lock,
+                countries,
+                phone,
+            )
+        sync = MessageSync(pass, contacts, arrivals, store, rebuild)
+        startup =
+            DataStartup(
+                databases,
+                phone,
+                lock,
+                ownNumbers,
+                catchUp,
+                sync,
+                contacts,
+                imports,
+                rebuild,
+                IndexCleaner(databases),
+            )
     }
 
     private fun close() {

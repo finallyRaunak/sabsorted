@@ -14,6 +14,13 @@ class PhoneState(
     val simCountries: Map<Int, String> = emptyMap(),
     /** This phone's number by SIM id, in full, with the country code when it is known. */
     val ownNumbers: Map<Int, String> = emptyMap(),
+    /**
+     * Each set of numbers that was this phone's before a change, once. What is stored of a picture message may
+     * have been made with any of them left out. The empty set is not kept, as it always counts.
+     */
+    val earlierOwnNumbers: Set<Set<String>> = emptySet(),
+    /** A change of [ownNumbers] has not yet reached the rows, pins and group mutes. */
+    val ownNumbersUnfinished: Boolean = false,
     /** Newest first. */
     val recentSearches: List<String> = emptyList(),
     /** The bin limit the person last chose or confirmed; null when none is (DATA-40). */
@@ -32,6 +39,8 @@ class PhoneState(
     fun copy(
         simCountries: Map<Int, String> = this.simCountries,
         ownNumbers: Map<Int, String> = this.ownNumbers,
+        earlierOwnNumbers: Set<Set<String>> = this.earlierOwnNumbers,
+        ownNumbersUnfinished: Boolean = this.ownNumbersUnfinished,
         recentSearches: List<String> = this.recentSearches,
         confirmedBinLimit: BinLimit? = this.confirmedBinLimit,
         purgeSuspended: Boolean = this.purgeSuspended,
@@ -44,6 +53,8 @@ class PhoneState(
     ) = PhoneState(
         simCountries,
         ownNumbers,
+        earlierOwnNumbers,
+        ownNumbersUnfinished,
         recentSearches,
         confirmedBinLimit,
         purgeSuspended,

@@ -13,9 +13,9 @@ import com.itoolverse.sabsorted.data.decisions.PAGE
 import com.itoolverse.sabsorted.data.derived.MessageRow
 import com.itoolverse.sabsorted.data.identity.OwnNumbers
 import com.itoolverse.sabsorted.data.identity.PRINT_RECIPE
+import com.itoolverse.sabsorted.data.identity.isExactPrintOf
 import com.itoolverse.sabsorted.data.identity.isPartUnread
 import com.itoolverse.sabsorted.data.identity.isPrintOf
-import com.itoolverse.sabsorted.data.identity.printsOf
 import com.itoolverse.sabsorted.data.model.MessageBox
 import com.itoolverse.sabsorted.data.model.MessageKind
 import com.itoolverse.sabsorted.data.model.MessagePlace
@@ -129,7 +129,7 @@ internal class PassWindows(
         return Looked(PassEnd.CLEAN, upTo, Findings(doubted, arrived, again))
     }
 
-    // A note of another recipe cannot be compared (DATA-9).
+    // A note that does not agree with its row. One of another recipe cannot be compared (DATA-9).
     private fun isStray(
         note: MessageDecisionRow?,
         print: String,
@@ -147,15 +147,14 @@ internal class PassWindows(
         messages.forEach { message ->
             val row = checkNotNull(window.rows[message.ref.id])
             val note = window.notes[message.ref.id]
-            val print = printsOf(message, own).exact
             val isStateOld = row.box != message.box || row.isRead != message.isRead
             val isOther = !isPrintOf(row.exactPrint, message, own) && !message.isPartUnread()
             if (isStateOld) doubted += message.ref
             if (isOther) {
                 arrived += message.ref
             } else if (!message.isPartUnread()) {
-                val isBehind = print != row.exactPrint || row.ruleCategory == null
-                if (isBehind || isStray(note, print)) again += message.ref
+                val isBehind = !isExactPrintOf(row.exactPrint, message, own) || row.ruleCategory == null
+                if (isBehind || isStray(note, row.exactPrint)) again += message.ref
             }
         }
     }
