@@ -35,6 +35,7 @@ private val BANKING = words("bkg banking")
 // A line that goes on to one of these asks for something, unless the payment's own details, or `Not you?`, come first.
 private val ACTIONS = words("call sms visit click login dial reply")
 private val DETAILS = words("ref refno upi not")
+private val HELP = words("queries query help support dispute assistance")
 
 // `in your a/c` ends a name; `in` alone may be part of one.
 private val AFTER_IN = words("your a/c account ac card upi the aapke आपके")
@@ -105,9 +106,13 @@ internal object NameEnds {
         return word in ENDING || dash || labels || inAccount || info || isNumbered(word)
     }
 
+    // Only the sentence of the name, up to a footer such as `For queries call`, can ask for something.
     fun asksForAction(rest: String): Boolean {
-        val words = rest.split(' ', ',', '.', ':', '(', ')', ';', '!', '-').map(TextFolding::lower)
-        val first = words.firstOrNull { it in ACTIONS || it in DETAILS || it.any(Char::isDigit) }
+        val sentence = rest.substringBefore(". ").substringBefore("! ").substringBefore("? ")
+        val words = sentence.split(' ', ',', '.', ':', '(', ')', ';', '!', '-').map(TextFolding::lower)
+        val footer = words.zipWithNext().indexOfFirst { (word, next) -> word == "for" && next in HELP }
+        val asking = if (footer < 0) words else words.take(footer)
+        val first = asking.firstOrNull { it in ACTIONS || it in DETAILS || it.any(Char::isDigit) }
         return first in ACTIONS
     }
 

@@ -95,6 +95,25 @@ private const val LONGEST_ID = 2
 private val BARE_PINS = listOf("pin", "पिन").map(TextFolding::fold).toSet()
 private const val POSTAL_FIGURES = 6
 
+// With one of these before it in its sentence, a bare `PIN` closes an address even where a code is asked for.
+private val ADDRESS_WORDS =
+    words("road rd street marg nagar sector colony lane chowk market dist district tower near रोड नगर मार्ग")
+
+internal fun closesAddress(
+    text: MessageText,
+    code: Candidate,
+): Boolean {
+    val sentence = text.words[code.first].sentence
+    return isPostalPin(text, code) &&
+        (code.first - 1 downTo 0)
+            .asSequence()
+            .takeWhile { text.words[it].sentence == sentence }
+            .take(ADDRESS_REACH)
+            .any { text.words[it].text in ADDRESS_WORDS }
+}
+
+private const val ADDRESS_REACH = 6
+
 /** `PIN: 411001`, which closes an address. `one time pin` is a code. */
 internal fun isPostalPin(
     text: MessageText,

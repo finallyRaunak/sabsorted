@@ -17,18 +17,20 @@ internal class CodeChoice(
     val words = CodeWords(text)
     private val exclusions = CodeExclusions(text, arrival, words)
     private val forms = DirectForms(text)
-    private val strong = words.all.filter { it.strong && !it.warned }
+    private val strong = words.all.filter { it.strong && !it.warned && !it.describes }
 
     fun choose(): List<Candidate> {
         val numbers = numbers()
         val promotion = !words.hasStrong && numbers.none(::isDirect) && isPromotion(text)
         if (promotion) return emptyList()
-        val paired = CodePairing(text, words, forms, numbers).pairs()
+        val pairing = CodePairing(text, words, forms, numbers)
+        val paired = pairing.pairs()
         val codes =
             if (paired.isNotEmpty()) {
                 text.withListed(numbers, paired)
             } else {
-                listOfNotNull(nearInSentence(numbers) ?: inAnotherSentence(numbers) ?: warnedOfThis(numbers))
+                val found = nearInSentence(numbers) ?: inAnotherSentence(numbers) ?: warnedOfThis(numbers)
+                listOfNotNull(found, found?.let { text.secondUse(it, numbers.associateBy(Candidate::first)) })
             }
         return ordered(codes)
     }

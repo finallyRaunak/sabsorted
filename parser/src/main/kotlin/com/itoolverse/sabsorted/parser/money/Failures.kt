@@ -20,14 +20,29 @@ private val FAILURES =
         "not successful",
         "could not be processed",
         "not processed",
+        "could not be placed",
+        "could not be completed",
+        "was not done",
         "विफल",
         "असफल",
+        "अस्वीकृत",
+        "अस्वीकार",
+        "नहीं हो सका",
+        "नहीं हो पाया",
+        "nahi ho saka",
+        "nahi ho paya",
         "फेल",
         "fail ho",
         "fail {hua}",
     )
 private val CHARGES = setOf("charge", "charges", "charged", "fee", "penalty", "शुल्क")
 private val PAID_FOR = setOf("for", "towards")
+
+// What fails by itself and is then charged for: `auto-debit failed, Rs 590 debited`.
+private val CHARGED_AFTER = Phrases("auto debit", "autopay", "mandate", "ecs", "nach")
+
+// With one of these the money of the failed payment is on its way back.
+private val COMING_BACK = setOf("reversed", "reverse", "refunded", "refund", "return", "returned", "वापस", "wapas")
 
 // `no charges apply` names no charge.
 private val NOTHING_CHARGED = setOf("no", "nil", "zero")
@@ -55,9 +70,15 @@ internal class Failures(
             .runningFold(0) { count, index -> count + if (isBreak(index)) 1 else 0 }
             .drop(1)
 
+    private val comingBack =
+        text.words
+            .filter { it.text in COMING_BACK }
+            .map { it.sentence }
+            .toSet()
+
     fun stops(movement: Match): Boolean =
         failed[sentence(movement.first)].orEmpty().take(PER_SENTENCE).any { failure ->
-            !isPaidFor(failure) && !isSetApartFromCharge(movement, failure)
+            !isPaidFor(failure) && !isSetApartFromCharge(movement, failure) && !isThenCharged(movement, failure)
         }
 
     private fun sentence(index: Int) = text.words[index].sentence
@@ -70,6 +91,8 @@ internal class Failures(
             .all(text)
             .filterNot { text.words[it.first].text == "requested" && text.words.getOrNull(it.first - 1)?.text == "as" }
             .filterNot { (firstIf[sentence(it.first)] ?: it.first) < it.first }
+            // `was not done by you` asks about a payment that was made.
+            .filterNot { text.words[it.last].text == "done" && text.words.getOrNull(it.last + 1)?.text == "by" }
             .groupBy { sentence(it.first) }
     }
 
@@ -88,6 +111,16 @@ internal class Failures(
         return reason || (index > 0 && ',' in text.between(index - 1, index))
     }
 
+    private fun isThenCharged(
+        movement: Match,
+        failure: Match,
+    ): Boolean {
+        val subject =
+            (failure.first - 2 until failure.first).any { CHARGED_AFTER.at(text, it)?.last == failure.first - 1 }
+        val parted = failure.last < movement.first && breaks[movement.first] > breaks[failure.last]
+        return subject && parted && sentence(movement.first) !in comingBack
+    }
+
     // `towards charges, mandate not processed`, but not `for exam fee failed`. The movement word `charged`
     // is not such a charge itself.
     private fun isSetApartFromCharge(
@@ -99,7 +132,10 @@ internal class Failures(
         if (charge in movement.first..movement.last) charge = lastCharge.getOrNull(movement.first - 1) ?: -1
         return when {
             charge < 0 || sentence(charge) != sentence(failure.first) -> false
-            after -> breaks[failure.first] > breaks[maxOf(charge, movement.last)]
+
+            // A bare `, declined` is about the payment itself: a failure of something else names it.
+            after -> !isBreak(failure.first) && breaks[failure.first] > breaks[maxOf(charge, movement.last)]
+
             else -> charge > failure.last && breaks[charge] > breaks[failure.last]
         }
     }

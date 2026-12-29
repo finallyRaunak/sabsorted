@@ -32,14 +32,14 @@ private val NOT_YET =
 private val FUTURE_OR_REQUEST = Phrases("{hoga}", "{jayega}", "{karein}")
 private val DOING = setOf("हो", "ho", "कर", "kar", "किया", "kiya")
 private val ON_CONDITION = Phrases("करने पर", "karne par", "hone par", "होने पर")
-private val DENIALS = setOf("not", "नहीं", "nahi", "nahin", "never")
+private val DENIALS = setOf("not", "नहीं", "नही", "nahi", "nahin", "nhi", "never")
 private const val DENIAL_REACH = 3
 
 // `जमा कर दीजिए` asks for money as much as `जमा करें` does.
 private val MAKE = setOf("कर", "kar")
 private val PLEASE = Phrases("{dein}")
 private val TALKERS =
-    Phrases("i", "i've", "hum", "हम", "maine", "मैंने", "mene", "मैने", "mai ne", "main ne")
+    Phrases("i", "i've", "hum", "हम", "humne", "हमने", "maine", "मैंने", "mene", "मैने", "mai ne", "main ne")
 private val WE = Phrases("we")
 private val BANK_VOICE = Phrases("dear customer", "प्रिय ग्राहक", "debited")
 private val WAITING = setOf("pending", "registered")

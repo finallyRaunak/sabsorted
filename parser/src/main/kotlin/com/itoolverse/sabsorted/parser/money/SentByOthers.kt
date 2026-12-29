@@ -13,9 +13,10 @@ import com.itoolverse.sabsorted.parser.text.Phrases
 private val SENDING = Phrases("भेज{past}", "bhej{past}")
 private val BY = setOf("ne", "ने")
 private val READER = setOf("aap", "आप")
-private val YOURS = setOf("aapke", "aapka", "आपके", "आपका", "your")
+private val YOURS = setOf("aapke", "aapka", "apke", "apka", "आपके", "आपका", "your")
 private val ACCOUNTS =
-    setOf("account", "a/c", "acct", "ac", "bank", "wallet", "khata", "khate", "khaata", "khaate", "खाता", "खाते")
+    setOf("account", "a/c", "acct", "ac", "bank", "wallet") +
+        setOf("khata", "khate", "khaata", "khaate", "खाता", "खाते", "अकाउंट")
 private val FROM = setOf("se", "से")
 private const val NAME_REACH = 8
 

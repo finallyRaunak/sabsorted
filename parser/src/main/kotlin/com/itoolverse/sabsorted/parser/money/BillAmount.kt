@@ -6,6 +6,7 @@ package com.itoolverse.sabsorted.parser.money
 
 import com.itoolverse.sabsorted.parser.text.Match
 import com.itoolverse.sabsorted.parser.text.MessageText
+import com.itoolverse.sabsorted.parser.text.Phrases
 import com.itoolverse.sabsorted.parser.text.wordsBetween
 
 // Which amount a bill asks for.
@@ -21,13 +22,68 @@ private val MINIMUM = setOf("minimum", "min", "न्यूनतम")
 // `outstanding balance` is what is owed, not what the account holds.
 private val OWING = setOf("outstanding", "due", "बकाया")
 
+// Labels of another figure, before the amount and after it.
+private val OTHER_BEFORE =
+    Phrases(
+        "late fee",
+        "late payment fee",
+        "cashback",
+        "win",
+        "get",
+        "up to",
+        "upto",
+        "annual fee",
+        "deposit",
+        "sum assured",
+        "loan amount",
+        "already paid",
+        "credit limit",
+        "total limit",
+        "लेट फीस",
+        "विलंब शुल्क",
+        "कैशबैक",
+    )
+private val OTHER_AFTER = Phrases("late fee", "cashback", "कैशबैक", "लेट फीस", "tak", "तक")
+private val LABEL_LINKS = setOf("of", "is", "a", "flat", "hai", "है")
+private val PLEASE = setOf("please", "pls", "plz", "kindly")
+private const val LONGEST_LABEL = 3
+
+/** The amounts that a label says are not what a bill asks for. */
+internal fun neverBillAmounts(text: MessageText): Set<Int> =
+    text.words.indices
+        .filter { text.words[it].amount != null && (isLabelledBefore(text, it) || isLabelledAfter(text, it)) }
+        .toSet()
+
+private fun isLabelledBefore(
+    text: MessageText,
+    amount: Int,
+): Boolean {
+    var end = amount - 1
+    if (text.words.getOrNull(end)?.text in LABEL_LINKS) end--
+    val sentence = text.words[amount].sentence
+    return (end downTo end - LONGEST_LABEL + 1).any { start ->
+        val label = OTHER_BEFORE.at(text, start)?.takeIf { it.last == end && text.words[start].sentence == sentence }
+        // `please deposit Rs 500` asks for the bill itself.
+        label != null && !(text.words[start].text == "deposit" && text.words.getOrNull(start - 1)?.text in PLEASE)
+    }
+}
+
+private fun isLabelledAfter(
+    text: MessageText,
+    amount: Int,
+): Boolean {
+    val next = OTHER_AFTER.at(text, amount + 1) ?: return false
+    return text.words[next.first].sentence == text.words[amount].sentence && text.between(amount, amount + 1).isBlank()
+}
+
 // The amount nearest a due word, a minimum only when there is no other.
 internal fun billAmount(
     text: MessageText,
     dueWords: List<Match>,
 ): Pair<Int, Match>? {
     val notOwed =
-        limitAmounts(text) +
+        neverBillAmounts(text) +
+            limitAmounts(text) +
             balanceAmounts(text).filterNot { isOwedBalance(text, it) }
     val amounts = text.words.indices.filter { text.words[it].amount != null && it !in notOwed }
     val whole = amounts.filterNot { isMinimum(text, it) }.ifEmpty { amounts }

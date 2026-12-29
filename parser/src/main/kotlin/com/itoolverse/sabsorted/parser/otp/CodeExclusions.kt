@@ -4,6 +4,7 @@
 
 package com.itoolverse.sabsorted.parser.otp
 
+import com.itoolverse.sabsorted.parser.text.MARKERS
 import com.itoolverse.sabsorted.parser.text.MessageText
 import com.itoolverse.sabsorted.parser.text.TextFolding
 import com.itoolverse.sabsorted.parser.text.callBackNumbersIn
@@ -16,7 +17,7 @@ private fun words(list: String): Set<String> = list.split(' ').map(TextFolding::
 
 private val MOVEMENTS = words("debited credited")
 private val BY_WITH = words("by with")
-private val MARKERS = words("rs inr rupees rupaye रु रुपये रुपए")
+private val AMOUNT_MARKERS = words((MARKERS + "rupay").joinToString(" "))
 private val TIME_UNITS = words("seconds sec secs minutes mins min hours hrs days सेकंड मिनट घंटे दिन")
 private val SEND_WORDS = words("block call dial sms to helpline कॉल")
 private val MONTHS =
@@ -73,6 +74,7 @@ internal class CodeExclusions(
             isDuration(code) ||
             followsSendWord(code) ||
             (!hasUseWord && isPostalPin(text, code)) ||
+            closesAddress(text, code) ||
             labelled.excludes(code) ||
             isInAddress(code)
 
@@ -87,7 +89,7 @@ internal class CodeExclusions(
         val moved = text.wordBefore(first) in BY_WITH && text.wordBefore(first - 1) in MOVEMENTS
         val symbol =
             first > 0 && '₹' in text.between(first - 1, first) && text.words[first - 1].amount == null
-        return moved || symbol || text.wordBefore(first) in MARKERS || after(code.last) in MARKERS
+        return moved || symbol || text.wordBefore(first) in AMOUNT_MARKERS || after(code.last) in AMOUNT_MARKERS
     }
 
     private fun isDateOrTime(code: Candidate): Boolean = dated[code.first] || dated[code.last]

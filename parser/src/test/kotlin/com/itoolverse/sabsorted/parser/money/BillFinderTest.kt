@@ -261,10 +261,11 @@ class BillFinderTest {
         bills(
             "Your card bill of Rs 12,840 is due on 5 Jan. Convert to EMI, apply now",
             "EMI of Rs 2,000 due 5 Jan. Pre-approved top-up available",
+            "Your card bill of Rs 500 is due. Apply now",
         )
         none(
             "Loan of Rs 5,00,000 for you, last date 31 Dec. Apply now",
-            "Your card bill of Rs 500 is due. Apply now",
+            "Card bill due? Apply now",
         )
     }
 
