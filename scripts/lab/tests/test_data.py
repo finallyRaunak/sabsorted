@@ -141,9 +141,16 @@ class ChatTest(unittest.TestCase):
     def test_chats_that_hold_nothing_were_not_opened(self):
         for took, code in (((1, 9), 0), ((0, 9), 1), ((1, 0), 1), ((2, 9), 1)):
             tried, _ = bench()
-            tried.run = lambda *a, **k: {"oldChatMessages": took[0], "newestChatMessages": took[1]}
+            tried.run = lambda *a, **k: {"oldChatMessages": took[0], "newestChatMessages": took[1], "archived": 1}
             data.open_chats(tried, "s1", "x")
             self.assertEqual(code, tried.verdict.exit_code(), took)
+
+    def test_an_archive_that_was_not_saved_was_not_timed(self):
+        for archived, code in ((1, 0), (0, 1)):
+            tried, _ = bench()
+            tried.run = lambda *a, **k: {"oldChatMessages": 1, "newestChatMessages": 9, "archived": archived}
+            data.open_chats(tried, "s1", "x")
+            self.assertEqual(code, tried.verdict.exit_code(), archived)
 
 
 class DamageTest(unittest.TestCase):

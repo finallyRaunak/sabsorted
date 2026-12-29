@@ -95,6 +95,7 @@ def open_chats(bench, lone, label):
     bench.verdict.numbers(label, took)
     name = label + ": the chats that were timed are there"
     bench.verdict.mark(name, took.get("oldChatMessages") == 1 and took.get("newestChatMessages", 0) > 0)
+    bench.verdict.mark(label + ": both were archived and taken back", took.get("archived") == 1)
 
 
 def large_imports(bench):
@@ -106,7 +107,7 @@ def large_imports(bench):
         lone = bench.run("data-lone")["id"]
         bench.filled += 1
         bench.fresh()
-        open_chats(bench, lone, "%d, no rows: opening a chat, ms (not judged)" % size)
+        open_chats(bench, lone, "%d, no rows: opening and archiving a chat, ms (not judged)" % size)
         bench.fresh()
         bench.open_lab()
         bench.send("data-memory", seconds=36_000)
@@ -120,7 +121,7 @@ def large_imports(bench):
         v.numbers("memory KB, every 2 s", kb)
         lists = bench.run("data-lists", 3600)
         v.numbers("%d: lists, tabs and searches, ms (not judged)" % size, {k: x for k, x in lists.items() if k != "plan"})
-        open_chats(bench, lone, "%d, after the import: opening a chat, ms (not judged)" % size)
+        open_chats(bench, lone, "%d, after the import: opening and archiving a chat, ms (not judged)" % size)
         bench.judge(bench.check(), str(size))
         peaks[size] = judge_memory(v, size, kb)
         remove_big_text(bench)
