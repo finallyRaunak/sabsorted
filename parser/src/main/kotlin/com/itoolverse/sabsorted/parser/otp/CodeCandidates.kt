@@ -31,11 +31,9 @@ private const val SHORTEST_CODE = 4
 private const val SHORTEST_LETTER_CODE = 5
 private const val LONGEST_CODE = 8
 internal val DIGIT_LENGTHS = SHORTEST_CODE..LONGEST_CODE
-private val HALF_LENGTHS = SHORTEST_CODE - 1..SHORTEST_CODE
 private val LETTER_LENGTHS = SHORTEST_LETTER_CODE..LONGEST_CODE
 private const val MIN_DIGITS_AMONG_LETTERS = 2
 private const val PREFIX_LENGTH = 3
-private val HALF_GAPS = setOf(" ", "-")
 
 // Capitals before a hyphen that name the number and are not part of a code.
 private val NOT_PREFIXES =
@@ -47,9 +45,10 @@ private val GLUED_UNITS = listOf("am", "pm", "min", "mins", "sec", "secs", "hrs"
 /** Every word or pair of words that has the shape of a code (RULE-19), in the order of the text. */
 internal fun codeCandidates(text: MessageText): List<Candidate> {
     val found = ArrayList<Candidate>()
+    val groups = CodeGroups(text)
     var at = 0
     while (at < text.words.size) {
-        val candidate = pairsOfFigures(text, at) ?: halves(text, at) ?: prefixed(text, at) ?: single(text, at)
+        val candidate = pairsOfFigures(text, at) ?: halves(text, groups, at) ?: prefixed(text, groups, at) ?: single(text, groups, at)
         if (candidate != null) found.add(candidate)
         at = candidate?.let { it.last + 1 } ?: (at + 1)
     }
@@ -58,69 +57,32 @@ internal fun codeCandidates(text: MessageText): List<Candidate> {
 
 internal fun Word.isDigits(): Boolean = amount == null && text.all { it in '0'..'9' }
 
-// Whether the words at [left] and after it are numbers written as one group.
-private fun grouped(
-    text: MessageText,
-    left: Int,
-): Boolean =
-    left >= 0 &&
-        left + 1 < text.words.size &&
-        text.words[left].isDigits() &&
-        text.words[left + 1].isDigits() &&
-        text.between(left, left + 1) == "-" &&
-        !endsInYear(text, left)
-
-// A code with a year after it is two numbers.
-private fun endsInYear(
-    text: MessageText,
-    left: Int,
-): Boolean {
-    val first = text.words[left].text
-    val second = text.words[left + 1].text
-    return first.length == second.length && isYearLike(second)
-}
-
 private fun halves(
     text: MessageText,
+    groups: CodeGroups,
     at: Int,
 ): Candidate? {
-    val left = text.words[at]
-    val right = text.words.getOrNull(at + 1)
-    val length = left.text.length
-    val equal = length in HALF_LENGTHS && right?.text?.length == length && left.isDigits() && right.isDigits()
-    // Three or more groups are a card or an identity number.
-    val pair =
-        equal && text.between(at, at + 1) in HALF_GAPS && !endsInYear(text, at) &&
-            !continues(text, at - 1, length) && !continues(text, at + 1, length)
-    return if (pair) Candidate(at, at + 1, left.text + right?.text, Shape.HALVES) else null
-}
-
-private fun continues(
-    text: MessageText,
-    left: Int,
-    length: Int,
-): Boolean {
-    if (left < 0 || left + 1 >= text.words.size || text.between(left, left + 1) !in HALF_GAPS) return false
-    val first = text.words[left]
-    val second = text.words[left + 1]
-    return first.isDigits() && second.isDigits() && first.text.length == length && second.text.length == length
+    if (!groups.halves(at)) return null
+    return Candidate(at, at + 1, text.words[at].text + text.words[at + 1].text, Shape.HALVES)
 }
 
 // `G-482915`: the code is the digits.
 private fun prefixed(
     text: MessageText,
+    groups: CodeGroups,
     at: Int,
 ): Candidate? {
     val prefix = text.words[at].cased
     val number = text.words.getOrNull(at + 1) ?: return null
     val capitals = prefix.length <= PREFIX_LENGTH && prefix.all { it in 'A'..'Z' } && prefix !in NOT_PREFIXES
     val joined = capitals && text.between(at, at + 1) == "-"
-    val fits = joined && number.isDigits() && number.text.length in DIGIT_LENGTHS && !grouped(text, at + 1)
+    val fits = joined && number.isDigits() && number.text.length in DIGIT_LENGTHS && !groups.grouped(at + 1)
     return if (fits) Candidate(at, at + 1, number.text, Shape.PREFIXED) else null
 }
 
 private fun single(
     text: MessageText,
+    groups: CodeGroups,
     at: Int,
 ): Candidate? {
     val word = text.words[at]
@@ -130,7 +92,7 @@ private fun single(
         }
 
         word.isDigits() -> {
-            val alone = !grouped(text, at - 1) && !grouped(text, at)
+            val alone = !groups.grouped(at - 1) && !groups.grouped(at) && !groups.isPart(at)
             Candidate(at, at, word.text, Shape.DIGITS).takeIf { alone && word.text.length in DIGIT_LENGTHS }
         }
 
