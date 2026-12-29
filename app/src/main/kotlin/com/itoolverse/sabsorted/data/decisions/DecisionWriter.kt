@@ -207,27 +207,30 @@ class DecisionWriter(
     }
 
     /**
-     * For a message that has just arrived in the chat: no message of it stays archived (BIN-1). Returns false
-     * when the store did not answer, and then the caller tries again.
+     * For a message that has just arrived in the chat: no message of it stays archived (BIN-1). One that is
+     * not newer than the chat's archive mark, as [arrivedMs] tells, was only found late and changes nothing.
+     * Returns false when the store did not answer, and then the caller tries again.
      */
-    suspend fun unarchive(chatKey: String): Boolean {
-        val ids = mutableListOf<Long>()
-        var complete = true
-        var after = 0L
+    suspend fun unarchive(
+        chatKey: String,
+        arrivedMs: Long = Long.MAX_VALUE,
+    ): Boolean {
+        var marks: ArchiveMarks
+        var overtaken: Boolean
         do {
-            val notes = user.dao().archivedNotes(after, PAGE)
-            val found = messages.ofChat(notes, chatKey)
-            ids += found.ids
-            complete = complete && found.complete
-            after = notes.lastOrNull()?.id ?: after
-        } while (notes.size == PAGE)
-        if (ids.isNotEmpty()) {
-            commit {
-                val now = clock.nowMs()
-                ids.forEach { set(NoteSlot(it, ARCHIVED, now), null) }
+            overtaken = false
+            val madeBefore = user.dao().latestArchiveChange()
+            marks = archiveMarks(user.dao(), messages, chatKey, clock.nowMs())
+            if (marks.ids.isNotEmpty() && arrivedMs > marks.latestMs) {
+                commit {
+                    // The person archived meanwhile: the marks are looked up again, so that no chat is split.
+                    overtaken = dao.latestArchiveChange() != madeBefore
+                    val now = clock.nowMs()
+                    if (!overtaken) marks.ids.forEach { set(NoteSlot(it, ARCHIVED, now), null) }
+                }
             }
-        }
-        return complete
+        } while (overtaken)
+        return marks.complete
     }
 
     private suspend fun setChat(

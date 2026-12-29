@@ -38,7 +38,7 @@ class SenderKey(
 /** The one function that makes keys. */
 class KeyMaker(
     private val formatter: NumberFormatter,
-    private val ownNumbers: OwnNumbers = OwnNumbers(),
+    private val ownNumbers: OwnNumbers,
 ) {
     /** [country]: recorded for the message or set for its SIM; null means India, and the key is assumed. */
     fun senderKey(
@@ -103,4 +103,10 @@ fun lastTen(number: String): String? {
     val identity = senderIdentity(number) ?: return null
     val isNumber = identity.startsWith(PHONE_PREFIX) || identity.startsWith(SHORT_PREFIX)
     return if (isNumber) identity.substringAfter(':').removePrefix("+").takeLast(LAST_DIGITS) else null
+}
+
+/** Whether [address] is a phone number written without a country code, whose key hangs on a country. */
+fun isLocalNumber(address: String): Boolean {
+    val identity = senderIdentity(address) ?: return false
+    return identity.startsWith(PHONE_PREFIX) && !identity.removePrefix(PHONE_PREFIX).startsWith("+")
 }

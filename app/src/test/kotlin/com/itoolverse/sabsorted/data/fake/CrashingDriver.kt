@@ -27,6 +27,9 @@ class CrashingDriver(
     var steps = 0
         private set
 
+    /** Told of each counted statement before it runs, with its number. */
+    var onStep: (step: Int, sql: String) -> Unit = { _, _ -> }
+
     val died: Boolean get() = steps >= dieAt
 
     override fun open(fileName: String): SQLiteConnection {
@@ -43,7 +46,14 @@ class CrashingDriver(
         if (WRITES.none { sql.trimStart().startsWith(it, ignoreCase = true) }) return statement
         return object : SQLiteStatement by statement {
             override fun step(): Boolean {
-                if (++steps >= dieAt) throw Died()
+                // Room refreshes what it watches on its own thread, at no set moment. Those statements touch no
+                // data, and counting them would give a step another statement in each run.
+                if (Thread.currentThread().name.contains("Room Invalidation")) {
+                    if (died) throw Died()
+                } else {
+                    if (++steps >= dieAt) throw Died()
+                    onStep(steps, sql)
+                }
                 return statement.step()
             }
         }

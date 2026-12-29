@@ -164,4 +164,7 @@ enum class SyncKey {
 
     /** Rows were removed and the index is not yet cleaned of their words. */
     INDEX_CLEANUP_DUE,
+
+    /** How many times rows have been made stale. */
+    STALE_MARKS,
 }

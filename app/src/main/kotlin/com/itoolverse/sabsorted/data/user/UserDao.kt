@@ -58,6 +58,10 @@ abstract class UserDao {
         limit: Int,
     ): List<MessageDecisionRow>
 
+    /** Changes when an archive mark is made. Null without any. */
+    @Query("SELECT MAX(change_seq) FROM message_decision WHERE archived_at IS NOT NULL")
+    abstract suspend fun latestArchiveChange(): Long?
+
     /** Notes with an archive mark, a page after [afterId], which starts at 0. */
     @Query("SELECT * FROM message_decision WHERE archived_at IS NOT NULL AND id > :afterId ORDER BY id LIMIT :limit")
     abstract suspend fun archivedNotes(

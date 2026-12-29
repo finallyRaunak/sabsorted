@@ -11,6 +11,9 @@ import kotlinx.coroutines.sync.withLock
 class WriterLock {
     private val mutex = Mutex()
 
+    /** Whether somebody holds it now. */
+    val isHeld: Boolean get() = mutex.isLocked
+
     /** Not to be taken again by [work], which would wait for itself. */
     suspend fun <T> withLock(work: suspend () -> T): T = mutex.withLock { work() }
 }

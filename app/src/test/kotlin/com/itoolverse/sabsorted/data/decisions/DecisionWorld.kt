@@ -148,8 +148,8 @@ class DecisionWorld : ExternalResource() {
         ruleCategory: Category? = Category.GENERAL,
         scamFinding: SpamFinding? = null,
     ): MessageRow {
-        val keys = KeyMaker(phone)
-        val prints = printsOf(message)
+        val keys = KeyMaker(phone, OwnNumbers())
+        val prints = printsOf(message, OwnNumbers())
         val key = if (message.box.isIncoming) keys.senderKey(message.sender, null) else null
         return MessageRow(
             rowId = 0,
@@ -210,7 +210,7 @@ class DecisionWorld : ExternalResource() {
 
     suspend fun handle(ref: MessageRef): MessageHandle {
         val message = (store.read(listOf(ref)) as StoreAnswer.Rows).value.single()
-        return MessageHandle(ref, printsOf(message).exact)
+        return MessageHandle(ref, printsOf(message, OwnNumbers()).exact)
     }
 
     suspend fun rows(): List<MessageRow> = derived.dao().allRows(0, Int.MAX_VALUE)
