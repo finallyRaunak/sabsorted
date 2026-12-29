@@ -16,13 +16,14 @@ private val LABELS =
     words(
         "parcel consignment shipment complaint request flat tower house plot room floor merchant store shop " +
             "outlet branch customer care employee policy flight train bus gate counter over above below under " +
-            "upto पार्सल शिकायत फ्लैट",
+            "upto helpline पार्सल शिकायत फ्लैट",
     )
 private val LABEL_PAIRS = listOf("up" to "to", "more" to "than")
 
 private val ADDRESS_LABELS = words("flat tower house plot floor फ्लैट")
 private val ACCOUNT_TALK = words("account a/c acct card खाता bal balance avl बैलेंस शेष")
 private const val PIN_CODE_FIGURES = 6
+private val BALANCE = words("bal balance बैलेंस शेष")
 
 private const val FIRST_YEAR = 1900
 private const val LAST_YEAR = 2099
@@ -37,6 +38,16 @@ internal fun needsStatement(
     text: MessageText,
     code: Candidate,
 ): Boolean = isYearLike(code.value) || isLabelled(text, code.first) || isPostalCode(text, code)
+
+/** Whether the words before [code] call it a balance, as in `avl bal: 12000`. */
+internal fun isBalance(
+    text: MessageText,
+    code: Candidate,
+): Boolean {
+    var at = code.first
+    while (code.first - at < LONGEST_ID && text.wordBefore(at) in LINK_WORDS) at--
+    return text.wordBefore(at) in BALANCE
+}
 
 /** Whether the sentence of [code] speaks of an account or a balance. */
 internal fun speaksOfAccount(

@@ -14,6 +14,7 @@ import com.itoolverse.sabsorted.parser.text.wordsBetween
 private val STRONG =
     Phrases(
         "otp",
+        "otps",
         "one time password",
         "one-time password",
         "one time pin",
@@ -92,6 +93,12 @@ internal val OTHER_CODE_KINDS: Set<String> =
         "pin postal zip area promo coupon offer discount referral employee customer student product branch " +
             "error ifsc पिन"
     ).split(' ').map(TextFolding::fold).toSet()
+
+/** Whether the word before [at] is one of [kinds] that names what stands there; a colon ends a name. */
+internal fun MessageText.namesKind(
+    at: Int,
+    kinds: Set<String>,
+): Boolean = at > 0 && words.getOrNull(at - 1)?.text in kinds && ':' !in between(at - 1, at)
 
 /** The words that say what follows them is the value, as in `OTP is 4821`. */
 internal val LINK_WORDS: Set<String> = listOf("is", "hai", "है").map(TextFolding::fold).toSet()
@@ -183,9 +190,8 @@ internal class CodeWords(
     // `pin code` is a postal code, `promo code` an offer: neither word of them is a code word.
     private fun isOtherKind(at: Int): Boolean {
         val word = text.words[at].text
-        val before = text.words.getOrNull(at - 1)?.text
         val after = text.words.getOrNull(at + 1)?.text
-        val blocked = before in OTHER_CODE_KINDS && word in CODE_NOUNS
+        val blocked = text.namesKind(at, OTHER_CODE_KINDS) && word in CODE_NOUNS
         return blocked || (word in PIN && after in CODE)
     }
 

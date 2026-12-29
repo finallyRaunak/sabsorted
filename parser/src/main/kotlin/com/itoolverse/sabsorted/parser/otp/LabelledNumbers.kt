@@ -19,8 +19,8 @@ internal val ID_MARKERS = words("id no number आईडी नंबर सं�
 private val NAMED_CODES =
     OTHER_CODE_KINDS +
         words(
-            "dress qr bar country std isd swift micr bank item service dealer course scheme hsn sac short dial " +
-                "store vehicle train station tax gift voucher client consumer tracking scrip agent member centre " +
+            "dress qr bar country std isd swift micr item dealer course scheme hsn sac short dial " +
+                "vehicle train station tax gift voucher client consumer tracking scrip agent member centre " +
                 "center sort flight model batch प्रोमो कूपन कर्मचारी ग्राहक",
         )
 private const val PLATE_DISTRICT = 2
@@ -123,7 +123,7 @@ internal class LabelledNumbers(
     private fun isOtherKindOfCode(code: Candidate): Boolean {
         val lead = leadOf(code)
         val word = lead.word
-        return word == "pincode" || (word in CODE_WORDS && text.wordBefore(lead.at) in NAMED_CODES)
+        return word == "pincode" || (word in CODE_WORDS && text.namesKind(lead.at, NAMED_CODES))
     }
 
     /**

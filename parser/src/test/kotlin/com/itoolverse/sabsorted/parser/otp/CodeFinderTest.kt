@@ -14,7 +14,7 @@ class CodeFinderTest {
         assertCodes(
             "OTP box 7712 opens. Pickup code 3812" to "3812",
             "OTP box 7712 and the other is 9047" to "9047",
-            "Locker 5566 for the OTP holder, desk 7788" to "5566 7788",
+            "Locker 5566 for the OTP holder, desk 7788" to "5566",
             "Pickup code 1111, delivery code 2222, collection code 3333" to "1111 2222 3333",
         )
 

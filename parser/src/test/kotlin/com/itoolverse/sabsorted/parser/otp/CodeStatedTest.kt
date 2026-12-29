@@ -88,7 +88,7 @@ class CodeStatedTest {
             "consumer code 44829130" to "",
             "scrip code 500325" to "",
             "Sort code 204471" to "",
-            *"client consumer tracking scrip agent member centre center sort flight model batch bank store service"
+            *"client consumer tracking scrip agent member centre center sort flight model batch"
                 .split(' ')
                 .map { "Use $it code 44821" to "" }
                 .toTypedArray(),

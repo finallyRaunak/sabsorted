@@ -10,6 +10,9 @@ import com.itoolverse.sabsorted.parser.text.TextFolding
 private val CONJUNCTIONS = "or and या और ya aur".split(' ').map(TextFolding::fold).toSet()
 private const val LIST_MARKS = ",/"
 
+// After one of these, commas join a list.
+private val PLURALS = "codes otps".split(' ').toSet()
+
 private fun MessageText.joinedToNext(at: Int): Boolean =
     between(at, at + 1).any { it in LIST_MARKS } ||
         words[at].text in CONJUNCTIONS ||
@@ -33,14 +36,45 @@ internal fun MessageText.isList(
     return joined == to || (named && (joined until to).none { at -> words[at].text.any(Char::isDigit) })
 }
 
-/** Whether nothing but commas, slashes and words such as `or` stands between the words [left] and [right]. */
+/** Whether nothing but slashes, words such as `or` and, with [commas], commas stands between two words. */
 internal fun MessageText.onlyJoiners(
     left: Int,
     right: Int,
+    commas: Boolean,
 ): Boolean {
+    val allowed = if (commas) LIST_MARKS else "/"
     if (right <= left || words[left].sentence != words[right].sentence) return false
     val between = (left + 1 until right).all { words[it].text in CONJUNCTIONS }
-    val marks = (left until right).all { at -> between(at, at + 1).all { it == ' ' || it in LIST_MARKS } }
-    val joined = right > left + 1 || between(left, right).any { it in LIST_MARKS }
+    val marks = (left until right).all { at -> between(at, at + 1).all { it == ' ' || it in allowed } }
+    val joined = right > left + 1 || between(left, right).any { it in allowed }
     return between && marks && joined
+}
+
+// A list goes on through `and`, `or` and `/`, and through commas after a plural.
+internal fun MessageText.withListed(
+    numbers: List<Candidate>,
+    paired: Set<Candidate>,
+): List<Candidate> {
+    val taken = BooleanArray(numbers.size) { numbers[it] in paired }
+    for (at in 1 until numbers.size) {
+        taken[at] = taken[at] || (taken[at - 1] && listed(numbers[at - 1], numbers[at], numbers[at]))
+    }
+    for (at in numbers.size - 2 downTo 0) {
+        taken[at] = taken[at] || (taken[at + 1] && listed(numbers[at], numbers[at + 1], numbers[at]))
+    }
+    return numbers.filterIndexed { at, _ -> taken[at] }
+}
+
+private fun MessageText.listed(
+    left: Candidate,
+    right: Candidate,
+    added: Candidate,
+): Boolean {
+    val sentence = words[left.first].sentence
+    val plural =
+        (left.first - 1 downTo 0)
+            .asSequence()
+            .takeWhile { words[it].sentence == sentence }
+            .any { words[it].text in PLURALS }
+    return onlyJoiners(left.last, right.first, commas = plural) && !needsStatement(this, added)
 }
