@@ -29,7 +29,11 @@ class Party(
     val address: String,
 )
 
-/** [text] is set for a text part. [sha256] is null when the bytes could not be read. */
+/**
+ * [index] is the part's place in the message, 0, 1, 2 and so on, each used once, in the order of the store's
+ * own sequence number and then of its row id. [text] is set for a text part. [sha256] is null when the bytes
+ * could not be read.
+ */
 @Suppress("LongParameterList") // One value for each column of a part.
 class StoredPart(
     val index: Int,

@@ -21,7 +21,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SenderKeysTest {
-    private val keys = KeyMaker(FakePhone(), ownNumbers = setOf("5550000009"))
+    private val keys = KeyMaker(FakePhone(), OwnNumbers(listOf("+915550000009")))
 
     private fun value(
         sender: String,
@@ -140,6 +140,30 @@ class SenderKeysTest {
         val toSelf = storedMms(parties = listOf(Party(PartyRole.FROM, own), Party(PartyRole.TO, own)))
 
         assertTrue(keys.chatKey(toSelf, "IN") == chat(own))
+    }
+
+    private val foreignTwin = "+445550000009"
+
+    private fun received(vararg parties: Party) = keys.chatKey(storedMms(parties = parties.toList()), "IN")
+
+    @Test
+    fun aForeignSenderThatEndsLikeTheOwnNumberStaysInTheChat() {
+        val own = Party(PartyRole.TO, "+915550000009")
+        val from = Party(PartyRole.FROM, foreignTwin)
+
+        val group = received(from, own, Party(PartyRole.TO, phoneSender(2)))
+
+        assertTrue("group", group == "PHONE_NUMBER:+445550000009\nPHONE_NUMBER:+915550000002")
+        assertTrue("one to one", received(from, own) == "PHONE_NUMBER:+445550000009")
+    }
+
+    @Test
+    fun aForeignMemberThatEndsLikeTheOwnNumberStaysInTheChat() {
+        listOf(PartyRole.TO, PartyRole.CC).forEach {
+            val key = received(Party(PartyRole.FROM, phoneSender(2)), Party(it, foreignTwin))
+
+            assertTrue("member", key == "PHONE_NUMBER:+445550000009\nPHONE_NUMBER:+915550000002")
+        }
     }
 
     @Test

@@ -25,6 +25,10 @@ private const val NUMBER_MARKS = " +-()"
 private const val TEXT_TYPE = "text/plain"
 private const val LAYOUT_TYPE = "application/smil"
 
+// The index is unique, and the rest keeps the prints steady if a reader ever gives one twice.
+private val PART_ORDER =
+    compareBy<StoredPart>({ it.index }, { it.contentType }, { it.sha256 }, { it.text }, { it.byteLength })
+
 /** A print can be tried against guessed content, so it is not shown either. */
 class Prints(
     val fingerprint: String,
@@ -33,10 +37,9 @@ class Prints(
     override fun toString() = "Prints(hidden)"
 }
 
-/** [ownNumbers]: last 10 digits of this phone's numbers. */
 fun printsOf(
     message: StoredMessage,
-    ownNumbers: Set<String>,
+    ownNumbers: OwnNumbers = OwnNumbers(),
 ): Prints = Prints(fingerprintOf(message), exactPrintOf(message, ownNumbers))
 
 private fun fingerprintOf(message: StoredMessage): String {
@@ -65,7 +68,7 @@ private fun fingerprintOf(message: StoredMessage): String {
 
 private fun exactPrintOf(
     message: StoredMessage,
-    ownNumbers: Set<String>,
+    ownNumbers: OwnNumbers,
 ): String {
     val print = Print()
     print.number(PRINT_RECIPE.toLong())
@@ -79,7 +82,7 @@ private fun exactPrintOf(
     print.text(textOf(message))
     if (message.ref.kind == MessageKind.MMS) {
         print.text(message.subject)
-        print.list(message.parts.sortedBy { it.index }) {
+        print.list(message.parts.sortedWith(PART_ORDER)) {
             text(it.contentType)
             text(it.text)
             number(it.byteLength)
@@ -113,14 +116,14 @@ private fun fingerprintAddresses(message: StoredMessage): List<String> {
 // The From of a received one is kept whatever it is: it is the sender.
 private fun exactParties(
     message: StoredMessage,
-    ownNumbers: Set<String>,
+    ownNumbers: OwnNumbers,
 ) = if (message.ref.kind == MessageKind.SMS) {
     message.parties
 } else {
     message.parties
         .filter {
             val from = it.role == PartyRole.FROM
-            if (from) message.box.isIncoming else !isThisPhone(it.address, ownNumbers)
+            if (from) message.box.isIncoming else !ownNumbers.isOwn(it.address)
         }.sortedWith(compareBy({ it.role }, { it.address }))
 }
 
@@ -138,7 +141,7 @@ private fun textOf(message: StoredMessage): String =
     } else {
         message.parts
             .filter { mimeType(it) == TEXT_TYPE }
-            .sortedBy { it.index }
+            .sortedWith(PART_ORDER)
             .joinToString("") { it.text.orEmpty() }
     }
 

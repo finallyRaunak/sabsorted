@@ -23,9 +23,6 @@ private const val CHAT_SEPARATOR = "\n"
 private const val DEFAULT_COUNTRY = "IN"
 private const val LAST_DIGITS = 10
 
-/** What Android stores in place of this phone's number on a picture message it sends. */
-private const val OWN_ADDRESS_TOKEN = "insert-address-token"
-
 private val PHONE_PREFIX = "${SenderKind.PHONE_NUMBER.name}:"
 private val SHORT_PREFIX = "${SenderKind.SHORT_CODE.name}:"
 private val HEADER_PREFIX = "${SenderKind.BUSINESS_HEADER.name}:"
@@ -38,10 +35,10 @@ class SenderKey(
     override fun toString() = "SenderKey(content hidden)"
 }
 
-/** The one function that makes keys. [ownNumbers] are the last 10 digits of this phone's numbers. */
+/** The one function that makes keys. */
 class KeyMaker(
     private val formatter: NumberFormatter,
-    private val ownNumbers: Set<String>,
+    private val ownNumbers: OwnNumbers = OwnNumbers(),
 ) {
     /** [country]: recorded for the message or set for its SIM; null means India, and the key is assumed. */
     fun senderKey(
@@ -74,7 +71,7 @@ class KeyMaker(
     private fun otherParties(message: StoredMessage): List<Party> {
         val incoming = message.box.isIncoming
         val named = message.parties.filter { incoming || it.role != PartyRole.FROM }
-        return named.filterNot { isThisPhone(it.address, ownNumbers) }.ifEmpty {
+        return named.filterNot { ownNumbers.isOwn(it.address) }.ifEmpty {
             named.filterNot { it.address.equals(OWN_ADDRESS_TOKEN, ignoreCase = true) }
         }
     }
@@ -107,8 +104,3 @@ fun lastTen(number: String): String? {
     val isNumber = identity.startsWith(PHONE_PREFIX) || identity.startsWith(SHORT_PREFIX)
     return if (isNumber) identity.substringAfter(':').removePrefix("+").takeLast(LAST_DIGITS) else null
 }
-
-internal fun isThisPhone(
-    address: String,
-    ownNumbers: Set<String>,
-): Boolean = address.equals(OWN_ADDRESS_TOKEN, ignoreCase = true) || lastTen(address)?.let { it in ownNumbers } == true

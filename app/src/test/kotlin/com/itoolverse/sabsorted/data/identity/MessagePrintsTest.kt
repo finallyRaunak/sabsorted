@@ -22,7 +22,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MessagePrintsTest {
-    private val own = setOf("5550000009")
+    private val own = OwnNumbers(listOf("+915550000009"))
     private val hashA = "a".repeat(64)
     private val hashB = "b".repeat(64)
 
@@ -214,6 +214,39 @@ class MessagePrintsTest {
         assertBothDiffer("transaction", notice(), notice(transaction = "t2"))
         assertBothDiffer("size", notice(), notice(size = 11))
         assertOnlyExactDiffers("no location", notice(location = null), notice(location = ""))
+    }
+
+    @Test
+    fun partsWithTheSameIndexGiveTheSamePrintsInAnyOrder() {
+        val cases =
+            mapOf(
+                "texts" to listOf(textPart(0, "one"), textPart(0, "two")),
+                "hashes" to listOf(filePart(0, hashA), filePart(0, hashB)),
+                "types" to listOf(filePart(0, hashA), filePart(0, hashA, contentType = "image/png")),
+                "lengths" to listOf(filePart(0, hashA), filePart(0, hashA, byteLength = 101)),
+            )
+
+        cases.forEach { (case, parts) ->
+            assertSame(case, picture(parts = parts), picture(parts = parts.reversed()))
+        }
+    }
+
+    @Test
+    fun ownNumberIsLeftOutInEveryWayItIsWritten() {
+        val without = picture(parties = listOf(from, other))
+
+        listOf("5550000009", "05550000009", "+91 5550000009").forEach {
+            val with = picture(parties = listOf(from, other, Party(PartyRole.TO, it)))
+            assertSame("own number", without, with)
+        }
+    }
+
+    @Test
+    fun aForeignNumberThatEndsLikeTheOwnOneStaysInTheExactPrint() {
+        val without = picture(parties = listOf(from, other))
+        val with = picture(parties = listOf(from, other, Party(PartyRole.CC, "+445550000009")))
+
+        assertOnlyExactDiffers("foreign member", without, with)
     }
 
     @Test
