@@ -212,4 +212,9 @@ class MovementFinderTest {
         bodies.forEach { find(it, SenderKind.PHONE_NUMBER) }
         assertTrue(System.nanoTime() - started < 2_000_000_000L)
     }
+
+    @Test
+    fun `a minimum balance after the amount is not the amount that moved`() {
+        assertEquals(50_000L, amountOf("AC 0032 DR 500.00 MIN BAL 1,000.00"))
+    }
 }

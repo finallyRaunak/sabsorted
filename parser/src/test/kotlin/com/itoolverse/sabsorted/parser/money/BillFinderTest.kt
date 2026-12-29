@@ -265,7 +265,6 @@ class BillFinderTest {
         none(
             "Loan of Rs 5,00,000 for you, last date 31 Dec. Apply now",
             "Your card bill of Rs 500 is due. Apply now",
-            "EMI of Rs 500 due 5 Jan, apply now",
         )
     }
 
@@ -277,5 +276,46 @@ class BillFinderTest {
             "Loan account: zero dues as on 5 Jan",
             "No due on your card, Rs 500",
         )
+    }
+
+    @Test
+    fun `an advert after the due word and its date leaves the bill`() {
+        bills(
+            "Your card bill of Rs 500 is due on 5 Jan. Set up autopay, apply now",
+            "Card bill Rs 12,840 due on 5 Jan, convert to EMI, apply now",
+            "EMI of Rs 500 due 5 Jan, apply now",
+        )
+        none(
+            "Apply now for a loan, first EMI due on 5 Jan",
+            "Loan of Rs 5,00,000 for you, EMI due on 5 Jan",
+        )
+    }
+
+    @Test
+    fun `no before a point or a number means number`() {
+        bills("Bill no. 4821 due on 5 Jan Rs 500", "Card no. due on 5 Jan Rs 500")
+    }
+
+    @Test
+    fun `a loan on offer is not a bill`() {
+        none(
+            "Personal loan up to Rs 5,00,000, last date 31 Dec, apply now",
+            "Personal loan upto Rs 5,00,000, last date 31 Dec",
+            "A loan of up to Rs 5,00,000, last date 31 Dec",
+        )
+    }
+
+    @Test
+    fun `alerts that carry a minimum keep their amount`() {
+        assertEquals(2_311_000L, paise("CARD XX4821 TOTAL DUES 23,110.00 MIN DUE 1,155.00 PAYABLE BY 08-12-26"))
+    }
+
+    @Test
+    fun `a loan offered after a dated bill does not hide it`() {
+        bills(
+            "Your EMI of Rs 2,000 is due on 5 Jan. Get a top-up loan up to Rs 5,00,000",
+            "Card bill of Rs 12,840 due 5 Jan. Avail loan up to Rs 5 lakh on your card",
+        )
+        none("Personal loan up to Rs 5,00,000, last date 31 Dec, apply now")
     }
 }

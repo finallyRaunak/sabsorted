@@ -12,7 +12,10 @@ private const val PAISE_DIGITS = 2
 private const val ACCOUNT_DIGITS = 3
 
 // `Data bal 150.00 MB` counts something that is not money.
-private val UNITS = setOf("mb", "gb", "kb", "min", "mins", "sms", "pts", "points", "units", "km", "kg", "ltr")
+private val UNITS = setOf("mb", "gb", "kb", "min", "mins", "pts", "points", "units", "km", "kg", "ltr")
+
+// `MIN DUE` and `MIN BAL` are a minimum, not minutes.
+private val AFTER_MINIMUM = setOf("due", "amt", "amount", "bal", "balance", "payment")
 
 // Under this, `Dr 10.30` is more likely a doctor's time than money.
 private const val SMALL_PAISE = 10_000L
@@ -51,7 +54,8 @@ internal class BankAmounts(
     private fun isCounted(index: Int): Boolean {
         var at = spans[index].end
         while (text.getOrNull(at) == ' ') at++
-        val unit = spans.getOrNull(index + 1)?.start == at && word(index + 1) in UNITS
+        val minimum = word(index + 1) == "min" && word(index + 2) in AFTER_MINIMUM
+        val unit = !minimum && spans.getOrNull(index + 1)?.start == at && word(index + 1) in UNITS
         return unit || text.getOrNull(at) == '%'
     }
 

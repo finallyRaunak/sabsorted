@@ -38,25 +38,14 @@ private const val DENIAL_REACH = 3
 // `जमा कर दीजिए` asks for money as much as `जमा करें` does.
 private val MAKE = setOf("कर", "kar")
 private val PLEASE = Phrases("{dein}")
-private val FAILURES =
-    Phrases(
-        "failed",
-        "declined",
-        "requested",
-        "unsuccessful",
-        "not successful",
-        "could not be processed",
-        "not processed",
-        "विफल",
-        "असफल",
-        "फेल",
-        "fail ho",
-        "fail {hua}",
-    )
 private val TALKERS =
     Phrases("i", "i've", "hum", "हम", "maine", "मैंने", "mene", "मैने", "mai ne", "main ne")
 private val WE = Phrases("we")
 private val BANK_VOICE = Phrases("dear customer", "प्रिय ग्राहक", "debited")
+private val WAITING = setOf("pending", "registered")
+
+// These say outright that money came: a request that is only `registered` or `received` does not stop them.
+private val CAME = setOf("credited", "deposited", "जमा", "क्रेडिट")
 private val THINGS_RECEIVED = setOf("request", "application", "order", "complaint", "query", "documents")
 
 /** Reads the message once, then answers for each movement word. */
@@ -66,7 +55,7 @@ internal class MovementDoubts(
 ) {
     private val person = sender == SenderKind.PHONE_NUMBER
     private val notYet = NOT_YET.all(text).map { it.last }.toSet()
-    private val failed = failedSentences()
+    private val failures = Failures(text)
 
     // Sentences that start with `Sent`.
     private val sentFirst =
@@ -74,6 +63,23 @@ internal class MovementDoubts(
             .filter { it == 0 || sentence(it - 1) != sentence(it) }
             .filter { text.words[it].text == "sent" }
             .map(::sentence)
+            .toSet()
+
+    // For each sentence with a `request`, where the first one stands; and the sentences still waiting.
+    private val requestAt =
+        text.words.indices
+            .filter { text.words[it].text == "request" }
+            .asReversed()
+            .associateBy { sentence(it) }
+    private val waiting =
+        text.words
+            .filter { it.text in WAITING }
+            .map { it.sentence }
+            .toSet()
+    private val pending =
+        text.words
+            .filter { it.text == "pending" }
+            .map { it.sentence }
             .toSet()
 
     // Sentences in which a person is talking or asking.
@@ -84,11 +90,23 @@ internal class MovementDoubts(
             isStillToCome(match) ||
             isDenied(match) ||
             ON_CONDITION.at(text, match.last + 1) != null ||
-            sentence(match.first) in failed ||
+            failures.stops(match) ||
             isTalk(match) ||
-            isReceiptOfRequest(match)
+            isReceiptOfRequest(match) ||
+            isRequestOnly(match)
 
     private fun sentence(index: Int) = text.words[index].sentence
+
+    // `your request of Rs 5 is received` takes a request down; no money came.
+    private fun isRequestOnly(match: Match): Boolean {
+        val asked = requestAt[sentence(match.first)] ?: return false
+        val word = text.words[match.first].text
+        // `Rs 500 received` is money; `your request is received` is not.
+        val taken = word == "received" && asked < match.first && text.words[match.first - 1].amount == null
+        val stopping = if (word in CAME) pending else waiting
+        val held = sentence(match.first) in stopping && CREDIT_WORDS.at(text, match.first) != null
+        return taken || held
+    }
 
     private fun isHopedFor(match: Match): Boolean =
         (match.first - BEFORE_REACH - 1 until match.first).any {
@@ -102,18 +120,6 @@ internal class MovementDoubts(
         val request = if (helper in MAKE) PLEASE.at(text, next) else null
         val found = FUTURE_OR_REQUEST.at(text, next) ?: request ?: return false
         return sentence(found.first) == sentence(match.last)
-    }
-
-    // `as requested` is no failure, and neither is one that only may happen: `if failed`.
-    private fun failedSentences(): Set<Int> {
-        val firstIf = HashMap<Int, Int>()
-        text.words.forEachIndexed { index, word -> if (word.text == "if") firstIf.putIfAbsent(word.sentence, index) }
-        return FAILURES
-            .all(text)
-            .filterNot { text.words[it.first].text == "requested" && text.words.getOrNull(it.first - 1)?.text == "as" }
-            .filterNot { (firstIf[sentence(it.first)] ?: it.first) < it.first }
-            .map { sentence(it.first) }
-            .toSet()
     }
 
     // Within 3 words before, or directly after with nothing but a space between: `debited, not you?` counts.

@@ -32,6 +32,13 @@ private const val LOAN_REACH = 8
 // `बिल बन गया है 2 दिसंबर`: the day it was made stands this close after.
 private const val MADE_REACH = 2
 
+/** A due date, the due word it stands next to and the word where it starts. */
+private class Dated(
+    val date: LocalDate,
+    val due: Match,
+    val at: Int,
+)
+
 private class BillWord(
     val kind: BillKind,
     val word: Match,
@@ -48,10 +55,10 @@ internal fun findBill(
     if (dueWords.isEmpty() || !hasValue) return null
     val amount = billAmount(text, dueWords)
     val date = dueDate(text, dates, dueWords)
-    val dueWord = amount?.second ?: date?.second ?: dueWords.first()
+    val dueWord = amount?.second ?: date?.due ?: dueWords.first()
     val billWord = billWords.minBy { wordsBetween(it.word, dueWord) }
-    val bill = Bill(kindOf(text, billWord), billWord.word, dueWord, amount?.first, date?.first)
-    return bill.takeUnless { isAdvertised(text, dueWords, dated = date != null) }
+    val bill = Bill(kindOf(text, billWord), billWord.word, dueWord, amount?.first, date?.date)
+    return bill.takeUnless { isAdvertised(text, date) }
 }
 
 private fun isLoanOffer(text: MessageText): Boolean {
@@ -63,14 +70,17 @@ private fun isLoanOffer(text: MessageText): Boolean {
     }
 }
 
-// `apply now` beside a dated bill is an extra; in the due word's sentence, or with no date, it is the message.
+// An advert stops a dated bill only when it leads the sentence that asks: `Apply now for a loan, first EMI due`.
 private fun isAdvertised(
     text: MessageText,
-    dueWords: List<Match>,
-    dated: Boolean,
+    date: Dated?,
 ): Boolean {
-    val adverts = ADVERT.all(text).map { text.words[it.first].sentence }.toSet()
-    return adverts.isNotEmpty() && (!dated || dueWords.any { text.words[it.first].sentence in adverts })
+    val adverts = ADVERT.all(text)
+    if (date == null) return adverts.isNotEmpty()
+    val asked = text.words[date.due.first].sentence
+    return adverts.any {
+        text.words[it.first].sentence == asked && it.first < date.due.first && it.first < date.at
+    }
 }
 
 private fun billWords(text: MessageText): List<BillWord> {
@@ -95,10 +105,18 @@ private fun dueWords(
         val dueTo = due.first == due.last && text.words.getOrNull(due.last + 1)?.text == "to"
         val nearOffer = (due.first - OFFER_REACH - 1..due.last + OFFER_REACH + 1).any { it in offers }
         val offerEnds = nearOffer && EXPIRY_WORDS.at(text, due.first) != null
-        val nothing =
-            text.words[due.first].text in DUE_NOUNS && text.words.getOrNull(due.first - 1)?.text in NOTHING
+        val nothing = text.words[due.first].text in DUE_NOUNS && saysNone(text, due.first - 1)
         (dueTo && text.words[due.first].text == "due") || offerEnds || nothing || due.first in over
     }
+}
+
+// `no due` owes nothing; `no.` is short for number.
+private fun saysNone(
+    text: MessageText,
+    index: Int,
+): Boolean {
+    val word = text.words.getOrNull(index)?.text
+    return word in NOTHING && !(word == "no" && '.' in text.between(index, index + 1))
 }
 
 // A word that says the bill was made gives the date only when no other due word has one.
@@ -106,7 +124,7 @@ private fun dueDate(
     text: MessageText,
     dates: List<DateHit>,
     dueWords: List<Match>,
-): Pair<LocalDate, Match>? {
+): Dated? {
     val stated = dates.filterNot { isWhenMade(text, it) }
     val asking = dueWords.filter { MADE_WORDS.at(text, it.first) == null }
     val made = MADE_WORDS.all(text).map { it.last }.toSet()
@@ -128,7 +146,7 @@ private fun isWhenMade(
 private fun date(
     dates: List<DateHit>,
     dueWords: List<Match>,
-): Pair<LocalDate, Match>? {
+): Dated? {
     if (dueWords.isEmpty()) return null
     val dueAt = dueWords.sortedBy { it.first }
     return dates
@@ -137,10 +155,10 @@ private fun date(
             val due = nearest(dueAt, at.first)
             // `कल` next to due words is the day after arrival (RULE-36).
             val day = if (hit.relative == RelativeDay.KAL) hit.date.plusDays(1) else hit.date
-            Triple(day, due, wordsBetween(at, due))
-        }.filter { it.third <= DATE_REACH }
-        .minByOrNull { it.third }
-        ?.let { it.first to it.second }
+            Dated(day, due, at.first) to wordsBetween(at, due)
+        }.filter { it.second <= DATE_REACH }
+        .minByOrNull { it.second }
+        ?.first
 }
 
 // `card bill` is the card's, though `bill` is the word nearest the due word.

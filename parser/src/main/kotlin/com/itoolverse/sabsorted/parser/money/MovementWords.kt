@@ -96,11 +96,11 @@ internal val CARD = Phrases("card", "कार्ड")
 internal const val CARD_AFTER_USING = 4
 
 // A sentence with one of these is selling something, not reporting it.
-internal val ADVERT_TALK =
+internal val SELLING_TALK =
     Phrases(
         "off",
-        "%",
         "get",
+        "gets",
         "offer",
         "offers",
         "cashback",
@@ -112,5 +112,15 @@ internal val ADVERT_TALK =
         "or more",
         "bachayein",
         "बचाएं",
+        "discount",
+        "discounts",
+        "% back",
+        "and above",
+        "or above",
     )
+
+// With the card named by its number, only these still make a sentence an advert.
+internal val REWARD_TALK =
+    Phrases("off", "get", "gets", "offer", "offers", "cashback", "discount", "discounts", "to win")
+internal val PERCENTAGE = Phrases("%")
 internal val MAKE_A_PURCHASE = Phrases("make a purchase")
