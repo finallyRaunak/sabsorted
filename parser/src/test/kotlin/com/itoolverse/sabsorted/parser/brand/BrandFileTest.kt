@@ -8,8 +8,10 @@ import com.itoolverse.sabsorted.parser.Category
 import com.itoolverse.sabsorted.parser.sender.readSender
 import com.itoolverse.sabsorted.parser.text.MessageText
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -42,6 +44,26 @@ class BrandFileTest {
         val match = BrandDirectory.bundled.match(readSender("AX-HDFCBK-T"))
         assertEquals("hdfc", match?.brand?.id)
         assertEquals(Category.MONEY, match?.category)
+    }
+
+    @Test
+    fun `a broken or missing file gives the empty directory`() {
+        val broken = BrandDirectory.orEmpty { BrandDirectory(BrandFile.brands("no_name", "brands.tsv"), emptyList()) }
+        val missing = BrandDirectory.orEmpty { checkNotNull<BrandDirectory>(null) { "brands.tsv is missing" } }
+        assertSame(BrandDirectory.empty, broken)
+        assertSame(BrandDirectory.empty, missing)
+    }
+
+    @Test
+    fun `the bundled names include Hindi ones, and Union Bank counts only in full`() {
+        val directory = BrandDirectory.bundled
+
+        fun named(body: String) = directory.namedIn(MessageText.of(body))
+        for (body in listOf("आपका एसबीआई खाता", "भारतीय स्टेट बैंक", "पेटीएम केवाईसी", "Union Bank of India")) {
+            assertTrue(named(body), body)
+        }
+        assertFalse(named("the union bank staff met today"))
+        assertNull(directory.match(readSender("AX-BOBSMS-S"))?.category)
     }
 
     @Test
@@ -100,6 +122,9 @@ class BrandFileTest {
                 "second\tSecond Bank\tOther\textra",
                 "second Second Bank",
                 "example_bank\tSecond Bank",
+                "second\t₹500 Club",
+                "second\tSecond Bank\tRs 500 Club",
+                "second\tA.B. Bank",
             )
         for (line in wrong) assertEquals("brands.tsv line 3", brandError(line), line)
     }

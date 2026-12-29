@@ -17,6 +17,7 @@ Add one line to `brands.tsv`: an id, the name, then other names separated by `|`
 example_bank	Example Bank	Example Bk|EXB
 ```
 
+- A name is made of whole words. A name with a money amount (`₹500 Club`) or a full stop between words is rejected.
 - The id uses only small letters `a` to `z`, digits and `_`. Each id is used once.
 - A name shorter than four letters is found in a message only when it is written in capitals.
 - Put `!` before a name that is also an ordinary word, or that people use in everyday talk. It is never looked for in message text.
@@ -37,6 +38,7 @@ EXMPLC	example_bank	MONEY	https://bank.example/sms-headers
 EXMPLP	example_bank	-	https://bank.example/sms-headers
 ```
 
+- A code has 3 to 11 letters or digits.
 - Category is `MONEY` (a bank, card or wallet uses the code for its service messages), `ORDERS` (shops, delivery, travel) or `-`. Use `-` if the code is also used for offers, or if you are not sure.
 - Write the code with the same capital and small letters as the page does. The match is exact.
 - Each code appears once.
@@ -46,6 +48,10 @@ EXMPLP	example_bank	-	https://bank.example/sms-headers
 The last part of the line is the address of a public page, starting with `https://`. It must be a page of the brand itself, of a regulator or of a government body, and it must state that exact code. Read the page before you add the line.
 
 Do not take a code from memory, a blog, a forum, another app or the regulator's full list of headers. Do not copy a message from your phone into an issue or a pull request.
+
+## Raise the rule version
+
+When you change either file, add one to `RULE_VERSION` in `RuleVersion.kt` (the file is being added to the parser). Saved sorting results are worked out again only when that number goes up, so without it your change does not reach messages already on the phone.
 
 ## Logos
 

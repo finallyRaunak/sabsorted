@@ -10,7 +10,7 @@ HDFCBN	hdfc	MONEY	https://www.hdfc.bank.in/h-security
 AXISBK	axis	MONEY	https://application.axis.bank.in/docs/Axis_Bank_RBI_Notice_Booklet.pdf
 AXISMR	axis	-	https://application.axis.bank.in/docs/Axis_Bank_RBI_Notice_Booklet.pdf
 BOBTXN	bob	MONEY	https://bobworld.bankofbaroda.bank.in/
-BOBSMS	bob	MONEY	https://bobworld.bankofbaroda.bank.in/
+BOBSMS	bob	-	https://bobworld.bankofbaroda.bank.in/
 BOBOTP	bob	MONEY	https://bobworld.bankofbaroda.bank.in/
 INDBNK	indian_bank	MONEY	https://indianbank.bank.in/en/indian-bank-contact-numbers-a-complete-guide-to-customer-care-services
 BAJAJF	bajaj_finance	-	https://www.bajajfinserv.in/insights/fraud-awareness-savdhan-rahein

@@ -10,6 +10,7 @@ import com.itoolverse.sabsorted.parser.SenderKind
 import com.itoolverse.sabsorted.parser.sender.SenderName
 import com.itoolverse.sabsorted.parser.text.MessageText
 import com.itoolverse.sabsorted.parser.text.Phrases
+import java.io.IOException
 
 // A name with fewer letters than this is also a common run of letters, unless written in capitals.
 private const val ANY_CASE_LETTERS = 4
@@ -78,11 +79,26 @@ class BrandDirectory(
     }
 
     companion object {
+        /** The listed brands, or [empty] when a file cannot be read: sorting goes on without them. */
         val bundled: BrandDirectory by lazy {
-            val brands = BrandFile.bundledBrands()
-            BrandDirectory(brands, BrandFile.bundledCodes(brands))
+            orEmpty {
+                val brands = BrandFile.bundledBrands()
+                BrandDirectory(brands, BrandFile.bundledCodes(brands))
+            }
         }
 
         val empty: BrandDirectory = BrandDirectory(emptyList(), emptyList())
+
+        // The exceptions a wrong or missing file gives; the build's tests read the files without this.
+        internal fun orEmpty(read: () -> BrandDirectory): BrandDirectory =
+            try {
+                read()
+            } catch (ignored: IllegalArgumentException) {
+                empty
+            } catch (ignored: IllegalStateException) {
+                empty
+            } catch (ignored: IOException) {
+                empty
+            }
     }
 }
