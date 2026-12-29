@@ -79,4 +79,61 @@ class NegativeBalanceTest {
             "Available balance: Rs 0.00",
             "Avl Bal - Rs 0",
         )
+
+    @Test
+    fun `a dash glued to a colon is punctuation`() =
+        assertMoney(
+            "50000 null",
+            "Avl Bal:- Rs 500",
+            "Bal:-Rs.500",
+            "Balance :- INR 500",
+            "Avl Bal:– Rs 500",
+            "Balance:-₹500",
+            "शेष:- रु 500",
+            "Aapka balance:- Rs 500 hai",
+            "Your balance is:- Rs 500",
+        )
+
+    @Test
+    fun `a dash set off from the colon and set against the figure is a minus`() =
+        assertMoney(
+            "null null",
+            "Balance: -Rs 500",
+            "Balance: −₹500",
+            "Balance : –INR 500",
+            "Avl Bal:- -Rs 500",
+            "Balance:(-) Rs 500",
+        )
+
+    private fun limit(body: String) = sorted(SERVICE, body).money.availableLimitPaise
+
+    @Test
+    fun `a limit below zero is not shown`() {
+        val bodies =
+            listOf(
+                "Available limit: -Rs 500",
+                "Available limit: −₹500",
+                "Avl Lmt -Rs 500",
+                "Available limit is - INR 500",
+                "Available limit: (Rs 500)",
+                "उपलब्ध सीमा: -रु 500",
+            )
+        val wrong = bodies.indices.filter { limit(bodies[it]) != null }
+        assertEquals(emptyList<Int>(), wrong.map { it + 1 }, "wrong cases")
+    }
+
+    @Test
+    fun `a limit after a separator or a glued dash is read`() {
+        val bodies =
+            listOf(
+                "Avl Lmt:- Rs 500",
+                "Available limit:-Rs.500",
+                "Available limit :– INR 500",
+                "Available limit - Rs 500",
+                "Available limit: Rs 500",
+                "उपलब्ध सीमा:- रु 500",
+            )
+        val wrong = bodies.indices.filter { limit(bodies[it]) != 50_000L }
+        assertEquals(emptyList<Int>(), wrong.map { it + 1 }, "wrong cases")
+    }
 }

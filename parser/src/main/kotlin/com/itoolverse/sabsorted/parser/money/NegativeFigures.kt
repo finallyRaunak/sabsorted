@@ -6,11 +6,12 @@ package com.itoolverse.sabsorted.parser.money
 
 import com.itoolverse.sabsorted.parser.text.MessageText
 
-// Signs that put a balance below zero (RULE-35). Where one cannot be told from a separator, the figure
-// is taken as below zero, so that no wrong balance is shown.
+// Signs that put a balance or a limit below zero (RULE-35). Where one cannot be told from a separator,
+// the figure is taken as below zero, so that no wrong value is shown.
 
 // The hyphens, the dashes and the minus signs.
 private const val MINUS_SIGNS = "-‐‑‒–—―−﹣－"
+private const val TRUE_MINUS = '−'
 private val SAID_IS = setOf("is", "hai", "है")
 
 /** `-Rs 500`, `Rs -500`, `(-) 500`, `(Rs 500)` or an overdrawn `Rs 500 Dr`. */
@@ -23,9 +24,9 @@ internal fun isNegative(
     val from = if (amount > 0) text.words[amount - 1].end else 0
     val marker = text.cased.substring(word.start, figure)
     return text.words.getOrNull(amount + 1)?.text == "dr" ||
-        marker.any { it in MINUS_SIGNS } ||
+        marker.indices.any { isMinus(text, word.start + it) } ||
         isInBrackets(text, amount) ||
-        isSignedBefore(text, amount, text.cased.substring(from, word.start))
+        isSignedBefore(text, amount, from)
 }
 
 /** `(Rs 500)` or `Rs (500)`. */
@@ -42,16 +43,28 @@ internal fun isInBrackets(
     return opened && text.cased.getOrNull(close) == ')'
 }
 
-// [gap] is what stands between the word before the figure and the figure. A dash with a space on each
-// side separates a label from its figure, unless `is`, `:` or `=` has already joined the two.
+// `:-`, with nothing between, is punctuation. A true minus sign is not typed for one.
+private fun isMinus(
+    text: MessageText,
+    at: Int,
+): Boolean {
+    val sign = text.cased[at]
+    return sign in MINUS_SIGNS && (sign == TRUE_MINUS || text.cased.getOrNull(at - 1) != ':')
+}
+
+// The sign between the word before the figure, which ends at [from], and the figure. A dash with a space
+// on each side separates a label from its figure, unless `is`, `:` or `=` has already joined the two.
 private fun isSignedBefore(
     text: MessageText,
     amount: Int,
-    gap: String,
+    from: Int,
 ): Boolean {
-    val sign = gap.indexOfLast { it in MINUS_SIGNS }
-    if (sign < 0) return false
-    val joined = gap.take(sign).any { it in ":=(" } || text.words.getOrNull(amount - 1)?.text in SAID_IS
-    val apart = gap.getOrNull(sign - 1)?.isWhitespace() == true && gap.getOrNull(sign + 1)?.isWhitespace() == true
+    val end = text.words[amount].start
+    val sign = (end - 1 downTo from).firstOrNull { isMinus(text, it) } ?: return false
+    val joined =
+        (from until sign).any { text.cased[it] in ":=(" } || text.words.getOrNull(amount - 1)?.text in SAID_IS
+    val apart =
+        text.cased.getOrNull(sign - 1)?.isWhitespace() == true &&
+            text.cased.getOrNull(sign + 1)?.isWhitespace() == true
     return joined || !apart
 }
