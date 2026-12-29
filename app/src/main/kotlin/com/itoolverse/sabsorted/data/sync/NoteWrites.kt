@@ -9,10 +9,12 @@ package com.itoolverse.sabsorted.data.sync
 
 import com.itoolverse.sabsorted.data.identity.PRINT_RECIPE
 import com.itoolverse.sabsorted.data.model.MessageKind
+import com.itoolverse.sabsorted.data.model.MessageRef
 import com.itoolverse.sabsorted.data.user.MessageDecisionRow
 import com.itoolverse.sabsorted.data.user.UserDao
 
 /** Applies [plan] under the change number [seq]. True when a note was written. */
+@Suppress("TooManyFunctions") // One for each thing a plan asks, and one to tell what it would do.
 internal class NoteWrites(
     private val dao: UserDao,
     private val seq: Long,
@@ -20,6 +22,23 @@ internal class NoteWrites(
 ) {
     var wrote = false
         private set
+
+    /** The messages that [plan] would give a note, or a part of one, as far as the notes show now. */
+    suspend fun takers(plan: NotePlan): List<MessageRef> {
+        val links =
+            plan.links.flatMap { link ->
+                val note = note(link.noteId)
+                link.ids.filterNot { isHeld(it, note) }.map { MessageRef(note.kind, it) }
+            }
+        val follows =
+            plan.follows.mapNotNull { follow ->
+                val note = note(follow.noteId)
+                follow.to.takeIf {
+                    note.mayLetSomethingFollow() && !isHeld(follow.to.id, note, follow.exactPrint)
+                }
+            }
+        return (links + follows).distinct()
+    }
 
     // Ids are emptied before they are given to other notes, which the unique index asks.
     suspend fun apply(plan: NotePlan) {

@@ -97,7 +97,7 @@ private fun unplaced(
         senderKey = senderKey?.value,
         keyAssumed = senderKey?.assumed == true,
         dateMs = message.dateMs,
-        listDateMs = listDateOf(message.dateMs, message.dateSentMs),
+        listDateMs = listDateFor(message, same),
         box = message.box,
         isRead = message.isRead,
         simSubId = message.subId,
@@ -125,6 +125,12 @@ private fun unplaced(
         warnings = "",
     )
 }
+
+// One put back to its arrival, once the clock was seen to be right, stays there.
+private fun listDateFor(
+    message: StoredMessage,
+    same: MessageRow?,
+) = if (same?.listDateMs == message.dateMs) message.dateMs else listDateOf(message.dateMs, message.dateSentMs)
 
 private fun MessageRow.placed(
     category: Category?,

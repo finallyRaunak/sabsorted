@@ -58,6 +58,17 @@ abstract class UserDao {
         limit: Int,
     ): List<MessageDecisionRow>
 
+    /** Notes that name a message, by its id, a page after [providerId]. */
+    @Query(
+        "SELECT * FROM message_decision WHERE kind = :kind AND provider_id > :providerId " +
+            "ORDER BY provider_id LIMIT :limit",
+    )
+    abstract suspend fun linkedNotes(
+        kind: MessageKind,
+        providerId: Long,
+        limit: Int,
+    ): List<MessageDecisionRow>
+
     /** Notes with an archive mark, a page after [afterId], which starts at 0. */
     @Query("SELECT * FROM message_decision WHERE archived_at IS NOT NULL AND id > :afterId ORDER BY id LIMIT :limit")
     abstract suspend fun archivedNotes(

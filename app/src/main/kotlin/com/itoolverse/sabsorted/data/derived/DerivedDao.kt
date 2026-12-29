@@ -69,6 +69,17 @@ abstract class DerivedDao {
         limit: Int,
     ): List<MessageRow>
 
+    /** The senders that have rows, a page after [after], which starts as an empty text. */
+    @Query("SELECT DISTINCT sender_key FROM message WHERE sender_key > :after ORDER BY sender_key LIMIT :limit")
+    abstract suspend fun senderKeysAfter(
+        after: String,
+        limit: Int,
+    ): List<String>
+
+    /** Rows listed later than [latestMs] by their sending date go back to the date of arrival. */
+    @Query("UPDATE message SET list_date_ms = date_ms WHERE list_date_ms > :latestMs AND list_date_ms != date_ms")
+    abstract suspend fun healListDates(latestMs: Long): Int
+
     /** Rows that a word rule of the person catches. */
     @Query("SELECT * FROM message WHERE row_id > :afterRow AND word_rule_ids != '' ORDER BY row_id LIMIT :limit")
     abstract suspend fun rowsWithWordRules(
