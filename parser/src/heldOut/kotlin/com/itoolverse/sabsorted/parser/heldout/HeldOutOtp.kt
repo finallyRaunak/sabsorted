@@ -44,7 +44,7 @@ val heldOutOtp: List<Draft> =
                 8,
                 ExpectedCategory.OTP,
                 "CineNook OTP: 5521. 2 minute me expire ho jayega.",
-                Expected(codes = listOf("5521")),
+                Expected(codes = listOf("5521"), validMinutes = 2),
             )
             message(
                 9,

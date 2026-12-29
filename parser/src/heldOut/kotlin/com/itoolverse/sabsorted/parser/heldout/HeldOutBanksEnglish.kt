@@ -92,7 +92,7 @@ val heldOutBanksEnglish: List<Draft> =
             ExpectedCategory.OTP,
             "OTP for your Harbourlight login is 90215. Valid for 3 mins. Do not share it with" +
                 " anyone.",
-            Expected(codes = listOf("90215")),
+            Expected(codes = listOf("90215"), validMinutes = 3),
             alert = BankAlert.OTP,
         )
     } +
