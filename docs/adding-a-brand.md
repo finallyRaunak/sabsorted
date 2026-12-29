@@ -51,7 +51,7 @@ Do not take a code from memory, a blog, a forum, another app or the regulator's 
 
 ## Raise the rule version
 
-When you change either file, add one to `RULE_VERSION` in `RuleVersion.kt` (the file is being added to the parser). Saved sorting results are worked out again only when that number goes up, so without it your change does not reach messages already on the phone.
+When you change either file, add one to `RULE_VERSION` in `RuleVersion.kt`. Saved sorting results are worked out again only when that number goes up, so without it your change does not reach messages already on the phone.
 
 ## Logos
 
