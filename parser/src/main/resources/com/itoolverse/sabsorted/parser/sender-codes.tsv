@@ -350,6 +350,8 @@ ICIEMP	icici	-	https://trai.gov.in/node/7411
 ICIOTP	icici	-	https://trai.gov.in/node/7411
 ISECLD	icici	-	https://trai.gov.in/node/7411
 ISRVCE	icici	-	https://trai.gov.in/node/7411
+ICICIO	icici	-	received
+ICICIT	icici	-	received
 # Axis Bank
 AXISB	axis	-	https://trai.gov.in/node/7411
 AXISHR	axis	-	https://trai.gov.in/node/7411
@@ -894,3 +896,5 @@ LNKART	lenskart	-	https://trai.gov.in/node/7411
 LNSKRT	lenskart	-	https://trai.gov.in/node/7411
 # Zerodha
 ZRODHA	zerodha	-	https://trai.gov.in/node/7411
+# BSNL
+BSNLIN	bsnl	-	received

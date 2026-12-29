@@ -23,8 +23,8 @@ private val CODES_OF_EACH_BRAND =
         "adani_electricity_mumbai:2 adani_gas:1 airtel:137 ajmer_vidyut_vitran_nigam:1 amazon:3 " +
             "american_express:16 apepdcl:1 assam_power_distribution:1 au_small_finance_bank:5 axis:10 " +
             "bajaj_finance:1 bhagyanagar_gas:1 bharat_petroleum:4 bigbasket:2 blinkit:5 blue_dart:1 " +
-            "bob:15 bses_rajdhani:3 bses_yamuna:1 canara:4 cesc:1 cred:1 delhivery:3 federal_bank:3 " +
-            "flipkart:9 gujarat_gas:1 hdfc:25 hp_gas:12 icici:12 idfc_first:8 indane:10 india_post:5 " +
+            "bob:15 bses_rajdhani:3 bses_yamuna:1 bsnl:1 canara:4 cesc:1 cred:1 delhivery:3 federal_bank:3 " +
+            "flipkart:9 gujarat_gas:1 hdfc:25 hp_gas:12 icici:14 idfc_first:8 indane:10 india_post:5 " +
             "india_post_payments_bank:7 indian_bank:2 indian_oil_adani_gas:1 indian_railways:2 indigo:2 " +
             "indraprastha_gas:6 indusind:3 irctc:3 jio:43 jodhpur_vidyut_vitran_nigam:1 " +
             "kalyan_jewellers:1 kotak:4 kseb:1 lenskart:6 lic:1 mahanagar_gas:1 max_fashion:1 meesho:22 " +
@@ -36,7 +36,7 @@ private val CODES_OF_EACH_BRAND =
     ).split(' ')
         .associate { it.substringBefore(':') to it.substringAfter(':').toInt() }
 
-private const val DIGEST = "47d26701d1bb27f25c4a8713bb8e633b13331d352eb3240ef4943aa9728017c6"
+private const val DIGEST = "1b27248fa1102abedd45d7c14e692278292d0cb0d816db093da8f1a1853ff95e"
 
 private const val AFTER_A_CHANGE =
     "The list changed. If that is meant, update the counts and the categories in this test, set DIGEST to the " +
@@ -108,7 +108,8 @@ class SenderCodeListTest {
                     "AGLGAS:adani_gas BGLGAS:bhagyanagar_gas BPCLIN:bharat_petroleum GUJGAS:gujarat_gas " +
                     "HPGASC:hp_gas INDANE:indane IOAGPL:indian_oil_adani_gas IGLDEL:indraprastha_gas " +
                     "MGLLTD:mahanagar_gas AUBANK:au_small_finance_bank AMEXIN:american_express OLACAB:ola " +
-                    "LENSKT:lenskart ZRODHA:zerodha ICICIB:icici JioSvc:jio"
+                    "LENSKT:lenskart ZRODHA:zerodha ICICIB:icici JioSvc:jio " +
+                    "ICICIT:icici ICICIO:icici BSNLIN:bsnl"
             ).split(' ')
                 .map { it.substringBefore(':') to it.substringAfter(':') }
         val wrong = samples.filter { (code, brand) -> brandOf("AX-$code-S") != brand }
@@ -153,7 +154,7 @@ class SenderCodeListTest {
     fun `codes that are left out have no brand`() {
         val left =
             (
-                "ViCARE VICARE SBICMP TATACC LICCRD JABONG ICICIT ICICIO BSNLIN ZOMATO INCTAX ITDCPC ITDEPT " +
+                "ViCARE VICARE SBICMP TATACC LICCRD JABONG ZOMATO INCTAX ITDCPC ITDEPT " +
                     "ITDEFL EPFOHO ADHAAR INDMNY INDMOC INDMOM INDMON RAPIDS BIGBAG BSNLTV BESCOM " +
                     "SRISRI MYDALA ALERT SMGPAY TATACD TATAMR SWAYAM"
             ).split(' ')
