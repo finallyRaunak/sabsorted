@@ -426,7 +426,7 @@ Limit: a part payment is not understood. `Your EMI of Rs 5,000: Rs 2,000 receive
 - Expected delivery: a date or time in a sentence about delivery. The day you ordered or booked is not it. Never invented.
 - When two dates are possible for a payment or a delivery, none is given (Proposed).
 
-Limit: a delivery range or a choice (`between 12 Jan and 15 Jan`, `30 Dec or 31 Dec`) shows no date.
+Limit: a delivery range or a choice (`between 12 Jan and 15 Jan`, `30 Dec or 31 Dec`, `28 Dec - 31 Dec`) shows no date, also when its first day is already past.
 
 **RULE-37. Payee.** Read only when there is an amount, and not for cash withdrawn where `ATM` is named, as what follows `at` is the machine's place. For a debit, the name after `to`, `at` or `towards`; for a credit, after `from`; also at the start of a line (`To RAMESH KUMAR`). In Hindi and Hinglish, the name just before `को` or `ko` for a debit, `से` or `se` for a credit, and before `पर` or `par` for a card spend. A name in Latin letters starts with a capital; a Hindi name is one or two words; a UPI address is kept whole. It ends at punctuation, a date, `on`, `ref`, `balance` or `avl`. It is "Unknown" when nothing is left; it is longer than 40 characters; it contains a link, a phone number, an amount or a masked number; it has a word such as `your`, `available`, `account`, `a/c`, `खाते`, `आपके`; or two different names are found. Never show a fragment.
 
