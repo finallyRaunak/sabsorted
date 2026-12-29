@@ -6,6 +6,10 @@ package com.itoolverse.sabsorted.parser.text
 
 /** Which names are domain names (RULE-9). */
 internal object DomainNames {
+    // `Ref.no` and the like: a short form after the word it belongs to, not a name and its ending.
+    private val SHORT_ENDINGS = setOf("no", "id", "in", "ref")
+    private val BEFORE_SHORT_ENDINGS = setOf("ref", "txn", "order", "consumer", "customer", "bill", "no")
+
     private const val FILE = "/com/itoolverse/sabsorted/parser/domain-endings.txt"
 
     // RULE-9 also accepts `example`, which the made-up messages use.
@@ -36,11 +40,14 @@ internal object DomainNames {
 
     private fun lengthWithoutGlued(labels: List<String>): Int {
         var kept = labels.size
-        while (kept > 2 && isGlued(labels[kept - 1])) kept--
+        while (kept > 2 && labels[kept - 1][0].isLetter() && isGlued(labels[kept - 1])) kept--
         val rest = labels.subList(0, kept)
-        val found = kept < labels.size && isBareDomain(rest, false)
+        val found = kept < labels.size && !isShortForm(rest) && isBareDomain(rest, false)
         return if (found) rest.sumOf { it.length } + kept - 1 else 0
     }
+
+    private fun isShortForm(labels: List<String>): Boolean =
+        labels.last().lowercase() in SHORT_ENDINGS && labels[labels.size - 2].lowercase() in BEFORE_SHORT_ENDINGS
 
     private fun isGlued(label: String): Boolean = isCapitalised(label) || label.lowercase() !in endings
 
@@ -51,7 +58,10 @@ internal object DomainNames {
     ): Boolean {
         val ending = labels.last()
         val before = labels[labels.size - 2]
-        val codeLike = before.any(Char::isDigit) && before.none(Char::isLowerCase)
+        // Digits alone are a number; digits with capitals are a code unless a path shows an address.
+        val codeLike =
+            before.all(Char::isDigit) ||
+                (!hasPath && before.any(Char::isDigit) && before.none(Char::isLowerCase))
         return ending.lowercase() in endings && !codeLike && (hasPath || !isCapitalised(ending))
     }
 
