@@ -127,6 +127,8 @@ class AskedPaymentTest {
             "PIN sent by SMS. Enter it to complete the transaction of Rs 500 on card XX3456.",
             "Purchase of Rs 500 using card XX3456 with code sent to you.",
             "Keep your PIN ready to approve the payment of Rs 500.",
+            "Keep the code ready. Confirm the transaction of Rs 500 on card XX3456.",
+            "Your authorisation code for transaction of Rs 500 on card XX3456 is 445566.",
         )
         assertRead(
             "445566 50000 null null null []",

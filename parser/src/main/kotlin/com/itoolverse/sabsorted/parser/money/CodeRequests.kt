@@ -53,7 +53,7 @@ private val PIN = setOf("pin", "पिन")
 
 // `Keep your PIN safe` and `पिन बदलते रहें` advise, and ask for no code.
 private val ADVICE =
-    Phrases("keep", "safe", "secure", "secret", "change", "बदलें", "बदलते", "सुरक्षित", "badlein", "badalte")
+    Phrases("safe", "secure", "secret", "change", "बदलें", "बदलते", "सुरक्षित", "badlein", "badalte")
 
 internal class CodeRequests(
     private val text: MessageText,
@@ -117,7 +117,8 @@ internal class CodeRequests(
     private fun isReceipt(word: CodeWord): Boolean {
         val at = word.match.first
         val named = text.words[at].text in CODE_NOUN && text.words.getOrNull(at - 1)?.text in RECEIPT_KINDS
-        if (!named) return false
+        // `auth code for transaction of` says what the code is wanted for.
+        if (!named || text.words.getOrNull(word.match.last + 1)?.text in TIES) return false
         val own = sentenceAt(at)
         val paid = text.words.any { it.sentence == own && (it.text in CARD_WORDS || it.text in PAYMENT_NOUNS) }
         return paid && own !in askSentences && own !in useSentences
