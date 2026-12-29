@@ -73,6 +73,22 @@ class SearchTextTest {
     }
 
     @Test
+    fun aWordWithAnUnseenBreakIsStoredBothApartAndWhole() {
+        assertHolds("your\u200Bcode now", "your", "code", "yourcode")
+        assertHolds("98765\u200B43210", "9876543210")
+        assertEquals("only where it occurs", listOf("your", "code"), words("your code"))
+    }
+
+    @Test
+    fun aShortHindiMonthThatIsAlsoAWordCountsOnlyBesideANumber() {
+        assertHolds("5 जन तक", "जनवरी")
+        assertHolds("नव 2026", "नवंबर")
+        assertHolds("5नव", "नवंबर")
+        assertEquals(listOf("जन", "धन"), words("जन धन"))
+        assertEquals(listOf("नव", "वर्ष"), words("नव वर्ष"))
+    }
+
+    @Test
     fun onlyARightlyGroupedNumberIsTakenForOne() {
         assertEquals("thousands", listOf("100200"), words("100,200"))
         assertHolds("12,34,567 and 1,234,567", "1234567")
@@ -92,11 +108,15 @@ class SearchTextTest {
     }
 
     @Test
-    fun aCurrencyWordBeforeATypedNumberIsNotAskedFor() {
+    fun aCurrencyWordBesideATypedNumberIsNotAskedFor() {
         fun asked(typed: String) = searchTerms(typed).map { it.ways.first().joinToString(" ") }
 
         assertEquals(listOf("1240"), asked("Rs.1,240"))
         assertEquals(listOf("1240"), asked("INR 1240"))
+        listOf("1240 rs", "1240 INR", "₹ 1240", "1240 ₹", "रु 1240", "रु. 1240", "1240 रुपये", "रुपए 1240")
+            .forEach { assertEquals(it, listOf("1240"), asked(it)) }
+        listOf("रु500", "500रुपये", "500rs").forEach { assertEquals(it, listOf("500"), asked(it)) }
+        assertEquals("alone", listOf("रुपये"), asked("रुपये"))
         assertEquals("alone", listOf("rs"), asked("rs"))
         assertEquals("before a word", listOf("rs", "demo"), asked("rs demo"))
     }

@@ -79,7 +79,7 @@ internal fun parseQuery(typed: String): SearchQuery {
     val months =
         words.indices.mapNotNull { at ->
             val word = words[at] ?: return@mapNotNull null
-            val named = monthNamed(word) ?: return@mapNotNull null
+            val named = monthNamed(word, terms.isBesideNumber(at)) ?: return@mapNotNull null
             val beside = listOf(at + 1, at - 1)
             val yearAt = beside.firstOrNull { it !in used && words.getOrNull(it)?.matches(YEAR) == true }
             used += listOfNotNull(at, yearAt)

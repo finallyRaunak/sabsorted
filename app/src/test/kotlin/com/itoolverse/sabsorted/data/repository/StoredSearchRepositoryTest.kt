@@ -151,6 +151,31 @@ class StoredSearchRepositoryTest {
         }
 
     @Test
+    fun aCurrencyWordTypedBeforeOrAfterAnAmountDoesNotHideIt() =
+        runBlocking {
+            add(1, "Paid ₹1,240.00")
+            add(2, "Paid ₹500")
+
+            listOf("1240 rs", "रु 1240", "1240 रुपये").forEach { assertEquals(it, listOf(1L), found(it)) }
+            listOf("500 रुपये", "रुपए 500", "inr 500").forEach { assertEquals(it, listOf(2L), found(it)) }
+        }
+
+    @Test
+    fun aHindiMonthDoesNotFindTheWordItsShortFormAlsoIs() =
+        runBlocking {
+            add(1, "जन धन खाता")
+            add(2, "नव वर्ष शुभ हो")
+            add(3, "5 जन तक भरें")
+            add(4, "5 नव तक भरें")
+
+            assertEquals(listOf(3L), found("जनवरी"))
+            assertEquals(listOf(4L), found("नवंबर"))
+            assertEquals(listOf(3L), found("5 जन"))
+            assertEquals(listOf(1L), found("जन धन"))
+            assertEquals(listOf(2L), found("नव वर्ष"))
+        }
+
+    @Test
     fun theBinIsNeverSearchedAndSpamAndBlockedShowTheirPlace() =
         runBlocking {
             add(1, "demo word", placement = MessagePlace.BIN)

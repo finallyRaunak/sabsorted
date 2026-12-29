@@ -12,11 +12,12 @@ package com.itoolverse.sabsorted.data.search
 // In typed text a run stands on its own: `xx1234` is one word.
 private val TYPED_RUN = Regex("""(?<![\p{L}\p{M}\p{N}])$NUMBER_RUN(?![\p{L}\p{M}\p{N}])""")
 
-// `XX1234`, `Rs500`, `INR500Dr` and `500Cr`.
-private val MARKED_DIGITS = Regex("""(?:x+|rs|inr)(\d+)(?:cr|dr)?|(\d+)(?:rs|inr|cr|dr)""")
+// Words for rupees. Beside a typed number they are not asked for, as a text may write `₹` or another of them.
+private val CURRENCY = setOf("rs", "inr", "रु", "रुपये", "रुपए")
+private val CURRENCY_WORD = CURRENCY.joinToString("|")
 
-// Words for rupees. Before a typed number they are not asked for, as a text may write `₹` or `INR` instead.
-private val CURRENCY = setOf("rs", "inr")
+// `XX1234`, `Rs500`, `INR500Dr`, `500Cr` and `500रुपये`.
+private val MARKED_DIGITS = Regex("""(?:x+|$CURRENCY_WORD)(\d+)(?:cr|dr)?|(\d+)(?:$CURRENCY_WORD|cr|dr)""")
 
 // `0`, the area code and the local number of a landline of India.
 private const val TRUNK_DIGITS = SHORT_DIGITS + 1
@@ -42,7 +43,7 @@ internal fun searchTerms(typed: String): List<Term> {
         done = run.range.last + 1
     }
     terms += splitWords(text.substring(done)).map(::wordTerm)
-    return terms.filterIndexed { at, term -> !(term.isCurrency() && terms.getOrNull(at + 1)?.isNumber() == true) }
+    return terms.filterIndexed { at, term -> !(term.isCurrency() && terms.isBesideNumber(at)) }
 }
 
 private fun Term.isCurrency() = ways.singleOrNull()?.singleOrNull() in CURRENCY
@@ -50,6 +51,12 @@ private fun Term.isCurrency() = ways.singleOrNull()?.singleOrNull() in CURRENCY
 private fun Term.isNumber(): Boolean {
     val word = ways.first().first()
     return word.first().isDigit()
+}
+
+/** Whether the term before or after the one at [at] is a number. */
+internal fun List<Term>.isBesideNumber(at: Int): Boolean {
+    val beside = listOfNotNull(getOrNull(at - 1), getOrNull(at + 1))
+    return beside.any { it.isNumber() }
 }
 
 private fun wordTerm(word: String): Term {

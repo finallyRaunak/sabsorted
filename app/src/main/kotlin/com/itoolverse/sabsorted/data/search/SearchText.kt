@@ -44,6 +44,14 @@ internal class Prepared(
 
 /** The text of a message or sender as it goes into the index, with the other ways a person may type it. */
 fun searchText(text: String): String {
+    val words = indexWords(text)
+    // A break that is not seen may part two words or stand inside one, so both readings are stored.
+    val unseen = ZERO_WIDTH_SPACE.toChar().toString()
+    val whole = if (unseen in text) indexWords(text.replace(unseen, "")) else words
+    return (words + (whole - words.toSet()).distinct()).joinToString(" ")
+}
+
+private fun indexWords(text: String): List<String> {
     val prepared = prepare(text)
     val written = splitWords(prepared.text)
     // The digits and the letters of a word such as `rs500cr` or `5mar`, each on its own.
@@ -53,7 +61,14 @@ fun searchText(text: String): String {
             .flatMap { splitWords(it.replace(DIGITS_MEET_LETTERS, " ")) }
     val apart = prepared.text.replace(DIGITS_MEET_LETTERS, " ")
     val numbers = TEXT_RUN.findAll(apart).flatMap { joinedNumbers(splitWords(it.value)) }.toList()
-    return (written + (pieces + prepared.parts + numbers).distinct()).joinToString(" ")
+    return written + (pieces + prepared.parts + numbers + monthsBesideNumbers(splitWords(apart))).distinct()
+}
+
+private fun monthsBesideNumbers(words: List<String>): List<String> {
+    fun isNumber(at: Int) = words.getOrNull(at)?.first()?.isDigit() == true
+    return words.indices.mapNotNull { at ->
+        monthShortened(words[at])?.takeIf { isNumber(at - 1) || isNumber(at + 1) }
+    }
 }
 
 /** The words of [text] as they are, prepared. */

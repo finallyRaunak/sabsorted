@@ -32,6 +32,8 @@ private val MONTHS =
         listOf("सितंबर", "सितम्बर", "सित॰"),
         listOf("नवम्बर", "नवंबर"),
         listOf("फरवरी", "फ़रवरी", "फ़र"),
+        listOf("जन", "जनवरी"),
+        listOf("नव", "नवंबर", "नवम्बर"),
     )
 
 private const val DEVANAGARI_ZERO = '०'
@@ -41,11 +43,14 @@ private fun devanagari(text: String) =
         .map { if (it in '0'..'9') DEVANAGARI_ZERO + (it - '0') else it }
         .joinToString("")
 
+private enum class Kind { WORD, AMOUNT, OTHER }
+
 /** One thing in a text: the [ways] to type it, and what else in it must be found. */
 private class Made(
     val written: String,
     val ways: List<String>,
     val alsoTyped: List<String> = emptyList(),
+    val kind: Kind = Kind.OTHER,
 )
 
 /** The same texts for the same [seed]. */
@@ -60,6 +65,8 @@ class MadeUpTexts(
     private fun one(): MadeUpText {
         val body = StringBuilder()
         val typed = mutableListOf<String>()
+        val words = mutableListOf<String>()
+        val amounts = mutableListOf<String>()
         repeat(random.nextInt(4, 9)) {
             val made =
                 when (random.nextInt(8)) {
@@ -74,10 +81,24 @@ class MadeUpTexts(
             if (body.isNotEmpty()) body.append(SEPARATORS.random(random))
             body.append(made.written)
             // One way each: over all the messages every way is tried many times.
-            typed += made.ways.random(random)
+            val way = made.ways.random(random)
+            typed += way
             typed += made.alsoTyped
+            if (made.kind == Kind.WORD) words += way
+            if (made.kind == Kind.AMOUNT) amounts += way
         }
+        typed += together(words, amounts)
         return MadeUpText(body.toString(), typed)
+    }
+
+    // A word and an amount, and now and then another word, typed as one search.
+    private fun together(
+        words: List<String>,
+        amounts: List<String>,
+    ): List<String> {
+        if (words.isEmpty() || amounts.isEmpty()) return emptyList()
+        val two = "${words.random(random)} ${amounts.random(random)}"
+        return listOf(two, "${words.random(random)} $two")
     }
 
     private fun digits(count: Int) = buildString { repeat(count) { append(random.nextInt(10)) } }
@@ -85,10 +106,11 @@ class MadeUpTexts(
     private fun word(): Made =
         if (random.nextBoolean()) {
             val word = ENGLISH_WORDS.random(random)
-            Made(word.replaceFirstChar { it.uppercase() }, listOf(word, word.uppercase(Locale.ROOT), word.take(3)))
+            val ways = listOf(word, word.uppercase(Locale.ROOT), word.take(3))
+            Made(word.replaceFirstChar { it.uppercase() }, ways, kind = Kind.WORD)
         } else {
             val word = HINDI_WORDS.random(random)
-            Made(word, listOf(word, word.replace("\u093C", "").replace('\u0901', '\u0902')))
+            Made(word, listOf(word, word.replace("\u093C", "").replace('\u0901', '\u0902')), kind = Kind.WORD)
         }
 
     private fun amount(): Made {
@@ -106,18 +128,22 @@ class MadeUpTexts(
         val typed =
             mutableListOf(plain, indian, western, devanagari(plain))
         typed += listOf("₹$indian", "Rs$plain", "Rs.$indian", "INR $western")
+        typed += listOf("rs $plain", "$plain rs", "$plain INR", "₹ $plain", "$indian ₹")
+        typed += listOf("रु $plain", "रु. $indian", "$plain रु", "रुपये $plain", "$plain रुपये", "$plain रुपए")
+        typed += listOf("रु$plain", "${plain}रुपये", "${plain}rs")
         if (paise == 0L) typed += "$plain.00"
-        return Made(written + glued, typed, alsoTyped = listOfNotNull(glued.ifEmpty { null }))
+        return Made(written + glued, typed, listOfNotNull(glued.ifEmpty { null }), Kind.AMOUNT)
     }
 
     private fun written(figure: String): String =
-        when (random.nextInt(7)) {
+        when (random.nextInt(8)) {
             0 -> "Rs $figure"
             1 -> "₹$figure"
             2 -> "Rs$figure"
             3 -> "INR${figure}Dr"
             4 -> "Rs.${figure}Cr"
             5 -> "₹${devanagari(figure)}"
+            6 -> "रु $figure"
             else -> "Rs$figure"
         }
 
@@ -163,9 +189,13 @@ class MadeUpTexts(
     private fun date(): Made {
         val month = MONTHS.random(random)
         val day = random.nextInt(1, 29)
+        val year = if (random.nextBoolean()) "${random.nextInt(2020, 2031)}" else null
         val isGlued = random.nextBoolean() && month.first().all { it < '\u0900' }
-        val written = if (isGlued) "$day${month.first()}" else "$day ${month.first()}"
-        return Made(written, month.drop(1), alsoTyped = listOf(day.toString()))
+        val dayAndMonth = if (isGlued) "$day${month.first()}" else "$day ${month.first()}"
+        val written = listOfNotNull(dayAndMonth, year).joinToString(" ")
+        val names = month.drop(1)
+        val withYear = year?.let { listOf("${names.random(random)} $it", "$it ${names.random(random)}") }.orEmpty()
+        return Made(written, names, listOf(day.toString()) + withYear)
     }
 
     private fun number(): Made {

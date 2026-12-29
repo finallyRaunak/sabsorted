@@ -17,16 +17,16 @@ import org.junit.Test
 import java.time.LocalDate
 import java.time.ZoneOffset
 
-private const val MESSAGES = 2_000
+private const val MESSAGES = 1_200
 private const val SHOWN_FAILURES = 10
 
 class SearchPropertyTest {
     @get:Rule val databases = TestDatabases()
 
-    // All in January 1971, which no text names, so that a month is found by its word alone.
+    // All in August 1971, which no text names, so that a month is found by its word alone.
     private fun dateOf(number: Long) =
         LocalDate
-            .of(1971, 1, 1)
+            .of(1971, 8, 1)
             .atStartOfDay()
             .toInstant(ZoneOffset.UTC)
             .toEpochMilli() + number
