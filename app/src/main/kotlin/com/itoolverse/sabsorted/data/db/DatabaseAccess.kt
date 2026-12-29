@@ -37,6 +37,14 @@ private class GivenAnswer<T>(
 internal suspend fun <T> DatabaseAccess.requireDerived(work: suspend (DerivedDatabase) -> T): T =
     (derived { GivenAnswer(work(it)) } ?: throw DatabaseUnavailable()).value
 
+/**
+ * Asked before rows are written by what was read of user.db: throws once that file is no longer to be had, as
+ * when damage was met in it meanwhile.
+ */
+internal suspend fun DatabaseAccess.requireUserThere() {
+    if (user { true } != true) throw DatabaseUnavailable()
+}
+
 /** As [requireDerived], on user.db. */
 internal suspend fun <T> DatabaseAccess.requireUser(work: suspend (UserDatabase) -> T): T =
     (user { GivenAnswer(work(it)) } ?: throw DatabaseUnavailable()).value

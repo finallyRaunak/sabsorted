@@ -13,6 +13,7 @@ import androidx.sqlite.execSQL
 import com.itoolverse.sabsorted.data.db.GuardedDriver
 import com.itoolverse.sabsorted.data.derived.SearchRow
 import com.itoolverse.sabsorted.data.derived.SyncKey
+import com.itoolverse.sabsorted.data.fake.OpenDatabases
 import com.itoolverse.sabsorted.data.fake.TestDatabases
 import com.itoolverse.sabsorted.data.fake.messageRow
 import kotlinx.coroutines.runBlocking
@@ -54,7 +55,9 @@ class IndexCleanerTest {
 
     private val dao get() = databases.derived.dao()
 
-    private fun cleaner() = IndexCleaner { work -> work(databases.derived) }
+    private val open = OpenDatabases({ databases.user }, { databases.derived })
+
+    private fun cleaner() = IndexCleaner(open)
 
     private fun holds(file: File) = file.exists() && SOUGHT in file.readText(Charsets.ISO_8859_1)
 
@@ -121,6 +124,7 @@ class IndexCleanerTest {
     @Test
     fun aDatabaseThatIsNotThereLeavesTheCleanForLater() =
         runBlocking {
-            assertEquals(false, IndexCleaner { null }.run())
+            open.derivedThere = false
+            assertEquals(false, cleaner().run())
         }
 }

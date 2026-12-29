@@ -6,6 +6,7 @@
 
 package com.itoolverse.sabsorted.data.repository
 
+import com.itoolverse.sabsorted.data.db.DatabaseAccess
 import com.itoolverse.sabsorted.data.derived.RowKey
 import com.itoolverse.sabsorted.data.model.MessageBox
 import com.itoolverse.sabsorted.data.model.MessageRef
@@ -61,7 +62,7 @@ internal class Listed(
 
 /** The lists made beforehand. */
 internal class Candidates(
-    private val databases: ListDatabases,
+    private val databases: DatabaseAccess,
     private val heads: StoreHeads,
 ) {
     /** The positions in the heads that no row counts for. Old once derived.db changed. */

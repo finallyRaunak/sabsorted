@@ -42,6 +42,8 @@ internal class Step<V>(
 internal class Change(
     val dao: UserDao,
     val seq: Long,
+    /** Of the user.db written. */
+    val generationId: String,
 ) {
     /** What was set, in groups that Undo takes back whole or not at all. */
     val steps = mutableListOf<List<Step<*>>>()
@@ -78,6 +80,10 @@ internal class Change(
 }
 
 internal class ActUndo(
+    /** Of the user.db the act was written to. */
+    val generationId: String,
     val seq: Long,
     val steps: List<List<Step<*>>>,
-) : Undo
+) : Undo {
+    @Volatile var broughtWordRuleBack = false
+}

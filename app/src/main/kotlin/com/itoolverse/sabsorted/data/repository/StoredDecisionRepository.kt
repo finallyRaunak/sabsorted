@@ -4,14 +4,15 @@
 
 package com.itoolverse.sabsorted.data.repository
 
+import com.itoolverse.sabsorted.data.db.DatabaseAccess
 import com.itoolverse.sabsorted.data.decisions.CatchUp
 import com.itoolverse.sabsorted.data.decisions.DecisionWriter
 import com.itoolverse.sabsorted.data.decisions.wordsOf
 import com.itoolverse.sabsorted.data.user.SenderList
 import com.itoolverse.sabsorted.data.user.SpamRuleType
-import com.itoolverse.sabsorted.data.user.UserDatabase
 import com.itoolverse.sabsorted.parser.Category
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -21,7 +22,7 @@ import kotlin.coroutines.cancellation.CancellationException
  */
 @Suppress("TooManyFunctions") // One for each decision a person can make.
 class StoredDecisionRepository(
-    private val user: UserDatabase,
+    private val databases: DatabaseAccess,
     private val writer: DecisionWriter,
     private val catchUp: CatchUp,
     private val onWordRuleAdded: () -> Unit,
@@ -85,8 +86,9 @@ class StoredDecisionRepository(
         return outcome
     }
 
+    // While user.db cannot be read nothing is said: an empty list would say that there is none.
     override fun spamRules(): Flow<List<SpamRule>> =
-        user.dao().observeSpamRules().map { rows ->
+        databases.observeUser { it.dao().observeSpamRules() }.filterNotNull().map { rows ->
             rows.map {
                 val bySender = it.ruleType == SpamRuleType.SENDER
                 val words = if (bySender) emptyList() else wordsOf(it.value)
@@ -94,7 +96,8 @@ class StoredDecisionRepository(
             }
         }
 
-    override fun listed(list: SenderList): Flow<List<String>> = user.dao().observeList(list)
+    override fun listed(list: SenderList): Flow<List<String>> =
+        databases.observeUser { it.dao().observeList(list) }.filterNotNull()
 
     // No failure is passed on: its message could quote what was being written.
     @Suppress("TooGenericExceptionCaught", "SwallowedException")

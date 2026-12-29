@@ -14,6 +14,7 @@ import com.itoolverse.sabsorted.data.user.UserDatabase
 import com.itoolverse.sabsorted.parser.Category
 
 /** The person's rules, lists and corrections at one moment. The notes on single messages are read apart. */
+@Suppress("LongParameterList") // One for each thing that is read.
 class DecisionSnapshot(
     val lastChange: Long,
     senderRules: List<SenderRuleRow>,

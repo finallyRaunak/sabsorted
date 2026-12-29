@@ -9,6 +9,7 @@ import com.itoolverse.sabsorted.data.derived.SearchRow
 import com.itoolverse.sabsorted.data.derived.SyncKey
 import com.itoolverse.sabsorted.data.fake.FakeMessageStore
 import com.itoolverse.sabsorted.data.fake.FakePhone
+import com.itoolverse.sabsorted.data.fake.OpenDatabases
 import com.itoolverse.sabsorted.data.fake.RecordingDriver
 import com.itoolverse.sabsorted.data.fake.TestDatabases
 import com.itoolverse.sabsorted.data.fake.messageRow
@@ -44,15 +45,22 @@ class StoredSearchRepositoryTest {
 
     private val store = FakeMessageStore()
     private val phone = FakePhone()
-    private val notes = mutableListOf<MessageDecisionRow>()
-    private var indexThere = true
+    private val open = OpenDatabases({ databases.user }, { databases.derived })
+    private val notes = Notes()
+    private var indexThere by open::derivedThere
+
+    // A note as an act leaves it in user.db.
+    private inner class Notes {
+        operator fun plusAssign(note: MessageDecisionRow) {
+            runBlocking { databases.user.dao().insertNote(note) }
+        }
+    }
 
     private val repository =
         StoredSearchRepository(
-            derived = { work -> if (indexThere) work(databases.derived) else null },
+            databases = open,
             store = store,
             clock = phone,
-            notes = { kind, ids -> notes.filter { it.kind == kind && it.providerId in ids } },
             ownNumbers = { OwnNumbers() },
         )
 

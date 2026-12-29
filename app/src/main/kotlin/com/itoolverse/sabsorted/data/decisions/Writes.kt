@@ -7,7 +7,9 @@
 package com.itoolverse.sabsorted.data.decisions
 
 import com.itoolverse.sabsorted.data.identity.PRINT_RECIPE
+import com.itoolverse.sabsorted.data.identity.isGroupChat
 import com.itoolverse.sabsorted.data.user.MessageDecisionRow
+import com.itoolverse.sabsorted.data.user.SenderList
 import com.itoolverse.sabsorted.data.user.SpamRuleRow
 import com.itoolverse.sabsorted.data.user.SpamRuleType
 import com.itoolverse.sabsorted.parser.Category
@@ -97,11 +99,41 @@ internal suspend fun Change.correct(
     nowMs: Long,
 ) {
     val ofSender = dao.corrections().filter { it.senderKey == senderKey }
+    // The choice that is in force already is not made anew.
+    val live = ofSender.singleOrNull { it.removedAt == null }
+    if (live != null && live.category == category) {
+        kept += CorrectionSlot(senderKey, category, live.createdAt).key
+        return
+    }
     val at = maxOf(nowMs, (ofSender.maxOfOrNull { it.createdAt } ?: 0) + 1)
     together {
         ofSender.filter { it.removedAt == null }.forEach {
             set(CorrectionSlot(senderKey, it.category, it.createdAt), Life(it.createdAt, at))
         }
         set(CorrectionSlot(senderKey, category, at), Life(at, null))
+    }
+}
+
+// SPAM-4. In a group no rule or list entry of a member changes.
+internal suspend fun Change.notSpam(
+    seen: Seen,
+    now: Long,
+) {
+    val caughtBy =
+        dao.spamRules().filter {
+            val ofSender = it.ruleType == SpamRuleType.SENDER && it.value == seen.senderKey
+            it.removedAt == null && (ofSender || it.id in seen.wordRuleIds)
+        }
+    val newestRule = caughtBy.maxOfOrNull { it.createdAt } ?: 0
+    onNote(seen, now, SPAM) {
+        // One said already that stands above every rule that catches it is left as it is.
+        val stands = it.markedAt == null && it.notSpamAt != null && it.notSpamAt > newestRule
+        val newerThan = maxOf(newestRule, it.markedAt ?: 0) + 1
+        if (stands) it else SpamChoice(null, maxOf(now, newerThan, it.notSpamAt ?: 0))
+    }
+    val key = seen.senderKey
+    if (key != null && !isGroupChat(seen.chatKey)) {
+        remove(SpamSlot(SpamRuleType.SENDER, key, now), now)
+        enliven(ListSlot(key, SenderList.NOT_SPAM, now), now)
     }
 }

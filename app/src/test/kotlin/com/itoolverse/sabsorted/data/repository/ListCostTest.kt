@@ -10,6 +10,7 @@ import com.itoolverse.sabsorted.data.derived.SyncKey
 import com.itoolverse.sabsorted.data.fake.FakeMessageStore
 import com.itoolverse.sabsorted.data.fake.FakePhone
 import com.itoolverse.sabsorted.data.fake.MADE_UP_TIME
+import com.itoolverse.sabsorted.data.fake.OpenDatabases
 import com.itoolverse.sabsorted.data.fake.TestDatabases
 import com.itoolverse.sabsorted.data.fake.messageRow
 import com.itoolverse.sabsorted.data.fake.storedSms
@@ -116,15 +117,15 @@ class ListCostTest {
     private val repository by lazy {
         StoredMessageRepository(
             databases =
-                object : ListDatabases {
+                object : OpenDatabases({ databases.user }, { databases.derived }) {
                     override suspend fun <T> derived(work: suspend (DerivedDatabase) -> T): T? {
                         derivedCalls++
-                        return work(databases.derived)
+                        return super.derived(work)
                     }
 
                     override suspend fun <T> user(work: suspend (UserDatabase) -> T): T? {
                         userCalls++
-                        return work(databases.user)
+                        return super.user(work)
                     }
                 },
             store = store,

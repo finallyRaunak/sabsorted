@@ -6,6 +6,8 @@
 
 package com.itoolverse.sabsorted.data.sync
 
+import com.itoolverse.sabsorted.data.db.DatabaseAccess
+import com.itoolverse.sabsorted.data.db.requireUser
 import com.itoolverse.sabsorted.data.identity.OwnNumbers
 import com.itoolverse.sabsorted.data.identity.PRINT_RECIPE
 import com.itoolverse.sabsorted.data.identity.printsOf
@@ -93,13 +95,13 @@ internal class NoteMatcher(
      * the store is not asked, and [memory] has to hold the answers.
      */
     suspend fun plan(
-        dao: UserDao,
+        databases: DatabaseAccess,
         page: List<Told>,
         memory: StoreMemory,
         mayAsk: Boolean,
     ): Planned =
         try {
-            Planned.Ready(Planning(dao, page, ownNumbers(), memory, mayAsk).plan())
+            Planned.Ready(Planning(databases, page, ownNumbers(), memory, mayAsk).plan())
         } catch (ignored: NoAnswer) {
             Planned.Silent
         } catch (ignored: NotRead) {
@@ -107,7 +109,7 @@ internal class NoteMatcher(
         }
 
     private inner class Planning(
-        private val dao: UserDao,
+        private val databases: DatabaseAccess,
         private val page: List<Told>,
         private val own: OwnNumbers,
         private val memory: StoreMemory,
@@ -120,7 +122,7 @@ internal class NoteMatcher(
             val loose = mutableListOf<MessageDecisionRow>()
             val counts = mutableListOf<NotePlan.Count>()
             for ((kind, ofKind) in page.groupBy { it.message.ref.kind }) {
-                dao.notesAt(kind, ofKind.map { it.message.ref.id }).forEach { note ->
+                notes { notesAt(kind, ofKind.map { it.message.ref.id }) }.forEach { note ->
                     val there = atPage[MessageRef(kind, checkNotNull(note.providerId))]
                     // Prints of another recipe cannot be compared (DATA-9).
                     if (note.recipe == PRINT_RECIPE && there?.exactPrint != note.exactPrint) unlink += note
@@ -131,7 +133,7 @@ internal class NoteMatcher(
                         .map { it.fingerprint }
                         .distinct()
                         .chunked(PRINTS_AT_ONCE)
-                        .flatMap { dao.notesByFingerprint(it) }
+                        .flatMap { notes { notesByFingerprint(it) } }
                         .filter { it.kind == kind && it.recipe == PRINT_RECIPE }
                 loose += alike.filter { it.providerId == null }
                 val elsewhere = alike.filter { note -> note.providerId.let { it != null && it !in here } }
@@ -154,6 +156,10 @@ internal class NoteMatcher(
             }
             return NotePlan(unlink, links, follows, counts)
         }
+
+        // Held no longer than for the one question, as the store is asked in between.
+        private suspend fun <T> notes(question: suspend UserDao.() -> T): T =
+            databases.requireUser { it.dao().question() }
 
         // Those whose message is not at their id any more.
         private suspend fun goneFrom(

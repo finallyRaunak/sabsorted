@@ -5,6 +5,11 @@
 package com.itoolverse.sabsorted.data.sync
 
 import androidx.room3.withWriteTransaction
+import com.itoolverse.sabsorted.data.db.DatabaseAccess
+import com.itoolverse.sabsorted.data.db.DatabaseUnavailable
+import com.itoolverse.sabsorted.data.db.requireDerived
+import com.itoolverse.sabsorted.data.db.requireUser
+import com.itoolverse.sabsorted.data.db.requireUserThere
 import com.itoolverse.sabsorted.data.decisions.CatchUp
 import com.itoolverse.sabsorted.data.decisions.DecisionSnapshot
 import com.itoolverse.sabsorted.data.decisions.DecisionWriter
@@ -12,7 +17,6 @@ import com.itoolverse.sabsorted.data.decisions.PAGE
 import com.itoolverse.sabsorted.data.decisions.WriterLock
 import com.itoolverse.sabsorted.data.decisions.snapshot
 import com.itoolverse.sabsorted.data.derived.DerivedDatabase
-import com.itoolverse.sabsorted.data.derived.MessageRow
 import com.itoolverse.sabsorted.data.derived.SyncKey
 import com.itoolverse.sabsorted.data.identity.KeyMaker
 import com.itoolverse.sabsorted.data.identity.OwnNumbers
@@ -24,7 +28,6 @@ import com.itoolverse.sabsorted.data.store.MessageStore
 import com.itoolverse.sabsorted.data.store.NumberFormatter
 import com.itoolverse.sabsorted.data.store.PhoneClock
 import com.itoolverse.sabsorted.data.store.SmsAccess
-import com.itoolverse.sabsorted.data.user.MessageDecisionRow
 import com.itoolverse.sabsorted.data.user.UserDatabase
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -42,7 +45,10 @@ enum class WriteResult {
     /** Nothing was written. */
     NO_ACCESS,
 
-    /** Nothing was written to derived.db: the store or user.db did not answer. */
+    /**
+     * Nothing was written to derived.db: the store did not answer, or a database was not to be had or has been
+     * replaced since the caller read what it goes on from.
+     */
     FAILED,
 }
 
@@ -52,8 +58,7 @@ enum class WriteResult {
  */
 @Suppress("LongParameterList") // What it reads, writes and asks.
 class MessageWriter(
-    private val user: UserDatabase,
-    private val derived: DerivedDatabase,
+    private val databases: DatabaseAccess,
     private val store: MessageStore,
     private val access: SmsAccess,
     private val lock: WriterLock,
@@ -69,45 +74,53 @@ class MessageWriter(
 
     /**
      * [messages]: at most 500, as just read from the store. [state] is saved with their rows, in one
-     * transaction. A failure of either database is thrown.
+     * transaction, and only while derived.db holds [from], so that nothing that follows from what was read of
+     * one derived.db is written into another.
      */
     suspend fun write(
         messages: List<StoredMessage>,
         origin: Origin,
         state: Map<SyncKey, String> = emptyMap(),
+        from: Map<SyncKey, String?> = emptyMap(),
     ): WriteResult {
         require(messages.size <= PAGE) { "A page is at most $PAGE messages" }
         var page = messages.distinctBy { it.ref }
+        val saved = Saved(state, from)
         val readAgain = AtomicBoolean(true)
         var attempt: Attempt
         do {
-            attempt = attempt(page, origin, state, readAgain)
+            attempt =
+                try {
+                    attempt(page, origin, saved, readAgain)
+                } catch (ignored: DatabaseUnavailable) {
+                    Attempt(WriteResult.FAILED)
+                }
             page = attempt.again
         } while (attempt.result == null)
         return checkNotNull(attempt.result)
     }
 
-    // Sorts the page without the lock, then writes it under it.
+    // Sorts the page without the lock, then writes it under it. Without derived.db it is sorted and the archive
+    // marks of an arrival are cleared all the same: a message read in later does not do that.
     private suspend fun attempt(
         page: List<StoredMessage>,
         origin: Origin,
-        state: Map<SyncKey, String>,
+        saved: Saved,
         readAgain: AtomicBoolean,
     ): Attempt {
         if (!access.isReady()) return Attempt(WriteResult.NO_ACCESS)
-        val marks = derived.dao().staleMarks()
-        val before = derived.rowsOf(page)
+        val index = databases.derived { IndexAtStart.of(it, page) } ?: IndexAtStart()
         // Sorting asks only for the word rules, so whether a SIM is abroad is left open here.
-        val seen = user.snapshot(anyAbroad = false)
+        val seen = databases.requireUser { it.snapshot(anyAbroad = false) }
         val sims = countries.remembering()
-        val run = SortRun(marks, origin == Origin.IMPORT, sims, readAgain)
-        val sorted = sorting.sort(page, seen, before, run)
-        val taken = Taken(page, sorted, before, marks, seen.wordRulesSeq, sims)
+        val run = SortRun(index.staleMarks, origin == Origin.IMPORT, sims, readAgain)
+        val sorted = sorting.sort(page, seen, index.rows, run)
+        val taken = Taken(page, sorted, index, seen, sims)
         // The store is asked for the notes here, so that nobody waits for that at the lock.
-        return if (matcher.plan(user.dao(), taken.told, taken.memory, mayAsk = true) == Planned.Silent) {
+        return if (matcher.plan(databases, taken.told, taken.memory, mayAsk = true) == Planned.Silent) {
             Attempt(if (access.isReady()) WriteResult.FAILED else WriteResult.NO_ACCESS)
         } else {
-            written(taken, origin, state)
+            written(taken, origin, saved)
         }
     }
 
@@ -117,10 +130,10 @@ class MessageWriter(
     private suspend fun written(
         taken: Taken,
         origin: Origin,
-        state: Map<SyncKey, String>,
+        saved: Saved,
     ): Attempt {
         val cleared = origin != Origin.NEW || unarchived(taken)
-        val attempt = lock.withLock { locked(taken, state) }
+        val attempt = lock.withLock { databases.requireUser { locked(it, taken, saved) } }
         val pending = !cleared && attempt.result == WriteResult.WRITTEN
         return if (pending) Attempt(WriteResult.UNARCHIVE_PENDING) else attempt
     }
@@ -136,20 +149,28 @@ class MessageWriter(
     /** The next import reads contacts and written-to numbers anew. */
     suspend fun importEnded() = sorting.forgetSenders()
 
+    // One turn at user.db, with a turn at derived.db before and after the transaction on user.db.
     @Suppress("ReturnCount") // Each early answer leaves the page unwritten.
     private suspend fun locked(
+        user: UserDatabase,
         taken: Taken,
-        state: Map<SyncKey, String>,
+        saved: Saved,
     ): Attempt {
         if (!access.isReady()) return Attempt(WriteResult.NO_ACCESS)
-        catchUp.runLocked()
-        if (user.dao().info() == null) return Attempt(WriteResult.FAILED)
+        if (!catchUp.runLocked()) return Attempt(WriteResult.FAILED)
+        val info = user.dao().info()
+        // The word rules of another user.db were tried on this page, and their numbers are in it.
+        if (info == null || info.generationId != taken.generationId) return Attempt(WriteResult.FAILED)
+        // Rows of another user.db were gone by in sorting: it is sorted again, over the rows as they are now.
+        if (taken.index.isOfAnother(info.generationId)) return Attempt(again = taken.page)
+        val rows = databases.requireDerived { if (saved.follows(it)) it.rowsOf(taken.page) else null }
+        if (rows == null) return Attempt(WriteResult.FAILED)
         val own = ownNumbers()
         val told = taken.told
-        val check = PageCheck(store, own, taken.before, derived.rowsOf(taken.page))
-        check.changed(told, notesAt(taken.page.map { it.ref }))?.let { return it }
+        val check = PageCheck(store, own, taken.index.rows, rows)
+        check.changed(told, user.notesAt(taken.page.map { it.ref }))?.let { return it }
         val plan =
-            when (val planned = matcher.plan(user.dao(), told, taken.memory, mayAsk = false)) {
+            when (val planned = matcher.plan(databases, told, taken.memory, mayAsk = false)) {
                 is Planned.Ready -> planned.plan
 
                 // A note was written since: read what it asks for, without the lock.
@@ -157,19 +178,14 @@ class MessageWriter(
 
                 Planned.Silent -> return Attempt(WriteResult.FAILED)
             }
-        val changed = writeNotes(plan, taken, state)
-        if (changed) catchUp.runLocked()
-        // The answer the rows around this page were placed by. Anything else means a pass is not finished.
-        val anyAbroad =
-            derived.dao().state(SyncKey.ANY_ABROAD)?.toBooleanStrictOrNull() ?: return Attempt(WriteResult.FAILED)
-        val decisions = user.snapshot(anyAbroad)
-        if (decisions.wordRulesSeq > taken.wordRulesSeq) return Attempt(again = taken.page)
-        writeRows(taken, decisions, state)
-        return Attempt(WriteResult.WRITTEN)
+        val changed = writeNotes(user, plan, taken, saved.state)
+        if (changed && !catchUp.runLocked()) return Attempt(WriteResult.FAILED)
+        return databases.requireDerived { writeRows(user, it, taken, saved) }
     }
 
     // T1 on user.db: the notes of the page, their countries, and when the import that ends here was.
     private suspend fun writeNotes(
+        user: UserDatabase,
         plan: NotePlan,
         taken: Taken,
         state: Map<SyncKey, String>,
@@ -180,7 +196,7 @@ class MessageWriter(
             val info = checkNotNull(user.dao().info()) { "user.db has no information row" }
             val writes = NoteWrites(user.dao(), info.lastChange + 1, clock.nowMs())
             writes.apply(plan)
-            val notes = notesAt(told.map { it.message.ref })
+            val notes = user.notesAt(told.map { it.message.ref })
             told.forEach { one ->
                 val country = countryOfSim[one.message.ref] ?: return@forEach
                 writes.recordCountry(one, notes[one.message.ref], country)
@@ -204,8 +220,10 @@ class MessageWriter(
         taken: Taken,
         own: OwnNumbers,
     ): Map<String, Long> {
-        if (user.dao().archivedNotes(0, 1).isEmpty()) return emptyMap()
-        val notes = notesAt(taken.page.map { it.ref })
+        val notes =
+            databases.requireUser {
+                if (it.dao().archivedNotes(0, 1).isEmpty()) null else it.notesAt(taken.page.map { one -> one.ref })
+            } ?: return emptyMap()
         val keys = KeyMaker(formatter, own)
 
         fun noteOf(one: Told) = notes[one.message.ref]?.takeIf { it.exactPrint == one.exactPrint }
@@ -219,22 +237,44 @@ class MessageWriter(
         return newest
     }
 
-    // T2 on derived.db.
+    // T2 on derived.db, by the decisions as they are now.
     private suspend fun writeRows(
+        user: UserDatabase,
+        derived: DerivedDatabase,
         taken: Taken,
-        decisions: DecisionSnapshot,
+        saved: Saved,
+    ): Attempt {
+        // The answer the rows around this page were placed by. Anything else means a pass is not finished.
+        val anyAbroad = derived.dao().state(SyncKey.ANY_ABROAD)?.toBooleanStrictOrNull()
+        if (anyAbroad == null || !saved.follows(derived)) return Attempt(WriteResult.FAILED)
+        val decisions = user.snapshot(anyAbroad)
+        return if (decisions.wordRulesSeq > taken.wordRulesSeq) {
+            Attempt(again = taken.page)
+        } else {
+            save(user, derived, taken, saved.state, decisions)
+            Attempt(WriteResult.WRITTEN)
+        }
+    }
+
+    @Suppress("LongParameterList") // What the rows are made from.
+    private suspend fun save(
+        user: UserDatabase,
+        derived: DerivedDatabase,
+        taken: Taken,
         state: Map<SyncKey, String>,
+        decisions: DecisionSnapshot,
     ) {
         val page = taken.page
-        val notes = notesAt(page.map { it.ref })
+        val notes = user.notesAt(page.map { it.ref })
         val ofSim = page.map { it.subId }.distinct().associateWith { taken.sims.ofSim(it) }
         val keys = KeyMaker(formatter, ownNumbers())
+        databases.requireUserThere()
         derived.withWriteTransaction {
             val old = derived.rowsOf(page)
-            val markedStale = derived.dao().staleMarks() != taken.staleMarks
+            val markedStale = derived.dao().staleMarks() != taken.index.staleMarks
             page.zip(taken.sorted).forEach { (message, one) ->
                 val ref = message.ref
-                val facts = one.factsOver(taken.before[ref], old[ref])
+                val facts = one.factsOver(taken.index.rows[ref], old[ref])
                 // Only the note of exactly this message.
                 val note = notes[ref]?.takeIf { it.exactPrint == facts.exactPrint }
                 val source = RowSource(facts, old[ref], markedStale, note, note?.country ?: ofSim[message.subId])
@@ -243,30 +283,4 @@ class MessageWriter(
             state.forEach { (key, value) -> derived.dao().putState(key, value) }
         }
     }
-
-    private suspend fun notesAt(refs: List<MessageRef>): Map<MessageRef, MessageDecisionRow> =
-        refs
-            .groupBy { it.kind }
-            .flatMap { (kind, ofKind) -> user.dao().notesAt(kind, ofKind.map { it.id }) }
-            .associateBy { MessageRef(it.kind, checkNotNull(it.providerId)) }
-}
-
-// For messages with a number written without a country code: the SIM's country, where it can be known.
-private suspend fun simCountries(taken: Taken): Map<MessageRef, String> =
-    taken.page
-        .filter { message -> message.parties.any { isLocalNumber(it.address) } }
-        .mapNotNull { message -> taken.sims.ofSim(message.subId)?.let { message.ref to it } }
-        .toMap()
-
-/** A page as it was taken up, before the lock. */
-private class Taken(
-    val page: List<StoredMessage>,
-    val sorted: List<SortedMessage>,
-    val before: Map<MessageRef, MessageRow>,
-    val staleMarks: Long,
-    val wordRulesSeq: Long,
-    val sims: CountryOfSim,
-) {
-    val told = page.zip(sorted) { message, one -> Told(message, one.facts.exactPrint, one.facts.fingerprint) }
-    val memory = StoreMemory()
 }

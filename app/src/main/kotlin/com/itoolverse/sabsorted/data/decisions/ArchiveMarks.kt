@@ -4,7 +4,8 @@
 
 package com.itoolverse.sabsorted.data.decisions
 
-import com.itoolverse.sabsorted.data.user.UserDao
+import com.itoolverse.sabsorted.data.db.DatabaseAccess
+import com.itoolverse.sabsorted.data.db.requireUser
 
 /** The archive marks of one chat: the notes that hold them, and the latest time among them. */
 internal class ArchiveMarks(
@@ -16,7 +17,7 @@ internal class ArchiveMarks(
 
 /** A mark later than [nowMs] was made while the clock was wrong, and does not count as the latest. */
 internal suspend fun archiveMarks(
-    dao: UserDao,
+    databases: DatabaseAccess,
     messages: SeenMessages,
     chatKey: String,
     nowMs: Long,
@@ -26,7 +27,7 @@ internal suspend fun archiveMarks(
     var complete = true
     var after = 0L
     do {
-        val notes = dao.archivedNotes(after, PAGE)
+        val notes = databases.requireUser { it.dao().archivedNotes(after, PAGE) }
         val found = messages.ofChat(notes, chatKey)
         ids += found.ids
         complete = complete && found.complete

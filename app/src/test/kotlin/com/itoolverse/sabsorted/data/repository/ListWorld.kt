@@ -6,6 +6,7 @@ package com.itoolverse.sabsorted.data.repository
 
 import com.itoolverse.sabsorted.data.derived.DerivedDatabase
 import com.itoolverse.sabsorted.data.fake.MADE_UP_TIME
+import com.itoolverse.sabsorted.data.fake.OpenDatabases
 import com.itoolverse.sabsorted.data.fake.storedSms
 import com.itoolverse.sabsorted.data.identity.KeyMaker
 import com.itoolverse.sabsorted.data.identity.OwnNumbers
@@ -19,7 +20,6 @@ import com.itoolverse.sabsorted.data.sync.Countries
 import com.itoolverse.sabsorted.data.sync.Origin
 import com.itoolverse.sabsorted.data.sync.SyncWorld
 import com.itoolverse.sabsorted.data.user.SenderList
-import com.itoolverse.sabsorted.data.user.UserDatabase
 import com.itoolverse.sabsorted.parser.Category
 import com.itoolverse.sabsorted.parser.fixtures.phoneSender
 import kotlinx.coroutines.flow.Flow
@@ -32,22 +32,19 @@ private const val FAR = 10_000
 class ListWorld(
     val sync: SyncWorld = SyncWorld(),
 ) {
-    var derivedThere = true
-    var userThere = true
-
     /** Runs before the index is read, to fail there. */
     var onIndex: () -> Unit = {}
 
     val databases =
-        object : ListDatabases {
+        object : OpenDatabases({ sync.user }, { sync.derived }) {
             override suspend fun <T> derived(work: suspend (DerivedDatabase) -> T): T? {
                 onIndex()
-                return if (derivedThere) work(sync.derived) else null
+                return super.derived(work)
             }
-
-            override suspend fun <T> user(work: suspend (UserDatabase) -> T): T? =
-                if (userThere) work(sync.user) else null
         }
+
+    var derivedThere by databases::derivedThere
+    var userThere by databases::userThere
 
     fun repository(
         reading: ListReading = ListReading(),

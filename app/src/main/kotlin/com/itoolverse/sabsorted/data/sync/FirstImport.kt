@@ -4,6 +4,9 @@
 
 package com.itoolverse.sabsorted.data.sync
 
+import com.itoolverse.sabsorted.data.db.DatabaseAccess
+import com.itoolverse.sabsorted.data.db.requireDerived
+import com.itoolverse.sabsorted.data.db.requireUser
 import com.itoolverse.sabsorted.data.decisions.PAGE
 import com.itoolverse.sabsorted.data.derived.DerivedDatabase
 import com.itoolverse.sabsorted.data.derived.SyncKey
@@ -12,7 +15,6 @@ import com.itoolverse.sabsorted.data.store.MessageStore
 import com.itoolverse.sabsorted.data.store.PhoneClock
 import com.itoolverse.sabsorted.data.store.StoreAnswer
 import com.itoolverse.sabsorted.data.store.StorePage
-import com.itoolverse.sabsorted.data.user.UserDatabase
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
@@ -20,7 +22,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -44,8 +46,7 @@ enum class ImportEnd {
 @Suppress("LongParameterList") // What it reads and writes.
 class FirstImport(
     private val store: MessageStore,
-    private val derived: DerivedDatabase,
-    private val user: UserDatabase,
+    private val databases: DatabaseAccess,
     private val writer: MessageWriter,
     private val clock: PhoneClock,
     private val pageSize: Int = PAGE,
@@ -53,8 +54,9 @@ class FirstImport(
     private val running = Mutex()
     private val now = MutableStateFlow<ImportProgress?>(null)
 
+    /** Says nothing while derived.db cannot be read and no run is there to say. */
     val progress: Flow<ImportProgress> =
-        flow { emitAll(now.map { it ?: stored() }) }.distinctUntilChanged()
+        flow { emitAll(now.mapNotNull { it ?: stored() }) }.distinctUntilChanged()
 
     /** One run at a time. [shouldStop] is asked before each page. Throws only when cancelled. */
     @Suppress("TooGenericExceptionCaught", "SwallowedException") // What was thrown may quote a message.
@@ -75,8 +77,10 @@ class FirstImport(
         }
 
     private suspend fun pages(shouldStop: () -> Boolean): ImportEnd {
-        val finished = derived.dao().state(SyncKey.IMPORT_FINISHED)
-        val total = derived.dao().state(SyncKey.IMPORT_TOTAL)?.toIntOrNull()
+        val (finished, total) =
+            databases.requireDerived {
+                it.dao().state(SyncKey.IMPORT_FINISHED) to it.dao().state(SyncKey.IMPORT_TOTAL)?.toIntOrNull()
+            }
         return when {
             finished != null -> recordedFinished(finished)
             total != null -> readFrom(total, shouldStop)
@@ -88,7 +92,8 @@ class FirstImport(
         total: Int,
         shouldStop: () -> Boolean,
     ): ImportEnd {
-        var position = positionFrom(derived.dao().state(SyncKey.IMPORT_POSITION))
+        var saved = databases.requireDerived { it.dao().state(SyncKey.IMPORT_POSITION) }
+        var position = positionFrom(saved)
         var end: ImportEnd? = null
         while (end == null) {
             coroutineContext.ensureActive()
@@ -98,8 +103,11 @@ class FirstImport(
                 now.value = ImportProgress.Running(done(total), total)
                 when (val answer = store.newestFirst(position, pageSize)) {
                     is StoreAnswer.Rows -> {
-                        end = write(answer.value)
+                        // Both are of the derived.db the place was read from, and of no new one.
+                        val from = mapOf(SyncKey.IMPORT_TOTAL to total.toString(), SyncKey.IMPORT_POSITION to saved)
+                        end = write(answer.value, from)
                         position = answer.value.next
+                        saved = positionText(position)
                     }
 
                     StoreAnswer.NoAccess -> {
@@ -116,13 +124,16 @@ class FirstImport(
     }
 
     // Null while there are more pages to read. The page and the place after it are saved together.
-    private suspend fun write(page: StorePage): ImportEnd? {
+    private suspend fun write(
+        page: StorePage,
+        from: Map<SyncKey, String?>,
+    ): ImportEnd? {
         val state =
             buildMap {
                 put(SyncKey.IMPORT_POSITION, positionText(page.next))
                 if (page.isLast) put(SyncKey.IMPORT_FINISHED, clock.nowMs().toString())
             }
-        return when (writer.write(page.messages, Origin.IMPORT, state)) {
+        return when (writer.write(page.messages, Origin.IMPORT, state, from)) {
             WriteResult.NO_ACCESS -> ImportEnd.NO_ACCESS
             WriteResult.FAILED -> ImportEnd.FAILED
             WriteResult.WRITTEN, WriteResult.UNARCHIVE_PENDING -> ImportEnd.FINISHED.takeIf { page.isLast }
@@ -156,24 +167,32 @@ class FirstImport(
 
     // A user.db that does not know of the finished import is told, so that a loss of derived.db is noticed.
     private suspend fun recordedFinished(finished: String): ImportEnd {
-        val told = user.dao().info()?.importedAt != null
+        val told = databases.requireUser { it.dao().info()?.importedAt != null }
         val state = mapOf(SyncKey.IMPORT_FINISHED to finished)
-        return if (told || writer.write(emptyList(), Origin.IMPORT, state) == WriteResult.WRITTEN) {
+        return if (told || writer.write(emptyList(), Origin.IMPORT, state, state) == WriteResult.WRITTEN) {
             ImportEnd.FINISHED
         } else {
             ImportEnd.FAILED
         }
     }
 
-    private suspend fun done(total: Int) = minOf(derived.dao().count(), total)
+    private suspend fun done(total: Int) = databases.requireDerived { minOf(it.dao().count(), total) }
 
-    private suspend fun stored(): ImportProgress {
-        val finished = derived.dao().state(SyncKey.IMPORT_FINISHED) != null
-        val total = derived.dao().state(SyncKey.IMPORT_TOTAL)?.toIntOrNull()
-        return when {
+    private suspend fun stored(): ImportProgress? =
+        databases.derived {
+            val finished = it.dao().state(SyncKey.IMPORT_FINISHED) != null
+            val total = it.dao().state(SyncKey.IMPORT_TOTAL)?.toIntOrNull()
+            progressOf(it, finished, total)
+        }
+
+    private suspend fun progressOf(
+        derived: DerivedDatabase,
+        finished: Boolean,
+        total: Int?,
+    ): ImportProgress =
+        when {
             finished -> ImportProgress.Finished
             total == null -> ImportProgress.NotStarted
-            else -> ImportProgress.Paused(done(total), total)
+            else -> ImportProgress.Paused(minOf(derived.dao().count(), total), total)
         }
-    }
 }

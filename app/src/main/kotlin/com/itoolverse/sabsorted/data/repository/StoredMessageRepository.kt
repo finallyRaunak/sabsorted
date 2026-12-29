@@ -4,25 +4,17 @@
 
 package com.itoolverse.sabsorted.data.repository
 
-import com.itoolverse.sabsorted.data.derived.DerivedDatabase
+import com.itoolverse.sabsorted.data.db.DatabaseAccess
 import com.itoolverse.sabsorted.data.identity.OwnNumbers
 import com.itoolverse.sabsorted.data.model.MessagePlace
 import com.itoolverse.sabsorted.data.store.MessageStore
 import com.itoolverse.sabsorted.data.store.NumberFormatter
 import com.itoolverse.sabsorted.data.store.SimCards
 import com.itoolverse.sabsorted.data.sync.Countries
-import com.itoolverse.sabsorted.data.user.UserDatabase
 import com.itoolverse.sabsorted.parser.Category
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
-
-/** Both databases as the lists reach them. Each runs its work, or returns null when there is no database. */
-interface ListDatabases {
-    suspend fun <T> derived(work: suspend (DerivedDatabase) -> T): T?
-
-    suspend fun <T> user(work: suspend (UserDatabase) -> T): T?
-}
 
 /**
  * How many messages are looked at at a time: [pageSize] where most of them are shown, [listPageSize] where a
@@ -46,14 +38,14 @@ class ListReading(
  */
 @Suppress("LongParameterList") // What it reads and asks.
 class StoredMessageRepository(
-    private val databases: ListDatabases,
+    private val databases: DatabaseAccess,
     private val store: MessageStore,
     sims: SimCards,
     formatter: NumberFormatter,
     countries: Countries,
     ownNumbers: suspend () -> OwnNumbers,
     /** Each emits when one of the databases may have changed what a list shows. */
-    private val observed: List<Flow<Any?>>,
+    private val observed: List<Flow<Any?>> = observedTables(databases),
     override val importProgress: Flow<ImportProgress>,
     private val reading: ListReading = ListReading(),
 ) : MessageRepository {

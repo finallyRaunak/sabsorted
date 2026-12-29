@@ -5,7 +5,8 @@
 package com.itoolverse.sabsorted.data.decisions
 
 import androidx.room3.withWriteTransaction
-import com.itoolverse.sabsorted.data.derived.DerivedDatabase
+import com.itoolverse.sabsorted.data.db.DatabaseAccess
+import com.itoolverse.sabsorted.data.db.requireUser
 import com.itoolverse.sabsorted.data.identity.OwnNumbers
 import com.itoolverse.sabsorted.data.identity.isGroupChat
 import com.itoolverse.sabsorted.data.repository.Decided
@@ -19,7 +20,6 @@ import com.itoolverse.sabsorted.data.store.SimCards
 import com.itoolverse.sabsorted.data.user.MessageDecisionRow
 import com.itoolverse.sabsorted.data.user.SenderList
 import com.itoolverse.sabsorted.data.user.SpamRuleType
-import com.itoolverse.sabsorted.data.user.UserDatabase
 import com.itoolverse.sabsorted.parser.Category
 import com.itoolverse.sabsorted.parser.MessageSorter
 import com.itoolverse.sabsorted.parser.RuleTrial
@@ -34,20 +34,20 @@ private val LINE_BREAKS = Regex("\\R")
 internal fun wordsOf(value: String): List<String> = value.split(WORD_SEPARATOR)
 
 /**
- * The only writer of the person's decisions. Each act is one transaction on user.db, under one change number,
- * and touches derived.db not at all. A failure of user.db is thrown, and then nothing was changed.
+ * The only writer of the person's decisions. Each act is one transaction on user.db, under one change number.
+ * derived.db is only read, for what it knows of messages, and an act goes on without it. When user.db is not to
+ * be had, or cannot be written, this is thrown, and nothing was changed.
  */
 @Suppress("LongParameterList", "TooManyFunctions") // One function for each decision a person can make.
 class DecisionWriter(
-    private val user: UserDatabase,
-    derived: DerivedDatabase,
+    private val databases: DatabaseAccess,
     store: MessageStore,
     sims: SimCards,
     formatter: NumberFormatter,
     ownNumbers: suspend () -> OwnNumbers,
     private val clock: PhoneClock,
 ) {
-    private val messages = SeenMessages(user, derived, store, sims, formatter, ownNumbers, clock)
+    private val messages = SeenMessages(databases, store, sims, formatter, ownNumbers, clock)
 
     // The change that last set each thing, so that Undo leaves a later act alone even where it wrote the same.
     private val lastSet = ConcurrentHashMap<String, Long>()
@@ -123,7 +123,10 @@ class DecisionWriter(
         }
 
     suspend fun notSpam(handles: List<MessageHandle>): Decided =
-        onMessages(messages.shown(handles)) { seen -> seen.forEach { notSpam(it) } }
+        onMessages(messages.shown(handles)) { seen ->
+            val now = clock.nowMs()
+            seen.forEach { notSpam(it, now) }
+        }
 
     suspend fun setOnList(
         senderKey: String,
@@ -182,13 +185,19 @@ class DecisionWriter(
             if (rule != null) remove(SpamSlot(rule.ruleType, rule.value, now), now)
         }
 
-    /** Returns true when a word rule came into force, which sorting has to hear of. */
+    /**
+     * Returns true when a word rule came into force, which sorting has to hear of; asked again for the same act,
+     * the same. An act on a user.db that has been replaced since is not taken back.
+     */
     suspend fun undo(undo: Undo): Boolean {
         val act = undo as ActUndo
         var wordRuleLive = false
+        var isOfThisFile = false
         commit {
+            isOfThisFile = generationId == act.generationId
+            if (!isOfThisFile) return@commit
             act.steps.asReversed().forEach { group ->
-                val untouched = group.all { lastSet[it.slot.key] == act.seq && it.holds(dao) }
+                val untouched = group.all { lastSet[keyOf(generationId, it.slot.key)] == act.seq && it.holds(dao) }
                 if (untouched) {
                     group.forEach { step ->
                         step.revert(this)
@@ -197,7 +206,9 @@ class DecisionWriter(
                 }
             }
         }
-        return wordRuleLive
+        if (!isOfThisFile) return false
+        if (wordRuleLive) act.broughtWordRuleBack = true
+        return act.broughtWordRuleBack
     }
 
     // Undo of a trust ends it, as removing it does. Returns true for a word rule that is in force again.
@@ -219,12 +230,14 @@ class DecisionWriter(
         var overtaken: Boolean
         do {
             overtaken = false
-            val madeBefore = user.dao().latestArchiveChange()
-            marks = archiveMarks(user.dao(), messages, chatKey, clock.nowMs())
+            val (generation, madeBefore) =
+                databases.requireUser { checkNotNull(it.dao().info()).generationId to it.dao().latestArchiveChange() }
+            marks = archiveMarks(databases, messages, chatKey, clock.nowMs())
             if (marks.ids.isNotEmpty() && arrivedMs > marks.latestMs) {
                 commit {
-                    // The person archived meanwhile: the marks are looked up again, so that no chat is split.
-                    overtaken = dao.latestArchiveChange() != madeBefore
+                    // The person archived meanwhile, or the marks are of a file that was replaced: they are looked
+                    // up again, so that no chat is split.
+                    overtaken = generationId != generation || dao.latestArchiveChange() != madeBefore
                     val now = clock.nowMs()
                     if (!overtaken) marks.ids.forEach { set(NoteSlot(it, ARCHIVED, now), null) }
                 }
@@ -254,41 +267,30 @@ class DecisionWriter(
             else -> commit { work(seen) }
         }
 
-    // One transaction. The change number is taken only if something was written.
+    // One transaction. The change number is taken only if something was written. Nothing that can fail follows
+    // it, so that a saved act is not called unsaved.
     private suspend fun commit(work: suspend Change.() -> Unit): Decided {
         val change =
-            user.withWriteTransaction {
-                val info = checkNotNull(user.dao().info()) { "user.db has no information row" }
-                val change = Change(user.dao(), info.lastChange + 1)
-                change.work()
-                if (change.written.isNotEmpty()) user.dao().putInfo(info.copy(lastChange = change.seq))
-                change
+            databases.requireUser { user ->
+                user.withWriteTransaction {
+                    val info = checkNotNull(user.dao().info()) { "user.db has no information row" }
+                    val change = Change(user.dao(), info.lastChange + 1, info.generationId)
+                    change.work()
+                    if (change.written.isNotEmpty()) user.dao().putInfo(info.copy(lastChange = change.seq))
+                    change
+                }
             }
         // Two acts can get here in either order, and the newer number stays.
         (change.written + change.kept).forEach { key ->
-            lastSet.merge(key, change.seq) { one, other -> maxOf(one, other) }
+            lastSet.merge(keyOf(change.generationId, key), change.seq) { one, other -> maxOf(one, other) }
         }
-        val undo = ActUndo(change.seq, change.steps).takeIf { change.steps.isNotEmpty() }
+        val undo = ActUndo(change.generationId, change.seq, change.steps).takeIf { change.steps.isNotEmpty() }
         return Decided(DecisionOutcome.DONE, undo)
     }
 
-    // SPAM-4. In a group no rule or list entry of a member changes.
-    private suspend fun Change.notSpam(seen: Seen) {
-        val now = clock.nowMs()
-        val caughtBy =
-            dao.spamRules().filter {
-                val ofSender = it.ruleType == SpamRuleType.SENDER && it.value == seen.senderKey
-                it.removedAt == null && (ofSender || it.id in seen.wordRuleIds)
-            }
-        val newestRule = caughtBy.maxOfOrNull { it.createdAt } ?: 0
-        onNote(seen, now, SPAM) {
-            val newerThan = maxOf(newestRule, it.markedAt ?: 0) + 1
-            SpamChoice(null, maxOf(now, newerThan, it.notSpamAt ?: 0))
-        }
-        val key = seen.senderKey
-        if (key != null && !isGroupChat(seen.chatKey)) {
-            remove(SpamSlot(SpamRuleType.SENDER, key, now), now)
-            enliven(ListSlot(key, SenderList.NOT_SPAM, now), now)
-        }
-    }
+    // What one user.db numbered says nothing of another.
+    private fun keyOf(
+        generationId: String,
+        key: String,
+    ) = "$generationId/$key"
 }

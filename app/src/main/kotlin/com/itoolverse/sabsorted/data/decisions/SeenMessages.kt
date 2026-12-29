@@ -6,7 +6,7 @@
 
 package com.itoolverse.sabsorted.data.decisions
 
-import com.itoolverse.sabsorted.data.derived.DerivedDatabase
+import com.itoolverse.sabsorted.data.db.DatabaseAccess
 import com.itoolverse.sabsorted.data.derived.MessageRow
 import com.itoolverse.sabsorted.data.identity.KeyMaker
 import com.itoolverse.sabsorted.data.identity.OwnNumbers
@@ -24,7 +24,6 @@ import com.itoolverse.sabsorted.data.store.SimCards
 import com.itoolverse.sabsorted.data.store.StoreAnswer
 import com.itoolverse.sabsorted.data.store.StorePosition
 import com.itoolverse.sabsorted.data.user.MessageDecisionRow
-import com.itoolverse.sabsorted.data.user.UserDatabase
 import com.itoolverse.sabsorted.parser.MessageSorter
 import java.time.Instant
 import kotlin.coroutines.cancellation.CancellationException
@@ -54,11 +53,13 @@ internal class ChatNotes(
     val complete: Boolean,
 )
 
-/** Each function gives null when the store does not answer: then nothing is known and nothing is done. */
+/**
+ * Each function gives null when the store does not answer, or user.db is not to be had where it is asked: then
+ * nothing is known and nothing is done. The index is gone by only where it can be read.
+ */
 @Suppress("LongParameterList") // One for each thing it reads or asks.
 internal class SeenMessages(
-    private val user: UserDatabase,
-    private val derived: DerivedDatabase,
+    private val databases: DatabaseAccess,
     private val store: MessageStore,
     private val sims: SimCards,
     private val formatter: NumberFormatter,
@@ -70,8 +71,8 @@ internal class SeenMessages(
         val prints = handles.associate { it.ref to it.exactPrint }
         val seen = mutableListOf<Seen>()
         for (page in prints.keys.chunked(PAGE)) {
-            val messages = store.read(page).rows() ?: return null
-            seen += describe(messages).filter { it.exactPrint == prints[it.ref] }
+            val described = store.read(page).rows()?.let { describe(it) } ?: return null
+            seen += described.filter { it.exactPrint == prints[it.ref] }
         }
         return seen
     }
@@ -135,15 +136,17 @@ internal class SeenMessages(
             }.toMap()
     }
 
-    private suspend fun describe(messages: List<StoredMessage>): List<Seen> {
+    private suspend fun describe(messages: List<StoredMessage>): List<Seen>? {
         val own = ownNumbers()
         val keys = KeyMaker(formatter, own)
         val refs = messages.map { it.ref }
         val rows = rowsOf(refs)
         val notes =
-            refs.groupBy { it.kind }.flatMap { (kind, ofKind) ->
-                user.dao().notesAt(kind, ofKind.map { it.id })
-            }
+            databases.user { user ->
+                refs.groupBy { it.kind }.flatMap { (kind, ofKind) ->
+                    user.dao().notesAt(kind, ofKind.map { it.id })
+                }
+            } ?: return null
         val noteAt = notes.associateBy { MessageRef(it.kind, checkNotNull(it.providerId)) }
         val countries = mutableMapOf<Int?, String?>()
         return messages.map { message ->
@@ -190,9 +193,12 @@ internal class SeenMessages(
     @Suppress("TooGenericExceptionCaught", "SwallowedException")
     private suspend fun rowsOf(refs: List<MessageRef>): Map<MessageRef, MessageRow> =
         try {
-            refs
-                .groupBy { it.kind }
-                .flatMap { (kind, ofKind) -> derived.dao().rowsAt(kind, ofKind.map { it.id }) }
+            databases
+                .derived { derived ->
+                    refs
+                        .groupBy { it.kind }
+                        .flatMap { (kind, ofKind) -> derived.dao().rowsAt(kind, ofKind.map { it.id }) }
+                }.orEmpty()
                 .associateBy { MessageRef(it.kind, it.providerId) }
         } catch (cancelled: CancellationException) {
             throw cancelled
