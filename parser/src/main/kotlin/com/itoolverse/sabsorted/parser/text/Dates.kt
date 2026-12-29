@@ -75,8 +75,39 @@ private val MONTHS: Map<String, Int> =
 private val ORDINALS = listOf("st", "nd", "rd", "th")
 private val DAY_MONTH_GAPS = setOf("", " ", "-", "/")
 private val YEAR_GAPS = setOf("-", "/", "'")
+
+// After a space or a comma, only four figures are a year.
+private val LONG_YEAR_GAPS = setOf(" ", ", ")
+
+// Two month names are also verbs: these are the words that show it.
+private val SUBJECTS_BEFORE_MAY = "you we i it they he she this that".split(" ").toSet()
+private val WORDS_AFTER_MAY = "be have not also apply take".split(" ").toSet()
+private val WORDS_AFTER_MAR = "ja jao gaya gayi gaye do diya raha rahe".split(" ").toSet()
 private const val LONG_YEAR = 4
 private const val GLUED_ORDINAL = 2
+
+private object VerbMonths {
+    // `you may`, `may be`, `mar jao`: only the word directly beside it, with a space between, says so.
+    fun isVerb(
+        text: MessageText,
+        at: Int,
+    ): Boolean =
+        when (text.words[at].text) {
+            "may" -> beside(text, at - 1, at - 1) in SUBJECTS_BEFORE_MAY || beside(text, at, at + 1) in WORDS_AFTER_MAY
+            "mar" -> beside(text, at, at + 1) in WORDS_AFTER_MAR
+            else -> false
+        }
+
+    // The word at [other], when it and the next one from [left] are apart by a space only.
+    private fun beside(
+        text: MessageText,
+        left: Int,
+        other: Int,
+    ): String? {
+        val joined = left >= 0 && left + 1 < text.words.size && text.between(left, left + 1) == " "
+        return if (joined) text.words[other].text else null
+    }
+}
 
 /** The dates of a message, in the order of the text. */
 internal fun datesIn(
@@ -151,7 +182,8 @@ private fun dayThenMonth(
     val day = dayIn(text.words[index])
     val month = text.words.getOrNull(index + 1)?.let { MONTHS[it.text] }
     if (day == null || month == null || text.between(index, index + 1) !in DAY_MONTH_GAPS) return null
-    return withYear(text, WrittenDate(index..index + 1, day, month, null), YEAR_GAPS)
+    val date = WrittenDate(index..index + 1, day, month, null)
+    return if (VerbMonths.isVerb(text, index + 1)) null else withYear(text, date)
 }
 
 // `Dec 27`, `December 27, 2026`.
@@ -164,7 +196,7 @@ private fun monthThenDay(
     if (month == null || day == null) return null
     val apart = text.between(index, index + 1) !in DAY_MONTH_GAPS || text.startsClock(index + 1)
     val dayOnly = WrittenDate(index..index + 1, day, month, null)
-    return if (apart) null else withYear(text, dayOnly, YEAR_GAPS + ", ")
+    return if (apart || VerbMonths.isVerb(text, index)) null else withYear(text, dayOnly)
 }
 
 // `27` or `27th`.
@@ -173,18 +205,17 @@ private fun dayIn(word: Word): Int? {
     return dayOf(figures)?.takeIf { word.amount == null }
 }
 
-// A year after a space must have four figures: `27 Dec 45` says nothing about a year.
+// A year after a space or a comma must have four figures: `27 Dec 45` says nothing about a year.
 private fun withYear(
     text: MessageText,
     date: WrittenDate,
-    gaps: Set<String>,
 ): WrittenDate {
     val next = date.words.last + 1
     val word = text.words.getOrNull(next)?.takeIf { it.isNumber() && !text.startsClock(next) }
     val year =
         word?.let {
             val gap = text.between(next - 1, next)
-            val allowed = gap in gaps || (gap == " " && it.text.length == LONG_YEAR)
+            val allowed = gap in YEAR_GAPS || (gap in LONG_YEAR_GAPS && it.text.length == LONG_YEAR)
             if (allowed) yearOf(it.text) else null
         }
     return if (year == null) date else WrittenDate(date.words.first..next, date.day, date.month, year)

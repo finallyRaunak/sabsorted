@@ -139,6 +139,35 @@ class DatesTest {
     }
 
     @Test
+    fun `a year after a comma is taken`() {
+        check(LocalDate.of(2025, 12, 27), "27 Dec, 2025", "Dec 27, 2025")
+        check(LocalDate.of(2027, 1, 2), "2 Jan, 2027")
+        check(LocalDate.of(2026, 12, 27), "27 Dec, 10 items")
+    }
+
+    @Test
+    fun `may and mar beside a number are dates`() {
+        check(
+            LocalDate.of(2027, 5, 5),
+            "Bill of Rs 840 due May 5",
+            "Delivery expected May 5",
+            "due 5 may",
+            "aapka bijli bill 5 may tak bharein",
+            "May 5",
+            "due 5 May, apply online",
+            "Thank you. May 5 is the last day",
+        )
+        check(LocalDate.of(2027, 3, 10), "Credit card payment due Mar 10", "Your parcel is arriving Mar 10", "10 MAR")
+    }
+
+    @Test
+    fun `may and mar as plain verbs make no date`() {
+        for (before in "you we i it they he she this that".split(" ")) none("$before may 5")
+        for (after in "be have not also apply take".split(" ")) none("2 may $after used")
+        for (after in "ja jao gaya gayi gaye do diya raha rahe".split(" ")) none("10 mar $after")
+    }
+
+    @Test
     fun `hostile text is read in little time`() {
         val start = System.nanoTime()
         for (body in listOf("1-".repeat(100_000), "Dec ".repeat(20_000), "1 Dec ".repeat(20_000), "1.".repeat(9_000))) {

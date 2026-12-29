@@ -84,6 +84,116 @@ class LinksTest {
     }
 
     @Test
+    fun `a bare name after a code is not a link, with or without a path`() {
+        val bodies =
+            listOf(
+                "4829.Do/not share",
+                "482915.do/not",
+                "4829.in/case",
+                "A7B92K.do not share",
+                "X9K2.in the app",
+                "482915.Do",
+                "due.Rs",
+            )
+        for (body in bodies) assertEquals(emptyList<String>(), hosts(body), body)
+        assertEquals(listOf("nila24.in"), hosts("open nila24.in now"))
+    }
+
+    @Test
+    fun `a link is bare without a scheme, www and a path`() {
+        for (body in listOf("nila.example", "at nila24.in.")) assertTrue(links(body).single().isBare, body)
+        val others =
+            listOf(
+                "http://nila.example",
+                "www.nila.example",
+                "nila.example/x",
+                "nila.example/",
+                "www.nila.example@pay.example",
+            )
+        for (body in others) assertFalse(links(body).single().isBare, body)
+    }
+
+    @Test
+    fun `a word glued after a bare name is not part of it`() {
+        for (body in listOf(
+            "nila-bank.example.Do not share",
+            "nila-bank.example.Please hurry",
+            "nila-bank.example.zzz",
+        )) {
+            assertEquals(listOf("nila-bank.example"), hosts(body), body)
+        }
+        assertEquals(listOf(listOf("nila", "bank", "example")), covered("nila-bank.example.Please hurry"))
+    }
+
+    @Test
+    fun `a host and a path end where Latin letters meet Devanagari letters`() {
+        for (body in listOf("अभीnila.example", "nila.exampleपर", "nila.example/kycपर", "http://nila.exampleपर")) {
+            assertEquals(listOf("nila.example"), hosts(body), body)
+        }
+        assertEquals("/kyc", links("nila.example/kycपर").single().path)
+    }
+
+    @Test
+    fun `letters of other scripts that look Latin stay in the host`() {
+        for (host in listOf("n\u0456la.example", "nil\u03b1.example")) assertEquals(listOf(host), hosts(host))
+    }
+
+    @Test
+    fun `quotes and markup after a link are not part of it`() {
+        for (mark in listOf("\u201d", "\u2019", "\u2026", "*", "_", "~")) {
+            assertEquals("/x", links("nila.example/x$mark").single().path, mark)
+            assertEquals("/x", links("http://nila.example/x$mark").single().path, mark)
+            assertEquals(listOf("nila.example"), hosts("http://nila.example$mark"), mark)
+            assertEquals(listOf("nila.example"), hosts("nila.example$mark"), mark)
+        }
+    }
+
+    @Test
+    fun `numbers written after points and short words are not links`() {
+        val bodies =
+            listOf(
+                "Ref.no.482915",
+                "txn.ref.no.482915773",
+                "order.id.48291",
+                "Consumer no.in.48291",
+                "Ref.no.Please keep",
+                "bill.no.Your copy",
+                "customer.id.Share it",
+                "nila.example.482915",
+            )
+        for (body in bodies) assertEquals(emptyList<String>(), hosts(body), body)
+    }
+
+    @Test
+    fun `a name in capitals with a digit is a link when a path follows`() {
+        assertEquals(listOf("nila24.in"), hosts("NILA24.IN/KYC"))
+        assertEquals(emptyList<String>(), hosts("NILA24.IN today"))
+    }
+
+    @Test
+    fun `a bare name ending in no or id is no link`() {
+        val bodies =
+            listOf(
+                "A/c.no.XX4821",
+                "Ac.no.XX4821",
+                "Cons.no 12345",
+                "emp.id.TS4821",
+                "Ref.no 482915",
+                "txn.id 4829",
+                "Consumer.no: 44",
+                "Mob.no 98",
+                "call PH.NO 98",
+                "see nila.no today",
+                "Consumer no.in.48291",
+                "no.in.Please keep",
+            )
+        for (body in bodies) assertEquals(emptyList<String>(), hosts(body), body)
+        for (body in listOf("https://nila.no", "www.nila.no", "shop.id/offer", "see ref.no/x")) {
+            assertEquals(1, hosts(body).size, body)
+        }
+    }
+
+    @Test
     fun `hostile text is read in little time`() {
         val bodies =
             listOf(
