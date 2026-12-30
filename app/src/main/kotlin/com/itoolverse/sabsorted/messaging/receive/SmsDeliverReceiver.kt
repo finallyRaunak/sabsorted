@@ -47,19 +47,20 @@ class SmsDeliverReceiver : BroadcastReceiver() {
 }
 
 // Never throws: what cannot be read is left out, and the receiver then says that a message could not be read.
+// Android offers no other way to read these on every version.
+@Suppress("DEPRECATION")
 internal fun incomingSms(intent: Intent): IncomingSms {
-    // Android offers no other way to read an array of parts on every version.
-    @Suppress("DEPRECATION")
     val pdus = runCatching { intent.extras?.get(PDUS) as? Array<*> }.getOrNull()
+    // The documentation calls the older one a long, so either size of number is taken.
     val subId =
         runCatching {
-            val old = intent.getIntExtra(OLD_SUBSCRIPTION, NO_SUBSCRIPTION)
-            intent.getIntExtra(SubscriptionManager.EXTRA_SUBSCRIPTION_INDEX, old)
-        }.getOrDefault(NO_SUBSCRIPTION)
+            listOf(SubscriptionManager.EXTRA_SUBSCRIPTION_INDEX, OLD_SUBSCRIPTION)
+                .firstNotNullOfOrNull { (intent.extras?.get(it) as? Number)?.toInt() }
+        }.getOrNull()
     return IncomingSms(
         pdus = pdus?.filterIsInstance<ByteArray>().orEmpty(),
         format = runCatching { intent.getStringExtra(FORMAT) }.getOrNull(),
-        subId = subId.takeIf { it != NO_SUBSCRIPTION },
+        subId = subId?.takeIf { it != NO_SUBSCRIPTION },
     )
 }
 
