@@ -75,9 +75,9 @@ class StoredAlertStateFileTest {
     fun aNewerVersionIsNoState() {
         write(FULL)
         val (_, _, payload) = path.readText().split('\n')
-        val sum = CRC32().apply { update("2\n$payload".toByteArray()) }.value
+        val sum = CRC32().apply { update("3\n$payload".toByteArray()) }.value
 
-        path.writeText("2\n$sum\n$payload")
+        path.writeText("3\n$sum\n$payload")
 
         assertNull(stored().read())
     }
@@ -177,7 +177,7 @@ class StoredAlertStateFileTest {
         write(AlertState(blocked = setOf("BUSINESS_HEADER:MADEUP")))
         val (version, _, payload) = path.readText().split('\n')
 
-        assertEquals("1", version)
+        assertEquals("2", version)
         assertTrue(String(Base64.getDecoder().decode(payload)).contains("MADEUP"))
     }
 }

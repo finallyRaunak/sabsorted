@@ -12,7 +12,7 @@ import java.util.Base64
 import java.util.zip.CRC32
 
 /** A change of what is written takes a new number. */
-private const val VERSION = "1"
+private const val VERSION = "2"
 private const val LINES = 3
 
 class StoredAlertStateFile(
