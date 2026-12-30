@@ -33,6 +33,10 @@ internal class NoteField<V>(
     val name: String,
     val blank: V,
     val get: (MessageDecisionRow) -> V,
+    /** Whether the part still is what an act wrote, so that Undo may take it back. */
+    val same: (V, V) -> Boolean = { one, other -> one == other },
+    /** What Undo writes over what is there now; [equalNow] is how many messages are equal, where told. */
+    val onto: (now: V, back: V, equalNow: Int?) -> V = { _, back, _ -> back },
     val put: MessageDecisionRow.(V) -> MessageDecisionRow,
 )
 
@@ -43,10 +47,24 @@ internal val ARCHIVED = NoteField<Long?>("archived", null, { it.archivedAt }) { 
 internal val CATEGORY =
     NoteField<Category?>("category", null, { it.correctedCategory }) { copy(correctedCategory = it) }
 
+// Sync counts copies and sets the time anew when it matches an entry again, neither of which is a later act.
 internal val BIN =
-    NoteField("bin", Bin(null, null, null), { Bin(it.binAt, it.identicalCount, it.keptAt) }) {
-        copy(binAt = it.binAt, identicalCount = it.identicalCount, keptAt = it.keptAt)
-    }
+    NoteField(
+        "bin",
+        Bin(null, null, null),
+        { Bin(it.binAt, it.identicalCount, it.keptAt) },
+        same = { one, other -> (one.binAt == null) == (other.binAt == null) && one.keptAt == other.keptAt },
+        // No copy was counted while it was out of the bin. Without a count now, it moves to no other message.
+        onto = { now, back, equalNow ->
+            if (back.binAt == null) {
+                back
+            } else {
+                back.copy(
+                    identicalCount = equalNow?.let { maxOf(it, back.identicalCount ?: 0, now.identicalCount ?: 0) },
+                )
+            }
+        },
+    ) { copy(binAt = it.binAt, identicalCount = it.identicalCount, keptAt = it.keptAt) }
 
 internal val SPAM =
     NoteField("spam", SpamChoice(null, null), { SpamChoice(it.markedSpamAt, it.notSpamAt) }) {
@@ -55,7 +73,7 @@ internal val SPAM =
 
 /** Goes by the note's own number, so it never reaches the note of another message at the same id. */
 internal class NoteSlot<V>(
-    private val noteId: Long,
+    val noteId: Long,
     private val field: NoteField<V>,
     private val nowMs: Long,
     /** False for what the app does on its own. */
@@ -66,6 +84,17 @@ internal class NoteSlot<V>(
     private suspend fun note(dao: UserDao) = dao.notesById(listOf(noteId)).single()
 
     override suspend fun read(dao: UserDao): V = field.get(note(dao))
+
+    override fun same(
+        one: V,
+        other: V,
+    ) = field.same(one, other)
+
+    override fun onto(
+        now: V,
+        back: V,
+        equalNow: Int?,
+    ) = field.onto(now, back, equalNow)
 
     override suspend fun write(
         dao: UserDao,

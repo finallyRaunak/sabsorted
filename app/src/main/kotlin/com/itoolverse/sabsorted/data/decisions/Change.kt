@@ -21,6 +21,18 @@ internal interface Slot<V> {
         seq: Long,
     )
 
+    fun same(
+        one: V,
+        other: V,
+    ) = one == other
+
+    /** What is written over [now] to have [back]; [equalNow] is how many messages are equal, where told. */
+    fun onto(
+        now: V,
+        back: V,
+        equalNow: Int?,
+    ): V = back
+
     /** What Undo writes to go from [written] back to [before]. */
     fun restored(
         before: V,
@@ -33,9 +45,15 @@ internal class Step<V>(
     private val before: V,
     private val written: V,
 ) {
-    suspend fun holds(dao: UserDao) = slot.read(dao) == written
+    /** The note that Undo puts back in the bin, whose copies have to be counted first. */
+    val binnedAgain: Long? get() = (slot as? NoteSlot<*>)?.noteId?.takeIf { (before as? Bin)?.binAt != null }
 
-    suspend fun revert(change: Change) = change.set(slot, slot.restored(before, written))
+    suspend fun holds(dao: UserDao) = slot.same(slot.read(dao), written)
+
+    suspend fun revert(
+        change: Change,
+        equalNow: Int?,
+    ) = change.set(slot, slot.onto(slot.read(change.dao), slot.restored(before, written), equalNow))
 }
 
 /** A transaction in progress. All it writes takes the number [seq]. */
