@@ -8,6 +8,7 @@ import com.itoolverse.sabsorted.data.store.NewSms
 import com.itoolverse.sabsorted.data.store.NumberFormatter
 import com.itoolverse.sabsorted.data.store.ReceiveStore
 import com.itoolverse.sabsorted.messaging.alert.AlertContent
+import com.itoolverse.sabsorted.messaging.alert.AlertEnd
 import com.itoolverse.sabsorted.messaging.alert.AlertKey
 import com.itoolverse.sabsorted.messaging.alert.AlertStateFile
 import com.itoolverse.sabsorted.messaging.alert.MessageAlerts
@@ -35,6 +36,23 @@ interface ReceiveParts {
     fun numberFormatter(): NumberFormatter
 }
 
+/** What this process remembers from one message to the next. */
+class ReceiveMemory(
+    val arrivals: ArrivalClock,
+    val deliveries: Deliveries,
+) {
+    companion object {
+        val process = ReceiveMemory(ArrivalClock.process, Deliveries.process)
+    }
+}
+
+/** A delivery as it was read, with the time of arrival it was given. [joined] is null when that failed. */
+internal class Arrived(
+    val raw: IncomingSms,
+    val joined: JoinedSms?,
+    val atMs: Long,
+)
+
 /**
  * Runs on the thread of the broadcast and returns once the alert is posted. It takes no lock of the app's workers
  * and opens no database. Every step catches its own failure, and the message goes on.
@@ -44,18 +62,51 @@ class Receiver(
     private val reader: PduReader,
     private val afterReceive: () -> AfterReceive,
     private val elapsed: () -> Long,
-    private val arrivals: ArrivalClock = ArrivalClock.process,
+    internal val memory: ReceiveMemory = ReceiveMemory.process,
     private val checks: BoundedCheck = BoundedCheck(),
 ) {
-    /** [replaces]: the id of the last copy an earlier try at this message showed, taken over by a new one. */
+    /** A delivery to the SMS app. It is counted, for the second announcement of the same message. */
     fun deliver(
         raw: IncomingSms,
         hand: Hand,
-        replaces: String? = null,
+        replaces: List<AlertKey.LastCopy> = emptyList(),
     ): Delivered {
-        val arrivedAtMs = receiving { arrivals.next() } ?: System.currentTimeMillis()
-        val saved = save(raw, arrivedAtMs, hand)
+        val arrived = read(raw)
+        val key = receiving { memory.deliveries.keyOf(raw, arrived.joined?.sms) }
+        val delivered = keep(arrived, hand, replaces)
+        if (key != null) {
+            receiving {
+                if (delivered.kept == Kept.Nowhere) {
+                    memory.deliveries.lost(key, delivered.lastCopy)
+                } else {
+                    memory.deliveries.add(key)
+                }
+            }
+        }
+        return delivered
+    }
+
+    internal fun read(raw: IncomingSms): Arrived {
+        val atMs = receiving { memory.arrivals.next() } ?: System.currentTimeMillis()
+        return Arrived(raw, receiving { raw.join(reader, atMs) }, atMs)
+    }
+
+    /**
+     * Saves or holds a message and posts its alert. [replaces]: the last copy an earlier try at this message
+     * showed, taken over by what this one shows.
+     */
+    internal fun keep(
+        arrived: Arrived,
+        hand: Hand,
+        replaces: List<AlertKey.LastCopy>,
+    ): Delivered {
+        val saved = save(arrived, hand)
         return Delivered(saved.kept, alert(saved, hand, replaces))
+    }
+
+    /** What comes once a message is safe. [ref] is null for a held one. */
+    internal fun follow(ref: MessageRef?) {
+        receiving { afterReceive().run(ref) }
     }
 
     /**
@@ -65,7 +116,7 @@ class Receiver(
     fun alert(
         saved: SavedMessage,
         hand: Hand,
-        replaces: String? = null,
+        replaces: List<AlertKey.LastCopy> = emptyList(),
     ): List<AlertKey.LastCopy> {
         var isHandedOver = false
         var lastCopy = emptyList<AlertKey.LastCopy>()
@@ -73,23 +124,24 @@ class Receiver(
             // Before the alert, so that a death before it is found by the check for missed alerts.
             if (saved.kept != Kept.Nowhere) receiving { parts.alertFloor().lowerTo(saved.arrivedAtMs) }
             val judged = judge(saved, parts, checks)
-            val copyId = replaces ?: UUID.randomUUID().toString()
+            val copyId = replaces.firstOrNull()?.id ?: UUID.randomUUID().toString()
             val alerts = receiving { alertsOf(saved, judged, receiving { elapsed() }, copyId) }
             lastCopy = alerts.orEmpty().mapNotNull { it.key as? AlertKey.LastCopy }
-            isHandedOver = alerts != null && post(alerts, hand)
+            isHandedOver = alerts != null && post(alerts, hand, replaces)
         } finally {
             if (!isHandedOver) receiving { hand.release() }
         }
-        receiving { afterReceive().run((saved.kept as? Kept.Row)?.ref) }
+        follow((saved.kept as? Kept.Row)?.ref)
         return lastCopy
     }
 
     private fun save(
-        raw: IncomingSms,
-        arrivedAtMs: Long,
+        arrived: Arrived,
         hand: Hand,
     ): SavedMessage {
-        val joined = receiving { raw.join(reader, arrivedAtMs) }
+        val raw = arrived.raw
+        val arrivedAtMs = arrived.atMs
+        val joined = arrived.joined
         val sms = joined?.sms ?: return holdUnreadable(raw, arrivedAtMs)
         val kept = saveOrHold(sms, raw.takeIf { joined.isPartMissing }, hand)
         val content = if (kept == Kept.Nowhere) AlertContent.LAST_COPY else AlertContent.TEXT
@@ -141,15 +193,27 @@ class Receiver(
     private fun post(
         alerts: List<NewAlert>,
         hand: Hand,
+        replaces: List<AlertKey.LastCopy>,
     ): Boolean {
         val open = AtomicInteger(alerts.size)
         val taken =
             alerts.map { alert ->
                 val isSettled = AtomicBoolean()
+                // A last copy takes the place of the earlier one by its tags; any other alert has a tag of its own.
+                val old = if (alert.key is AlertKey.LastCopy) emptyList() else replaces
+                val settle = { end: AlertEnd ->
+                    if (isSettled.compareAndSet(false, true)) {
+                        parts.removeReplaced(old, end)
+                        if (open.decrementAndGet() == 0) hand.release()
+                    }
+                }
                 val post = {
                     receiving {
-                        parts.messageAlerts().post(alert) {
-                            if (isSettled.compareAndSet(false, true) && open.decrementAndGet() == 0) hand.release()
+                        val alerting = parts.messageAlerts()
+                        if (old.isEmpty()) {
+                            alerting.post(alert, settle)
+                        } else {
+                            alerting.replace(old.first(), alert, settle)
                         }
                     }
                 }
@@ -157,4 +221,19 @@ class Receiver(
             }
         return taken.all { it }
     }
+}
+
+// Only once the message's own alert is there, or is held back on purpose (DATA-19). The poster takes the
+// first piece itself when the new alert shows.
+private fun ReceiveParts.removeReplaced(
+    old: List<AlertKey.LastCopy>,
+    end: AlertEnd,
+) {
+    val gone =
+        when (end) {
+            AlertEnd.SHOWING, AlertEnd.COUNTED -> old.drop(1)
+            AlertEnd.HELD_BACK -> old
+            AlertEnd.NOT_SHOWING, AlertEnd.NOT_ALLOWED -> emptyList()
+        }
+    gone.forEach { key -> receiving { messageAlerts().remove(key) } }
 }

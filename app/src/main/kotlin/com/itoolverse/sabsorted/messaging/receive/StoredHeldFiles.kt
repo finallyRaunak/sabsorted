@@ -6,6 +6,7 @@ import com.itoolverse.sabsorted.data.db.SafeFiles
 import com.itoolverse.sabsorted.data.model.MessageRef
 import java.io.File
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 
 private const val HELD = ".held"
 private const val BESIDE = ".beside"
@@ -44,7 +45,8 @@ class StoredHeldFiles(
                 }
             val inReserve =
                 reserve.entries().mapNotNull { runCatching { held(it.id, it.flags, it.payload) }.getOrNull() }
-            (inFiles + inReserve).sortedBy { it.message.arrivedAtMs }
+            // One in both places is listed once, with what the file says.
+            (inFiles + inReserve).distinctBy { it.id }.sortedBy { it.message.arrivedAtMs }
         }.getOrDefault(emptyList())
 
     override fun markTried(id: String): Boolean = mark(id, TRIED, true)
@@ -117,13 +119,9 @@ class StoredHeldFiles(
         record: ByteArray,
         elsewhere: () -> Boolean = { false },
     ): Boolean {
-        runCatching {
-            if (!folder.isDirectory) {
-                folder.mkdirs()
-                files.sync(files.folderOf(folder))
-            }
-        }
-        val isConfirmed = runCatching { files.replace(file, heldText(0, record)) }.isSuccess
+        val isFolderConfirmed = confirmFolder()
+        val isWritten = runCatching { files.replace(file, heldText(0, record)) }.isSuccess
+        val isConfirmed = isFolderConfirmed && isWritten
         // Before the other place is tried, so that the space is free.
         if (!isConfirmed) runCatching { files.delete(File(file.path + TEMPORARY)) }
         val isElsewhere = !isConfirmed && elsewhere()
@@ -131,26 +129,48 @@ class StoredHeldFiles(
         return isConfirmed || isElsewhere || file.exists()
     }
 
-    // Under the lock of delete, so that a mark never brings a deleted file back.
+    /**
+     * Makes the folder and puts its name on disk. Until that has worked once in this process it is tried again
+     * for each new file, also for a folder that an earlier process made.
+     */
+    private fun confirmFolder(): Boolean =
+        runCatching {
+            val path = folder.absolutePath
+            if (!folder.isDirectory) {
+                confirmed.remove(path)
+                folder.mkdirs()
+            }
+            if (path !in confirmed) {
+                files.sync(files.folderOf(folder))
+                confirmed.add(path)
+            }
+        }.isSuccess
+
+    // Under the lock of delete, so that a mark never brings a deleted file back. A message may be in both places,
+    // and both are marked: the file is what counts, and the other is what is left without it.
     private fun mark(
         id: String,
         flag: Int,
         on: Boolean,
     ): Boolean =
         synchronized(lock) {
+            val isInReserve = runCatching { reserve.setFlag(id, flag, on) }.getOrDefault(false)
             runCatching {
                 val file = fileOf(id)
-                if (!file.exists()) return@runCatching reserve.setFlag(id, flag, on)
+                if (!file.exists()) return@runCatching isInReserve
                 val contents = readHeldText(file)
                 val flags = if (on) contents.flags or flag else contents.flags and flag.inv()
                 runCatching { files.replace(file, heldText(flags, contents.record)) }
                     .onFailure { files.delete(File(file.path + TEMPORARY)) }
                     .isSuccess
-            }.getOrDefault(false)
+            }.getOrDefault(isInReserve)
         }
 
     private companion object {
         /** One for the process: every instance writes the same files. */
         val lock = Any()
+
+        /** Folders whose names are known to be on disk. */
+        val confirmed: MutableSet<String> = ConcurrentHashMap.newKeySet()
     }
 }
