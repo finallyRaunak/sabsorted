@@ -17,9 +17,6 @@ private const val ROUNDS = 3
 private const val MOST_ROWS = 20L
 private const val RESERVE = 16 * 1024
 
-/** Thrown at every step once the process has ended, so that nothing more is written. */
-private class Ended : Error()
-
 /** Held messages under every kind of failure, and deaths at every step: none lost, few doubled. */
 abstract class HoldRandomRuns(
     private val seeds: IntRange,

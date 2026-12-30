@@ -6,6 +6,7 @@ import com.itoolverse.sabsorted.data.settings.PhoneState
 import com.itoolverse.sabsorted.data.store.NumberFormatter
 import com.itoolverse.sabsorted.data.store.SmsAccess
 import com.itoolverse.sabsorted.data.sync.FakePhoneState
+import com.itoolverse.sabsorted.messaging.alert.AlertKey
 import com.itoolverse.sabsorted.messaging.fake.FakeAlertFloor
 import com.itoolverse.sabsorted.messaging.fake.FakeAlertStateFile
 import com.itoolverse.sabsorted.messaging.fake.FakeHeldFiles
@@ -103,6 +104,29 @@ internal class CheckWorld(
     )!!
 
     val alerted get() = alerts.posted.map { it.key.tag }
+
+    // Read for the test itself, also while the app cannot.
+    private fun smsBodies(): Map<Long, String> =
+        buildMap {
+            val fails = store.android.failsSmsQueries
+            store.android.failsSmsQueries = false
+            store.android.tables
+                .messages(MessageKind.SMS)
+                .open(arrayOf("_id", "body"), null, null)
+                .use { while (it.next()) put(it.row.number("_id") ?: 0, it.row.text("body").orEmpty()) }
+            store.android.failsSmsQueries = fails
+        }
+
+    fun storedBodies() = smsBodies().values.toSet()
+
+    fun heldBodies() = held.list().mapNotNull { (it.message as? HeldMessage.Sms)?.sms?.body }.toSet()
+
+    fun bodyOf(key: AlertKey.Row) = smsBodies()[key.ref.id]
+
+    fun highestSms(): Long =
+        (store.android.tables.messages(MessageKind.SMS))
+            .open(arrayOf("_id"), null, "_id DESC")
+            .use { if (it.next()) it.row.number("_id") ?: 0 else 0 }
 
     override fun receiveStore() = store
 
