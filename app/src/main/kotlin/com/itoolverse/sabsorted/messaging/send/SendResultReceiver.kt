@@ -15,7 +15,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 private const val WORK_LIMIT_MS = 9_000L
 private const val UNREADABLE = -1
 
-private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
 /** The application gives the receiver what takes its results. */
 interface SendingSource {
@@ -66,13 +66,14 @@ private fun reportStatus(
 /**
  * Runs [work] and calls [finish] when it ends, at the latest after the time a receiver has. The limit ends the
  * waiting alone: a result that is not stored is lost, and the message would then look as if it may not have gone.
- * What [work] throws is dropped. Returns the work.
+ * What [work] throws is not caught: it goes to the handler of the scope, and without one to the app's own error
+ * handler. Returns the work.
  */
 internal fun CoroutineScope.finishing(
     finish: () -> Unit,
     work: suspend () -> Unit,
 ): Job {
-    val running = launch { runCatching { work() } }
+    val running = launch { work() }
     launch {
         try {
             withTimeoutOrNull(WORK_LIMIT_MS) { running.join() }

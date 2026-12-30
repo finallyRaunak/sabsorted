@@ -1,7 +1,11 @@
 package com.itoolverse.sabsorted.messaging.send
 
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runTest
@@ -93,14 +97,17 @@ class SendResultReceiverTest {
         }
 
     @Test
-    fun aWorkThatThrowsFinishesTheBroadcastAndCrashesNothing() =
+    fun whatTheWorkThrowsReachesTheHandlerAndTheBroadcastIsFinished() =
         runTest {
+            val unhandled = mutableListOf<Throwable>()
+            val handler = CoroutineExceptionHandler { _, error -> unhandled += error }
+            val scope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler) + handler)
             var finished = 0
 
-            // An error that got out would fail this test.
-            finishing({ finished++ }) { error("made up") }
+            scope.finishing({ finished++ }) { error("made up") }
             advanceUntilIdle()
 
+            assertEquals(listOf("made up"), unhandled.map { it.message })
             assertEquals(1, finished)
         }
 }
