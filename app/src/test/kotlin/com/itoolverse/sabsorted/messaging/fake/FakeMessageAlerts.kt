@@ -18,6 +18,10 @@ class FakeMessageAlerts(
     val removed = mutableListOf<AlertKey>()
     var confirms = true
 
+    /** How a post that is not held back ends. */
+    var end = AlertEnd.SHOWING
+    val problems = mutableListOf<AlertKey.Problem>()
+
     /** How many of the next posts throw. */
     var throwNext = 0
     var onPost: (NewAlert) -> Unit = {}
@@ -34,8 +38,9 @@ class FakeMessageAlerts(
         posted.add(alert)
         onPost(alert)
         open.add {
-            marks?.set(alert.key, true)
-            done(if (alert.way == AlertWay.HOLD_BACK) AlertEnd.HELD_BACK else AlertEnd.SHOWING)
+            val ended = if (alert.way == AlertWay.HOLD_BACK) AlertEnd.HELD_BACK else end
+            if (ended != AlertEnd.NOT_SHOWING && ended != AlertEnd.NOT_ALLOWED) marks?.set(alert.key, true)
+            done(ended)
         }
         if (confirms) confirmAll()
     }
@@ -65,14 +70,18 @@ class FakeMessageAlerts(
         new: NewAlert,
         done: (AlertEnd) -> Unit,
     ) {
-        removed.add(old)
-        post(new, done)
+        post(new) {
+            if (it == AlertEnd.SHOWING || it == AlertEnd.COUNTED) removed.add(old)
+            done(it)
+        }
     }
 
     override fun problem(
         key: AlertKey.Problem,
         chatKey: String?,
-    ) = Unit
+    ) {
+        problems.add(key)
+    }
 
     override fun remove(key: AlertKey) {
         removed.add(key)

@@ -1,6 +1,7 @@
 package com.itoolverse.sabsorted.messaging.receive
 
 import com.itoolverse.sabsorted.data.db.SafeFiles
+import com.itoolverse.sabsorted.data.model.MessageRef
 import com.itoolverse.sabsorted.data.store.NumberFormatter
 import com.itoolverse.sabsorted.data.store.ReceiveStore
 import com.itoolverse.sabsorted.messaging.alert.AlertStateFile
@@ -20,10 +21,12 @@ internal const val SENDER = "+91 00000 12345"
 internal val textReader =
     PduReader { pdu, _ ->
         val text = String(pdu)
-        if (text == "bad") {
+        if (text.startsWith("bad")) {
             null
         } else {
-            SmsPart(text.substringBefore('|'), text.substringAfter('|'), NOW - 1_000)
+            // A text that ends in "~" is one the network gave no time.
+            val sentAt = if (text.endsWith('~')) 0 else NOW - 1_000
+            SmsPart(text.substringBefore('|'), text.substringAfter('|'), sentAt)
         }
     }
 
@@ -83,6 +86,7 @@ internal class ReceivingHarness(
     val alerts = FakeMessageAlerts()
     val inHand = InHand()
     var clock = NOW
+    val followed = mutableListOf<MessageRef?>()
     private val sorter = MessageSorter()
 
     private fun note(step: String) {
@@ -123,7 +127,18 @@ internal class ReceivingHarness(
         }
     }
 
-    val receiver =
+    var receiver = newReceiver()
+        private set
+
+    /** Whether the app has the SMS role, as the receiver of the second announcement asks. */
+    var role: () -> Boolean = { true }
+
+    /** As a new process finds the phone: the store and the files are there, what was in memory is not. */
+    fun restart() {
+        receiver = newReceiver()
+    }
+
+    private fun newReceiver() =
         Receiver(
             parts = this,
             reader = { pdu, format ->
@@ -132,12 +147,17 @@ internal class ReceivingHarness(
             },
             afterReceive = {
                 check("after" !in broken)
-                AfterReceive { note("sorted") }
+                AfterReceive {
+                    note("sorted")
+                    followed.add(it)
+                }
             },
             elapsed = { 5L },
-            arrivals = ArrivalClock { clock },
+            memory = ReceiveMemory(ArrivalClock { clock }, Deliveries()),
             checks = checks,
         )
+
+    fun announce(raw: IncomingSms) = SecondChance(this, receiver) { role() }.announced(raw, inHand.take())
 
     fun deliver(raw: IncomingSms) = receiver.deliver(raw, inHand.take())
 
