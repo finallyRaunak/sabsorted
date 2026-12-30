@@ -5,6 +5,12 @@
 package com.itoolverse.sabsorted.data.decisions
 
 import app.cash.turbine.test
+import com.itoolverse.sabsorted.data.model.MessageKind
+import com.itoolverse.sabsorted.data.model.StoredPart
+import com.itoolverse.sabsorted.data.model.PartyRole
+import com.itoolverse.sabsorted.data.model.Party
+import com.itoolverse.sabsorted.data.fake.copy
+import com.itoolverse.sabsorted.data.fake.storedMms
 import com.itoolverse.sabsorted.data.fake.storedSms
 import com.itoolverse.sabsorted.data.model.MessageBox
 import com.itoolverse.sabsorted.data.model.MessagePlace
@@ -26,6 +32,8 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+
+private const val CODE_TEXT = "482915 is your made-up OTP for login. Do not share it with anyone."
 
 class RuleActsTest {
     @get:Rule val world = DecisionWorld()
@@ -101,6 +109,43 @@ class RuleActsTest {
             ready()
 
             assertEquals(DecisionOutcome.NO_SENDER, repo.setOnList("", SenderList.BLOCKED, true).outcome)
+        }
+
+    private fun codePicture(text: String?) =
+        storedMms(
+            id = 6,
+            parties = listOf(Party(PartyRole.FROM, phoneSender(1))),
+            parts = listOf(StoredPart(0, "text/plain", text, if (text == null) 0 else 50, null)),
+        )
+
+    @Test
+    fun aMessageWhoseTextCannotBeReadIsNotMarkedWithItsChat() =
+        runBlocking {
+            ready()
+            val plain = world.receive(sms(1))
+            val whole = codePicture(CODE_TEXT)
+            val code = world.receive(whole, codeProtected = true)
+            val never = world.receive(codePicture(CODE_TEXT).copy(ref = MessageRef(MessageKind.MMS, 7)))
+            world.store.replace(code, codePicture(null))
+            world.store.replace(never, codePicture(null).copy(ref = never))
+
+            repo.markSpam(chatOf(plain))
+
+            assertNull(world.noteAt(code))
+            assertNull(world.noteAt(never))
+        }
+
+    @Test
+    fun aRowSortedBeforeTheTextCouldBeReadDoesNotSayThereIsNoCode() =
+        runBlocking {
+            ready()
+            val plain = world.receive(sms(1))
+            val code = world.receive(codePicture(null))
+            world.store.replace(code, codePicture(CODE_TEXT))
+
+            repo.markSpam(chatOf(plain))
+
+            assertNull(world.noteAt(code))
         }
 
     @Test

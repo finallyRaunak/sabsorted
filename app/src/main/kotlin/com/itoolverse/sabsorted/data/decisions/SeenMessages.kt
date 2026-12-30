@@ -20,6 +20,9 @@ import com.itoolverse.sabsorted.data.model.MessageRef
 import com.itoolverse.sabsorted.data.model.MessageStub
 import com.itoolverse.sabsorted.data.model.PartyRole
 import com.itoolverse.sabsorted.data.model.StoredMessage
+import com.itoolverse.sabsorted.data.store.mimeType
+import com.itoolverse.sabsorted.data.store.TEXT_TYPE
+import com.itoolverse.sabsorted.data.model.StoredPart
 import com.itoolverse.sabsorted.data.model.isIncoming
 import com.itoolverse.sabsorted.data.model.partyMarkOf
 import com.itoolverse.sabsorted.data.repository.MessageHandle
@@ -220,7 +223,7 @@ internal class SeenMessages(
                 senderKey = senderKey,
                 peerKey = if (incoming) senderKey else keys.senderKey(recipient, country)?.value,
                 country = simCountry,
-                codeProtected = row?.codeProtected == true || (row?.ruleCategory == null && mayHoldCode(message)),
+                codeProtected = isProtected(message, row, own),
                 wordRuleIds = row?.let(::wordRuleIds),
                 noteId = note?.id,
                 isPartUnread = message.isPartUnread(),
@@ -228,8 +231,19 @@ internal class SeenMessages(
         }
     }
 
-    // For a message that sorting has not read yet.
-    private fun mayHoldCode(message: StoredMessage) = quickCheckFindsCode(message, clock.zone())
+    // A missed code is worse than a mark that leaves one message out: a text that cannot be read may be a code,
+    // and a row says there is none only of exactly what is read now.
+    private fun isProtected(
+        message: StoredMessage,
+        row: MessageRow?,
+        own: OwnNumbers,
+    ): Boolean {
+        if (row?.codeProtected == true || message.parts.any { it.isUnreadText }) return true
+        val isRead = row?.ruleCategory != null && isExactPrintOf(row.exactPrint, message, own)
+        return !isRead && quickCheckFindsCode(message, clock.zone())
+    }
+
+    private val StoredPart.isUnreadText get() = text == null && mimeType(contentType) == TEXT_TYPE
 
     // A decision must not be lost to a damaged derived.db, so without rows the store alone is gone by.
     @Suppress("TooGenericExceptionCaught", "SwallowedException")
