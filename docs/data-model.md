@@ -133,7 +133,7 @@ When id and content disagree, **no delete runs** in that pass, for that message.
 
 **A bin entry is matched more strictly**, because it can lead to a delete. It stores `identical_count`, the number of messages with its `exact_print` when it was binned, and it is counted again whenever another such message is added, and each time it is matched again: the count only goes up. A count that could not be told is taken only while the entry is at a message. Undo of "take out of the bin" counts anew; where that cannot be done, the count is left unknown. It is re-pointed only to an exact match, and only if at least that many still exist. With fewer, the missing one may be the binned one, so the entry stays unmatched and nothing is hidden or deleted. **An entry that was unmatched and is matched again counts its days from that moment** **(Proposed)**, so a message that comes back is never deleted at once.
 
-**Known limits:** an older note that already waits when the person acts on a message with a part unread keeps what hides it, and can apply after a later change of id; and a star that followed to another form of a message is lost when the first form comes back.
+**Known limits:** an older note that already waits when the person acts on a message with a part unread keeps what hides it, and can apply after a later change of id; and a star that followed to another form of a message is lost when the first form comes back. A picture message that was sorted while a text part could not be read is not sorted again for that alone once it can be read, so search may not find it by that text, and says nothing of it.
 
 ### Identical messages
 
