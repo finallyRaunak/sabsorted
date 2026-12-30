@@ -29,7 +29,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.coroutines.coroutineContext
 
-/** Picture messages read and rewritten in one turn at the lock; reading one hashes its parts. */
+/** Picture messages read at a time, and rewritten in one turn at the lock; reading one hashes its parts. */
 private const val AT_ONCE = 100
 
 /** This phone's numbers by SIM, as the phone tells them now. Null when it cannot. */
@@ -152,7 +152,7 @@ class OwnNumberChange(
             when (val stubs = store.stubs(MessageKind.MMS, after, AT_ONCE)) {
                 is StoreAnswer.Rows -> {
                     val refs = stubs.value.map { it.ref }
-                    end = if (refs.isEmpty()) PassEnd.CLEAN else lock.withLock { page(refs, change) }
+                    end = if (refs.isEmpty()) PassEnd.CLEAN else page(refs, change)
                     after = refs.lastOrNull()?.id ?: after
                 }
 
@@ -164,39 +164,43 @@ class OwnNumberChange(
         return end
     }
 
-    // T1 on user.db, then T2 on derived.db. Null to go on with the next page.
+    // T1 on user.db, then T2 on derived.db. Null to go on with the next page. The messages are read before the
+    // lock is taken, so that a new one does not wait: a row or note of another message that took an id since
+    // then is not one of what was read, and is left alone.
     private suspend fun page(
         refs: List<MessageRef>,
         change: Change,
     ): PassEnd? {
         val read = store.read(refs)
         if (read !is StoreAnswer.Rows) return endOf(read)
-        val rows = databases.requireDerived { it.rowsOf(read.value) }
-        val renamed =
-            databases.requireUser { user ->
-                user.withWriteTransaction {
-                    val notes = user.notesAt(refs)
-                    val all =
-                        read.value.map { message ->
-                            val note =
-                                notes[message.ref]?.takeIf {
-                                    it.recipe == PRINT_RECIPE && isPrintOf(it.exactPrint, message, change.own)
-                                }
-                            // A row of another message at this id says nothing of this one.
-                            val row = rows[message.ref]?.takeIf { it.isChatOf(message, change.own) }
-                            val country = note?.country ?: countries.ofSim(message.subId)
-                            renamed(message, country, change, row?.rowId, row?.chatKey)
-                        }
-                    moveMarks(user.dao(), all, change)
-                    all
+        lock.withLock {
+            val rows = databases.requireDerived { it.rowsOf(read.value) }
+            val renamed =
+                databases.requireUser { user ->
+                    user.withWriteTransaction {
+                        val notes = user.notesAt(refs)
+                        val all =
+                            read.value.map { message ->
+                                val note =
+                                    notes[message.ref]?.takeIf {
+                                        it.recipe == PRINT_RECIPE && isPrintOf(it.exactPrint, message, change.own)
+                                    }
+                                // A row of another message at this id says nothing of this one.
+                                val row = rows[message.ref]?.takeIf { it.isChatOf(message, change.own) }
+                                val country = note?.country ?: countries.ofSim(message.subId)
+                                renamed(message, country, change, row?.rowId, row?.chatKey)
+                            }
+                        moveMarks(user.dao(), all, change)
+                        all
+                    }
                 }
-            }
-        databases.requireDerived { derived ->
-            databases.requireUserThere()
-            derived.withWriteTransaction {
-                renamed.forEach { one ->
-                    if (one.rowId != null && one.rowKey != one.chatKey) {
-                        derived.dao().updateChatKey(one.rowId, one.chatKey)
+            databases.requireDerived { derived ->
+                databases.requireUserThere()
+                derived.withWriteTransaction {
+                    renamed.forEach { one ->
+                        if (one.rowId != null && one.rowKey != one.chatKey) {
+                            derived.dao().updateChatKey(one.rowId, one.chatKey)
+                        }
                     }
                 }
             }

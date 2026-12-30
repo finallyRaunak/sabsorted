@@ -41,6 +41,9 @@ class FakeMessageStore : MessageStore {
     /** Called with the method's name before it answers, to change the store or to end the caller there. */
     var onCall: (String) -> Unit = {}
 
+    /** Runs after whole messages were read by their refs and before they are handed over. */
+    var afterRead: suspend () -> Unit = {}
+
     /** Runs between reading what is to be marked read and marking it. */
     var beforeMarking: () -> Unit = {}
 
@@ -186,6 +189,7 @@ class FakeMessageStore : MessageStore {
 
     override suspend fun read(refs: Collection<MessageRef>): StoreAnswer<List<StoredMessage>> =
         answer("read") { refs.distinct().mapNotNull(messages::get).also { messagesRead += it.size } }
+            .also { afterRead() }
 
     override suspend fun readParties(refs: Collection<MessageRef>): StoreAnswer<List<StoredMessage>> =
         answer("readParties") {
