@@ -13,6 +13,9 @@ private const val SMALLEST_PART = 3
 /** A part within a part is followed this far. Deeper, it is kept as the bytes it is. */
 private const val MAX_DEPTH = 3
 
+/** More than any phone writes. Each part costs rows in the store. */
+private const val MAX_PARTS = 200
+
 internal class ContentType(
     val name: String,
     val charset: Int? = null,
@@ -84,6 +87,7 @@ internal fun WspInput.parts(depth: Int = 1): List<MmsPart> {
         val dataLength = uintvar()
         val headers = slice(headersLength)
         parts += part(headers, slice(dataLength).bytes(), depth)
+        if (parts.size > MAX_PARTS) malformed()
     }
     return parts
 }
