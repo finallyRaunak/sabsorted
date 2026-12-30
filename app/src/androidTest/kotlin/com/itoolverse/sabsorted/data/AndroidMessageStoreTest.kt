@@ -15,8 +15,10 @@ import com.itoolverse.sabsorted.data.identity.printsOf
 import com.itoolverse.sabsorted.data.model.MessageBox
 import com.itoolverse.sabsorted.data.model.MessageKind
 import com.itoolverse.sabsorted.data.model.MessageRef
+import com.itoolverse.sabsorted.data.model.MessageStub
 import com.itoolverse.sabsorted.data.model.PartyRole
 import com.itoolverse.sabsorted.data.model.StoredMessage
+import com.itoolverse.sabsorted.data.model.partyMarkOf
 import com.itoolverse.sabsorted.data.repository.MessageHandle
 import com.itoolverse.sabsorted.data.store.AndroidMessageStore
 import com.itoolverse.sabsorted.data.store.AndroidPhoneFacts
@@ -52,6 +54,7 @@ private const val PAGED_SMS = 1_000
 private const val PAGED_MMS = 203
 private const val SHARED_DATE = 5
 private const val CHANGE_WAIT_MS = 10_000L
+private const val PAGE_OF_LATE = 2
 
 /**
  * The store against Android's own provider. The emulator may hold other messages: every row made here is
@@ -433,6 +436,38 @@ class AndroidMessageStoreTest {
         }
 
     @Test
+    fun messagesSentMoreThanADayAfterTheirDateAreTold() =
+        runBlocking {
+            val date = BASE_MS + 7_000 * SECOND
+            val day = 86_400 * SECOND
+            val late = setOf(sms(date, dateSent = date + day + SECOND), sms(date, dateSent = date + day + 1))
+            val inTime = listOf(date + day - SECOND, date + day, 0L, null).map { sms(date, dateSent = it) }
+            val latePicture = mms(date, dateSent = date + day + SECOND)
+            val pictures = listOf(date + day - SECOND, date + day, 0L, null).map { mms(date, dateSent = it) }
+
+            val sms = sentLaterAmong(MessageKind.SMS, late + inTime)
+            val mms = sentLaterAmong(MessageKind.MMS, pictures + latePicture)
+
+            assertEquals(late, sms.map { it.ref.id }.toSet())
+            assertEquals(listOf(latePicture), mms.map { it.ref.id })
+            assertEquals(date + day + SECOND, mms.single().dateSentMs)
+        }
+
+    @Test
+    fun anSmsStubCarriesTheMarkOfItsParties() =
+        runBlocking {
+            val date = BASE_MS + 8_000 * SECOND
+            val ids = listOf(sms(date), sms(date, box = Telephony.Sms.MESSAGE_TYPE_SENT, sender = phoneSender(3)))
+            val refs = ids.map { MessageRef(MessageKind.SMS, it) }
+
+            val stubs = store.stubsAt(refs).rows().associate { it.ref to it.partyMark }
+            val read = store.read(refs).rows().associate { it.ref to partyMarkOf(it.parties) }
+
+            assertEquals(refs.toSet(), stubs.keys)
+            assertEquals(read, stubs)
+        }
+
+    @Test
     fun whoWasWrittenToIsRead() =
         runBlocking {
             val date = BASE_MS + 6_000 * SECOND
@@ -474,6 +509,21 @@ class AndroidMessageStoreTest {
             assertEquals(0L, store.insertIncoming(NewSms(phoneSender(1), "Made-up.", BASE_MS, null, null)))
         }
 
+    // Page by page to the end, as the lists ask, and of those only the ones made here.
+    private suspend fun sentLaterAmong(
+        kind: MessageKind,
+        made: Collection<Long>,
+    ): List<MessageStub> {
+        val found = mutableListOf<MessageStub>()
+        var after = Long.MIN_VALUE
+        do {
+            val page = store.sentLater(kind, after, PAGE_OF_LATE).rows()
+            found += page
+            after = page.lastOrNull()?.ref?.id ?: after
+        } while (page.isNotEmpty())
+        return found.filter { it.ref.id in made }
+    }
+
     private fun handleOf(message: StoredMessage) = MessageHandle(message.ref, printsOf(message, OwnNumbers()).exact)
 
     private fun change(
@@ -508,6 +558,7 @@ class AndroidMessageStoreTest {
         body: String = "Made-up test message.",
         box: Int = Telephony.Sms.MESSAGE_TYPE_INBOX,
         sender: String = phoneSender(1),
+        dateSent: Long? = null,
     ): Long {
         val values =
             ContentValues().apply {
@@ -518,6 +569,7 @@ class AndroidMessageStoreTest {
                 put("type", box)
                 put("read", 1)
                 put("seen", 1)
+                dateSent?.let { put("date_sent", it) }
             }
         val made = runCatching { inserted(Telephony.Sms.CONTENT_URI, values) }.getOrDefault(0)
         if (made > 0) madeSms += made to date
@@ -530,10 +582,12 @@ class AndroidMessageStoreTest {
         box: String = "inbox",
         type: Int = 132,
         subject: String? = null,
+        dateSent: Long? = null,
     ): Long {
         val values =
             ContentValues().apply {
                 put("m_type", type)
+                dateSent?.let { put("date_sent", it / SECOND) }
                 put("date", dateMs / SECOND)
                 put("read", 1)
                 put("seen", 1)
