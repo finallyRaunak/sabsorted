@@ -8,6 +8,7 @@ import com.itoolverse.sabsorted.data.model.MessageKind
 import com.itoolverse.sabsorted.data.store.KeptRow
 import com.itoolverse.sabsorted.data.store.NewSms
 import com.itoolverse.sabsorted.data.store.OpenRows
+import com.itoolverse.sabsorted.data.store.PictureTables
 import com.itoolverse.sabsorted.data.store.ReceiveTables
 import com.itoolverse.sabsorted.data.store.Row
 import com.itoolverse.sabsorted.data.store.RowSource
@@ -19,8 +20,9 @@ private val SCHEMA =
             "seen INTEGER DEFAULT 0, creator TEXT)",
         "CREATE TABLE pdu (_id INTEGER PRIMARY KEY, date INTEGER, date_sent INTEGER DEFAULT 0, " +
             "sub_id INTEGER DEFAULT -1, msg_box INTEGER, m_type INTEGER, read INTEGER DEFAULT 0, " +
-            "seen INTEGER DEFAULT 0, creator TEXT)",
-        "CREATE TABLE addr (_id INTEGER PRIMARY KEY, msg_id INTEGER, address TEXT, type INTEGER)",
+            "seen INTEGER DEFAULT 0, creator TEXT, tr_id TEXT, ct_l TEXT, exp INTEGER, m_size INTEGER, " +
+            "sub TEXT, sub_cs INTEGER, v INTEGER, thread_id INTEGER)",
+        "CREATE TABLE addr (_id INTEGER PRIMARY KEY, msg_id INTEGER, address TEXT, type INTEGER, charset INTEGER)",
     )
 
 /**
@@ -66,6 +68,61 @@ class FakeReceiveTables {
         id: Long,
         column: String,
     ): Long? = query("SELECT $column FROM ${tableOf(kind)} WHERE _id=$id").single().number(column)
+
+    /** Android takes no address of a picture message. */
+    var refusesAddresses = false
+
+    /** How many rows of picture messages were handed to the picture store. */
+    var pictureRowsGiven = 0
+
+    /** The query of a picture message's rows fails. */
+    var failsPictureQueries = false
+
+    private val threads = mutableListOf<String>()
+
+    /** The values of one column of a picture message, as text. */
+    fun pictureText(
+        id: Long,
+        column: String,
+    ): String? = query("SELECT $column FROM pdu WHERE _id=$id").single().text(column)
+
+    fun count(table: String): Long = query("SELECT COUNT(*) AS n FROM $table").single().number("n")!!
+
+    /** The address rows of a picture message, as "type address charset". */
+    fun addressesOf(id: Long): List<String> =
+        query("SELECT type, address, charset FROM addr WHERE msg_id=$id ORDER BY _id").map {
+            "${it.number("type")} ${it.text("address")} ${it.number("charset")}"
+        }
+
+    fun thread(address: String): Long {
+        if (address !in threads) threads.add(address)
+        return threads.indexOf(address) + 1L
+    }
+
+    internal val pictureTables: PictureTables =
+        object : PictureTables {
+            override fun messages(): RowSource {
+                val all = source("pdu", null)
+                return RowSource { columns, selection, order ->
+                    check(!failsPictureQueries) { "made-up failure" }
+                    all.open(columns, selection, order).also { pictureRowsGiven += it.count }
+                }
+            }
+
+            override fun addresses(mmsId: Long) = source("addr", "msg_id=$mmsId")
+
+            override fun insertNotice(values: Map<String, Any>): Long =
+                if (refuses) 0 else add("pdu", values + ("creator" to creator))
+
+            override fun insertAddress(
+                mmsId: Long,
+                values: Map<String, Any>,
+            ): Long = if (refuses || refusesAddresses) 0 else add("addr", values + ("msg_id" to mmsId))
+
+            override fun threadOf(address: String): Long = thread(address)
+
+            override fun addressOfThread(threadId: Long): String? = threads.getOrNull(threadId.toInt() - 1)
+        }
 
     internal val tables: ReceiveTables =
         object : ReceiveTables {

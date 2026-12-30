@@ -34,6 +34,9 @@ private val CHARSETS =
         2_252L to "windows-1252",
     )
 
+/** The name of the character set with this number, null for one nobody here knows. */
+internal fun charsetNameOf(number: Long): String? = CHARSETS[number]?.takeIf { Charset.isSupported(it) }
+
 /**
  * The store keeps a subject as its bytes read one to a character, beside the number of their charset. A
  * subject that cannot be turned back is given as it is stored.
@@ -45,7 +48,7 @@ internal fun subjectOf(
     // A character above 255 was never a byte: whoever wrote it stored the text itself.
     if (stored == null || stored.any { it.code > UByte.MAX_VALUE.toInt() }) return stored
     val bytes = stored.toByteArray(Charsets.ISO_8859_1)
-    val name = CHARSETS[charset]?.takeIf { Charset.isSupported(it) }
+    val name = charset?.let(::charsetNameOf)
     return when {
         charset == null || charset == 0L -> utf8Of(bytes) ?: stored
         name == null -> stored
