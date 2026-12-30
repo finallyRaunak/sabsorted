@@ -133,12 +133,33 @@ class OwnEndTest {
 
     @Test
     fun theProcessEndsEvenWhenNotingItBlocks() {
+        val failing = thread(isDaemon = true, start = false) { ownEnd(waitMs = SHORT_MS).fail() }
         synchronized(EndRecordFile.lock) {
-            val failing = thread(isDaemon = true) { ownEnd(waitMs = SHORT_MS).fail() }
+            failing.start()
 
             assertTrue(endedLatch.await(LONG_MS, TimeUnit.MILLISECONDS))
             assertTrue(failing.isAlive)
         }
+        failing.join()
+    }
+
+    @Test
+    fun anInterruptDoesNotBringTheEndForward() {
+        val failing = thread(isDaemon = true, start = false) { ownEnd(waitMs = SHORT_MS).fail() }
+        synchronized(EndRecordFile.lock) {
+            failing.start()
+            while (failing.state != Thread.State.BLOCKED) Thread.yield()
+
+            Thread
+                .getAllStackTraces()
+                .keys
+                .filter { it.name == OwnEnd.WATCHDOG }
+                .forEach(Thread::interrupt)
+
+            assertFalse(endedLatch.await(SOON_MS, TimeUnit.MILLISECONDS))
+            assertTrue(endedLatch.await(LONG_MS, TimeUnit.MILLISECONDS))
+        }
+        failing.join()
     }
 
     @Test
@@ -172,6 +193,7 @@ class OwnEndTest {
         const val VERSION = 3L
         const val BOOT = 9
         const val SHORT_MS = 50L
+        const val SOON_MS = 300L
         const val LONG_MS = 4_000L
     }
 }

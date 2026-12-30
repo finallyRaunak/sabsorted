@@ -120,10 +120,9 @@ class EndRecordFile(
     private fun writeInPlace(bytes: ByteArray) {
         if (file.length() < bytes.size) throw IOException("The record of ends could not be written")
         RandomAccessFile(file, "rw").use {
-            // Emptied first, so that a write cut short never joins new lines to old ones.
-            it.write(ByteArray(bytes.size))
-            it.seek(0)
+            // One write over the old text, which needs no new room and never leaves the file empty on the way.
             it.write(bytes)
+            it.fd.sync()
         }
     }
 

@@ -53,22 +53,34 @@ class OwnEnd(
     }
 
     private fun startWatchdog() {
-        thread(isDaemon = true) {
-            runCatching { Thread.sleep(waitMs + WATCHDOG_EXTRA_MS) }
+        thread(isDaemon = true, name = WATCHDOG) {
+            waitOut(waitMs + WATCHDOG_EXTRA_MS) { left ->
+                TimeUnit.NANOSECONDS.sleep(left)
+                false
+            }
             end()
         }
     }
 
     private fun awaitFirst() {
-        val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(waitMs + SECOND_EXTRA_MS)
-        while (noted.count > 0 && deadline - System.nanoTime() > 0) {
-            // An interrupt must not cut the first one short.
-            runCatching { noted.await(deadline - System.nanoTime(), TimeUnit.NANOSECONDS) }
+        waitOut(waitMs + SECOND_EXTRA_MS) { left -> noted.await(left, TimeUnit.NANOSECONDS) }
+    }
+
+    /** Waits [limitMs], or until [wait] says it is done. An interrupt does not cut it short. */
+    private fun waitOut(
+        limitMs: Long,
+        wait: (leftNanos: Long) -> Boolean,
+    ) {
+        val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(limitMs)
+        var done = false
+        while (!done && deadline - System.nanoTime() > 0) {
+            done = runCatching { wait(deadline - System.nanoTime()) }.getOrDefault(false)
         }
     }
 
     companion object {
         const val WAIT_MS = 2_000L
+        internal const val WATCHDOG = "own-end-watchdog"
         private const val SECOND_EXTRA_MS = 500L
         private const val WATCHDOG_EXTRA_MS = 1_000L
     }
