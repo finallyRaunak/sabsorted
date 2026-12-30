@@ -93,12 +93,32 @@ class FakeShownAlerts(
     /** Channels the person switched off; "permission" for the permission to post at all. */
     val off = mutableSetOf<String>()
 
+    /** New notifications dropped because every place was taken, by tag. */
+    val droppedFull = mutableMapOf<String, Int>()
+
+    /**
+     * The person switches [channel] off: Android takes its notifications down, on every release from 8 (with all
+     * of them for the permission). Returns their tags.
+     */
+    fun switchOff(channel: String): List<String> {
+        off.add(channel)
+        val banned =
+            entries.filterValues { entry ->
+                channel == "permission" || entry.posting?.let(builder::channelOf) == channel
+            }
+        banned.keys.toList().forEach(entries::remove)
+        return banned.keys.toList()
+    }
+
     /** Changes to a showing notification are shed, as Android does with quick ones. */
     var shedUpdates = 0
 
     /** When set, more changes than this within a second are shed. */
     var updatesPerSecond: Int? = null
     private val updateTimes = ArrayDeque<Long>()
+
+    /** Run as a post arrives, before Android takes it in. */
+    var beforePost: (Posting) -> Unit = {}
 
     /** Told of every noise as it is made. */
     var onSound: (Posting) -> Unit = {}
@@ -128,10 +148,13 @@ class FakeShownAlerts(
 
     override fun post(posting: Posting) {
         check(!failsToPost) { "made-up failure" }
+        beforePost(posting)
         life.effect()
         posts.add(posting)
         val old = entries[posting.tag]
-        if (old != null && isShed()) return
+        // Android drops what is posted to a channel that is switched off, and sheds changes that come too fast.
+        if (!allowed(posting) || (old != null && isShed())) return
+        if (old == null && entries.size >= limit) droppedFull.merge(posting.tag, 1, Int::plus)
         if (old == null && (entries.size >= limit || drops(posting.tag))) return
         if (posting.sound && (old == null || posting.again)) {
             sounds.add(posting.tag)

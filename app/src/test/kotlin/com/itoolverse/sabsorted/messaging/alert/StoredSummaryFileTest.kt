@@ -33,11 +33,11 @@ class StoredSummaryFileTest {
     @Test
     fun aChatGroupIsTheSameAfterARestartAndDiffersByInstall() {
         val key = folder.root.resolve("chat_key")
-        val name = KeyedChatGroups(key).of("+910000000001")
+        val name = KeyedChatGroups(key, later = { it.run() }).of("+910000000001")
 
-        assertEquals(name, KeyedChatGroups(key).of("+910000000001"))
-        assertNotEquals(name, KeyedChatGroups(key).of("+910000000002"))
-        assertNotEquals(name, KeyedChatGroups(folder.root.resolve("other")).of("+910000000001"))
+        assertEquals(name, KeyedChatGroups(key, later = { it.run() }).of("+910000000001"))
+        assertNotEquals(name, KeyedChatGroups(key, later = { it.run() }).of("+910000000002"))
+        assertNotEquals(name, KeyedChatGroups(folder.root.resolve("other"), later = { it.run() }).of("+910000000001"))
         assertTrue("0000000001" !in name)
     }
 }

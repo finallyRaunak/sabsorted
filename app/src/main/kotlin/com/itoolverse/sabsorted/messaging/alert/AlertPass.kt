@@ -49,12 +49,14 @@ internal class AlertPass(
             newestFirst().firstOrNull { isUrgent(it) == urgent && isDue(it) && !desk.board.isTouched(it.tag) }
                 ?: return false
         val listed = desk.listed(item.tag)
-        // In place of one that shows as no code, a code found late has still to sound.
+        // In place of one that shows as no code, a code found late has still to sound. Over any other that is
+        // listed, only the content changes: without a noise, as it may be swiped away between look and post.
+        val isLateCode = item.soundsAgain && listed?.isCode == false
         val posting =
-            if (item.isQuiet) {
+            if (item.isQuiet || (listed != null && !isLateCode)) {
                 item.posting.quiet()
             } else {
-                item.posting.repost(again = item.soundsAgain && listed?.isCode == false)
+                item.posting.repost(again = isLateCode)
             }
         item.posts++
         item.postedAt = clock.now()
@@ -62,6 +64,7 @@ internal class AlertPass(
         item.isCancelled = false
         if (listed == null) item.isDropped = false
         desk.post(posting)
+        if (!posting.isCode && desk.board.handedAsCode(item.tag) == true) desk.overtaken.add(item.tag)
         return true
     }
 
@@ -107,6 +110,12 @@ internal class AlertPass(
 
             listed == null && item.isUpdate -> {
                 desk.waiting.remove(item.tag)
+            }
+
+            // Switched off since it was posted: Android took it down, and would drop it again.
+            listed == null && !desk.allowed(item.posting) -> {
+                desk.waiting.remove(item.tag)
+                desk.finish(item.dones, AlertEnd.NOT_ALLOWED)
             }
 
             else -> {

@@ -30,6 +30,7 @@ internal class Intake(
             item.soundsAgain = item.soundsAgain || old.soundsAgain
             item.isDropped = item.isDropped && old.isDropped
         }
+        if (desk.overtaken.remove(item.tag)) item.soundsAgain = false
         item.isCancelled = desk.crossed.remove(item.tag) && !item.isDropped
         item.isQuiet = item.isCancelled
         item.postedAt = desk.clock.now()

@@ -158,6 +158,9 @@ internal class Desk(
     /** Posted by a caller while the worker cancelled the same tag: which came first is not known. */
     val crossed = mutableSetOf<String>()
 
+    /** A caller handed a code over while the worker posted the older content: the code has been heard. */
+    val overtaken = mutableSetOf<String>()
+
     /** The list as looked at for this step, less what was cancelled since. */
     val view = mutableListOf<Shown>()
     var isViewed = false

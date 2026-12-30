@@ -165,14 +165,67 @@ class PosterLawsTest {
         assertEquals(setOf("SMS:1:1"), rig.android.tags)
     }
 
+    private fun headers() = rig.android.tags.count { it.startsWith(HEADER_PREFIX) }
+
+    // A header takes a place like an alert once it is up, and none is posted past half of them.
     @Test
     fun noAlertGivesWayForAHeader() {
         val alerts = rig.ordinary(1L..19) { "chat ${(it - 1) / 2}" }
 
-        rig.post(*alerts.toTypedArray())
+        alerts.take(8).forEach { rig.post(it) }
+        assertEquals("headers", 3, headers())
+        assertTrue("posting a header took one down", rig.android.cancels.isEmpty())
+        alerts.drop(8).forEach { rig.post(it) }
 
-        assertTrue(alerts.all(rig::isShown))
+        val counted = alerts.filterNot(rig::isShown)
+        assertEquals("no header past half", 3, rig.android.posts.count { it is Posting.Header })
+        assertTrue("more counted than there were headers", counted.size <= 3)
+        assertEquals(alerts.take(counted.size), counted)
+        assertEquals(counted.size, rig.android.summaryCount ?: 0)
+        assertTrue(alerts.all(rig::isSeen))
         assertTrue(rig.android.size <= rig.room)
+    }
+
+    @Test
+    fun noCodeGivesWayForAHeaderWhileAnOrdinaryAlertIsThere() {
+        val code = code(1, received = 1)
+        rig.post(code)
+        val alerts = rig.ordinary(2L..25) { "chat ${it / 2}" }
+
+        alerts.forEach { rig.post(it) }
+
+        assertTrue(rig.isShown(code))
+        assertTrue(rig.android.size <= rig.room)
+    }
+
+    // Swiped between the look and the post, it must not come back with a noise.
+    @Test
+    fun aShedChangeIsPostedAgainWithoutANoise() {
+        rig.post(alert(1))
+        rig.android.shedUpdates = 1
+
+        rig.poster.update(alert(1))
+        rig.executor.runAll()
+
+        assertFalse(
+            rig.android.posts
+                .last()
+                .sound,
+        )
+    }
+
+    // Android drops the code each time, as when others take the free place: the summary has to tell of it aloud.
+    @Test
+    fun aCodeAndroidNeverTakesIsToldByASoundingSummary() {
+        val code = code(100, received = 100)
+        rig.android.drops = { it == code.key.tag }
+
+        rig.post(code)
+
+        assertFalse(rig.isShown(code))
+        assertEquals(1, rig.android.summaryCount)
+        assertEquals(1, rig.android.sounds.count { it == SUMMARY_TAG })
+        assertTrue(rig.isSeen(code))
     }
 
     @Test

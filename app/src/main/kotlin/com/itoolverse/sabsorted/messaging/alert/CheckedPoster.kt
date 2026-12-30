@@ -142,7 +142,7 @@ class CheckedPoster(
                 val command = Command.Updated(posting, alert.kind())
                 // Posted by the worker when it may be: it could be gone by the person's hand, with the word
                 // of that still under way.
-                if (isListed) handOver(posting) { command } else board.add(command)
+                if (isListed) handOver(posting.quiet()) { command } else board.add(command)
             }
         }
 

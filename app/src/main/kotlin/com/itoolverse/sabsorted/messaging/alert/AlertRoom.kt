@@ -190,10 +190,13 @@ internal class AlertRoom(
         return true
     }
 
-    /** Gives one chat with two alerts or more its header, when there is a free place: nothing gives way for it. */
+    /**
+     * Gives one chat with two alerts or more its header, while less than half of the places are taken: it then
+     * takes a place as an alert does, and nothing gives way at its posting.
+     */
     @Suppress("ReturnCount") // Each a state in which there is no more to do.
     fun header(): Boolean {
-        if (places() + headersComing() >= most) return false
+        if ((places() + headersComing()) * 2 >= most) return false
         val children =
             desk.view
                 .filter { it.tag != null && it.tag !in desk.leaving && kindOf(it.tag, it.isCode) != Kind.HEADER }

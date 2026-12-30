@@ -37,6 +37,9 @@ class MeddledPhone(
     /** Tags that a look of the poster has seen since Android took them in anew. */
     val looked = mutableSetOf<String>()
     var isFailing = false
+
+    /** Android added a header of its own and the poster has not looked since. */
+    var isHeaderUnseen = false
     private var depth = 0
     private var isWorking = false
 
@@ -50,14 +53,18 @@ class MeddledPhone(
         object : ShownAlerts {
             override fun allowed(posting: Posting) = android.allowed(posting)
 
-            override fun post(posting: Posting) =
+            override fun post(posting: Posting) {
+                val takenDown = book.takenDown(posting.tag)
                 around {
                     if (posting is Posting.Summary) book.summaryPosted(posting)
                     if (!android.holds(posting.tag)) looked.remove(posting.tag)
                     android.post(posting)
+                    // Removed or dismissed between the poster's last check and this post.
+                    if (book.takenDown(posting.tag) != takenDown) book.crossed(posting.tag)
                     book.log("  post ${posting.tag} sound=${posting.sound} again=${posting.again}")
                     book.observe()
                 }
+            }
 
             override fun cancel(tag: String) =
                 around {
@@ -68,6 +75,7 @@ class MeddledPhone(
             override fun list(): List<Shown> =
                 around {
                     android.list().also { listed ->
+                        isHeaderUnseen = false
                         listed.mapNotNullTo(looked) { it.tag }
                         book.observe(listed)
                     }

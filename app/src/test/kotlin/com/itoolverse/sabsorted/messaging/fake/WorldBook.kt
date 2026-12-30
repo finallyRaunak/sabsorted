@@ -10,6 +10,9 @@ import com.itoolverse.sabsorted.messaging.alert.SUMMARY_TAG
 import com.itoolverse.sabsorted.messaging.alert.Shown
 import com.itoolverse.sabsorted.parser.AlertChannel
 
+/** How often the poster hands one alert to Android before it counts it. */
+private const val POSTS = 3
+
 /** Where the world stands when all is quiet. */
 class Quiet(
     val isCalm: Boolean,
@@ -44,6 +47,15 @@ class WorldBook(
 
     /** First posted without a sound, so nothing says they are heard before they are seen. */
     val silentFirst = mutableSetOf<String>()
+
+    /** Taken off the screen by the channel being switched off. */
+    val banned = mutableSetOf<String>()
+
+    /** How often each was removed by the app, or reported as swiped or tapped. */
+    private val takeDowns = mutableMapOf<String, Int>()
+
+    /** Posted after it was taken down: the poster has to cancel it at once. */
+    private val mustBeGone = mutableSetOf<String>()
 
     var everFailed = false
     var everSummaryOff = false
@@ -84,6 +96,23 @@ class WorldBook(
 
     fun summaryHeard(posting: Posting) {
         if (posting is Posting.Summary) heardInSummary.addAll(summaries[posting.stamp].orEmpty())
+    }
+
+    fun takeDown(tag: String) {
+        takeDowns.merge(tag, 1, Int::plus)
+    }
+
+    fun takenDown(tag: String) = takeDowns[tag] ?: 0
+
+    /**
+     * [tag] was removed or dismissed between the worker's last check and its post: a noise this post made is
+     * excused, and the alert has to be gone at the end.
+     */
+    fun crossed(tag: String) {
+        val allowed = allowedSounds[tag] ?: return
+        if (android.sounds.count { it == tag } <= allowed) return
+        allowedSounds[tag] = allowed + 1
+        mustBeGone.add(tag)
     }
 
     /** Whether the summary counts it, by its file or by what has been listed. */
@@ -132,11 +161,13 @@ class WorldBook(
         checkSounds()
         checkOrder(at, listed)
         checkSummary(listed, counted)
+        mustBeGone.filter { it in listed }.forEach { fault(4, "$it was not cancelled after a late post", it) }
         closed.filter { it in listed }.forEach { fault(6, "$it came back", it) }
         ends.forEachIndexed { call, told -> if (told.size != 1) fault(8, "call $call was told $told") }
     }
 
-    // Law 2: what is nowhere is not seen. With the summary off, what had sounded may stay seen.
+    // Law 2: what is nowhere is not seen. Switched off, an own alert that was listed, or that a listed summary
+    // counted, may stay seen (law 1).
     private fun checkSeen(
         listed: Set<String>,
         counted: Set<String>,
@@ -145,12 +176,14 @@ class WorldBook(
         for ((tag, alert) in messages) {
             val isSeen = marks.isSeen(alert.key)
             val isThere = tag in listed || (tag in counted && summary > 0) || tag in gone
-            val isKeptHeard = everSummaryOff && tag in android.sounds
-            if (isSeen && !isThere && !isKeptHeard) fault(2, "$tag is nowhere and seen", tag)
+            if (isSeen && !isThere && !isKeptTold(tag)) fault(2, "$tag is nowhere and seen", tag)
             val isLeftUnseen = !everFailed && !isSeen && isThere
             if (isLeftUnseen && tag !in gone) fault(2, "$tag is there and not seen", tag)
         }
     }
+
+    private fun isKeptTold(tag: String) =
+        (everSummaryOff || tag in banned) && (tag in android.everListed || tag in inListedSummary)
 
     // Law 4.
     private fun checkSounds() {
@@ -173,8 +206,13 @@ class WorldBook(
         val oldest = codes.filter { it.key.tag in listed }.minOfOrNull { it.listDateMs } ?: return
         codes
             .filter { it.listDateMs > oldest && it.key.tag !in listed && it.key.tag !in gone }
+            .filter { it.key.tag !in banned && !isToldInstead(it.key.tag) }
             .forEach { fault(5, "${it.key.tag} is newer than a code listed and missing", it.key.tag) }
     }
+
+    // Other alerts took the free place at each of its three posts: a listed summary that sounded counts it.
+    private fun isToldInstead(tag: String) =
+        (android.droppedFull[tag] ?: 0) >= POSTS && tag in inListedSummary && tag in heardInSummary
 
     // Law 6.
     private fun checkSummary(

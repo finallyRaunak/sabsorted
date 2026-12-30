@@ -1,6 +1,7 @@
 package com.itoolverse.sabsorted.messaging.alert
 
 import com.itoolverse.sabsorted.messaging.alert.AlertEnd.COUNTED
+import com.itoolverse.sabsorted.messaging.alert.AlertEnd.NOT_ALLOWED
 import com.itoolverse.sabsorted.messaging.alert.AlertEnd.SHOWING
 import com.itoolverse.sabsorted.messaging.fake.AlertRig
 import com.itoolverse.sabsorted.messaging.fake.alert
@@ -77,6 +78,43 @@ class PosterDecidedTest {
 
         assertEquals(before, posts(first))
         assertEquals(listOf(SHOWING, COUNTED, COUNTED), rig.ends[first.key.tag])
+    }
+
+    @Test
+    fun oneWhoseChannelIsSwitchedOffBeforeItIsListedIsNotPostedAgain() {
+        rig.android.delay = { 2_000 }
+        rig.queue(listOf(alert(1)))
+        rig.android.switchOff("other")
+
+        rig.executor.runAll()
+        rig.android.off.clear()
+        rig.post(alert(2))
+
+        assertEquals(1, posts(alert(1)))
+        assertEquals(listOf(NOT_ALLOWED), rig.ends[alert(1).key.tag])
+        assertFalse(rig.isSeen(alert(1)))
+    }
+
+    // The poster's own repost of what was there before lands after the code, over it.
+    @Test
+    fun aCodeOvertakenByAnOlderRepostSoundsOnce() {
+        rig.android.delay = { 600 }
+        rig.android.beforePost = {
+            if (posts(alert(1)) == 1) {
+                rig.android.beforePost = {}
+                rig.poster.post(code(1), rig.done(code(1).key))
+            }
+        }
+
+        rig.post(alert(1))
+
+        assertTrue(
+            rig.android
+                .list()
+                .single()
+                .isCode,
+        )
+        assertEquals(2, sounds(alert(1)))
     }
 
     @Test

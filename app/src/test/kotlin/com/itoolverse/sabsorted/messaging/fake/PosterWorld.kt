@@ -43,6 +43,7 @@ class PosterWorld(
     /** Swipes and taps whose word is still on its way: when, and what. */
     private val intents = mutableListOf<Pair<Long, String>>()
     private var next = 1L
+    private var firstOfProcess = 1L
 
     /** New arrivals since the worker was last done, and whether it had then made room. */
     private var arrivals = 0
@@ -60,7 +61,8 @@ class PosterWorld(
     private fun work() {
         if (!phone.work()) return
         arrivals = 0
-        hadRoom = android.size <= limit - spare
+        // A header Android added since the poster's last call has no place made for it yet.
+        hadRoom = !phone.isHeaderUnseen && android.size <= limit - spare
     }
 
     private fun message(
@@ -103,7 +105,8 @@ class PosterWorld(
         val isNew = !android.holds(alert.key.tag) && !(isMissed && book.isCounted(alert.key.tag))
         val tag = alert.key.tag
         val isDue =
-            isNew && hadRoom && arrivals < spare && alert.channel == code(0).channel && tag !in lost &&
+            isNew && !(isMissed && tag in book.banned) && hadRoom && arrivals < spare &&
+                alert.channel == code(0).channel && tag !in lost &&
                 "codes" !in android.off && "permission" !in android.off && alert.way == AlertWay.SOUND
         if (isNew) arrivals++
         how(alert, book.done())
@@ -176,7 +179,9 @@ class PosterWorld(
                 .filter { it.key.tag !in book.gone && it.key.tag !in upgraded && android.holds(it.key.tag) }
                 .randomOrNull(random) ?: return
         val tag = alert.key.tag
-        val asCode = alert(alert.listDateMs, true, alert.listDateMs, alert.listDateMs, key = alert.key)
+        // Only a message of this process has a time of receipt.
+        val received = alert.listDateMs.takeIf { it >= firstOfProcess }
+        val asCode = alert(alert.listDateMs, true, alert.listDateMs, received, key = alert.key)
         upgraded.add(tag)
         if (alert.way == AlertWay.SILENT) book.silentFirst.add(tag)
         book.messages[tag] = asCode
@@ -193,6 +198,7 @@ class PosterWorld(
         book.log("remove $tag")
         book.gone.add(tag)
         book.closed.add(tag)
+        book.takeDown(tag)
         poster.remove(book.messages.getValue(tag).key)
     }
 
@@ -232,13 +238,22 @@ class PosterWorld(
                 book.gone.addAll(book.inListedSummary)
             }
             book.log("word of ${due.second}")
+            book.takeDown(due.second)
             poster.dismissed(due.second)
         }
     }
 
     private fun switch() {
         val channel = listOf("codes", "other", "summary", "permission").random(random)
-        if (!android.off.remove(channel)) android.off.add(channel)
+        if (!android.off.remove(channel)) {
+            book.observe()
+            val taken = android.switchOff(channel)
+            book.banned.addAll(taken)
+            // Taken down before it was noted, the poster cannot tell it from a lost one: once more.
+            taken
+                .filter { tag -> book.messages[tag]?.let { !marks.isSeen(it.key) } == true }
+                .forEach { book.allowedSounds.merge(it, 1, Int::plus) }
+        }
         if ("summary" in android.off || "permission" in android.off) book.everSummaryOff = true
         book.log("off ${android.off}")
     }
@@ -278,6 +293,7 @@ class PosterWorld(
     private fun androidsHeader() {
         arrivals++
         android.addAndroidHeader()
+        phone.isHeaderUnseen = true
     }
 
     private fun newProcess() {
@@ -285,6 +301,7 @@ class PosterWorld(
         phone.advance(10_000)
         work()
         poster = phone.newPoster()
+        firstOfProcess = next
         book.log("NEW PROCESS")
         val again = unseen()
         again.forEach { book.allowedSounds.merge(it.key.tag, 1, Int::plus) }
@@ -312,11 +329,23 @@ class PosterWorld(
         phone.advance(5_000)
         val last = message(isCode = false)
         book.log("last ${last.key.tag}")
+        arrivals++
         poster.post(last, book.done())
         repeat(2) {
             work()
             phone.advance(20_000)
         }
+        work()
+        oneMoreEvent()
+    }
+
+    // A header Android added after the poster's last call: the next event, of any kind, has to put it right.
+    private fun oneMoreEvent() {
+        if (!phone.isHeaderUnseen) return
+        book.log("one more event")
+        poster.remove(rowKey(next++))
+        work()
+        phone.advance(20_000)
         work()
     }
 
