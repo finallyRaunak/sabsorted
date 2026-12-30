@@ -27,7 +27,8 @@ internal suspend fun SequenceApp.expected(one: Live): Expected {
     val family = uids.filter { it.isKinOf(uid) && it !== uid }
     // The note was made of all parts and one cannot be read now: not applied until it can.
     val isSetAside =
-        one.unread.isNotEmpty() && (uid.isNoteWhole != false || !uid.unreadThen.containsAll(one.unread))
+        one.unread.isNotEmpty() &&
+            (uid.isNoteWhole != false || uid.mayBeNoteWhole || !uid.unreadThen.containsAll(one.unread))
     // The older note of an equal one takes no more than one of them: checkCopies counts.
     val isNear = family.any { it.ident != uid.ident }
     val mayBeShown =

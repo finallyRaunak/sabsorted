@@ -88,7 +88,8 @@ internal fun SequenceApp.place(
 internal fun SequenceApp.broughtBack(one: Live) {
     runBlocking {
         if (one.full.box == MessageBox.DRAFT) return@runBlocking
-        uids.filter { it.dec.archivedAt != null }.forEach { it.dec.mayBeUnarchived = true }
+        // Also of a mark taken off now: an Undo may put it back.
+        uids.forEach { it.dec.mayBeUnarchived = true }
     }
 }
 

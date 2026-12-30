@@ -112,6 +112,7 @@ internal suspend fun SequenceApp.stepOfTheStore(op: Op) {
         OpKind.PART_BACK -> {
             val one = pictures.filter { it.unread.isNotEmpty() }.pick(op.a) ?: return
             one.unread.clear()
+            one.uid.mayBeNoteWhole = true
             // The index was made without it, and only a hidden or noted row is compared whole.
             one.isUnindexed = true
             contentAt.getOrPut(one.ref to one.full.dateMs) { mutableSetOf() } += "without a part"

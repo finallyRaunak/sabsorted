@@ -60,6 +60,9 @@ internal class Uid(
     /** Whether the note was made of all parts; null without a note. */
     var isNoteWhole: Boolean? = null
 
+    /** A part came back since: the note may have taken the print of the whole, also in a pass that ended early. */
+    var mayBeNoteWhole = false
+
     /** The parts that could not be read when the note was made. */
     var unreadThen = emptySet<Int>()
 

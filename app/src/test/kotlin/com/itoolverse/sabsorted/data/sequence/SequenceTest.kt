@@ -9,6 +9,9 @@
 // sequence.seeds / SEQUENCE_SEEDS (how many), sequence.from / SEQUENCE_FROM (the first),
 // sequence.threads / SEQUENCE_THREADS, sequence.out / SEQUENCE_OUT (a file for the report) and
 // sequence.dump / SEQUENCE_DUMP. A failure is told with its seed and its steps, cut down to what is needed.
+//
+// A long run tells a few sequences in a thousand: ways to the limits of unread parts and of texts changed in
+// place (docs/data-model.md). Judge each by its steps.
 
 package com.itoolverse.sabsorted.data.sequence
 
