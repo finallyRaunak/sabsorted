@@ -94,6 +94,17 @@ class NoteMatcherTest {
         }
 
     @Test
+    fun `a waiting note that only records a country and one with an act can wait for the same message`() =
+        runBlocking<Unit> {
+            world.addNote(sms(9), providerId = null) { it.copy(country = "IN", decidedAt = null) }
+            val starred = world.addNote(sms(8), providerId = null) { it.copy(starredAt = 1, decidedSeq = 7) }
+
+            assertEquals(WriteResult.WRITTEN, write(sms(4)))
+
+            assertEquals(4L, world.noteById(starred).providerId)
+        }
+
+    @Test
     fun `of two waiting notes the one acted on last takes the message, also when it was made first`() =
         runBlocking<Unit> {
             val later = world.addNote(sms(9), providerId = null) { it.copy(starredAt = 1, decidedSeq = 8) }

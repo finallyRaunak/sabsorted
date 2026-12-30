@@ -169,7 +169,7 @@ internal class NoteMatcher(
             // The person's latest act first, so that it is what a message takes when several notes fit it.
             // A compatible match leaves two notes of one act: then the one that still has something to carry.
             val newestFirst =
-                compareByDescending<MessageDecisionRow> { it.decidedSeq ?: 0 }
+                compareByDescending<MessageDecisionRow> { it.decidedSeq ?: 0L }
                     .thenByDescending { it.mayLetSomethingFollow() }
                     .thenBy { it.id }
             (loose + unlink).distinctBy { it.id }.sortedWith(newestFirst).forEach { note ->
