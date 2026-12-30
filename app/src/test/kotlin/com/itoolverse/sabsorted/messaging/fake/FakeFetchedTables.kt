@@ -11,6 +11,7 @@ import java.io.File
 import java.io.InputStream
 
 private const val MAX_FILE_NAME_BYTES = 255
+private const val MAX_CALL_BYTES = 400 * 1024L
 
 /** The provider of picture messages over the tables of [android], as far as the writing of one asks it. */
 internal class FakeFetchedTables(
@@ -47,11 +48,13 @@ internal class FakeFetchedTables(
                 it
             }
 
+    @Suppress("ReturnCount") // One for each way of refusing.
     override fun insertMessage(values: Map<String, Any>): Long {
         if (refusedMessages > 0) {
             refusedMessages--
             return 0
         }
+        if (isTooLarge(values)) return 0
         // The provider marks a row outside the inbox read.
         return android.add("pdu", values + mapOf("read" to 1, "creator" to android.creator))
     }
@@ -59,7 +62,7 @@ internal class FakeFetchedTables(
     override fun insertAddress(
         mmsId: Long,
         values: Map<String, Any>,
-    ): Long = if (android.refuses) 0 else android.add("addr", values + ("msg_id" to mmsId))
+    ): Long = if (android.refuses || isTooLarge(values)) 0 else android.add("addr", values + ("msg_id" to mmsId))
 
     @Suppress("ReturnCount") // One for each way of refusing.
     override fun insertPart(
@@ -70,10 +73,14 @@ internal class FakeFetchedTables(
             refusedParts--
             return 0
         }
+        if (isTooLarge(values)) return 0
         if (hasFile(values["ct"] as String)) {
             val last = File(values["cl"] as String? ?: "").name
             val file = "PART_1800000000000" + if (last.isEmpty()) "" else "_$last"
             if (file.toByteArray().size > MAX_FILE_NAME_BYTES || '\u0000' in file) return 0
+            // Its file is there already: two parts of one name in the same millisecond.
+            val same = android.query("SELECT _id FROM part WHERE mid=$mmsId AND IFNULL(cl,'')=?", listOf(last))
+            if (same.any { hasFile(typeOf(it.number("_id")!!)) }) return 0
         }
         return android.add("part", values + ("mid" to mmsId))
     }
@@ -81,10 +88,14 @@ internal class FakeFetchedTables(
     override fun writePart(
         partId: Long,
         data: ByteArray,
-    ): Boolean {
-        val type = android.query("SELECT ct FROM part WHERE _id=$partId").single().text("ct")!!
-        return hasFile(type) && android.change("UPDATE part SET data=? WHERE _id=$partId", listOf(data)) == 1
-    }
+    ): Boolean =
+        hasFile(typeOf(partId)) && android.change("UPDATE part SET data=? WHERE _id=$partId", listOf(data)) == 1
+
+    private fun typeOf(partId: Long) = android.query("SELECT ct FROM part WHERE _id=$partId").single().text("ct")!!
+
+    // A call to the provider crosses binder, where a large one is refused; its strings go as UTF-16.
+    private fun isTooLarge(values: Map<String, Any>) =
+        values.values.sumOf { 2L * ((it as? String)?.length ?: 0) } > MAX_CALL_BYTES
 
     private fun hasFile(type: String) = type != "text/plain" && type != "application/smil"
 
@@ -96,7 +107,7 @@ internal class FakeFetchedTables(
         selection: String,
         arguments: List<String>,
     ): Int {
-        if (refusesUpdates) return 0
+        if (refusesUpdates || isTooLarge(values)) return 0
         val set = values.keys.joinToString { "$it=?" }
         return android.change("UPDATE pdu SET $set WHERE ${bound(selection)}", values.values.toList() + arguments)
     }

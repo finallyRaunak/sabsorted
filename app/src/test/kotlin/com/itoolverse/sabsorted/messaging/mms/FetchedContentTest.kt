@@ -11,8 +11,9 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** More than a text part of the store holds, in two bytes a character. */
-private val LONG_TEXT = "é".repeat(300_000)
+/** More than one call to the store carries. */
+private val LONG_TEXT = "a".repeat(300_000)
+private const val ROW_BYTES = 100 * 1024
 
 /** What the network says of a part is made fit for Android's store. */
 class FetchedContentTest {
@@ -68,7 +69,7 @@ class FetchedContentTest {
         val (beginning, whole) = content(part(PLAIN, bytes, location = "note")).parts
 
         assertEquals(PLAIN, beginning.contentType)
-        assertEquals(LONG_TEXT.take(256 * 1024), beginning.text)
+        assertEquals(LONG_TEXT.take(ROW_BYTES), beginning.text)
         assertEquals("application/octet-stream", whole.contentType)
         assertEquals("full-text-0.txt", whole.name)
         assertEquals("full-text-0.txt", whole.contentLocation)
@@ -87,10 +88,71 @@ class FetchedContentTest {
     }
 
     @Test
-    fun otherTextIsAFileAsTheStoreKeepsIt() {
-        val stored = content(part("text/html", "<p>".toByteArray())).parts.single()
+    fun htmlStaysInTheTextColumnWithTheSameLimit() {
+        assertEquals("<p>", content(part("text/html", "<p>".toByteArray())).parts.single().text)
 
-        assertNull(stored.text)
+        val (beginning, whole) = content(part("text/html", LONG_TEXT.toByteArray())).parts
+
+        assertEquals("text/html", beginning.contentType)
+        assertEquals(LONG_TEXT.take(ROW_BYTES), beginning.text)
+        assertEquals("full-text-0.txt", beginning.name)
+        assertEquals("full-text-0.txt", whole.name)
+        assertEquals("application/octet-stream", whole.contentType)
+        assertTrue(beginning.contentLocation != whole.contentLocation)
+    }
+
+    @Test
+    fun aTextInARowEndsAtAWholeCharacter() {
+        val (beginning, _) = content(part(PLAIN, "é".repeat(60_000).toByteArray())).parts
+
+        assertEquals("é".repeat(ROW_BYTES / 2), beginning.text)
+    }
+
+    @Test
+    fun aProtectedPartIsKeptAsBytes() {
+        val stored = content(part("application/vnd.oma.drm.message", location = "a.dm")).parts.single()
+
+        assertEquals("application/octet-stream", stored.contentType)
+        assertEquals("a.dm", stored.contentLocation)
+    }
+
+    @Test
+    fun theContentIdTheTypeAndTheAddressesHaveLimits() {
+        val part = MmsPart("x/" + "y".repeat(300), byteArrayOf(1), 106, null, "i".repeat(300), null)
+        val long = "+" + "5".repeat(500)
+        val read = MmsRead.Retrieved("t", long, listOf(long), listOf(long), null, 1L, listOf(part), true)
+
+        val content = contentOf(read, null, 1, 1L, OwnNumbers())
+
+        assertEquals("application/octet-stream", content.parts.single().contentType)
+        assertEquals("i".repeat(200), content.parts.single().contentId)
+        val cut = long.take(320)
+        assertEquals(listOf(cut, cut, cut), listOf(content.sender, content.to.single(), content.cc.single()))
+        assertEquals(setOf(cut), content.chat)
+    }
+
+    @Test
+    fun partsThatWouldShareAFileAreToldApart() {
+        val long = "n".repeat(150)
+        val stored =
+            content(
+                part(JPEG, location = "a.jpg", name = "a.jpg"),
+                part(JPEG, location = "b/a.jpg"),
+                part(JPEG, location = long + "1.jpg"),
+                part(JPEG, location = long + "2.jpg"),
+                part(JPEG),
+                part(JPEG),
+                part(PLAIN, location = "note"),
+                part(PLAIN, location = "note"),
+            ).parts
+
+        val files = stored.take(6).map { it.contentLocation }
+        assertEquals(6, files.toSet().size)
+        assertEquals(listOf("a-0.jpg", "a-1.jpg"), files.take(2))
+        assertEquals("a-0.jpg", stored[0].name)
+        assertTrue(files.all { it!!.toByteArray().size <= 100 })
+        // A text in its row has no file to share.
+        assertEquals(listOf("note", "note"), stored.drop(6).map { it.contentLocation })
     }
 
     @Test
@@ -109,12 +171,16 @@ class FetchedContentTest {
                 Triple(PLAIN, "note.txt", LONG_TEXT.toByteArray()),
                 Triple("application/smil", "layout.smil", LONG_TEXT.toByteArray()),
                 Triple("text/html", "page.html", "<p>Hi</p>".toByteArray()),
+                Triple("text/html", "long.html", LONG_TEXT.toByteArray()),
+                Triple("application/vnd.oma.drm.message", "a.dm", byteArrayOf(4)),
+                Triple(JPEG, "same.jpg", byteArrayOf(5)),
+                Triple(JPEG, "same.jpg", byteArrayOf(6)),
             ),
         )
 
         world.assertDone()
         val message = world.inbox().single()
-        assertEquals(LONG_TEXT.take(256 * 1024), message.body)
+        assertEquals(LONG_TEXT.take(ROW_BYTES), message.body)
         assertTrue(message.parts.any { it.byteLength == LONG_TEXT.toByteArray().size.toLong() })
         assertTrue(message.parts.any { it.contentType == "text/html" && it.byteLength == 9L })
     }

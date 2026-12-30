@@ -121,13 +121,14 @@ class AndroidFetchedStoreDeviceTest {
     @Test
     fun namesAndTextsFromTheNetworkThatAndroidWouldRefuseAreTaken() {
         val long = "क".repeat(100) + ".jpg"
-        val text = "é".repeat(300_000)
+        val text = "a".repeat(600_000)
         val parts =
             fetchedParts(
                 listOf(
                     MmsPart("image/jpeg", PICTURE, null, long, null, long),
                     MmsPart("image/jpeg", PICTURE, null, "a/b.jpg", null, null),
                     MmsPart("text/plain", text.toByteArray(), 106, "note.txt", null, null),
+                    MmsPart("text/html", text.toByteArray(), 106, "page.html", null, null),
                 ),
             )
         val content =
@@ -147,7 +148,7 @@ class AndroidFetchedStoreDeviceTest {
         assertTrue("parts refused", store.fill(id, content))
         assertTrue("not read back whole", store.isWhole(id, content))
         val stored = read("content://mms/$id/part", arrayOf("ct", "cl"))
-        assertEquals(4, stored.size)
+        assertEquals(6, stored.size)
         assertTrue(stored.any { it[1] == "b.jpg" })
         assertTrue(stored.any { it[0] == "application/octet-stream" && it[1] == "full-text-2.txt" })
     }

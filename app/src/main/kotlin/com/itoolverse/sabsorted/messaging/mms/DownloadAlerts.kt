@@ -103,19 +103,25 @@ internal class DownloadAlerts(
         val isCode = notice != null && needsSound(judged, notice, download)
         val newKey = AlertKey.Row(ref, told.dateMs)
         val hasSounded = isCode && wasTold(newKey, notice, isUnseen)
-        // Or nothing is to be said: the notice's alert was dismissed.
-        val isDismissed = !isCode && !isShowing && !isUnseen
-        if (hasSounded || isDismissed) return hasSounded
+        // Nothing more to say: it sounded and no alert of the notice is left to replace, or that one was
+        // dismissed.
+        val isDone = if (hasSounded) !isShowing || alerts.isShowing(newKey) else !isCode && !isShowing && !isUnseen
+        if (isDone) {
+            // The process may have ended between the new alert and the removal of the old.
+            if (hasSounded) old?.let(alerts::remove)
+            return hasSounded
+        }
         val way =
             when {
                 judged.way == AlertWay.HOLD_BACK -> AlertWay.HOLD_BACK
+                hasSounded -> AlertWay.SILENT
                 isCode -> AlertWay.SOUND
                 isShowing || notice?.isSeen == true -> AlertWay.SILENT
                 else -> judged.way
             }
         val alert = alertOf(newKey, told, judged, way)
         val end = confirmed { if (old == null) alerts.post(alert, it) else alerts.replace(old, alert, it) }
-        return isCode && isShown(end)
+        return hasSounded || (isCode && isShown(end))
     }
 
     // It sounded and the process ended before that was written: the message's alert is up, or it is marked seen

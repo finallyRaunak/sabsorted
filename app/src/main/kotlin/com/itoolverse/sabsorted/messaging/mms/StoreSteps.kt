@@ -4,6 +4,7 @@ package com.itoolverse.sabsorted.messaging.mms
 
 import com.itoolverse.sabsorted.data.model.MessageKind
 import com.itoolverse.sabsorted.data.model.MessageRef
+import com.itoolverse.sabsorted.data.store.FetchedContent
 import com.itoolverse.sabsorted.data.store.StoreAnswer
 import com.itoolverse.sabsorted.data.store.WaitingNotice
 import com.itoolverse.sabsorted.data.user.AckState
@@ -87,17 +88,8 @@ internal class StoreSteps(
     ) {
         val writeId = download.row.writeId ?: UUID.randomUUID().toString()
         var current = records.save(download, download.change(row = { copy(writeId = writeId) })) ?: return
-        val nowSeconds = parts.clock() / MILLIS_IN_SECOND
-        val content = contentOf(read, notice, download.row.simSubId, nowSeconds, parts.ownNumbers())
-        val body = content.parts.filter { it.contentType == "text/plain" }.joinToString("") { it.text.orEmpty() }
-        val told =
-            Told(
-                content.sender,
-                body.ifEmpty { content.subject.orEmpty() }.ifEmpty { null },
-                content.subId,
-                notice?.dateMs ?: (content.dateSeconds * MILLIS_IN_SECOND),
-                content.sentAtSeconds?.times(MILLIS_IN_SECOND),
-            )
+        val content = contentOfFile(download, notice, read)
+        val told = toldOf(content, notice)
         val id =
             writer.write(content, writeId, notice?.isSeen == true) { draft ->
                 records.save(current, current.change(row = { copy(newProviderId = draft) }))?.let { current = it }
@@ -112,6 +104,26 @@ internal class StoreSteps(
             records.save(unsaved, unsaved.change(row = { copy(codeAlerted = true) }))?.let { unsaved = it }
         }
     }
+
+    private fun toldOf(
+        content: FetchedContent,
+        notice: WaitingNotice?,
+    ): Told {
+        val body = content.parts.filter { it.contentType == "text/plain" }.joinToString("") { it.text.orEmpty() }
+        return Told(
+            content.sender,
+            body.ifEmpty { content.subject.orEmpty() }.ifEmpty { null },
+            content.subId,
+            notice?.dateMs ?: (content.dateSeconds * MILLIS_IN_SECOND),
+            content.sentAtSeconds?.times(MILLIS_IN_SECOND),
+        )
+    }
+
+    private suspend fun contentOfFile(
+        download: Download,
+        notice: WaitingNotice?,
+        read: MmsRead.Retrieved,
+    ) = contentOf(read, notice, download.row.simSubId, parts.clock() / MILLIS_IN_SECOND, parts.ownNumbers())
 
     /** Something of the store is left to do: tried again on a growing delay, and nothing is fetched. */
     private suspend fun later(download: Download): Download? {
@@ -134,7 +146,8 @@ internal class StoreSteps(
 
     /**
      * Step 6, for the complete message at [newId]. A code does not wait: the alert is seen to even where the
-     * message cannot be read, from what was [written], or its notes cannot move. Only the notice's delete waits.
+     * message cannot be read, from what was [written] or is in the fetched file, or its notes cannot move.
+     * Only the notice's delete waits.
      */
     private suspend fun finish(
         download: Download,
@@ -152,6 +165,8 @@ internal class StoreSteps(
                 val body = it.body.ifEmpty { it.subject.orEmpty() }.ifEmpty { null }
                 Told(it.sender, body, it.subId, it.dateMs, it.dateSentMs)
             } ?: written
+                // After a restart there is only the fetched file to tell from.
+                ?: best(download, allowCut = true)?.let { toldOf(contentOfFile(download, notice, it), notice) }
         if (told != null && alerts.stored(current, notice, ref, told)) {
             records.save(current, current.change(row = { copy(codeAlerted = true) }))?.let { current = it }
         }

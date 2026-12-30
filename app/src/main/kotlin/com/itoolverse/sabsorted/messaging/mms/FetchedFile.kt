@@ -85,14 +85,16 @@ internal fun contentOf(
     nowSeconds: Long,
     own: OwnNumbers,
 ): FetchedContent {
-    val sender = read.sender ?: notice?.sender
-    val others = read.to + read.cc
+    val sender = (read.sender ?: notice?.sender)?.let(::fitAddress)
+    val to = read.to.map(::fitAddress)
+    val cc = read.cc.map(::fitAddress)
+    val others = to + cc
     // With one recipient that is this phone. With more, all but this phone are in the chat.
     val chat = if (others.size > 1) listOfNotNull(sender) + others else listOfNotNull(sender)
     return FetchedContent(
         sender = sender,
-        to = read.to,
-        cc = read.cc,
+        to = to,
+        cc = cc,
         subject = fitSubject(read.subject),
         dateSeconds = notice?.dateSeconds ?: read.dateSeconds ?: nowSeconds,
         sentAtSeconds = read.dateSeconds,

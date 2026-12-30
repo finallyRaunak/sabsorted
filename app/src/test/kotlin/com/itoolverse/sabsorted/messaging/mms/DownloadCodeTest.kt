@@ -7,6 +7,8 @@ import com.itoolverse.sabsorted.messaging.alert.AlertState
 import com.itoolverse.sabsorted.messaging.alert.AlertWay
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 private const val OTP = "123456 is your OTP to sign in. Do not share it."
@@ -41,6 +43,48 @@ class DownloadCodeTest {
                     val dead = runCatching { it.answer(textMessage(OTP)) }.isFailure
                     it.restart()
                     repeat(3) { _ -> it.recover() }
+                    assertEquals("at $point", 1, it.sounds())
+                    dead
+                }
+        } while (isDead)
+    }
+
+    @Test
+    fun endingBetweenTheNewAlertAndTheRemovalOfTheOldLeavesOneAlert() {
+        world.mutedAndShown()
+        val old =
+            world.alerts.posted
+                .single()
+                .key
+        world.alerts.onPost = { throw Killed() }
+        runCatching { world.answer(textMessage(OTP)) }
+        world.alerts.onPost = {}
+        val new =
+            world.alerts.posted
+                .last()
+                .key
+
+        world.restart()
+        world.recover()
+
+        assertTrue(world.alerts.isShowing(new))
+        assertFalse("the notice's alert stays", world.alerts.isShowing(old))
+        assertEquals(1, world.sounds())
+    }
+
+    @Test
+    fun aCodeSoundsAfterARestartThoughTheMessageCannotBeRead() {
+        var point = 0
+        do {
+            point++
+            val isDead =
+                DownloadWorld().use {
+                    it.mutedAndShown()
+                    it.dieAt = it.points + point
+                    val dead = runCatching { it.answer(textMessage(OTP)) }.isFailure
+                    it.restart()
+                    it.messages.failsRead = true
+                    it.recover()
                     assertEquals("at $point", 1, it.sounds())
                     dead
                 }

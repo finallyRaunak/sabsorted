@@ -7,18 +7,21 @@ import com.itoolverse.sabsorted.messaging.mms.pdu.MmsPart
 import java.util.Locale
 
 /*
- * Android names a part's file PART_<time>_<last piece of its content location> and refuses the part when the file
- * cannot be made, at 255 bytes. Names are cut well below that.
+ * A longer text is not put in a row. Its strings cross binder as UTF-16, and all calls of the process share 1 MB
+ * there.
  */
-private const val MAX_NAME_BYTES = 100
-private const val MAX_EXTENSION_BYTES = 16
-
-/** A longer text has no row: the store makes no file for these two types, and a row that large is not read back. */
-private const val MAX_TEXT_BYTES = 512 * 1024
+private const val MAX_TEXT_BYTES = 100 * 1024
+private const val MAX_ID_BYTES = 200
+private const val MAX_TYPE_BYTES = 200
+private const val MAX_ADDRESS_BYTES = 320
 private const val MAX_SUBJECT_CHARACTERS = 1_000
 
 private const val PLAIN_TEXT = "text/plain"
 private const val LAYOUT = "application/smil"
+private const val HTML = "text/html"
+
+/** Android renames the file of such a part after the last "." of its whole path, and then cannot make it. */
+private const val PROTECTED = "application/vnd.oma.drm.message"
 private const val FILE = "application/octet-stream"
 
 internal fun fitSubject(subject: String?): String? =
@@ -27,91 +30,69 @@ internal fun fitSubject(subject: String?): String? =
         if (count <= MAX_SUBJECT_CHARACTERS) it else it.substring(0, it.offsetByCodePoints(0, MAX_SUBJECT_CHARACTERS))
     }
 
+internal fun fitAddress(address: String): String = address.cutToBytes(MAX_ADDRESS_BYTES)
+
 /**
  * One part for each, but a text or layout too long for a row: that is kept whole as a file, named
- * `full-text-<n>.txt` or `full-layout-<n>.smil`, and a text has before it a text part with the same name that holds
- * as much of its beginning as fits. A screen tells by the name that there is more.
+ * `full-text-<n>.txt` or `full-layout-<n>.smil`, and a text or HTML has before it a part of its own type with the
+ * same name that holds as much of its beginning as fits. A screen tells by the name that there is more.
  */
-internal fun fetchedParts(parts: List<MmsPart>): List<FetchedPart> = parts.flatMapIndexed(::fetchedPart)
+internal fun fetchedParts(parts: List<MmsPart>): List<FetchedPart> = apart(parts.flatMapIndexed(::fetchedPart))
 
 private fun fetchedPart(
     index: Int,
     part: MmsPart,
 ): List<FetchedPart> {
-    val type = part.contentType.lowercase(Locale.ROOT)
-    val isRow = type == PLAIN_TEXT || type == LAYOUT
+    val given = part.contentType.lowercase(Locale.ROOT)
+    val type = if (given == PROTECTED || given.toByteArray().size > MAX_TYPE_BYTES) FILE else given
+    // Android keeps plain text, HTML and layouts in the text column.
+    val isRow = type == PLAIN_TEXT || type == HTML || type == LAYOUT
     val text = if (isRow) part.text else null
+    val contentId = part.contentId?.cutToBytes(MAX_ID_BYTES)
     if (isRow && maxOf(part.data.size, text.orEmpty().toByteArray().size) > MAX_TEXT_BYTES) {
-        return tooLong(index, type, part, text.orEmpty())
+        return tooLong(index, type, part.data, contentId, text.orEmpty())
     }
     return listOf(
-        FetchedPart(
-            contentType = type,
-            data = part.data,
-            text = text,
-            name = safeName(part.name),
-            contentId = part.contentId,
-            contentLocation = safeName(part.contentLocation),
-        ),
+        FetchedPart(type, part.data, text, safeName(part.name), contentId, safeName(part.contentLocation)),
     )
 }
 
 private fun tooLong(
     index: Int,
     type: String,
-    part: MmsPart,
+    data: ByteArray,
+    contentId: String?,
     text: String,
 ): List<FetchedPart> {
-    val isText = type == PLAIN_TEXT
+    val isText = type != LAYOUT
     val name = if (isText) "full-text-$index.txt" else "full-layout-$index.smil"
-    val file = FetchedPart(FILE, part.data, null, name, part.contentId, name)
+    val file = FetchedPart(FILE, data, null, name, contentId, name)
     if (!isText) return listOf(file)
     val beginning = text.cutToBytes(MAX_TEXT_BYTES)
-    return listOf(FetchedPart(type, beginning.toByteArray(), beginning, name, null, name), file)
+    // A location of its own, as Android makes a file for HTML though the text is in its row.
+    val start = FetchedPart(type, beginning.toByteArray(), beginning, name, null, "start-text-$index.txt")
+    return listOf(start, file)
 }
 
-/** The last piece of a path, with nothing a file name cannot hold, cut with its extension kept. Null for none. */
-private fun safeName(raw: String?): String? =
-    raw
-        ?.substringAfterLast('/')
-        ?.substringAfterLast('\\')
-        ?.filterNot { it.isISOControl() }
-        ?.takeUnless { it.isBlank() || it == "." || it == ".." }
-        ?.let(::cutName)
+/** Android makes a file for every part but these two, named after its location. */
+private fun hasFile(part: FetchedPart) = part.contentType != PLAIN_TEXT && part.contentType != LAYOUT
 
-private fun cutName(name: String): String {
-    if (name.toByteArray().size <= MAX_NAME_BYTES) return name
-    val dot = name.lastIndexOf('.')
-    val extension =
-        name
-            .substring(if (dot > 0) dot else name.length)
-            .takeIf { it.toByteArray().size <= MAX_EXTENSION_BYTES }
-            .orEmpty()
-    return name.dropLast(extension.length).cutToBytes(MAX_NAME_BYTES - extension.toByteArray().size) + extension
-}
-
-/** As many whole characters as fit in [bytes] of UTF-8. */
-private fun String.cutToBytes(bytes: Int): String {
-    var used = 0
-    var end = 0
-    while (end < length) {
-        val point = codePointAt(end)
-        used += utf8Length(point)
-        if (used > bytes) break
-        end += Character.charCount(point)
+/**
+ * Two parts of one location, written within one millisecond, would want one file, and the second is refused. Each
+ * of them gets its place in the message into its location; those with none are equal too.
+ */
+private fun apart(parts: List<FetchedPart>): List<FetchedPart> {
+    val uses = parts.filter(::hasFile).groupingBy { it.contentLocation }.eachCount()
+    val taken = uses.filterValues { it == 1 }.keys.filterNotNullTo(mutableSetOf())
+    return parts.mapIndexed { index, part ->
+        val location = part.contentLocation
+        if (!hasFile(part) || uses[location] == 1) {
+            part
+        } else {
+            var own = numbered(location ?: "part", index)
+            while (!taken.add(own)) own = numbered(own, index)
+            val name = if (location != null && part.name == location) own else part.name
+            FetchedPart(part.contentType, part.data, part.text, name, part.contentId, own)
+        }
     }
-    return substring(0, end)
 }
-
-private const val ONE_BYTE_END = 0x80
-private const val TWO_BYTE_END = 0x800
-private const val THREE_BYTE_END = 0x10000
-
-@Suppress("MagicNumber") // The number of bytes is the value itself.
-private fun utf8Length(point: Int): Int =
-    when {
-        point < ONE_BYTE_END -> 1
-        point < TWO_BYTE_END -> 2
-        point < THREE_BYTE_END -> 3
-        else -> 4
-    }
