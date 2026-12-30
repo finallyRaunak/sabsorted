@@ -4,7 +4,9 @@ import com.itoolverse.sabsorted.data.fake.MADE_UP_TIME
 import com.itoolverse.sabsorted.data.fake.filePart
 import com.itoolverse.sabsorted.data.fake.storedMms
 import com.itoolverse.sabsorted.data.fake.storedSms
+import com.itoolverse.sabsorted.data.identity.KeyMaker
 import com.itoolverse.sabsorted.data.identity.OwnNumbers
+import com.itoolverse.sabsorted.data.identity.printsOf
 import com.itoolverse.sabsorted.data.model.MessagePlace
 import com.itoolverse.sabsorted.data.model.Party
 import com.itoolverse.sabsorted.data.model.PartyRole
@@ -269,6 +271,41 @@ class OwnNumberChangeTest {
 
             assertEquals(0, locked)
             group.assertFollowed("read before the lock")
+        }
+
+    @Test
+    fun `an id used again between the read and the lock keeps the row of its new message`() =
+        runBlocking<Unit> {
+            val group = filled()
+            val new =
+                storedMms(
+                    id = group.plain.ref.id,
+                    parties =
+                        listOf(
+                            Party(PartyRole.FROM, phoneSender(5)),
+                            Party(PartyRole.TO, OWN),
+                            Party(PartyRole.TO, phoneSender(6)),
+                        ),
+                    dateMs = MADE_UP_TIME + 9_000,
+                )
+            var isUsedAgain = false
+            world.store.afterRead = {
+                if (!isUsedAgain) {
+                    isUsedAgain = true
+                    world.store.replace(new.ref, new)
+                    assertEquals(WriteResult.WRITTEN, world.writer.write(listOf(new), Origin.NEW))
+                }
+            }
+            world.reported = OWN_NUMBERS
+
+            assertEquals(PassEnd.CLEAN, world.ownNumbers.run())
+
+            val own = OwnNumbers(listOf(OWN))
+            val row = world.rowOf(new.ref)
+            val expected = printsOf(new, own).exact to KeyMaker(world.phone, own).chatKey(new, null)
+            assertEquals(expected, row.exactPrint to row.chatKey)
+            assertEquals(group.after, world.rowOf(group.binned.ref).chatKey)
+            assertNotNull(group.chat(group.after)?.pinnedAt)
         }
 
     @Test

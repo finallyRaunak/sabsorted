@@ -3,7 +3,9 @@
 package com.itoolverse.sabsorted.data.sync
 
 import com.itoolverse.sabsorted.data.derived.HitFilter
+import com.itoolverse.sabsorted.data.derived.MessageRow
 import com.itoolverse.sabsorted.data.fake.storedSms
+import com.itoolverse.sabsorted.data.model.MessageBox
 import com.itoolverse.sabsorted.data.model.MessageKind
 import com.itoolverse.sabsorted.data.model.MessageRef
 import com.itoolverse.sabsorted.data.model.StoredMessage
@@ -19,7 +21,7 @@ import java.util.concurrent.TimeUnit
 
 private const val COUNT = 200L
 private const val SLOW_MS = 500L
-private const val SOON_MS = 50L
+private const val SOON_MS = 200L
 private const val LATCH_SECONDS = 5L
 private const val MOST_READS = 5
 private val WHOLE_READS = setOf("read", "readAt", "readInSecond")
@@ -93,23 +95,104 @@ class PageCheckTest {
             assertEquals(WriteResult.WRITTEN, write.await())
         }
 
+    // The row is doubted for its thread, and [change] writes between the read for that and the next lock.
+    private suspend fun writtenBetween(change: suspend (MessageRow) -> Unit) {
+        world.arrive(message())
+        world.store.replace(first, message(threadId = 2))
+        var reads = 0
+        world.store.afterRead = { if (++reads == 1) change(world.rowOf(first)) }
+
+        assertEquals(WriteResult.WRITTEN, world.writer.write(listOf(message(threadId = 2)), Origin.REBUILD))
+
+        assertEquals(2, reads)
+    }
+
     @Test
     fun aRowWrittenBetweenTheReadAndTheLockIsLookedAtAgain() =
         runBlocking<Unit> {
-            world.arrive(message())
-            world.store.replace(first, message(threadId = 2))
-            val page = listOf(message(threadId = 2))
-            var reads = 0
-            world.store.afterRead = {
-                if (++reads == 1) {
-                    world.store.replace(first, message(threadId = 3))
-                    world.derived.dao().updateThread(world.rowOf(first).rowId, 3)
-                }
+            writtenBetween { row ->
+                world.store.replace(first, message(threadId = 3))
+                world.derived.dao().updateThread(row.rowId, 3)
             }
 
-            assertEquals(WriteResult.WRITTEN, world.writer.write(page, Origin.REBUILD))
-
             assertEquals(3L, world.rowOf(first).threadId)
+        }
+
+    @Test
+    fun `a box written between the read and the lock is looked at again`() =
+        runBlocking<Unit> {
+            writtenBetween { row ->
+                world.store.replace(first, storedSms(box = MessageBox.SENT, threadId = 2))
+                world.derived.dao().updateState(row.rowId, MessageBox.SENT, row.isRead)
+            }
+
+            assertEquals(MessageBox.SENT, world.rowOf(first).box)
+        }
+
+    @Test
+    fun `a read mark written between the read and the lock is looked at again`() =
+        runBlocking<Unit> {
+            writtenBetween { row ->
+                world.store.replace(first, message(isRead = true, threadId = 2))
+                world.derived.dao().updateState(row.rowId, row.box, true)
+            }
+
+            assertTrue(world.rowOf(first).isRead)
+        }
+
+    @Test
+    fun `a row of another message written between the read and the lock is looked at again`() =
+        runBlocking<Unit> {
+            val other = storedSms(body = "Another made-up line.", threadId = 2)
+            writtenBetween { row ->
+                world.store.replace(first, other)
+                world.derived.dao().updateRow(row.ofPrint(world.exactOf(other)))
+            }
+
+            assertEquals(world.exactOf(other), world.rowOf(first).exactPrint)
+        }
+
+    @Test
+    fun `a note written between the read and the lock is looked at again`() =
+        runBlocking<Unit> {
+            val other = storedSms(body = "Another made-up line.", threadId = 2)
+            writtenBetween {
+                world.store.replace(first, other)
+                world.addNote(other) { note -> note.copy(starredAt = 1) }
+            }
+
+            assertEquals(world.exactOf(other), world.rowOf(first).exactPrint)
+            assertEquals(1L, world.noteAt(first)?.starredAt)
+        }
+
+    // A note of another message at the id keeps the message doubted once its row has gone.
+    @Test
+    fun `a row that was gone and one that never was are told apart`() =
+        runBlocking<Unit> {
+            world.arrive(message())
+            world.addNote(storedSms(body = "Another made-up line.")) { it.copy(starredAt = 1) }
+            toSortAgain()
+            world.beforeSort = { world.derived.dao().deleteRows(world.rows().map { it.rowId }) }
+            var reads = 0
+            world.store.afterRead = { reads++ }
+
+            assertEquals(WriteResult.WRITTEN, world.writer.write(listOf(message()), Origin.REBUILD))
+
+            assertEquals(2, reads)
+        }
+
+    @Test
+    fun `a row that goes a second time is not taken as read`() =
+        runBlocking<Unit> {
+            world.arrive(message())
+            toSortAgain()
+            val row = world.rowOf(first)
+            world.beforeSort = { world.derived.dao().deleteRows(listOf(row.rowId)) }
+            var reads = 0
+            world.store.afterRead = { if (++reads == 1) world.derived.dao().insertRow(row) }
+
+            assertEquals(WriteResult.WRITTEN, world.writer.write(listOf(message()), Origin.REBUILD))
+
             assertEquals(2, reads)
         }
 
