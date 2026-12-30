@@ -12,13 +12,17 @@ import com.itoolverse.sabsorted.data.model.StoredMessage
 import com.itoolverse.sabsorted.data.sync.CountryOfSim
 import com.itoolverse.sabsorted.data.sync.RowSource
 import com.itoolverse.sabsorted.data.sync.SortedFacts
+import com.itoolverse.sabsorted.data.sync.quickCheckFindsCode
 import com.itoolverse.sabsorted.data.sync.rowFor
 import com.itoolverse.sabsorted.data.user.MessageDecisionRow
 import com.itoolverse.sabsorted.parser.Category
+import java.time.ZoneOffset
 
 // The row the writer would make for a message that sorting has not read, placed by the same function. A
-// rule never moves one to Spam, as it may hold a code; only the person's own mark on it does, which no
-// message with a code gets. That is said to the placing function as "protected as a code".
+// rule never moves one to Spam, as it may hold a code; only the person's own mark on it does, and never one
+// with a code, which a mark made earlier or elsewhere can be on. That is said to the placing function as
+// "protected as a code". A message read without its text is placed by the mark, and read whole before a list
+// shows it.
 @Suppress("LongParameterList") // What the writer's function for a row takes.
 internal suspend fun standIn(
     message: StoredMessage,
@@ -43,7 +47,8 @@ internal suspend fun standIn(
             null,
             "",
             null,
-            !marked,
+            // Whether there is a code does not turn on the time zone.
+            !marked || quickCheckFindsCode(message, ZoneOffset.UTC),
             "",
             0,
             0,

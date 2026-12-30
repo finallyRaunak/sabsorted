@@ -84,6 +84,18 @@ internal fun atSelection(
     dateMs: Long,
 ): String? = storeDate(kind, dateMs)?.let { "${dateKey(kind)}=$it" }
 
+/** The rows of [kind] in the second that starts at [secondMs]. */
+internal fun secondSelection(
+    kind: MessageKind,
+    secondMs: Long,
+): String {
+    val key = dateKey(kind)
+    return when (kind) {
+        MessageKind.SMS -> "$key>=$secondMs AND $key<=${secondMs + MILLIS - 1}"
+        MessageKind.MMS -> "$key=${Math.floorDiv(secondMs, MILLIS)}"
+    }
+}
+
 // The picture message table counts whole seconds.
 private fun storeDate(
     kind: MessageKind,

@@ -11,6 +11,7 @@ import com.itoolverse.sabsorted.data.derived.MessageRow
 import com.itoolverse.sabsorted.data.identity.KeyMaker
 import com.itoolverse.sabsorted.data.identity.OwnNumbers
 import com.itoolverse.sabsorted.data.identity.isExactPrintOf
+import com.itoolverse.sabsorted.data.identity.isPartUnread
 import com.itoolverse.sabsorted.data.identity.isPrintOf
 import com.itoolverse.sabsorted.data.identity.printsOf
 import com.itoolverse.sabsorted.data.model.MessageBox
@@ -28,9 +29,8 @@ import com.itoolverse.sabsorted.data.store.NumberFormatter
 import com.itoolverse.sabsorted.data.store.PhoneClock
 import com.itoolverse.sabsorted.data.store.StoreAnswer
 import com.itoolverse.sabsorted.data.sync.Countries
+import com.itoolverse.sabsorted.data.sync.quickCheckFindsCode
 import com.itoolverse.sabsorted.data.user.MessageDecisionRow
-import com.itoolverse.sabsorted.parser.MessageSorter
-import java.time.Instant
 import kotlin.coroutines.cancellation.CancellationException
 
 /** What is kept of a message while an act runs: who and which, never its text. */
@@ -53,6 +53,8 @@ internal class Seen(
     val wordRuleIds: List<Long>?,
     /** The note of this very message when it was looked up. */
     val noteId: Long?,
+    /** A part of it cannot be read now, so a note made while it could is not known to be its own. */
+    val isPartUnread: Boolean,
 )
 
 /** Numbers of notes. [complete] is false when the store did not say for some of them. */
@@ -212,17 +214,13 @@ internal class SeenMessages(
                 codeProtected = row?.codeProtected == true || (row?.ruleCategory == null && mayHoldCode(message)),
                 wordRuleIds = row?.let(::wordRuleIds),
                 noteId = note?.id,
+                isPartUnread = message.isPartUnread(),
             )
         }
     }
 
-    // For a message that sorting has not read yet, the parser's quick check. When it fails, a code is assumed.
-    private fun mayHoldCode(message: StoredMessage): Boolean {
-        val text = message.body.ifEmpty { message.parts.mapNotNull { it.text }.joinToString("\n") }
-        val arrived = Instant.ofEpochMilli(message.dateMs)
-        val check = MessageSorter().quickCheck(message.sender, text, arrived, clock.zone())
-        return check.failed || check.codes.isProtected
-    }
+    // For a message that sorting has not read yet.
+    private fun mayHoldCode(message: StoredMessage) = quickCheckFindsCode(message, clock.zone())
 
     // A decision must not be lost to a damaged derived.db, so without rows the store alone is gone by.
     @Suppress("TooGenericExceptionCaught", "SwallowedException")

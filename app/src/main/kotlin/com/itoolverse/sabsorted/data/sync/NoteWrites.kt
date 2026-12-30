@@ -27,13 +27,16 @@ internal class NoteWrites(
 
     /** The messages that [plan] would give a note, or a part of one, as far as the notes show now. */
     suspend fun takers(plan: NotePlan): List<MessageRef> {
+        val claims = claims(plan)
         val links =
             plan.links.flatMap { link ->
                 val note = note(link.noteId)
-                link.ids.filterNot { it in link.decided || isHeld(it, note) }.map { MessageRef(note.kind, it) }
+                link.ids
+                    .filterNot { it in link.decided || isClaimed(claims, note, it) || isHeld(it, note) }
+                    .map { MessageRef(note.kind, it) }
             }
         val follows =
-            plan.follows.mapNotNull { follow ->
+            claims.keys.mapNotNull { follow ->
                 val note = note(follow.noteId)
                 follow.to.takeIf {
                     note.mayLetSomethingFollow() && !isHeld(follow.to.id, note, follow.exactPrint)
@@ -48,22 +51,48 @@ internal class NoteWrites(
             val note = note(planned.id)
             if (note == planned) unlink(note)
         }
-        plan.links.forEach { link(it) }
-        plan.follows.forEach { follow(it) }
+        val claims = claims(plan)
+        plan.links.forEach { link(it, claims) }
+        claims.keys.forEach { follow(it) }
         plan.counts.forEach { count ->
             val note = note(count.noteId)
-            if (note.binAt != null && count.equal > (note.identicalCount ?: 0)) {
+            // One that was never counted takes a count only at a message: without one, the count would let
+            // it move to a message that may not be the one that was binned.
+            val mayCount = note.identicalCount != null || note.providerId != null
+            if (note.binAt != null && mayCount && count.equal > (note.identicalCount ?: 0)) {
                 update(note.copy(identicalCount = count.equal))
             }
         }
     }
 
+    // Each message that fits notes compatibly goes to the first of them, the one acted on last, also when that
+    // one has nothing to carry there: an older note must not bring back what was taken off since. With each, the
+    // number of that act. A note that only hides claims nothing: it cannot follow, and would only keep an older
+    // note's star or "not spam" from the message.
+    private suspend fun claims(plan: NotePlan): Map<NotePlan.Follow, Long> =
+        plan.follows
+            .map { it to note(it.noteId) }
+            .filterNot { (_, note) -> note.onlyHides() }
+            .distinctBy { (follow, _) -> follow.to }
+            .associate { (follow, note) -> follow to (note.decidedSeq ?: 0L) }
+
+    // Whether a note acted on later than [note] has claimed the message, which comes before an exact match.
+    private fun isClaimed(
+        claims: Map<NotePlan.Follow, Long>,
+        note: MessageDecisionRow,
+        id: Long,
+    ) = claims.any { (follow, seq) -> follow.to == MessageRef(note.kind, id) && seq > (note.decidedSeq ?: 0L) }
+
     // One note to one message: the lowest id that no other decision holds.
-    private suspend fun link(link: NotePlan.Link) {
+    private suspend fun link(
+        link: NotePlan.Link,
+        claims: Map<NotePlan.Follow, Long>,
+    ) {
         val note = note(link.noteId)
         val tooFew = note.binAt != null && (note.identicalCount ?: Int.MAX_VALUE) > link.ids.size
         if (note.providerId != null || tooFew) return
-        val id = link.ids.firstOrNull { it !in link.decided && !isHeld(it, note) } ?: return
+        val free = link.ids.filterNot { it in link.decided || isClaimed(claims, note, it) }
+        val id = free.firstOrNull { !isHeld(it, note) } ?: return
         val holder = at(note.kind, id)
         if (holder != null) unlink(holder)
         update(
@@ -111,6 +140,7 @@ internal class NoteWrites(
                 notSpamAt = note.notSpamAt,
                 keptAt = note.keptAt,
                 decidedAt = note.decidedAt,
+                decidedSeq = note.decidedSeq,
                 changeSeq = seq,
             ),
         )
@@ -184,5 +214,8 @@ internal class NoteWrites(
     }
 }
 
-private fun MessageDecisionRow.mayLetSomethingFollow() =
+private fun MessageDecisionRow.onlyHides() =
+    !mayLetSomethingFollow() && listOf(binAt, archivedAt, markedSpamAt).any { it != null }
+
+internal fun MessageDecisionRow.mayLetSomethingFollow() =
     listOf(starredAt, correctedCategory, country, notSpamAt, keptAt).any { it != null }

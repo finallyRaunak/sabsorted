@@ -35,8 +35,9 @@ internal fun picture(
     hash: String?,
     sender: Int = 1,
     dateMs: Long = MADE_UP_TIME,
+    id: Long = 1,
 ) = storedMms(
-    id = 1,
+    id = id,
     parties = listOf(Party(PartyRole.FROM, phoneSender(sender))),
     dateMs = dateMs,
     parts = listOf(textPart(0, "Made-up caption."), filePart(1, hash, byteLength = if (hash == null) 0 else 100)),

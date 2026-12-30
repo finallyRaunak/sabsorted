@@ -102,6 +102,22 @@ class AndroidMessageStoreTest {
         }
 
     @Test
+    fun oneSecondHoldsEveryTimeInItAndNoOther() =
+        runBlocking {
+            val start = BASE_MS + 200 * SECOND
+            val inside = listOf(sms(start), sms(start + 1), sms(start + SECOND - 1))
+            val outside = listOf(sms(start - 1), sms(start + SECOND))
+            val picture = mms(start)
+
+            val found = store.readInSecond(MessageKind.SMS, start).rows().map { it.ref.id }
+            val pictures = store.readInSecond(MessageKind.MMS, start).rows().map { it.ref.id }
+
+            assertTrue(found.containsAll(inside))
+            assertTrue(found.none { it in outside })
+            assertTrue(picture in pictures)
+        }
+
+    @Test
     fun pagingGivesEachMessageOnce() =
         runBlocking {
             val start = BASE_MS + 1_000 * SECOND

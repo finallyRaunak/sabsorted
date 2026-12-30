@@ -34,19 +34,36 @@ internal suspend fun <V> Change.onNote(
     val before = if (note != null) field.get(note) else field.blank
     val after = value(before)
     if (after != before) {
-        set(NoteSlot(note?.id ?: newNote(seen, nowMs), field, nowMs), after)
+        val made = if (note == null) newNote(seen, nowMs) else null
+        val id = note?.id ?: checkNotNull(made).id
+        val slot = NoteSlot(id, field, nowMs)
+        // Before the field, so that Undo takes the field back first and then finds the new note empty.
+        made?.replaced?.let { did(StandInSlot(id, it, slot.key, nowMs), before = false, written = true) }
+        set(slot, after)
     } else if (note != null) {
         kept += NoteSlot(note.id, field, nowMs).key
     }
 }
 
-// A note that another message left at this id is unlinked whole, never written over (DATA-10).
+/** A note made by an act. [replaced] is one that may be of the same message, as it was. */
+private class NewNote(
+    val id: Long,
+    val replaced: MessageDecisionRow?,
+)
+
+// A note that another message left at this id is unlinked whole, never written over (DATA-10). While a part of
+// the message cannot be read, one of the same date may be its own, made when it could. The person has just
+// acted on a message that shows, so nothing in that note may hide it later.
 private suspend fun Change.newNote(
     seen: Seen,
     nowMs: Long,
-): Long {
+): NewNote {
+    var replaced: MessageDecisionRow? = null
     dao.notesAt(seen.ref.kind, listOf(seen.ref.id)).forEach {
-        dao.updateNote(it.copy(providerId = null, unmatchedSince = nowMs, changeSeq = seq))
+        val unlinked = it.copy(providerId = null, unmatchedSince = nowMs, changeSeq = seq)
+        val mayBeThis = seen.isPartUnread && it.dateMs == seen.dateMs
+        if (mayBeThis) replaced = it
+        dao.updateNote(if (mayBeThis) unlinked.showing() else unlinked)
     }
     val id =
         dao.insertNote(
@@ -63,8 +80,11 @@ private suspend fun Change.newNote(
             ),
         )
     wrote("new:$id")
-    return id
+    return NewNote(id, replaced)
 }
+
+private fun MessageDecisionRow.showing() =
+    copy(binAt = null, identicalCount = null, archivedAt = null, markedSpamAt = null)
 
 /** Puts a rule or list entry in force; one in force already keeps the time it was made. */
 internal suspend fun Change.enliven(

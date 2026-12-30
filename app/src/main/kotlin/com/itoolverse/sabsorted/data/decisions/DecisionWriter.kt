@@ -10,6 +10,7 @@ import com.itoolverse.sabsorted.data.db.DatabaseUnavailable
 import com.itoolverse.sabsorted.data.db.requireUser
 import com.itoolverse.sabsorted.data.identity.OwnNumbers
 import com.itoolverse.sabsorted.data.identity.isGroupChat
+import com.itoolverse.sabsorted.data.model.MessageRef
 import com.itoolverse.sabsorted.data.repository.Decided
 import com.itoolverse.sabsorted.data.repository.DecisionOutcome
 import com.itoolverse.sabsorted.data.repository.MessageHandle
@@ -194,16 +195,21 @@ class DecisionWriter(
      */
     suspend fun undo(undo: Undo): Boolean {
         val act = undo as ActUndo
+        // The store is asked before the transaction, not inside it.
+        val equalNow = equalNow(act.steps.flatten().mapNotNull { it.binnedAgain })
         var wordRuleLive = false
         var isOfThisFile = false
         commit {
             isOfThisFile = generationId == act.generationId
             if (!isOfThisFile) return@commit
             act.steps.asReversed().forEach { group ->
-                val untouched = group.all { lastSet[keyOf(generationId, it.slot.key)] == act.seq && it.holds(dao) }
+                val untouched =
+                    group.all { step ->
+                        step.slot.keys.all { lastSet[keyOf(generationId, it)] == act.seq } && step.holds(dao)
+                    }
                 if (untouched) {
                     group.forEach { step ->
-                        step.revert(this)
+                        step.revert(this, step.binnedAgain?.let(equalNow::get))
                         if (afterRevert(step.slot)) wordRuleLive = true
                     }
                 }
@@ -213,6 +219,22 @@ class DecisionWriter(
         if (wordRuleLive) act.broughtWordRuleBack = true
         return act.broughtWordRuleBack
     }
+
+    // By note, how many messages equal its own are in the store. None for a note at no message, or where the
+    // store does not say.
+    private suspend fun equalNow(noteIds: List<Long>): Map<Long, Int?> =
+        noteIds
+            .chunked(PAGE)
+            .flatMap { ids ->
+                val notes = databases.requireUser { it.dao().notesById(ids) }
+                val linked =
+                    notes.mapNotNull { note ->
+                        note.providerId?.let { MessageRef(note.kind, it) to note }
+                    }
+                val seen = messages.shown(linked.map { (ref, note) -> MessageHandle(ref, note.exactPrint) })
+                val counts = seen?.let { messages.countEqual(it) }.orEmpty()
+                linked.map { (ref, note) -> note.id to counts[ref] }
+            }.toMap()
 
     // Undo of a trust ends it, as removing it does. Returns true for a word rule that is in force again.
     private suspend fun Change.afterRevert(slot: Slot<*>): Boolean {
@@ -242,7 +264,7 @@ class DecisionWriter(
                     // up again, so that no chat is split.
                     overtaken = generationId != generation || dao.latestArchiveChange() != madeBefore
                     val now = clock.nowMs()
-                    if (!overtaken) marks.ids.forEach { set(NoteSlot(it, ARCHIVED, now), null) }
+                    if (!overtaken) marks.ids.forEach { set(NoteSlot(it, ARCHIVED, now, isAct = false), null) }
                 }
             }
         } while (overtaken)

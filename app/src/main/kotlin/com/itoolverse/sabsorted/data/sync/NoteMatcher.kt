@@ -71,6 +71,9 @@ internal class NotePlan(
 internal class StoreMemory {
     val dated = mutableMapOf<Pair<MessageKind, Long>, List<Told>>()
 
+    /** The messages of one whole second, by where it starts. */
+    val seconds = mutableMapOf<Pair<MessageKind, Long>, List<Told>>()
+
     /** The message at an id, null where there is none. */
     val atIds = mutableMapOf<MessageRef, Told?>()
 }
@@ -163,8 +166,16 @@ internal class NoteMatcher(
                 }
             val links = mutableListOf<NotePlan.Link>()
             val follows = mutableListOf<NotePlan.Follow>()
-            (loose + unlink).distinctBy { it.id }.sortedBy { it.id }.forEach { note ->
+            // The person's latest act first, so that it is what a message takes when several notes fit it.
+            // A compatible match leaves two notes of one act: then the one that still has something to carry.
+            val newestFirst =
+                compareByDescending<MessageDecisionRow> { it.decidedSeq ?: 0L }
+                    .thenByDescending { it.mayLetSomethingFollow() }
+                    .thenBy { it.id }
+            (loose + unlink).distinctBy { it.id }.sortedWith(newestFirst).forEach { note ->
                 val equal = at(note.kind, note.dateMs).filter { it.isOf(note) }
+                // Counted whether or not the note is linked: after one of them goes, the other may be any.
+                if (note.binAt != null && equal.isNotEmpty()) counts += NotePlan.Count(note.id, equal.size)
                 if (equal.isEmpty()) {
                     compatibleWith(note)?.takeUnless { holdsDecision(it) }?.let {
                         val to = it.message
@@ -193,7 +204,7 @@ internal class NoteMatcher(
             val refs = notes.map { MessageRef(kind, checkNotNull(it.providerId)) }
             val unread = refs.filterNot { it in memory.atIds }
             if (unread.isNotEmpty()) {
-                val stored = ask { store.read(unread) }.associate { it.ref to told(it) }
+                val stored = ask { store.read(unread) }.associate { it.ref to told(it, own) }
                 unread.forEach { memory.atIds[it] = stored[it] }
             }
             return notes.filterNot { mayStay(it, memory.atIds[MessageRef(kind, checkNotNull(it.providerId))]) }
@@ -227,24 +238,32 @@ internal class NoteMatcher(
             dateMs: Long,
         ): List<Told> =
             memory.dated[kind to dateMs]
-                ?: ask { store.readAt(kind, dateMs) }.map { told(it) }.also { memory.dated[kind to dateMs] = it }
+                ?: ask { store.readAt(kind, dateMs) }.map { told(it, own) }.also { memory.dated[kind to dateMs] = it }
 
-        private fun told(message: StoredMessage): Told {
-            val prints = printsOf(message, own)
-            return Told(message, prints.exact, prints.fingerprint)
-        }
+        // Those of the second that starts at [secondMs].
+        private suspend fun within(
+            kind: MessageKind,
+            secondMs: Long,
+        ): List<Told> =
+            memory.seconds[kind to secondMs]
+                ?: ask { store.readInSecond(kind, secondMs) }
+                    .map { told(it, own) }
+                    .also { memory.seconds[kind to secondMs] = it }
 
-        // The only message that nothing tells apart from the note's, when there is exactly one.
+        // The only message that nothing tells apart from the note's, when there is exactly one in the store.
+        // Other tools keep whole seconds only: so a time without milliseconds fits every one of its second,
+        // and another fits itself and the start of its second.
         private suspend fun compatibleWith(note: MessageDecisionRow): Told? {
-            val alike = page.filter { it.message.ref.kind == note.kind && it.fingerprint == note.fingerprint }
-            // Other tools keep whole seconds only, so a copy may be at the start of the note's second.
             val wholeSecond = note.dateMs - note.dateMs.mod(MILLIS)
-            val dated = (alike.map { it.message.dateMs } + note.dateMs + wholeSecond).distinct()
             val pool =
-                (alike + dated.flatMap { at(note.kind, it) })
-                    .filter { it.fingerprint == note.fingerprint }
-                    .distinctBy { it.message.ref }
-            return pool.filter { isCompatible(it.message, note, own, formatter) }.singleOrNull()
+                if (note.dateMs == wholeSecond) {
+                    within(note.kind, wholeSecond)
+                } else {
+                    at(note.kind, note.dateMs) + at(note.kind, wholeSecond)
+                }
+            return pool
+                .filter { it.fingerprint == note.fingerprint && isCompatible(it.message, note, own, formatter) }
+                .singleOrNull()
         }
 
         private suspend fun <T> ask(question: suspend () -> StoreAnswer<T>): T {
@@ -252,6 +271,14 @@ internal class NoteMatcher(
             return (question() as? StoreAnswer.Rows)?.value ?: throw NoAnswer()
         }
     }
+}
+
+private fun told(
+    message: StoredMessage,
+    own: OwnNumbers,
+): Told {
+    val prints = printsOf(message, own)
+    return Told(message, prints.exact, prints.fingerprint)
 }
 
 // The stricter rule of a bin entry: with fewer equal messages than it counted, the missing one may be it.

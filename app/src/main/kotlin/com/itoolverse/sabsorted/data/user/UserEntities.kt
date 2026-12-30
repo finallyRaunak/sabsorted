@@ -43,6 +43,8 @@ data class MessageDecisionRow(
     @ColumnInfo(name = "not_spam_at") val notSpamAt: Long? = null,
     @ColumnInfo(name = "marked_spam_at") val markedSpamAt: Long? = null,
     @ColumnInfo(name = "decided_at") val decidedAt: Long? = null,
+    /** The change number of the person's latest act on this note, which orders the notes that wait. */
+    @ColumnInfo(name = "decided_seq") val decidedSeq: Long? = null,
     @ColumnInfo(name = "kept_at") val keptAt: Long? = null,
     @ColumnInfo(name = "unmatched_since") val unmatchedSince: Long? = null,
     @ColumnInfo(name = "change_seq") val changeSeq: Long,
