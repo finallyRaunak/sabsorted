@@ -19,6 +19,8 @@ class AndroidReceiveStoreTest {
     private var ready = true
     private var accessThrows = false
     private var onTables: () -> Unit = {}
+    private var failingKind: MessageKind? = null
+    private var addressesFail = false
 
     private val access =
         object : SmsAccess {
@@ -32,7 +34,13 @@ class AndroidReceiveStoreTest {
         object : ReceiveTables by android.tables {
             override fun messages(kind: MessageKind): RowSource {
                 onTables()
+                check(kind != failingKind)
                 return android.tables.messages(kind)
+            }
+
+            override fun addresses(mmsId: Long): RowSource {
+                check(!addressesFail)
+                return android.tables.addresses(mmsId)
             }
 
             override fun insert(sms: NewSms): Long {
@@ -72,9 +80,18 @@ class AndroidReceiveStoreTest {
     private fun found(
         sms: NewSms = sms(),
         sinceMs: Long = DATE,
-    ) = (store.findSms(sms, sinceMs) as StoreAnswer.Rows).value
+    ) = (store.findSms(sms, sinceMs) as StoreAnswer.Rows).value.map { it.id }
 
-    private fun unseen(sinceMs: Long = DATE) = (store.unseen(sinceMs) as StoreAnswer.Rows).value
+    private fun unseen(
+        sinceMs: Long = DATE,
+        aboveId: Long? = null,
+    ) = MessageKind.entries.flatMap { unseenOf(it, sinceMs, aboveId) }
+
+    private fun unseenOf(
+        kind: MessageKind,
+        sinceMs: Long = DATE,
+        aboveId: Long? = null,
+    ) = (store.unseen(kind, sinceMs, aboveId) as StoreAnswer.Rows).value
 
     private fun <T> throwing(): T = throw OutOfMemoryError()
 
@@ -155,13 +172,13 @@ class AndroidReceiveStoreTest {
         onTables = { throwing() }
         broken()
         assertTrue(store.findSms(sms(), DATE) === StoreAnswer.Failed)
-        assertTrue(store.unseen(DATE) === StoreAnswer.Failed)
+        assertTrue(store.unseen(MessageKind.SMS, DATE) === StoreAnswer.Failed)
 
         onTables = {}
         accessThrows = true
         broken()
         assertTrue(store.findSms(sms(), DATE) === StoreAnswer.Failed)
-        assertTrue(store.unseen(DATE) === StoreAnswer.Failed)
+        assertTrue(store.unseen(MessageKind.SMS, DATE) === StoreAnswer.Failed)
     }
 
     @Test
@@ -170,7 +187,7 @@ class AndroidReceiveStoreTest {
         ready = false
 
         assertTrue(store.findSms(sms(), DATE) === StoreAnswer.NoAccess)
-        assertTrue(store.unseen(DATE) === StoreAnswer.NoAccess)
+        assertTrue(store.unseen(MessageKind.SMS, DATE) === StoreAnswer.NoAccess)
         assertNull(store.creatorOf(smsRef(1)))
         assertFalse(store.isRepeat(smsRef(2), sms()))
     }
@@ -182,7 +199,7 @@ class AndroidReceiveStoreTest {
 
         assertTrue(store.findSms(sms(), DATE) === StoreAnswer.NoAccess)
         ready = true
-        assertTrue(store.unseen(DATE) === StoreAnswer.NoAccess)
+        assertTrue(store.unseen(MessageKind.SMS, DATE) === StoreAnswer.NoAccess)
     }
 
     @Test
@@ -247,9 +264,9 @@ class AndroidReceiveStoreTest {
         android.addMms("date" to DATE / 1_000 - 1)
 
         // The floor inside a second still takes a picture message of that second.
-        val rows = unseen(DATE).associateBy { it.ref }
+        val rows = unseen().associateBy { it.ref }
         assertEquals(setOf(smsRef(id), mmsRef(picture), mmsRef(notice)), rows.keys)
-        assertEquals(setOf(mmsRef(picture), mmsRef(notice)), unseen(DATE + 999).map { it.ref }.toSet())
+        assertEquals(setOf(mmsRef(picture), mmsRef(notice)), unseen(sinceMs = DATE + 999).map { it.ref }.toSet())
 
         rows.getValue(smsRef(id)).let {
             assertEquals(listOf(SENDER, TEXT), listOf(it.sender, it.body))
@@ -281,5 +298,66 @@ class AndroidReceiveStoreTest {
         assertEquals("com.itoolverse.sabsorted", store.creatorOf(smsRef(id)))
         assertEquals("made.up.app", store.creatorOf(mmsRef(picture)))
         assertNull(store.creatorOf(smsRef(id + 1)))
+    }
+
+    @Test
+    fun aFoundRowTellsItsArrivalAndWhetherItIsSeen() {
+        val first = row("seen" to 1)
+        val second = row("date" to DATE + 5)
+
+        val rows = (store.findSms(sms(), DATE) as StoreAnswer.Rows).value.sortedBy { it.id }
+
+        assertEquals(listOf(first, second), rows.map { it.id })
+        assertEquals(listOf(DATE, DATE + 5), rows.map { it.dateMs })
+        assertEquals(listOf(true, false), rows.map { it.isSeen })
+    }
+
+    @Test
+    fun anSmsSavedWithNoSimIsFoundAgain() {
+        val noSim = sms(subId = null)
+        val id = store.insert(noSim)
+
+        assertEquals(1L, android.number(MessageKind.SMS, id, "sub_id"))
+        assertEquals(listOf(id), found(noSim))
+        assertEquals(listOf(id), found(sms(subId = 1)))
+        assertEquals(emptyList<Long>(), found(sms(subId = 2)))
+    }
+
+    @Test
+    fun aRowAboveTheIdIsUnseenWhateverItsDate() {
+        val before = row("date" to 1_000L, "date_sent" to 0)
+        val after = row("date" to 1_000L, "date_sent" to 0)
+        row("date" to 1_000L, "date_sent" to 0, "seen" to 1)
+        row("date" to 1_000L, "date_sent" to 0, "read" to 1)
+        row("date" to 1_000L, "date_sent" to 0, "type" to 2)
+        val recent = android.addSms("date" to DATE)
+        val old = android.addMms("date" to 1)
+        val picture = android.addMms("date" to 1)
+        android.addMms("date" to 1, "m_type" to 134)
+
+        val sms = unseenOf(MessageKind.SMS, aboveId = before).map { it.ref.id }
+        assertEquals(setOf(after, recent), sms.toSet())
+        assertEquals(listOf(picture), unseenOf(MessageKind.MMS, aboveId = old).map { it.ref.id })
+        assertEquals(listOf(recent), unseenOf(MessageKind.SMS).map { it.ref.id })
+    }
+
+    @Test
+    fun aPictureStoreThatFailsCostsTheSmsNothing() {
+        val id = row()
+        failingKind = MessageKind.MMS
+
+        assertEquals(listOf(id), unseenOf(MessageKind.SMS).map { it.ref.id })
+        assertTrue(store.unseen(MessageKind.MMS, DATE) === StoreAnswer.Failed)
+    }
+
+    @Test
+    fun aPictureRowWhoseAddressCannotBeReadIsStillGiven() {
+        val id = android.addMms("date" to DATE / 1_000, from = SENDER)
+        addressesFail = true
+
+        val row = unseenOf(MessageKind.MMS).single()
+
+        assertEquals(mmsRef(id), row.ref)
+        assertNull(row.sender)
     }
 }

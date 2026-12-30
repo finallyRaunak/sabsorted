@@ -33,8 +33,8 @@ class FakeReceiveTables {
     /** The package written as `creator` of an insert. */
     var creator: String? = "com.itoolverse.sabsorted"
 
-    /** The default SIM, which Android writes for an insert that names none. */
-    var defaultSubId = -1
+    /** The default SMS SIM, which Android writes for an insert that names none; -1 for none. */
+    var defaultSubId = 1
 
     var refuses = false
 

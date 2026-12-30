@@ -3,6 +3,7 @@ package com.itoolverse.sabsorted.messaging.fake
 import com.itoolverse.sabsorted.data.model.MessageKind
 import com.itoolverse.sabsorted.data.model.MessageRef
 import com.itoolverse.sabsorted.data.store.AndroidReceiveStore
+import com.itoolverse.sabsorted.data.store.FoundRow
 import com.itoolverse.sabsorted.data.store.NewSms
 import com.itoolverse.sabsorted.data.store.ReceiveStore
 import com.itoolverse.sabsorted.data.store.SmsAccess
@@ -59,14 +60,18 @@ class FakeReceiveStore(
     override fun findSms(
         sms: NewSms,
         sinceMs: Long,
-    ): StoreAnswer<List<Long>> = call("findSms") { store.findSms(sms, sinceMs) }
+    ): StoreAnswer<List<FoundRow>> = call("findSms") { store.findSms(sms, sinceMs) }
 
     override fun isRepeat(
         ref: MessageRef,
         sms: NewSms,
     ): Boolean = call("isRepeat") { store.isRepeat(ref, sms) }
 
-    override fun unseen(sinceMs: Long): StoreAnswer<List<UnseenRow>> = call("unseen") { store.unseen(sinceMs) }
+    override fun unseen(
+        kind: MessageKind,
+        sinceMs: Long,
+        aboveId: Long?,
+    ): StoreAnswer<List<UnseenRow>> = call("unseen") { store.unseen(kind, sinceMs, aboveId) }
 
     override fun creatorOf(ref: MessageRef): String? = call("creatorOf") { store.creatorOf(ref) }
 

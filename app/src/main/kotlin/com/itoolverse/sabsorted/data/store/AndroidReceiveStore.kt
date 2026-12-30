@@ -10,7 +10,7 @@ private const val SMS_INBOX = "type=1"
 private const val MMS_INBOX = "msg_box=1"
 private const val UNSEEN = "seen=0 AND read=0"
 
-private val SMS_FOUND_COLUMNS = arrayOf("_id", "address", "body", "sub_id")
+private val SMS_FOUND_COLUMNS = arrayOf("_id", "date", "seen", "address", "body", "sub_id")
 private val SMS_UNSEEN_COLUMNS = arrayOf("_id", "date", "date_sent", "sub_id", "creator", "address", "body")
 private val MMS_UNSEEN_COLUMNS = arrayOf("_id", "date", "date_sent", "sub_id", "creator")
 
@@ -47,7 +47,7 @@ class AndroidReceiveStore internal constructor(
     override fun findSms(
         sms: NewSms,
         sinceMs: Long,
-    ): StoreAnswer<List<Long>> = answer { matching(sms, "date>=$sinceMs", sameSim = true) }
+    ): StoreAnswer<List<FoundRow>> = answer { matching(sms, "date>=$sinceMs", sameSim = true) }
 
     override fun isRepeat(
         ref: MessageRef,
@@ -69,7 +69,7 @@ class AndroidReceiveStore internal constructor(
         sms: NewSms,
         condition: String,
         sameSim: Boolean,
-    ): List<Long> {
+    ): List<FoundRow> {
         val sent = sms.sentAtMs?.takeIf { it > 0 }
         val sentIs = if (sent == null) "(date_sent IS NULL OR date_sent=0)" else "date_sent=$sent"
         val selection = "$SMS_INBOX AND $sentIs AND $condition"
@@ -77,30 +77,53 @@ class AndroidReceiveStore internal constructor(
             val isSame =
                 row.text("address").orEmpty() == sms.sender.orEmpty() &&
                     row.text("body") == sms.body &&
-                    (!sameSim || row.subId == sms.subId)
-            row.id.takeIf { isSame }
+                    (!sameSim || sms.subId == null || row.subId == sms.subId)
+            if (isSame) FoundRow(row.id, row.number("date") ?: 0, row.number("seen") == 1L) else null
         }.filterNotNull()
     }
 
-    override fun unseen(sinceMs: Long): StoreAnswer<List<UnseenRow>> =
+    override fun unseen(
+        kind: MessageKind,
+        sinceMs: Long,
+        aboveId: Long?,
+    ): StoreAnswer<List<UnseenRow>> =
         answer {
-            // Down to the second, as the table of picture messages keeps its times.
-            val second = Math.floorDiv(sinceMs, MILLIS_IN_SECOND)
-            val sms =
-                rows(
-                    MessageKind.SMS,
-                    SMS_UNSEEN_COLUMNS,
-                    "$SMS_INBOX AND $UNSEEN AND (date>=$sinceMs OR date_sent>=$sinceMs)",
-                ) { unseenRow(MessageKind.SMS, it, 1, it.text("address"), it.text("body")) }
-            val mms =
-                rows(
-                    MessageKind.MMS,
-                    MMS_UNSEEN_COLUMNS,
-                    mmsWhere("$MMS_INBOX AND $UNSEEN AND (date>=$second OR date_sent>=$second)"),
-                ) { it.copied(MMS_UNSEEN_COLUMNS) }
-            // The addresses are asked for once the messages are read, one query for each.
-            sms + mms.map { unseenRow(MessageKind.MMS, it, MILLIS_IN_SECOND, senderOf(it.id), null) }
+            when (kind) {
+                MessageKind.SMS -> unseenSms(sinceMs, aboveId)
+                MessageKind.MMS -> unseenMms(sinceMs, aboveId)
+            }
         }
+
+    private fun unseenSms(
+        sinceMs: Long,
+        aboveId: Long?,
+    ): List<UnseenRow> {
+        val selection = "$SMS_INBOX AND $UNSEEN AND ${recent(sinceMs, aboveId)}"
+        return rows(MessageKind.SMS, SMS_UNSEEN_COLUMNS, selection) {
+            unseenRow(MessageKind.SMS, it, 1, it.text("address"), it.text("body"))
+        }
+    }
+
+    private fun unseenMms(
+        sinceMs: Long,
+        aboveId: Long?,
+    ): List<UnseenRow> {
+        // Down to the second, as the table of picture messages keeps its times.
+        val second = Math.floorDiv(sinceMs, MILLIS_IN_SECOND)
+        val selection = mmsWhere("$MMS_INBOX AND $UNSEEN AND ${recent(second, aboveId)}")
+        val found = rows(MessageKind.MMS, MMS_UNSEEN_COLUMNS, selection) { it.copied(MMS_UNSEEN_COLUMNS) }
+        // The addresses are asked for once the messages are read, one query for each.
+        return found.map { unseenRow(MessageKind.MMS, it, MILLIS_IN_SECOND, senderOf(it.id), null) }
+    }
+
+    /** [since] is in the unit of the table's times. */
+    private fun recent(
+        since: Long,
+        aboveId: Long?,
+    ): String {
+        val above = if (aboveId == null) "" else " OR _id>$aboveId"
+        return "(date>=$since OR date_sent>=$since$above)"
+    }
 
     @Suppress("LongParameterList") // What differs between the two kinds.
     private fun unseenRow(
