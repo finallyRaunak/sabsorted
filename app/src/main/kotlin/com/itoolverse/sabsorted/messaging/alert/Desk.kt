@@ -186,6 +186,22 @@ internal class Desk(
 
     fun allowed(posting: Posting): Boolean = quietly(false) { port.allowed(posting) }
 
+    /**
+     * True when [item] was removed or dismissed: it is answered and cancelled here, and not to be kept. Its
+     * command may have come in before the one that brought the item.
+     */
+    fun forsake(item: Item): Boolean {
+        if (!board.isUnwanted(item.tag)) return false
+        if (board.isDismissed(item.tag)) {
+            notes.owe(item.tag, item.rank, item.dones)
+        } else {
+            finish(item.dones, AlertEnd.NOT_SHOWING)
+        }
+        waiting.remove(item.tag)
+        cancel(item.tag)
+        return true
+    }
+
     fun post(posting: Posting) {
         cancelled.remove(posting.tag)
         quietly(Unit) { port.post(posting) }

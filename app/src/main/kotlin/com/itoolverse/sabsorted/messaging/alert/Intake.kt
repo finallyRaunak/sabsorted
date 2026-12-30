@@ -34,6 +34,7 @@ internal class Intake(
         item.isCancelled = desk.crossed.remove(item.tag) && !item.isDropped
         item.isQuiet = item.isCancelled
         item.postedAt = desk.clock.now()
+        if (desk.forsake(item)) return
         item.rank.receivedElapsedMs?.let { desk.received[item.tag] = it }
         val message = item.posting as? Posting.Message
         if (message != null) {
@@ -50,14 +51,20 @@ internal class Intake(
         val posting = command.posting
         if (posting.tag in desk.leaving) return
         val old = desk.waiting[posting.tag]
+        if (desk.board.isUnwanted(posting.tag)) {
+            if (old == null || !desk.forsake(old)) desk.cancel(posting.tag)
+            return
+        }
         val item =
             old ?: Item(posting, command.kind, Rank(desk.received[posting.tag], posting.listDateMs)).also {
                 it.isUpdate = true
                 desk.waiting[posting.tag] = it
             }
         item.posting = posting
-        item.posts = 1
-        item.postedAt = desk.clock.now()
+        // Left to the worker to post, over what is listed: at once.
+        val isDueNow = !command.isHanded && desk.listed(posting.tag) != null
+        item.posts = if (isDueNow) 0 else 1
+        item.postedAt = if (isDueNow) 0 else desk.clock.now()
     }
 
     private fun removed(tag: String) {

@@ -3,7 +3,6 @@
 package com.itoolverse.sabsorted.messaging.fake
 
 import com.itoolverse.sabsorted.messaging.alert.AlertBuilder
-import com.itoolverse.sabsorted.messaging.alert.AlertClock
 import com.itoolverse.sabsorted.messaging.alert.AlertKey
 import com.itoolverse.sabsorted.messaging.alert.Posting
 import com.itoolverse.sabsorted.messaging.alert.SeenMarks
@@ -22,18 +21,6 @@ class FakeLife {
     fun effect() {
         if (effects >= dieAt) error("made-up death")
         effects++
-    }
-}
-
-class FakeAlertClock : AlertClock {
-    private var time = 1_000L
-    var onPause: () -> Unit = {}
-
-    override fun now() = time
-
-    override fun pause(ms: Long) {
-        time += ms
-        onPause()
     }
 }
 
@@ -79,10 +66,13 @@ class FakeShownAlerts(
     var limit: Int = 50,
     private val builder: AlertBuilder<FakeNotification> = FakeAlertBuilder(),
 ) : ShownAlerts {
+    /** [before] is listed until [changedAt]: a change is not seen at once. */
     private class Entry(
         val posting: Posting?,
         val shown: Shown,
         val listedAt: Long,
+        val before: Shown? = null,
+        val changedAt: Long = 0,
     )
 
     private val entries = LinkedHashMap<String, Entry>()
@@ -92,6 +82,19 @@ class FakeShownAlerts(
 
     /** Channels the person switched off; "permission" for the permission to post at all. */
     val off = mutableSetOf<String>()
+
+    /** How long after its post a change to a listed notification is seen. */
+    var changeDelay: (String) -> Long = { 0 }
+
+    /** How long a cancelled notification still holds its place: a cancel is done later than it is asked. */
+    var cancelLag: () -> Long = { 0 }
+    private val leaving = mutableListOf<Long>()
+
+    /** Places taken, by those shown and those still on their way out. */
+    val taken get() = entries.size + leaving.count { it > clock.now() }
+
+    /** Run when the poster asks whether it may post. */
+    var onAllowed: (Posting) -> Unit = {}
 
     /** New notifications dropped because every place was taken, by tag. */
     val droppedFull = mutableMapOf<String, Int>()
@@ -144,7 +147,12 @@ class FakeShownAlerts(
     val cancels = mutableListOf<String>()
     var onCancel: (String) -> Unit = {}
 
-    override fun allowed(posting: Posting) = "permission" !in off && builder.channelOf(posting) !in off
+    override fun allowed(posting: Posting): Boolean {
+        onAllowed(posting)
+        return isOn(posting)
+    }
+
+    private fun isOn(posting: Posting) = "permission" !in off && builder.channelOf(posting) !in off
 
     override fun post(posting: Posting) {
         check(!failsToPost) { "made-up failure" }
@@ -153,17 +161,30 @@ class FakeShownAlerts(
         posts.add(posting)
         val old = entries[posting.tag]
         // Android drops what is posted to a channel that is switched off, and sheds changes that come too fast.
-        if (!allowed(posting) || (old != null && isShed())) return
-        if (old == null && entries.size >= limit) droppedFull.merge(posting.tag, 1, Int::plus)
-        if (old == null && (entries.size >= limit || drops(posting.tag))) return
+        if (!isOn(posting) || !isTaken(posting.tag, isNew = old == null)) return
         if (posting.sound && (old == null || posting.again)) {
             sounds.add(posting.tag)
             onSound(posting)
         }
         val listedAt = old?.listedAt ?: (clock.now() + delay(posting.tag))
         val shown = Shown(posting.tag, posting.group, clock.now(), posting.isCode, posting.listDateMs, posting.stamp)
-        entries[posting.tag] = Entry(posting, shown, listedAt)
+        // Changes are done in order: one that waits takes the later ones with it.
+        val waits = old?.changedAt?.takeIf { it > clock.now() }
+        val changedAt = if (old == null) 0 else waits ?: (clock.now() + changeDelay(posting.tag))
+        entries[posting.tag] = Entry(posting, shown, listedAt, old?.let(::seen), changedAt)
     }
+
+    // A change is taken unless it is shed; a new notification unless there is no place for it, or it is lost.
+    private fun isTaken(
+        tag: String,
+        isNew: Boolean,
+    ): Boolean {
+        if (!isNew) return !isShed()
+        if (taken >= limit) droppedFull.merge(tag, 1, Int::plus)
+        return taken < limit && !drops(tag)
+    }
+
+    private fun seen(entry: Entry) = entry.before?.takeIf { clock.now() < entry.changedAt } ?: entry.shown
 
     private fun isShed(): Boolean {
         if (shedUpdates > 0) {
@@ -181,6 +202,8 @@ class FakeShownAlerts(
         life.effect()
         val gone = entries.remove(tag) ?: return
         cancels.add(tag)
+        val lag = cancelLag()
+        if (lag > 0) leaving.add(clock.now() + lag)
         if (gone.posting is Posting.Header) {
             val children = entries.filterValues { it.shown.group == gone.shown.group }.keys.toList()
             children.forEach { entries.remove(it) }
@@ -192,7 +215,7 @@ class FakeShownAlerts(
         listCalls++
         onList()
         check(!failsToList) { "made-up failure" }
-        val listed = entries.values.filter { it.listedAt <= clock.now() }.map { it.shown }
+        val listed = entries.values.filter { it.listedAt <= clock.now() }.map(::seen)
         listed.mapNotNullTo(everListed) { it.tag }
         return listed
     }
@@ -206,6 +229,18 @@ class FakeShownAlerts(
     /** The person swipes it away. */
     fun dismiss(tag: String) {
         entries.remove(tag)
+    }
+
+    fun members(group: String) = entries.filterValues { it.shown.group == group }.keys.toList()
+
+    /**
+     * The person swipes a chat's group away: Android takes the header and every child along, listed or not.
+     * Returns their tags.
+     */
+    fun dismissGroup(group: String): List<String> {
+        val gone = entries.filterValues { it.shown.group == group }.keys.toList()
+        gone.forEach(entries::remove)
+        return gone
     }
 
     /** After a restart of the phone. */

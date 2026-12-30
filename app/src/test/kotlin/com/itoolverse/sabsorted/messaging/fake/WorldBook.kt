@@ -3,6 +3,7 @@
 package com.itoolverse.sabsorted.messaging.fake
 
 import com.itoolverse.sabsorted.messaging.alert.AlertEnd
+import com.itoolverse.sabsorted.messaging.alert.AlertKey
 import com.itoolverse.sabsorted.messaging.alert.AlertWay
 import com.itoolverse.sabsorted.messaging.alert.NewAlert
 import com.itoolverse.sabsorted.messaging.alert.Posting
@@ -51,6 +52,9 @@ class WorldBook(
     /** Taken off the screen by the channel being switched off. */
     val banned = mutableSetOf<String>()
 
+    /** Taken down by a switch before it was noted: its next new noise is not held against it. */
+    val toggled = mutableSetOf<String>()
+
     /** How often each was removed by the app, or reported as swiped or tapped. */
     private val takeDowns = mutableMapOf<String, Int>()
 
@@ -94,9 +98,14 @@ class WorldBook(
                 .toSet()
     }
 
-    fun summaryHeard(posting: Posting) {
+    /** Every noise, as it is made. */
+    fun heard(posting: Posting) {
         if (posting is Posting.Summary) heardInSummary.addAll(summaries[posting.stamp].orEmpty())
+        if (!posting.again && toggled.remove(posting.tag)) allowedSounds.merge(posting.tag, 1, Int::plus)
     }
+
+    /** Law 9. */
+    fun notAtRest() = fault(9, "the worker does not come to rest")
 
     fun takeDown(tag: String) {
         takeDowns.merge(tag, 1, Int::plus)
@@ -182,8 +191,10 @@ class WorldBook(
         }
     }
 
+    // Also one that its own alert and a listed summary told, whose note would not take: noted when asked again.
     private fun isKeptTold(tag: String) =
-        (everSummaryOff || tag in banned) && (tag in android.everListed || tag in inListedSummary)
+        ((everSummaryOff || tag in banned) && (tag in android.everListed || tag in inListedSummary)) ||
+            (everFailed && tag in android.everListed && tag in inListedSummary)
 
     // Law 4.
     private fun checkSounds() {
@@ -203,7 +214,9 @@ class WorldBook(
             fault(5, "${android.size} listed of ${at.limit}, ${at.spare} to be kept free")
         }
         val codes = messages.values.filter { it.channel == AlertChannel.CODES }
-        val oldest = codes.filter { it.key.tag in listed }.minOfOrNull { it.listDateMs } ?: return
+        // A last copy never gives way, so an old one that stands says nothing of the order.
+        val oldest =
+            codes.filter { it.key is AlertKey.Row && it.key.tag in listed }.minOfOrNull { it.listDateMs } ?: return
         codes
             .filter { it.listDateMs > oldest && it.key.tag !in listed && it.key.tag !in gone }
             .filter { it.key.tag !in banned && !isToldInstead(it.key.tag) }

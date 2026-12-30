@@ -28,6 +28,7 @@ class CheckedPoster(
         done: (AlertEnd) -> Unit,
     ) = once(done).let { answer ->
         guarded(answer) {
+            board.revive(alert.key.tag)
             if (!isSettled(alert, answer)) hand(alert, answer, isUpgrade = isLateCode(alert))
         }
     }
@@ -37,6 +38,7 @@ class CheckedPoster(
         done: (AlertEnd) -> Unit,
     ) = once(done).let { answer ->
         guarded(answer) {
+            board.revive(alert.key.tag)
             if (!isSettled(alert, answer)) missed(alert, answer)
         }
     }
@@ -103,7 +105,8 @@ class CheckedPoster(
         val item = Item(posting, kind, Rank(alert.receivedElapsedMs, alert.listDateMs))
         item.dones.add(done)
         item.soundsAgain = posting.again
-        if (!handOver(posting) { isDropped -> Command.Posted(item.also { it.isDropped = isDropped }) }) {
+        val command = { isDropped: Boolean -> Command.Posted(item.also { it.isDropped = isDropped }) }
+        if (!handOver(posting, command)) {
             tell(AlertEnd.NOT_SHOWING, done)
         }
     }
@@ -116,10 +119,12 @@ class CheckedPoster(
         posting: Posting,
         command: (isDropped: Boolean) -> Command,
     ): Boolean {
-        val isDropped = board.begin(posting.tag, posting.group)
+        val isDropped = board.begin(posting.tag, posting.group, posting.isCode)
         var next: Command? = null
         try {
             if (quietly(false) { port.post(posting).let { true } }) next = command(isDropped)
+            // Removed, tapped or swiped while it was on its way.
+            if (board.isUnwanted(posting.tag)) quietly(Unit) { port.cancel(posting.tag) }
         } finally {
             board.end(posting, next, isDropped)
         }
@@ -134,15 +139,16 @@ class CheckedPoster(
     override fun update(alert: NewAlert) =
         guarded(null) {
             val tag = alert.key.tag
-            val isListed = !board.isUnwanted(tag) && port.list().any { it.tag == tag }
+            val shown = if (board.isUnwanted(tag)) null else port.list().firstOrNull { it.tag == tag }
             val isPending = !board.isUnwanted(tag) && board.isPending(tag)
             val group = alert.chatKey?.let(groups::of)
             val posting = Posting.Message(alert, group, alert.way == AlertWay.SOUND, board.stamp(clock.now()))
-            if ((isListed || isPending) && port.allowed(posting)) {
-                val command = Command.Updated(posting, alert.kind())
-                // Posted by the worker when it may be: it could be gone by the person's hand, with the word
-                // of that still under way.
-                if (isListed) handOver(posting.quiet()) { command } else board.add(command)
+            if ((shown != null || isPending) && port.allowed(posting)) {
+                // Posted here only over its like, without a noise. Otherwise the worker posts it: it could be
+                // gone by the person's hand with the word of that under way, or a code still to be heard.
+                val isHanded = shown != null && shown.isCode == posting.isCode
+                val command = Command.Updated(posting, alert.kind(), isHanded)
+                if (isHanded) handOver(posting.quiet()) { command } else board.add(command)
             }
         }
 
@@ -166,6 +172,7 @@ class CheckedPoster(
         val posting = Posting.Problem(key, chatKey, listDateMs = 0, stamp = board.stamp(now))
         if (port.allowed(posting)) {
             board.forgetDismissed(key.tag)
+            board.revive(key.tag)
             val item = Item(posting, Kind.PROBLEM, Rank(now, 0))
             handOver(posting) { isDropped -> Command.Posted(item.also { it.isDropped = isDropped }) }
         }
@@ -184,7 +191,14 @@ class CheckedPoster(
      */
     fun dismissed(tag: String) =
         guarded(null) {
-            if (tag != SUMMARY_TAG) board.dismiss(tag)
+            // A group's header is never flagged: the next one of the chat would be cancelled, and Android
+            // would take its children along. Each of those has its own word.
+            if (tag.startsWith(HEADER_PREFIX)) return@guarded
+            if (tag != SUMMARY_TAG) {
+                board.dismiss(tag)
+                // A post made between the person's act and this word of it brought the alert back.
+                quietly(Unit) { port.cancel(tag) }
+            }
             board.add(Command.Dismissed(tag))
         }
 

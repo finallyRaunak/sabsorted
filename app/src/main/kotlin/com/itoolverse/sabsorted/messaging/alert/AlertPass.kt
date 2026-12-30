@@ -41,8 +41,6 @@ internal class AlertPass(
         }
     }
 
-    fun isMissing() = desk.waiting.values.any { !it.isUpdate && !it.isDropped && desk.listed(it.tag) == null }
-
     /** Posts one again that is due. [urgent]: a code or a last copy, which may take any free place. */
     fun repost(urgent: Boolean): Boolean {
         val item =
@@ -51,7 +49,7 @@ internal class AlertPass(
         val listed = desk.listed(item.tag)
         // In place of one that shows as no code, a code found late has still to sound. Over any other that is
         // listed, only the content changes: without a noise, as it may be swiped away between look and post.
-        val isLateCode = item.soundsAgain && listed?.isCode == false
+        val isLateCode = listed?.isCode == false && item.posting.isCode && (item.soundsAgain || item.isUpdate)
         val posting =
             if (item.isQuiet || (listed != null && !isLateCode)) {
                 item.posting.quiet()
@@ -101,7 +99,7 @@ internal class AlertPass(
     }
 
     private fun look(item: Item) {
-        if (desk.board.isTouched(item.tag)) return
+        if (desk.board.isTouched(item.tag) || desk.forsake(item)) return
         val listed = desk.listed(item.tag)
         when {
             listed != null && listed.stamp >= item.posting.stamp -> {
@@ -131,13 +129,17 @@ internal class AlertPass(
         item.lookedAt = now
     }
 
-    // Posted as often as it may be, or with no place to be had and nothing that can make one.
+    // Posted as often as it may be, or with no place to be had and nothing that can make one. No place counts
+    // only once it has been missed for a while: at the first look, what the callers know is from before it.
     private fun isSpent(
         item: Item,
         listed: Shown?,
-    ): Boolean =
-        clock.now() - item.postedAt >= RETRY_MS &&
-            (item.posts >= POSTS || (listed == null && !hasPlace(item) && !room.canMakeRoom(item)))
+    ): Boolean {
+        val now = clock.now()
+        val isMissedLong = listed == null && item.missedSince?.let { now - it >= RETRY_MS } == true
+        return now - item.postedAt >= RETRY_MS &&
+            (item.posts >= POSTS || (isMissedLong && !hasPlace(item) && !room.canMakeRoom(item)))
+    }
 
     private fun arrived(item: Item) {
         desk.waiting.remove(item.tag)

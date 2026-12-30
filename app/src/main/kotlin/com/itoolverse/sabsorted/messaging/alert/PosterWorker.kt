@@ -47,8 +47,8 @@ internal class PosterWorker(
     private fun step(): Boolean {
         desk.look()
         summary.read()
-        intake.takeIn()
         desk.isSummaryAllowed = desk.allowed(summary.posting())
+        intake.takeIn()
         if (!desk.isViewed) {
             pass.runBlind()
             summary.runBlind()
@@ -66,10 +66,9 @@ internal class PosterWorker(
             room.tidyHeader() ||
             room.makeRoom() ||
             pass.repost(urgent = false) ||
+            desk.notes.writeOne() ||
             summary.save() ||
             summary.step() ||
-            // While one is missed, the looks stay close together, so that a swipe is not taken for a loss.
-            (!pass.isMissing() && desk.notes.writeOne()) ||
             room.header()
 
     private fun isBusy() =

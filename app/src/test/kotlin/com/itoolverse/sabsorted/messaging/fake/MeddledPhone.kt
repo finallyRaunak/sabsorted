@@ -44,7 +44,7 @@ class MeddledPhone(
     private var isWorking = false
 
     init {
-        android.onSound = book::summaryHeard
+        android.onSound = book::heard
         book.isNested = { depth > 0 }
         clock.onPause = { deliver() }
     }
@@ -66,11 +66,16 @@ class MeddledPhone(
                 }
             }
 
-            override fun cancel(tag: String) =
+            override fun cancel(tag: String) {
+                val noises = android.sounds.count { it == tag }
                 around {
+                    // A caller's post that sounded after the poster made up its mind, and is taken down with
+                    // the rest: the poster cannot tell it from one Android dropped.
+                    if (android.sounds.count { it == tag } > noises) book.toggled.add(tag)
                     android.cancel(tag)
                     book.log("  cancel $tag")
                 }
+            }
 
             override fun list(): List<Shown> =
                 around {
@@ -117,21 +122,32 @@ class MeddledPhone(
 
     private fun meddle() {
         deliver()
-        if (!isWorking || depth > 0 || random.nextInt(14) != 0) return
+        if (depth > 0 || random.nextInt(14) != 0) return
         depth++
         interrupt()
         depth--
     }
+
+    private var isHung = false
+
+    /** When the last [hang] ended. */
+    private var hungUntil: Long? = null
+
+    /** Within [ms] of its end a hang still counts as one: the worker has had no time to look. */
+    fun hasNotLookedSinceHang(ms: Long) = isHung || hungUntil?.let { clock.now() - it < ms } == true
 
     /** An effect that stays away for a long time, while everything else goes on. */
     private fun hang() {
         if (depth > 0) return
         book.log("hang")
         depth++
+        isHung = true
         repeat(random.nextInt(1, 6)) {
             interrupt()
             advance(HANG_MS / 4)
         }
+        isHung = false
+        hungUntil = clock.now()
         depth--
     }
 
@@ -151,7 +167,12 @@ class MeddledPhone(
     fun work(): Boolean {
         if (isWorking) return false
         isWorking = true
-        executor.runAll()
+        clock.rested()
+        try {
+            executor.runAll()
+        } catch (ignored: NeverAtRest) {
+            book.notAtRest()
+        }
         isWorking = false
         deliver()
         return true

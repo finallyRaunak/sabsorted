@@ -17,9 +17,7 @@ data class Counted(
     val wasShown: Boolean = false,
 )
 
-/** [wasListed]: Android showed the summary when this was written. */
 data class SummaryState(
-    val wasListed: Boolean = false,
     val counted: List<Counted> = emptyList(),
 )
 
@@ -43,21 +41,19 @@ class StoredSummaryFile(
             val lines = path.readText().split('\n')
             require(lines.first() == VERSION)
             SummaryState(
-                wasListed = lines[1].toBooleanStrict(),
-                counted =
-                    lines.drop(2).map { line ->
-                        val fields = line.split(' ')
-                        require(fields.size == FIELDS)
-                        val (isTold, isLoud, wasShown) = fields.drop(2).map { it.toBooleanStrict() }
-                        Counted(fields[0], fields[1].toLong(), isTold, isLoud, wasShown)
-                    },
+                lines.drop(1).map { line ->
+                    val fields = line.split(' ')
+                    require(fields.size == FIELDS)
+                    val (isTold, isLoud, wasShown) = fields.drop(2).map { it.toBooleanStrict() }
+                    Counted(fields[0], fields[1].toLong(), isTold, isLoud, wasShown)
+                },
             )
         }.getOrDefault(SummaryState())
 
     override fun write(state: SummaryState): Boolean =
         runCatching {
             val lines =
-                listOf(VERSION, state.wasListed.toString()) +
+                listOf(VERSION) +
                     state.counted.map {
                         "${it.tag} ${it.listDateMs} ${it.isTold} ${it.isLoud} ${it.wasShown}"
                     }

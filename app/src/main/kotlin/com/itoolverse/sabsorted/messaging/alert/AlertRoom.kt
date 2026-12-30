@@ -68,7 +68,10 @@ internal class AlertRoom(
             desk.waiting.values
                 .filter { !it.isUpdate && desk.listed(it.tag) == null }
                 .map { Victim(it.tag, it.posting.group, it.kind, it.rank, it.posting.listDateMs, false, it) }
-        return (listed + coming).filter { it.tag !in desk.leaving && it.tag !in staying }
+        return (listed + coming).filter {
+            it.tag !in desk.leaving && it.tag !in staying &&
+                !(summary.isGivenUp && it.listed && isMessage(it.tag))
+        }
     }
 
     /**
@@ -102,14 +105,9 @@ internal class AlertRoom(
         val owed = desk.notes.drop(tag)
         // Whoever waited for a summary to tell of it has seen it listed by now.
         if (owed.isNotEmpty() || victim.listed) summary.settled(tag, AlertEnd.SHOWING)
-        if (needsNote && !desk.notes.unsee(tag)) {
+        if (needsNote && !unsee(tag, owed)) {
             staying.add(tag)
             desk.notes.owe(tag, victim.rank, owed)
-            return true
-        }
-        // A caller has posted it meanwhile: that post settles it.
-        if (desk.board.isTouched(tag)) {
-            desk.finish(owed, AlertEnd.SHOWING)
             return true
         }
         val waited =
@@ -125,6 +123,19 @@ internal class AlertRoom(
             leaveOut(victim, dones)
         }
         return true
+    }
+
+    // An Error on the way to the store must not take along those who wait, who are in no list just now.
+    private fun unsee(
+        tag: String,
+        owed: List<(AlertEnd) -> Unit>,
+    ): Boolean {
+        var isBack = false
+        try {
+            return desk.notes.unsee(tag).also { isBack = true }
+        } finally {
+            if (!isBack) desk.finish(owed, AlertEnd.NOT_SHOWING)
+        }
     }
 
     private fun count(

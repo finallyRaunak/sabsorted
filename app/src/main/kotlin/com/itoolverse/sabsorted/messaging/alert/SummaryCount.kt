@@ -6,6 +6,12 @@ package com.itoolverse.sabsorted.messaging.alert
 private const val RETRY_MS = 500L
 private const val TRIES = 5
 
+/**
+ * A loud change to a listed summary may only be slow to show, and posted again it would sound twice. One still
+ * not seen after this was shed, and has to sound.
+ */
+private const val LOUD_RETRY_MS = 2_000L
+
 @Suppress("TooManyFunctions") // One small step each, over the same count.
 internal class SummaryCount(
     private val desk: Desk,
@@ -25,6 +31,13 @@ internal class SummaryCount(
     private var tries = 0
     private var mustCancel = false
 
+    /** The last new content was a loud change to a listed summary. */
+    private var isSlow = false
+
+    /** It would not show: nothing that is showing gives way for it. */
+    var isGivenUp = false
+        private set
+
     private class Waiting(
         val tags: MutableSet<String>,
         val dones: List<(AlertEnd) -> Unit>,
@@ -41,12 +54,13 @@ internal class SummaryCount(
     fun isTold(tag: String) = counted[tag]?.isTold == true
 
     /** Whether a summary that tells of [tag] may still come. */
-    fun isStillToTell(tag: String) = desk.isSummaryAllowed && counted[tag]?.isTold == false && tries < TRIES
+    fun isStillToTell(tag: String) = desk.isSummaryAllowed && counted[tag]?.isTold == false && !isGivenUp
 
     /** A new run of the worker tries again what was given up. */
     fun start() {
         if (tries >= TRIES) said = emptySet()
         tries = 0
+        isGivenUp = false
     }
 
     fun read() {
@@ -73,6 +87,10 @@ internal class SummaryCount(
                 wasShown = wasShown || old?.wasShown == true,
             )
         tries = 0
+        isGivenUp = false
+        // Counted anew, it has yet to be told, also when the last posting stood for it: posted again, whatever
+        // is counted by then.
+        if (tag in said) said = emptySet()
         changed()
     }
 
@@ -155,6 +173,7 @@ internal class SummaryCount(
         val wanted = stamp ?: return
         if (shown == null || shown.stamp < wanted) return
         stamp = null
+        isGivenUp = false
         said.mapNotNull { counted[it] }.filter { !it.isTold }.forEach {
             val told = it.copy(isTold = true, isLoud = false)
             counted[it.tag] = told
@@ -171,8 +190,7 @@ internal class SummaryCount(
     fun save(): Boolean {
         if (!isUnsaved) return false
         isUnsaved = false
-        val isListed = desk.listed(SUMMARY_TAG) != null
-        quietly(false) { file.write(SummaryState(isListed, counted.values.toList())) }
+        quietly(false) { file.write(SummaryState(counted.values.toList())) }
         return true
     }
 
@@ -192,7 +210,7 @@ internal class SummaryCount(
                 post()
             }
 
-            stamp == null || desk.clock.now() - postedAt < RETRY_MS -> {
+            stamp == null || desk.clock.now() - postedAt < (if (isSlow) LOUD_RETRY_MS else RETRY_MS) -> {
                 false
             }
 
@@ -208,7 +226,11 @@ internal class SummaryCount(
 
     private fun post(): Boolean {
         val isLoud = counted.values.any { it.isLoud && !it.isTold }
-        val posting = posting(sound = isLoud, again = isLoud && desk.listed(SUMMARY_TAG) != null)
+        // The same count posted again sounds only if it first went over a listed one, and so may have been shed.
+        val isNewCount = said != counted.keys
+        val isAgain = isLoud && desk.listed(SUMMARY_TAG) != null && (isNewCount || isSlow)
+        if (isNewCount) isSlow = isAgain
+        val posting = posting(sound = isLoud, again = isAgain)
         said = counted.keys.toSet()
         stamp = posting.stamp
         postedAt = desk.clock.now()
@@ -254,7 +276,20 @@ internal class SummaryCount(
     private fun giveUp(end: AlertEnd) {
         stamp = null
         tries = TRIES
+        isGivenUp = true
+        keepShowing()
         finishWaiting(end)
+    }
+
+    // What was to give way for it stays on the screen, as alerted by its own alert.
+    private fun keepShowing() {
+        counted.values.filter { !it.isTold }.forEach {
+            val listed = desk.listed(it.tag) ?: return@forEach
+            desk.leaving.remove(it.tag)
+            drop(it.tag)
+            desk.notes.owe(it.tag, desk.rank(listed))
+            settled(it.tag, AlertEnd.SHOWING)
+        }
     }
 
     fun finishWaiting(end: AlertEnd) {

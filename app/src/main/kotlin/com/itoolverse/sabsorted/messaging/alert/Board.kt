@@ -17,6 +17,7 @@ internal sealed class Command(
     class Updated(
         val posting: Posting,
         val kind: Kind,
+        val isHanded: Boolean,
     ) : Command(posting.tag)
 
     class Removed(
@@ -52,8 +53,14 @@ internal class Board(
 ) {
     private val inbox = ArrayDeque<Command>()
 
-    /** Tags and chat groups a caller is handing to Android right now. */
-    private val inHand = mutableListOf<Pair<String, String?>>()
+    private data class InHand(
+        val tag: String,
+        val group: String?,
+        val isCode: Boolean,
+    )
+
+    /** What callers are handing to Android right now. */
+    private val inHand = mutableListOf<InHand>()
     private val removed = mutableSetOf<String>()
 
     /** What the person swiped or tapped away in this process. */
@@ -83,18 +90,18 @@ internal class Board(
 
     /** Whether Android, as far as is known, has a place for [tag], beside all else it holds. */
     @Synchronized
-    fun hasPlace(tag: String) = (held + inHand.map { it.first } - tag).size + others < limit
+    fun hasPlace(tag: String) = (held + inHand.map { it.tag } - tag).size + others < limit
 
     /** A caller is about to hand [tag] to Android. True when Android is sure to drop it: no place is left. */
     @Synchronized
     fun begin(
         tag: String,
         group: String?,
+        isCode: Boolean,
     ): Boolean {
-        val taken = (held + inHand.map { it.first }) - tag
+        val taken = (held + inHand.map { it.tag }) - tag
         val isDropped = tag !in held && taken.size + others >= limit
-        removed.remove(tag)
-        inHand.add(tag to group)
+        inHand.add(InHand(tag, group, isCode))
         return isDropped
     }
 
@@ -105,7 +112,7 @@ internal class Board(
         command: Command?,
         isDropped: Boolean,
     ) {
-        inHand.removeAt(inHand.indexOfFirst { it.first == posting.tag })
+        inHand.removeAt(inHand.indexOfFirst { it.tag == posting.tag })
         if (command == null) return
         handed[posting.tag] = posting.isCode
         if (!isDropped) held.add(posting.tag)
@@ -116,6 +123,15 @@ internal class Board(
     @Synchronized
     fun add(command: Command) {
         inbox.add(command)
+    }
+
+    /**
+     * A new call to post [tag]: an earlier removal of it is over. One made from here on stands, also before the
+     * post has reached Android.
+     */
+    @Synchronized
+    fun revive(tag: String) {
+        removed.remove(tag)
     }
 
     /** A caller takes [tag] down. Anything the worker had in mind for it no longer holds. */
@@ -145,10 +161,10 @@ internal class Board(
     fun isUnwanted(tag: String) = tag in removed || tag in dismissed
 
     @Synchronized
-    fun handedAsCode(tag: String): Boolean? = handed[tag]
+    fun handedAsCode(tag: String): Boolean? = if (inHand.any { it.tag == tag && it.isCode }) true else handed[tag]
 
     @Synchronized
-    fun isPending(tag: String) = tag in pending || inHand.any { it.first == tag }
+    fun isPending(tag: String) = tag in pending || inHand.any { it.tag == tag }
 
     @Synchronized
     fun isCounted(tag: String): Boolean? = counted?.contains(tag)
@@ -163,7 +179,7 @@ internal class Board(
 
     /** Whether a caller did something to [tag] that the worker has not taken in. */
     @Synchronized
-    fun isTouched(tag: String) = inHand.any { it.first == tag } || inbox.any { it.tag == tag }
+    fun isTouched(tag: String) = inHand.any { it.tag == tag } || inbox.any { it.tag == tag }
 
     @Synchronized
     fun isComing(group: String) = coming(group).isNotEmpty()
@@ -171,7 +187,7 @@ internal class Board(
     /** The tags of a chat's group that are on their way. */
     @Synchronized
     fun coming(group: String): List<String> =
-        inHand.filter { it.second == group }.map { it.first } +
+        inHand.filter { it.group == group }.map { it.tag } +
             inbox.filterIsInstance<Command.Posted>().filter { it.item.posting.group == group }.map { it.item.tag }
 
     @Synchronized

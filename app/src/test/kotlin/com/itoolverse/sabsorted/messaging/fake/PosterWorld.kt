@@ -6,19 +6,12 @@ package com.itoolverse.sabsorted.messaging.fake
 import com.itoolverse.sabsorted.messaging.alert.AlertEnd
 import com.itoolverse.sabsorted.messaging.alert.AlertKey
 import com.itoolverse.sabsorted.messaging.alert.AlertWay
-import com.itoolverse.sabsorted.messaging.alert.HEADER_PREFIX
 import com.itoolverse.sabsorted.messaging.alert.NewAlert
 import com.itoolverse.sabsorted.messaging.alert.ProblemKind
 import com.itoolverse.sabsorted.messaging.alert.SUMMARY_TAG
 import kotlin.random.Random
 
 private const val TURNS = 40
-
-/** Within this the word of a swipe or a tap arrives: less than the poster waits before it posts again. */
-private const val INTENT_MS = 400L
-
-/** While it waits for a post to be listed, the poster looks at least this often. */
-private const val LOOK_MS = 500L
 
 class PosterWorld(
     val seed: Int,
@@ -39,9 +32,13 @@ class PosterWorld(
     private val lost = mutableSetOf<String>()
     private val slow = mutableMapOf<String, Long>()
     private val upgraded = mutableSetOf<String>()
+    private val counted = mutableListOf<NewAlert>()
 
-    /** Swipes and taps whose word is still on its way: when, and what. */
-    private val intents = mutableListOf<Pair<Long, String>>()
+    private val updating = mutableSetOf<String>()
+
+    /** Tags a caller is posting just now. */
+    private val posting = mutableSetOf<String>()
+
     private var next = 1L
     private var firstOfProcess = 1L
 
@@ -49,20 +46,23 @@ class PosterWorld(
     private var arrivals = 0
     private var hadRoom = true
     private var poster = phone.newPoster()
+    private val person = MadeUpPerson(random, phone) { poster }
 
     init {
         android.delay = { slow[it] ?: 0 }
         android.drops = { it in lost }
         android.updatesPerSecond = if (seed % 3 == 0) 5 else null
+        android.cancelLag = { if (random.nextInt(8) == 0) random.nextLong(20, 300) else 0 }
+        android.changeDelay = { if (it == SUMMARY_TAG && random.nextInt(6) == 0) random.nextLong(100, 1_500) else 0 }
         phone.interrupt = { act(random.nextInt(ACTIONS)) }
-        phone.deliver = ::deliver
+        phone.deliver = person::deliver
     }
 
     private fun work() {
         if (!phone.work()) return
         arrivals = 0
-        // A header Android added since the poster's last call has no place made for it yet.
-        hadRoom = !phone.isHeaderUnseen && android.size <= limit - spare
+        // What is cancelled and not yet gone still takes its place.
+        hadRoom = android.taken <= limit - spare
     }
 
     private fun message(
@@ -101,16 +101,37 @@ class PosterWorld(
         how: (NewAlert, (AlertEnd) -> Unit) -> Unit,
         isMissed: Boolean = false,
     ) {
-        // A missed alert for one the summary counts is only waited for: it is not posted again.
-        val isNew = !android.holds(alert.key.tag) && !(isMissed && book.isCounted(alert.key.tag))
         val tag = alert.key.tag
-        val isDue =
-            isNew && !(isMissed && tag in book.banned) && hadRoom && arrivals < spare &&
-                alert.channel == code(0).channel && tag !in lost &&
-                "codes" !in android.off && "permission" !in android.off && alert.way == AlertWay.SOUND
-        if (isNew) arrivals++
+        // Another caller's post of it may be on its way to Android just now.
+        val isInHand = !posting.add(tag)
+        val isDue = !isInHand && isDueAtOnce(alert, isMissed)
+        // One the summary counts may be posted all the same, and then takes a place too.
+        if (!android.holds(tag)) arrivals++
+        val switched = switches
         how(alert, book.done())
-        if (isDue) book.checkTaken(tag, arrivals)
+        if (!isInHand) posting.remove(tag)
+        // A channel switched off and on again while it was posted drops it too.
+        if (isDue && switched == switches && isStillDue(tag)) book.checkTaken(tag, arrivals)
+    }
+
+    // A missed alert for one the summary counts is only waited for: it is not posted again.
+    private fun isDueAtOnce(
+        alert: NewAlert,
+        isMissed: Boolean,
+    ): Boolean {
+        val tag = alert.key.tag
+        val isNew = !android.holds(tag) && !(isMissed && (book.isCounted(tag) || tag in book.banned))
+        val isLoudCode = alert.channel == code(0).channel && alert.way == AlertWay.SOUND
+        return isNew && isLoudCode && hadRoom && arrivals < spare && tag !in lost && isSwitchedOn()
+    }
+
+    private fun isSwitchedOn() = "codes" !in android.off && "permission" !in android.off
+
+    // Others may have got in while it was posted. A header Android added unasked takes its place for real, and so
+    // does one that was cancelled and is not yet gone.
+    private fun isStillDue(tag: String): Boolean {
+        val isTaken = (phone.isHeaderUnseen || android.taken > android.size) && android.taken >= limit
+        return arrivals <= spare && tag !in book.gone && tag !in book.banned && isSwitchedOn() && !isTaken
     }
 
     private fun postNew() {
@@ -140,14 +161,22 @@ class PosterWorld(
 
     private fun postMissed() {
         val alert = unseen().randomOrNull(random) ?: return
-        book.log("missed ${alert.key.tag}")
+        val tag = alert.key.tag
+        // Heard, then taken down to make room with no summary to count it, so never noted: told anew, it may
+        // sound again.
+        if (book.everSummaryOff && tag in android.cancels) book.allowedSounds.merge(tag, 1, Int::plus)
+        book.log("missed $tag")
         arrive(alert.again(isReceived = false), poster::postMissed, isMissed = true)
     }
 
+    // Also one counted before, and one twice in the same call.
     private fun count() {
         val new = List(random.nextInt(1, 4)) { message(isCode = false) }
-        book.log("count ${new.map { it.key.tag }}")
-        poster.count(new.map { it.key to it.listDateMs }, book.done())
+        val old = counted.filter { it.key.tag !in book.gone }.randomOrNull(random)
+        val all = new + listOfNotNull(old.takeIf { random.nextInt(3) == 0 }, new[0].takeIf { random.nextInt(8) == 0 })
+        counted.addAll(new)
+        book.log("count ${all.map { it.key.tag }}")
+        poster.count(all.map { it.key to it.listDateMs }, book.done())
     }
 
     private fun replace() {
@@ -168,8 +197,11 @@ class PosterWorld(
             book.messages.values
                 .filter { it.way != AlertWay.HOLD_BACK }
                 .randomOrNull(random) ?: return
-        book.log("update ${alert.key.tag}")
-        poster.update(alert.again(isCode = alert.channel == code(0).channel || alert.key.tag in upgraded))
+        val tag = alert.key.tag
+        book.log("update $tag")
+        val isOuter = updating.add(tag)
+        poster.update(alert.again(isCode = alert.channel == code(0).channel || tag in upgraded))
+        if (isOuter) updating.remove(tag)
     }
 
     private fun upgrade() {
@@ -186,6 +218,8 @@ class PosterWorld(
         if (alert.way == AlertWay.SILENT) book.silentFirst.add(tag)
         book.messages[tag] = asCode
         book.allowedSounds.merge(tag, 1, Int::plus)
+        // An update with the content from before may land after it, and the code is then shown, and sounds, anew.
+        if (tag in updating) book.allowedSounds.merge(tag, 1, Int::plus)
         book.log("code found in $tag")
         poster.post(asCode, book.done())
     }
@@ -202,57 +236,20 @@ class PosterWorld(
         poster.remove(book.messages.getValue(tag).key)
     }
 
-    private fun listedTags() = android.list().mapNotNull { it.tag }.filter { !it.startsWith(HEADER_PREFIX) }
-
-    /**
-     * A swipe, or a tap on the alert itself. Android takes it off the screen at once; its word comes a little
-     * later.
-     */
-    private fun takeAway(how: String) {
-        book.observe()
-        val tag = listedTags().randomOrNull(random) ?: return
-        val stood = if (tag == SUMMARY_TAG) book.stoodFor() else setOf(tag)
-        book.dismissed.addAll(stood)
-        book.gone.addAll(stood)
-        book.messages[tag]?.let { alert ->
-            // Gone before any look could see it, so the poster may take it for lost and post it once more.
-            val isUnseen = tag !in phone.looked && (android.listedFor(tag) ?: LOOK_MS) < LOOK_MS
-            if (isUnseen) {
-                book.allowedSounds.merge(tag, 1, Int::plus)
-            } else if (marks.isSeen(alert.key)) {
-                book.closed.add(tag)
-            }
-        }
-        android.dismiss(tag)
-        book.log("$how $tag $stood")
-        intents.add(clock.now() + random.nextLong(0, INTENT_MS) to tag)
-    }
-
-    private fun deliver() {
-        while (true) {
-            val due = intents.firstOrNull { it.first <= clock.now() } ?: return
-            intents.remove(due)
-            // A summary posted since may have told more; this word settles that too.
-            if (due.second == SUMMARY_TAG) {
-                book.dismissed.addAll(book.inListedSummary)
-                book.gone.addAll(book.inListedSummary)
-            }
-            book.log("word of ${due.second}")
-            book.takeDown(due.second)
-            poster.dismissed(due.second)
-        }
-    }
+    private var switches = 0
 
     private fun switch() {
+        switches++
         val channel = listOf("codes", "other", "summary", "permission").random(random)
         if (!android.off.remove(channel)) {
             book.observe()
             val taken = android.switchOff(channel)
             book.banned.addAll(taken)
             // Taken down before it was noted, the poster cannot tell it from a lost one: once more.
-            taken
-                .filter { tag -> book.messages[tag]?.let { !marks.isSeen(it.key) } == true }
-                .forEach { book.allowedSounds.merge(it, 1, Int::plus) }
+            // A code found late has yet to be noted as one, whatever the note says.
+            book.toggled.addAll(
+                taken.filter { tag -> book.messages[tag]?.let { !marks.isSeen(it.key) } == true || tag in upgraded },
+            )
         }
         if ("summary" in android.off || "permission" in android.off) book.everSummaryOff = true
         book.log("off ${android.off}")
@@ -265,8 +262,9 @@ class PosterWorld(
     private fun other(action: Int) {
         when (action) {
             in APP_CALLS -> call(action)
-            13, 14 -> takeAway("swipe")
-            15 -> takeAway("tap")
+            13 -> person.takeAway("swipe")
+            14 -> person.swipeGroup()
+            15 -> person.takeAway("tap")
             16 -> if (!isCalm) switch()
             17 -> if (!isCalm) phone.isFailing = !phone.isFailing
             18 -> problem()
@@ -303,9 +301,14 @@ class PosterWorld(
         poster = phone.newPoster()
         firstOfProcess = next
         book.log("NEW PROCESS")
+        // The first call of a process may as well be a count.
+        if (random.nextBoolean()) count()
         val again = unseen()
         again.forEach { book.allowedSounds.merge(it.key.tag, 1, Int::plus) }
-        again.forEach { arrive(it.again(isReceived = false), poster::postMissed, isMissed = true) }
+        // Not one that was removed or taken away while the others were told.
+        again.forEach {
+            if (it.key.tag !in book.gone) arrive(it.again(isReceived = false), poster::postMissed, isMissed = true)
+        }
     }
 
     fun play() {
@@ -337,6 +340,12 @@ class PosterWorld(
         }
         work()
         oneMoreEvent()
+        // The word of a tap made while all this settled.
+        while (person.isHeardFromStill) {
+            phone.advance(INTENT_MS)
+            person.deliver()
+            work()
+        }
     }
 
     // A header Android added after the poster's last call: the next event, of any kind, has to put it right.
