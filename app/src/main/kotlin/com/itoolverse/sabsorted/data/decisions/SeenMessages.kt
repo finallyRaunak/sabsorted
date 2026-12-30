@@ -208,8 +208,14 @@ internal class SeenMessages(
                 incoming = incoming,
                 chatKey =
                     row
-                        ?.takeIf { it.countsFor(message.dateMs, message.box, message.threadId, partyMarkOf(message.parties)) }
-                        ?.chatKey
+                        ?.takeIf {
+                            it.countsFor(
+                                message.dateMs,
+                                message.box,
+                                message.threadId,
+                                partyMarkOf(message.parties),
+                            )
+                        }?.chatKey
                         ?: keys.chatKey(message, country),
                 senderKey = senderKey,
                 peerKey = if (incoming) senderKey else keys.senderKey(recipient, country)?.value,

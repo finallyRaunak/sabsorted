@@ -29,6 +29,7 @@ import kotlin.coroutines.cancellation.CancellationException
 /** No page and no list of ids is longer. */
 private const val MAX_PAGE = 500
 private const val MILLIS_IN_SECOND = 1_000
+private const val LATE_SECONDS = LATE_MS / 1_000
 
 // Sent, outbox, failed and, for an SMS, queued. Not drafts, which were never sent.
 private const val SMS_WRITTEN = "type IN (2,4,5,6)"
@@ -42,7 +43,6 @@ private class Head<T>(
 )
 
 /** [MessageStore] over Android's telephony provider. */
-private const val LATE_SECONDS = LATE_MS / 1_000
 
 @Suppress("TooManyFunctions") // One for each thing asked of the store.
 class AndroidMessageStore(
@@ -105,12 +105,25 @@ class AndroidMessageStore(
     }
 
     // The store picks them out, so that only these few come through the cursor.
-    override suspend fun sentLater(): StoreAnswer<List<MessageStub>> =
+    override suspend fun sentLater(
+        kind: MessageKind,
+        afterId: Long,
+        limit: Int,
+    ): StoreAnswer<List<MessageStub>> =
         answer {
-            val sms = "date_sent>date+$LATE_MS"
-            val mms = mmsWhere("date_sent>date+$LATE_SECONDS")
-            resolver.rows(SMS_URI, SMS_STUB_COLUMNS, sms, null, read = ::smsStub) +
-                resolver.rows(MMS_URI, MMS_STUB_COLUMNS, mms, null, read = ::mmsStub)
+            val size = limit.coerceIn(0, MAX_PAGE)
+            val order = "_id ASC LIMIT $size"
+            when (kind) {
+                MessageKind.SMS -> {
+                    val late = "_id>$afterId AND date_sent>date+$LATE_MS"
+                    resolver.rows(SMS_URI, SMS_STUB_COLUMNS, late, order, size, ::smsStub)
+                }
+
+                MessageKind.MMS -> {
+                    val late = mmsWhere("_id>$afterId AND date_sent>date+$LATE_SECONDS")
+                    resolver.rows(MMS_URI, MMS_STUB_COLUMNS, late, order, size, ::mmsStub)
+                }
+            }
         }
 
     override suspend fun readAt(

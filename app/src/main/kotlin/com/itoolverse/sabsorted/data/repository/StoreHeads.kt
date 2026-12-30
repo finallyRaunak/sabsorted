@@ -67,8 +67,9 @@ internal class Heads(
  * without a higher id, or whose date changed, can be missing from the lists that use them, never from the
  * inbox's All; the change signal, at the latest, corrects it.
  *
- * Beside them is held what the lists learned of picture messages: who those asked for are from or to, kept as
- * the heads are, and which were found to be of others than their rows say.
+ * Beside them is held, and kept as the heads are, what else the lists share: the messages sent later than the
+ * store dates them, and who the picture messages asked for are from or to. Which of these were found to be of
+ * others than their rows say is held for good.
  */
 internal class StoreHeads(
     private val store: MessageStore,
@@ -80,7 +81,28 @@ internal class StoreHeads(
     /** Candidates of every chat from then on. One that no longer differs is only read once more for it. */
     val moved: MutableSet<MessageRef> = ConcurrentHashMap.newKeySet()
 
-    fun <S> watching(changes: Flow<S>): Flow<S> = marks.watching(kept.watching(changes))
+    private val later = Kept<List<MessageStub>>()
+
+    fun <S> watching(changes: Flow<S>): Flow<S> = later.watching(marks.watching(kept.watching(changes)))
+
+    /** Every message sent later, or null when the store does not say. */
+    suspend fun sentLater(): List<MessageStub>? = later.get(Unit) { readSentLater() }
+
+    private suspend fun readSentLater(): List<MessageStub>? {
+        val found = mutableListOf<MessageStub>()
+        for (kind in MessageKind.entries) {
+            var after = Long.MIN_VALUE
+            do {
+                val page = store.sentLater(kind, after, HEAD_PAGE) as? StoreAnswer.Rows ?: return null
+                found += page.value
+                after = page.value
+                    .lastOrNull()
+                    ?.ref
+                    ?.id ?: after
+            } while (page.value.isNotEmpty())
+        }
+        return found
+    }
 
     /** The party marks the store told, by message, to read from and add to. */
     suspend fun partyMarks(): MutableMap<MessageRef, Long> = checkNotNull(marks.get(Unit) { ConcurrentHashMap() })

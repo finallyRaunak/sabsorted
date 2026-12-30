@@ -8,7 +8,6 @@ import com.itoolverse.sabsorted.data.identity.listDateOf
 import com.itoolverse.sabsorted.data.model.MessageKind
 import com.itoolverse.sabsorted.data.model.MessageRef
 import com.itoolverse.sabsorted.data.model.MessageStub
-import com.itoolverse.sabsorted.data.store.MessageStore
 import com.itoolverse.sabsorted.data.store.StoreAnswer
 
 private const val MAX_LIMIT = 500
@@ -27,17 +26,19 @@ private class SentLater(
 
 /**
  * The messages sent long after the time the store dates them, which a walk down the store would reach too late.
- * The store is asked for them once, when the walk has more to read; they are given in the order of their lists.
+ * They are asked for once, when the walk has more to read; they are given in the order of their lists. When the
+ * store does not tell them, those that have a row are taken from the index, so that a chat of such a message is
+ * not met in the wrong order.
  */
 internal class SentLaterQueue(
-    private val store: MessageStore,
+    private val sources: ListSources,
 ) {
     private var waiting: ArrayDeque<SentLater>? = null
 
     /**
      * Up to [limit] listed at [walkedTo] or after and not looked at yet, newest listed first, with whether more
-     * follow. They stay until [taken]. None when the store does not say, and it is asked again the next time:
-     * such a message then comes late in the list, never left out.
+     * follow. They stay until [taken]. None when neither says, and they are asked again the next time: such a
+     * message then comes late in the list, never left out.
      */
     suspend fun next(
         walkedTo: Long,
@@ -59,14 +60,37 @@ internal class SentLaterQueue(
     fun taken(count: Int) = repeat(count) { waiting?.removeFirst() }
 
     private suspend fun ask(): ArrayDeque<SentLater>? {
-        val answer = store.sentLater() as? StoreAnswer.Rows ?: return null
-        val later = answer.value.map { SentLater(it, listDateOf(it.dateMs, it.dateSentMs)) }
+        val stubs = sources.heads.sentLater() ?: indexed() ?: return null
+        val later = stubs.map { SentLater(it, listDateOf(it.dateMs, it.dateSentMs)) }
         // As the lists order, so that two of one time do not change places between two pages of these.
         val order =
             compareByDescending<SentLater> { it.listDateMs }
                 .thenByDescending { it.stub.ref.id }
                 .thenBy { it.stub.ref.kind == MessageKind.MMS }
         return ArrayDeque(later.sortedWith(order))
+    }
+
+    // Those the index lists later than the store dates them, as the store has them now. Null for none.
+    private suspend fun indexed(): List<MessageStub>? {
+        val refs = mutableListOf<MessageRef>()
+        var beforeDateMs = Long.MAX_VALUE
+        var beforeRow = Long.MAX_VALUE
+        do {
+            val rows =
+                readable {
+                    sources.databases.derived {
+                        it.lists().listedLate(Long.MIN_VALUE, beforeDateMs, beforeRow, MAX_LIMIT)
+                    }
+                }.orEmpty()
+            refs += rows.map { MessageRef(it.kind, it.providerId) }
+            beforeDateMs = rows.lastOrNull()?.listDateMs ?: beforeDateMs
+            beforeRow = rows.lastOrNull()?.rowId ?: beforeRow
+        } while (rows.size == MAX_LIMIT)
+        val stubs = mutableListOf<MessageStub>()
+        for (page in refs.chunked(MAX_LIMIT)) {
+            stubs += (sources.store.stubsAt(page) as? StoreAnswer.Rows ?: return null).value
+        }
+        return stubs.takeIf { it.isNotEmpty() }
     }
 }
 
@@ -116,11 +140,16 @@ internal class ListWalk(
         }
     }
 
+    // Null also while one sent later is listed at the time where the walk stands and nothing walked is left to
+    // compare it with: messages of that time may still be unread, and go before it.
     private fun takeNewest(): ListEntry? {
         val walked = found.firstOrNull()
-        val later = late.firstOrNull()
-        val isLateNewer = later != null && (walked == null || LIST_ORDER.compare(later, walked) < 0)
-        return if (isLateNewer) late.removeFirst() else found.removeFirstOrNull()
+        val later = late.firstOrNull() ?: return found.removeFirstOrNull()
+        return when {
+            walked != null && LIST_ORDER.compare(walked, later) < 0 -> found.removeFirst()
+            walked == null && !isSourceRead && later.listDateMs <= walkedTo -> null
+            else -> late.removeFirst()
+        }
     }
 
     // Nothing is kept of a batch until all of it was read, so that a failed call can be made again.

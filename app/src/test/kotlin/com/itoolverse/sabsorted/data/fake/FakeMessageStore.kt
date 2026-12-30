@@ -140,10 +140,21 @@ class FakeMessageStore : MessageStore {
             }
         }
 
-    override suspend fun sentLater(): StoreAnswer<List<MessageStub>> =
-        answer("sentLater") {
-            messages.values.filter { listDateOf(it.dateMs, it.dateSentMs) != it.dateMs }.map(::stubOf)
+    override suspend fun sentLater(
+        kind: MessageKind,
+        afterId: Long,
+        limit: Int,
+    ): StoreAnswer<List<MessageStub>> {
+        maxPageAsked = maxOf(maxPageAsked, limit)
+        return answer("sentLater") {
+            messages.values
+                .filter { it.ref.kind == kind && it.ref.id > afterId }
+                .filter { listDateOf(it.dateMs, it.dateSentMs) != it.dateMs }
+                .sortedBy { it.ref.id }
+                .take(limit)
+                .map(::stubOf)
         }
+    }
 
     override suspend fun readAt(
         kind: MessageKind,

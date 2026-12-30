@@ -170,7 +170,7 @@ internal class AppLists(
                 }
             }
         val overlay = StoreOverlay(sources, spec)
-        val walk = ListWalk(overlay, source, SentLaterQueue(sources.store), ListReading())
+        val walk = ListWalk(overlay, source, SentLaterQueue(sources), ListReading())
         val found = mutableListOf<ListEntry>()
         overlay.begin()
         while (true) {

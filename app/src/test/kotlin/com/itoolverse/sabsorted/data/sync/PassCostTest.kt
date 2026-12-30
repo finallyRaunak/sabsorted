@@ -76,6 +76,21 @@ class PassCostTest {
         }
 
     @Test
+    fun `a pass without changes asks only for the recent picture messages`() =
+        runBlocking<Unit> {
+            val day = 86_400_000L
+            (1..5L).forEach { world.store.add(storedMms(id = it, dateMs = MADE_UP_TIME + (it - 3) * 10 * day)) }
+            world.phone.now = MADE_UP_TIME + day
+            world.import.run()
+            world.store.partiesRead = 0
+
+            assertEquals(PassEnd.CLEAN, world.pass.run())
+
+            // The one of yesterday and the two dated ahead.
+            assertEquals(3, world.store.partiesRead)
+        }
+
+    @Test
     fun `a part of the walk that fails does not stop the rest`() =
         runBlocking<Unit> {
             imported(2)

@@ -97,7 +97,7 @@ class StoredMessageRepository(
         isSettled: (String, Long) -> Boolean = { _, _ -> false },
     ): Pager<T> {
         val overlay = StoreOverlay(sources, spec, isSettled)
-        val walk = ListWalk(overlay, source, SentLaterQueue(store), reading)
+        val walk = ListWalk(overlay, source, SentLaterQueue(sources), reading)
         return ListPager(walk, overlay, spec, reading, take, finish)
     }
 

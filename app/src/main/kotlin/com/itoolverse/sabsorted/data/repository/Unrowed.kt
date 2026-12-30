@@ -20,6 +20,12 @@ import com.itoolverse.sabsorted.data.user.MessageDecisionRow
 
 private val NO_PRINTS = Prints("", "")
 
+// The order of the lists: of two at one time, the one they meet first is the chat's newest.
+private val NEWEST_CANDIDATE =
+    compareByDescending<Candidate> { it.listDateMs }
+        .thenByDescending { it.ref.id }
+        .thenBy { it.ref.kind == MessageKind.MMS }
+
 /** A message that can show its chat, by what its parties say. */
 private class Candidate(
     val ref: MessageRef,
@@ -137,7 +143,7 @@ internal class Unrowed(
             .filter { it.listDateMs >= (overruled[it.chatKey] ?: Long.MIN_VALUE) }
             .groupBy { it.chatKey }
             .forEach { (chatKey, ofChat) ->
-                val newestFirst = ofChat.sortedByDescending { it.listDateMs }
+                val newestFirst = ofChat.sortedWith(NEWEST_CANDIDATE)
                 whole += newestFirst.first().ref
                 behind += Behind(newestFirst.first().ref, chatKey, newestFirst.drop(1).map { it.ref })
             }

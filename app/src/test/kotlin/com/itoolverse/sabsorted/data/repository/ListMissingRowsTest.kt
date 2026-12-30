@@ -22,9 +22,11 @@ import com.itoolverse.sabsorted.data.sync.SyncWorld
 import com.itoolverse.sabsorted.data.user.MessageDecisionRow
 import com.itoolverse.sabsorted.parser.fixtures.phoneSender
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
@@ -32,6 +34,8 @@ private const val HEADER = "AX-MADEUP-S"
 private const val OTHERS = 20
 
 /** What opening one chat reads while messages have no row: its own messages whole, and no other. */
+private const val LATE_SENT = MADE_UP_TIME + 30_000_000L
+
 class ListMissingRowsTest {
     @get:Rule val sync = SyncWorld()
 
@@ -330,6 +334,73 @@ class ListMissingRowsTest {
             val lists = archivedChatWithAMessageSentLater(sentMs = MADE_UP_TIME - 1_000L)
 
             assertEquals(listOf(listOf(500L), listOf(1L), listOf(500L), listOf(1L)), lists)
+        }
+
+    @Test
+    fun aRefusedQueryLeavesAChatOfRowedMessagesInOnePlace() =
+        runBlocking {
+            sync.phone.now = MADE_UP_TIME + 259_200_000L
+            world.message(1, 1)
+            (2L..500L).forEach { world.message(it, 2) }
+            assertEquals(ImportEnd.FINISHED, sync.import.run())
+            world.archive(1)
+            world.index(world.message(501, 1, dateMs = MADE_UP_TIME - 172_800_000L, dateSentMs = LATE_SENT))
+
+            val inbox = listedIn(MessagePlace.INBOX, 100)
+            sync.store.onCall = { if (it == "sentLater") sync.store.failNext = 1 }
+            val archive = listedIn(MessagePlace.ARCHIVE, 100)
+
+            assertEquals(listOf(501L, 500L) to emptyList<Long>(), inbox to archive)
+        }
+
+    @Test
+    fun theMessagesSentLaterAreAskedForInPagesOnceForAllListsOfOneReading() =
+        runBlocking<Unit> {
+            sync.phone.now = MADE_UP_TIME + 200_000_000L
+            (1L..1_200L).forEach {
+                world.message(it, 1, dateMs = MADE_UP_TIME - 172_800_000L + it, dateSentMs = MADE_UP_TIME + it)
+            }
+            var asked = 0
+            sync.store.onCall = { if (it == "sentLater") asked++ }
+            val repository = world.repository()
+            val watching = launch(start = CoroutineStart.UNDISPATCHED) { repository.changes().collect {} }
+
+            repository.chats(MessagePlace.INBOX).next(10)
+            val first = asked
+            repository.chats(MessagePlace.ARCHIVE).next(10)
+            repository.chat(world.key(1)).next(10)
+
+            // Three pages of SMS and the empty one after them, and one of picture messages.
+            assertEquals(5 to 5, first to asked)
+            assertTrue(sync.store.maxPageAsked <= 500)
+            watching.cancelAndJoin()
+        }
+
+    // Chat 1 has two messages listed at one time, one of them sent long after it arrived, and the archived one.
+    @Test
+    fun aMessageSentLaterAtTheTimeWhereABatchEndsDoesNotPassTheOnesOfThatTime() =
+        runBlocking {
+            sync.phone.now = MADE_UP_TIME + 259_200_000L
+            (10L..108L).forEach { world.message(it, 2, dateMs = LATE_SENT + it) }
+            world.message(3, 2, dateMs = LATE_SENT)
+            world.message(2, 1, dateMs = LATE_SENT)
+            world.archive(1)
+            world.message(1, 1, dateMs = LATE_SENT - 172_800_000L, dateSentMs = LATE_SENT)
+
+            val inbox = listedIn(MessagePlace.INBOX, 100)
+            val archive = listedIn(MessagePlace.ARCHIVE, 100)
+
+            assertEquals(listOf(108L) to listOf(2L), inbox to archive)
+        }
+
+    @Test
+    fun ofTwoWithoutARowListedAtOneTimeAChatShowsTheOneTheListsPutFirst() =
+        runBlocking {
+            sync.phone.now = MADE_UP_TIME + 259_200_000L
+            world.message(1, 1, dateMs = LATE_SENT)
+            world.message(2, 1, dateMs = LATE_SENT - 172_800_000L, dateSentMs = LATE_SENT)
+
+            assertEquals(listOf(2L), world.chats())
         }
 
     // Lists of one repository while the store's changes are watched, with [change] made and not yet announced.
