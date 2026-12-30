@@ -68,7 +68,7 @@ private class CursorRows(
     override fun close() = cursor.close()
 }
 
-private fun ContentResolver.source(uri: Uri) =
+internal fun ContentResolver.source(uri: Uri) =
     RowSource { columns, selection, order ->
         CursorRows(marked { query(uri, columns, selection, null, order) } ?: throw NoCursorException())
     }
