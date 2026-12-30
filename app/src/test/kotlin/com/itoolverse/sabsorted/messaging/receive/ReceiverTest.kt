@@ -402,4 +402,36 @@ class ReceiverTest {
         assertEquals(first.lastCopy, second.lastCopy)
         assertEquals((first.lastCopy + second.lastCopy), small.alerts.posted.map { it.key })
     }
+
+    @Test
+    fun withoutAnAnswerTheMessageCountsAsAPossibleCode() {
+        val muted = AlertState(muted = setOf("PHONE_NUMBER:+910000012345"))
+        val spam = AlertState(spam = setOf("PHONE_NUMBER:+910000012345"))
+        listOf("muted" to muted, "spam" to spam).forEach { (name, state) ->
+            val one = ReceivingHarness(folder.newFolder(name))
+            one.state.state = state
+            one.broken.add("sorter")
+
+            one.deliver(sms("hello"))
+
+            val alert = one.alerts.posted.single()
+            assertEquals(name, AlertWay.SOUND, alert.way)
+            assertEquals(name, AlertChannel.OTHER, alert.channel)
+        }
+    }
+
+    @Test
+    fun withoutAnAnswerABlockedSenderIsStillHeldBack() {
+        harness.state.state = blocked
+        harness.broken.add("sorter")
+
+        harness.deliver(sms("hello"))
+
+        assertEquals(
+            AlertWay.HOLD_BACK,
+            harness.alerts.posted
+                .single()
+                .way,
+        )
+    }
 }

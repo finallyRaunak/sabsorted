@@ -232,4 +232,37 @@ class StoredHeldFilesTest {
 
         assertEquals(expected, bodies())
     }
+
+    @Test
+    fun aMessageInAFileAndInTheReserveIsListedOnceAndBothAreMarked() {
+        val twice = { StoredHeldFiles(File(folder.root, "incoming_hold"), reserve, 7, disk) { "same" } }
+        disk.isFull = true
+        twice().hold(message("hello"))
+        disk.isFull = false
+        twice().hold(message("hello"))
+
+        assertEquals(listOf("hello"), bodies())
+        assertTrue(held().markTried("same"))
+        assertTrue(held().markAlerted("same", true))
+        assertTrue(held().list().single().let { it.isTried && it.isAlerted })
+
+        // The copy in the reserve, as it is found when the file is gone.
+        assertTrue(File(folder.root, "incoming_hold/same.held").delete())
+        assertTrue(held().list().single().let { it.isTried && it.isAlerted })
+    }
+
+    @Test
+    fun aNewFolderThatIsNotConfirmedSendsToTheReserveUntilItsParentIsSynced() {
+        disk.unconfirmed = folder.root
+        val files = { File(folder.root, "incoming_hold").list().orEmpty().size }
+
+        assertNotNull(held().hold(message("first", NOW)))
+        assertNotNull(held().hold(message("second", NOW + 1)))
+        assertEquals(0, files())
+
+        disk.unconfirmed = null
+        assertNotNull(held().hold(message("third", NOW + 2)))
+        assertEquals(1, files())
+        assertEquals(listOf("first", "second", "third"), bodies())
+    }
 }

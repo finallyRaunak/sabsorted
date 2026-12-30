@@ -46,8 +46,11 @@ internal class FullDisk : SafeFiles() {
     var isFull = false
     var isFolderUnconfirmed = false
 
+    /** This one folder alone is not confirmed. */
+    var unconfirmed: File? = null
+
     override fun sync(path: File) {
-        if (isFolderUnconfirmed) throw IOException("folder")
+        if (isFolderUnconfirmed || path.absoluteFile == unconfirmed?.absoluteFile) throw IOException("folder")
         super.sync(path)
     }
 

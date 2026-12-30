@@ -40,8 +40,10 @@ internal fun judge(
     val senderKey = receiving { state?.senderKeyOf(message.sender, message.subId, parts.numberFormatter()) }
     val chatKey = receiving { chatKeyOf(message, state, parts) }
     val isCovered = state != null && senderKey in state.spam && senderKey !in state.trusted
-    val check = quickCheck(message, isCovered, parts, checks)
-    val isCode = check?.codes?.isProtected == true
+    val isAsked = message.sender != null || message.body != null
+    val check = if (isAsked) quickCheck(message, isCovered, parts, checks) else null
+    // Without an answer it may be a code, and a code is not quietened.
+    val isCode = if (check == null) isAsked else check.codes.isProtected
     val isRepeat = receiving { isRepeat(message, parts) } == true
     val way = receiving { decide(state, senderKey, chatKey, isCode, isRepeat) } ?: AlertWay.SOUND
     return if (check == null) {
@@ -56,16 +58,14 @@ private fun quickCheck(
     isCovered: Boolean,
     parts: ReceiveParts,
     checks: BoundedCheck,
-): QuickCheck? {
-    if (message.sender == null && message.body == null) return null
-    return receiving {
+): QuickCheck? =
+    receiving {
         val at = Instant.ofEpochMilli(message.arrivedAtMs)
         val zone = ZoneId.systemDefault()
         checks.run {
             parts.messageSorter().quickCheck(message.sender, message.body.orEmpty(), at, zone, isCovered)
         }
     }
-}
 
 // The same function that keys a stored message, so that one chat is never two.
 private fun chatKeyOf(
