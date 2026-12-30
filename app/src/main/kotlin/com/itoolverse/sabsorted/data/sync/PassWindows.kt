@@ -48,6 +48,17 @@ internal class Looked(
     val findings: Findings = Findings(),
 )
 
+private fun isOfOthers(
+    row: MessageRow,
+    partyMark: Long?,
+) = partyMark != null && row.partyMark != null && row.partyMark != partyMark
+
+// A note that does not agree with its row. One of another recipe cannot be compared (DATA-9).
+private fun isStray(
+    note: MessageDecisionRow?,
+    print: String,
+) = note != null && note.recipe == PRINT_RECIPE && note.exactPrint != print
+
 /** Walks the store, the rows and the notes of one kind side by side, by id. */
 internal class PassWindows(
     private val store: MessageStore,
@@ -64,25 +75,36 @@ internal class PassWindows(
     suspend fun ofOthers(after: Long): Looked {
         val rows = databases.requireDerived { it.dao().rowsAfterId(MessageKind.MMS, after, PAGE) }
         val upTo = if (rows.size < PAGE) Long.MAX_VALUE else rows.last().providerId
-        if (rows.isEmpty()) return Looked(PassEnd.CLEAN, upTo)
-        val ids = rows.map { it.providerId }
-        val answer = store.readParties(ids.map { MessageRef(MessageKind.MMS, it) })
-        if (answer !is StoreAnswer.Rows) return Looked(endOf(answer), upTo)
         val byId = rows.associateBy { it.providerId }
+        val answer = store.readParties(rows.map { MessageRef(MessageKind.MMS, it.providerId) })
         val moved =
-            answer.value
+            (answer as? StoreAnswer.Rows)
+                ?.value
+                .orEmpty()
                 .filter { isOfOthers(checkNotNull(byId[it.ref.id]), partyMarkOf(it.parties)) }
                 .map { it.ref }
-        if (moved.isEmpty()) return Looked(PassEnd.CLEAN, upTo)
-        val whole = store.read(moved)
-        if (whole !is StoreAnswer.Rows) return Looked(endOf(whole), upTo)
+        val whole = if (moved.isEmpty()) StoreAnswer.Rows(emptyList()) else store.read(moved)
+        val failed = listOf(answer, whole).firstOrNull { it !is StoreAnswer.Rows }
+        return if (failed != null || whole !is StoreAnswer.Rows) {
+            Looked(endOf(failed ?: whole), upTo)
+        } else {
+            Looked(PassEnd.CLEAN, upTo, compared(whole.value, byId))
+        }
+    }
+
+    private suspend fun compared(
+        messages: List<StoredMessage>,
+        rows: Map<Long, MessageRow>,
+    ): Findings {
+        if (messages.isEmpty()) return Findings()
+        val ids = messages.map { it.ref.id }
         val notes = databases.requireUser { it.dao().notesAt(MessageKind.MMS, ids) }
-        val window = Three(emptyMap(), byId, notes.associateBy { checkNotNull(it.providerId) })
+        val window = Three(emptyMap(), rows, notes.associateBy { checkNotNull(it.providerId) })
         val doubted = mutableListOf<MessageRef>()
         val arrived = mutableListOf<MessageRef>()
         val again = mutableListOf<MessageRef>()
-        val threads = compare(whole.value, window, doubted, arrived, again)
-        return Looked(PassEnd.CLEAN, upTo, Findings(doubted, arrived, again, threads))
+        val threads = compare(messages, window, doubted, arrived, again)
+        return Findings(doubted, arrived, again, threads)
     }
 
     suspend fun next(
@@ -208,17 +230,6 @@ internal class PassWindows(
             }
         }
     }
-
-    private fun isOfOthers(
-        row: MessageRow,
-        partyMark: Long?,
-    ) = partyMark != null && row.partyMark != null && row.partyMark != partyMark
-
-    // A note that does not agree with its row. One of another recipe cannot be compared (DATA-9).
-    private fun isStray(
-        note: MessageDecisionRow?,
-        print: String,
-    ) = note != null && note.recipe == PRINT_RECIPE && note.exactPrint != print
 
     // A thread the store does not tell leaves the one the row has.
     private fun isThreadBehind(

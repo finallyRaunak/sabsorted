@@ -552,6 +552,7 @@ class AndroidMessageStoreTest {
     ): Long = resolver.insert(uri, values)?.lastPathSegment?.toLongOrNull() ?: 0
 
     /** The new row's id. With [id] given, 0 when that id is taken. */
+    @Suppress("LongParameterList") // Every column a test sets, each with a default.
     private fun sms(
         date: Long,
         id: Long? = null,

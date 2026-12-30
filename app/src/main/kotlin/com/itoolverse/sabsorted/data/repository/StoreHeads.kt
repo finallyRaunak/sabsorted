@@ -24,7 +24,10 @@ internal val NEWEST_STUB: Comparator<MessageStub> =
         .thenByDescending { it.ref.id }
         .thenBy { it.ref.kind }
 
-/** Kind, id, date, box, read state, thread and party mark of every message, newest first, in as little memory as they take. */
+/**
+ * Kind, id, date, box, read state, thread and party mark of every message, newest first, in as little memory as
+ * they take.
+ */
 internal class Heads(
     sorted: List<MessageStub>,
 ) : AbstractList<MessageStub>() {
