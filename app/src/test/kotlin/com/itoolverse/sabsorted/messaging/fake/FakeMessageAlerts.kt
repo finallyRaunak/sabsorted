@@ -27,8 +27,24 @@ class FakeMessageAlerts(
     var onPost: (NewAlert) -> Unit = {}
     private val open = mutableListOf<() -> Unit>()
 
+    /** What went through [postMissed], and what was only counted. */
+    val missed = mutableListOf<NewAlert>()
+    val counted = mutableListOf<AlertKey>()
+
+    /** Each time an alert made a sound, by its tag. */
+    val sounds = mutableListOf<String>()
+
+    /** The tags that are listed. A test clears it as a restart or a swipe does. */
+    val listed = mutableSetOf<String>()
+
     override fun post(
         alert: NewAlert,
+        done: (AlertEnd) -> Unit,
+    ) = take(alert, isMissed = false, done)
+
+    private fun take(
+        alert: NewAlert,
+        isMissed: Boolean,
         done: (AlertEnd) -> Unit,
     ) {
         if (throwNext > 0) {
@@ -39,6 +55,11 @@ class FakeMessageAlerts(
         onPost(alert)
         open.add {
             val ended = if (alert.way == AlertWay.HOLD_BACK) AlertEnd.HELD_BACK else end
+            val isQuiet = alert.way != AlertWay.SOUND || (isMissed && alert.key.tag in listed)
+            if (ended == AlertEnd.SHOWING) {
+                if (!isQuiet) sounds.add(alert.key.tag)
+                listed.add(alert.key.tag)
+            }
             if (ended != AlertEnd.NOT_SHOWING && ended != AlertEnd.NOT_ALLOWED) marks?.set(alert.key, true)
             done(ended)
         }
@@ -54,12 +75,24 @@ class FakeMessageAlerts(
     override fun postMissed(
         alert: NewAlert,
         done: (AlertEnd) -> Unit,
-    ) = post(alert, done)
+    ) {
+        missed.add(alert)
+        take(alert, isMissed = true, done)
+    }
 
     override fun count(
         keys: List<Pair<AlertKey, Long>>,
         done: (AlertEnd) -> Unit,
-    ) = done(AlertEnd.COUNTED)
+    ) {
+        val isAllowed = end != AlertEnd.NOT_ALLOWED && end != AlertEnd.NOT_SHOWING
+        if (isAllowed) {
+            keys.forEach { (key, _) ->
+                counted.add(key)
+                marks?.set(key, true)
+            }
+        }
+        done(if (isAllowed) AlertEnd.COUNTED else end)
+    }
 
     override fun update(alert: NewAlert) {
         posted.add(alert)
@@ -85,7 +118,11 @@ class FakeMessageAlerts(
 
     override fun remove(key: AlertKey) {
         removed.add(key)
+        listed.remove(key.tag)
     }
 
     override fun isShowing(key: AlertKey): Boolean = posted.any { it.key == key } && key !in removed
+
+    override fun heldShowing(): List<AlertKey.Held> =
+        listed.filter { it.startsWith("HELD:") }.map { AlertKey.Held(it.removePrefix("HELD:")) }
 }

@@ -83,6 +83,9 @@ interface MessageAlerts {
     fun remove(key: AlertKey)
 
     fun isShowing(key: AlertKey): Boolean
+
+    /** The alerts of held messages that are showing. Empty also when that cannot be asked. */
+    fun heldShowing(): List<AlertKey.Held>
 }
 
 /** Notes at the message itself whether it was alerted. Called by [MessageAlerts] alone. */

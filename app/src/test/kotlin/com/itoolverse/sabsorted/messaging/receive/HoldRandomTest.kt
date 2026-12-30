@@ -173,7 +173,8 @@ abstract class HoldRandomRuns(
         private fun check() {
             val rows = rows()
             // One deleted before its file was known to be stored may come back, after a death or a failed mark.
-            assertEquals("seed $seed: a message is missing", messages.keys - deleted, rows.map { it.second }.toSet() - deleted)
+            val found = rows.map { it.second }.toSet()
+            assertEquals("seed $seed: a message is missing", messages.keys - deleted, found - deleted)
             assertEquals("seed $seed: files left", 0, harness.held.list().size)
             val cut = messages.filterValues { it }.keys - deleted
             cut.forEach { assertTrue("seed $seed: a message is cut short without a word", isNoted(it)) }
