@@ -23,6 +23,7 @@ class SecondChance(
     /** [ref] is null for a message held in a file. */
     private class Found(
         val ref: MessageRef?,
+        val dateMs: Long = 0,
     )
 
     fun announced(
@@ -49,13 +50,27 @@ class SecondChance(
         val isSaved = key != null && receiving { deliveries.take(key) } == true
         val found = if (isSaved) null else find(arrived)
         // This process may have started for this broadcast, after one that ended before its alert.
-        if (found != null) receiver.follow(found.ref)
+        if (found != null) {
+            keepWhatTheRowLacks(found, arrived)
+            receiver.follow(found.ref)
+        }
         val isMissing = !isSaved && found == null
         if (isMissing) {
             val replaces = key?.let { receiving { deliveries.lastCopyOf(it) } }.orEmpty()
             receiver.keep(arrived, hand, replaces)
         }
         return isMissing
+    }
+
+    // The delivery may have ended after its row and before the parts it could not read were kept.
+    private fun keepWhatTheRowLacks(
+        found: Found,
+        arrived: Arrived,
+    ) {
+        val ref = found.ref.takeIf { arrived.joined?.isPartMissing == true } ?: return
+        if (receiving { parts.heldFiles().isPartMissing(ref, found.dateMs) } != true) {
+            receiver.keepMissing(ref, found.dateMs, arrived.raw)
+        }
     }
 
     /** Null when the message is nowhere, or a look-up failed. The files are asked first: they become rows. */
@@ -80,7 +95,7 @@ class SecondChance(
     ): Found? {
         val rows = receiving { parts.receiveStore().findSms(sms, arrivedAtMs - LOOK_BACK_MS) }
         val row = (rows as? StoreAnswer.Rows)?.value?.firstOrNull()
-        return row?.let { Found(MessageRef(MessageKind.SMS, it.id)) }
+        return row?.let { Found(MessageRef(MessageKind.SMS, it.id), it.dateMs) }
     }
 
     private fun isHeld(isIt: (HeldMessage) -> Boolean): Boolean =

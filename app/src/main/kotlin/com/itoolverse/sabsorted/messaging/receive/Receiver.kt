@@ -57,6 +57,7 @@ internal class Arrived(
  * Runs on the thread of the broadcast and returns once the alert is posted. It takes no lock of the app's workers
  * and opens no database. Every step catches its own failure, and the message goes on.
  */
+@Suppress("TooManyFunctions") // The steps of one message, and what the others who receive call.
 class Receiver(
     private val parts: ReceiveParts,
     private val reader: PduReader,
@@ -69,11 +70,10 @@ class Receiver(
     fun deliver(
         raw: IncomingSms,
         hand: Hand,
-        replaces: List<AlertKey.LastCopy> = emptyList(),
     ): Delivered {
         val arrived = read(raw)
         val key = receiving { memory.deliveries.keyOf(raw, arrived.joined?.sms) }
-        val delivered = keep(arrived, hand, replaces)
+        val delivered = keep(arrived, hand, emptyList())
         if (key != null) {
             receiving {
                 if (delivered.kept == Kept.Nowhere) {
@@ -158,17 +158,24 @@ class Receiver(
         if (id > 0) {
             val ref = MessageRef(MessageKind.SMS, id)
             receiving { hand.savedAs(ref) }
-            incomplete?.let {
-                val raw = it.asRaw(sms.arrivedAtMs)
-                val isBeside = receiving { parts.heldFiles().keepBeside(ref, sms.arrivedAtMs, raw) } == true
-                if (!isBeside) holdAsAlerted(raw)
-            }
+            incomplete?.let { keepMissing(ref, sms.arrivedAtMs, it) }
             return Kept.Row(ref)
         }
         val fileId = receiving { parts.heldFiles().hold(HeldMessage.Sms(sms)) }
         // With no row to keep them beside, the parts are held on their own.
         incomplete?.let { holdAsAlerted(it.asRaw(sms.arrivedAtMs)) }
         return fileId?.let(Kept::InFile) ?: Kept.Nowhere
+    }
+
+    /** Keeps the delivery beside the row that lacks a part of it, and on its own when that fails. */
+    internal fun keepMissing(
+        ref: MessageRef,
+        dateMs: Long,
+        delivery: IncomingSms,
+    ) {
+        val raw = delivery.asRaw(dateMs)
+        val isBeside = receiving { parts.heldFiles().keepBeside(ref, dateMs, raw) } == true
+        if (!isBeside) holdAsAlerted(raw)
     }
 
     // What could be read is alerted already, so the raw parts of the same message get no alert of their own.

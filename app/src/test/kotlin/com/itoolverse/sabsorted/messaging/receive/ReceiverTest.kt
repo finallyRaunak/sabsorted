@@ -395,7 +395,8 @@ class ReceiverTest {
         small.disk.isFull = true
 
         val first = small.receiver.deliver(sms("a".repeat(1_500)), small.inHand.take())
-        val second = small.receiver.deliver(sms("a".repeat(1_500)), small.inHand.take(), first.lastCopy)
+        val again = small.receiver.read(sms("a".repeat(1_500)))
+        val second = small.receiver.keep(again, small.inHand.take(), first.lastCopy)
 
         assertEquals(Kept.Nowhere, first.kept)
         assertEquals(2, first.lastCopy.size)

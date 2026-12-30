@@ -8,29 +8,25 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.util.concurrent.atomic.AtomicInteger
 
 private const val ACTION = Telephony.Sms.Intents.SMS_REJECTED_ACTION
 
 class RefusalsTest {
     private val alerts = FakeMessageAlerts()
-    private val others = AtomicInteger()
-    private val refusals = Refusals({ alerts }, others)
+    private val refusals = Refusals { alerts }
 
     @Test
     fun aRefusalForLackOfSpaceIsAlerted() {
         refusals.refused(ACTION, Telephony.Sms.Intents.RESULT_SMS_OUT_OF_MEMORY)
 
         assertEquals(listOf(AlertKey.Problem(ProblemKind.STORAGE_REFUSED)), alerts.problems)
-        assertEquals(0, others.get())
     }
 
     @Test
-    fun anyOtherReasonIsOnlyCounted() {
+    fun anyOtherReasonDoesNothing() {
         listOf(-1, 2, 4, 5, 10).forEach { refusals.refused(ACTION, it) }
 
         assertEquals(emptyList<AlertKey.Problem>(), alerts.problems)
-        assertEquals(5, others.get())
     }
 
     @Test
@@ -39,12 +35,11 @@ class RefusalsTest {
         refusals.refused(null, 2)
 
         assertEquals(emptyList<AlertKey.Problem>(), alerts.problems)
-        assertEquals(0, others.get())
     }
 
     @Test
     fun nothingGetsOutWhenTheAlertFails() {
-        Refusals({ error("made-up failure") }, others)
+        Refusals { error("made-up failure") }
             .refused(ACTION, Telephony.Sms.Intents.RESULT_SMS_OUT_OF_MEMORY)
     }
 

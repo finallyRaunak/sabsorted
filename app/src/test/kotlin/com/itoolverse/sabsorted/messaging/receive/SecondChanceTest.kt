@@ -4,6 +4,7 @@ import com.itoolverse.sabsorted.data.model.MessageKind
 import com.itoolverse.sabsorted.messaging.alert.AlertContent
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -278,5 +279,21 @@ class SecondChanceTest {
         harness.deliver(sms("hello"))
 
         assertEquals(1, harness.rows())
+    }
+
+    @Test
+    fun aRowThatLacksAPartWithNothingBesideItGetsTheRawParts() {
+        // The delivery ended before it could keep what it could not read.
+        harness.broken.add("held")
+        harness.deliver(delivery("$SENDER|hello ", "bad"))
+        harness.restart()
+        harness.broken.clear()
+        harness.clock = NOW + MINUTE
+
+        harness.announce(delivery("$SENDER|hello ", "bad"))
+
+        assertEquals(1, harness.rows())
+        assertTrue(harness.held.isPartMissing(harness.store.smsRef(1), NOW))
+        assertEquals(0, harness.files())
     }
 }
