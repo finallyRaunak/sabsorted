@@ -13,24 +13,33 @@ class OutgoingSms(
     override fun toString() = "OutgoingSms(content hidden)"
 }
 
+/** A row of the outbox, with the date that [SendStore.setBox] and a read of it go by. */
+class OutboxRow(
+    val ref: MessageRef,
+    val dateMs: Long,
+)
+
 /**
  * What sending writes to Android's store and reads from it. Every call checks the SMS role and the permission,
  * blocks its thread and throws nothing. "Sent side" is the sent, outbox, failed and queued boxes.
  */
 interface SendStore {
-    /** A new row in the failed box, read and seen. Its id, or 0 when it was not written. */
+    /**
+     * A new row in the failed box, read and seen. Its id, or 0 when it is not known to be written: ask [find]
+     * before inserting again, since a write can fail after the row is there.
+     */
     fun insertFailed(sms: OutgoingSms): Long
 
     /** Every sent-side row with exactly this address, text, date and SIM, by id. */
     fun find(sms: OutgoingSms): StoreAnswer<List<Long>>
 
     /**
-     * Moves the sent-side row of [ref] dated [dateMs] to [box], which is sent, outbox or failed. True only when
-     * that one row changed.
+     * Moves the sent-side row of [ref] to [box], which is sent, outbox or failed, only where it still has the
+     * address, text and date of [sms]. True only when that one row changed.
      */
     fun setBox(
         ref: MessageRef,
-        dateMs: Long,
+        sms: OutgoingSms,
         box: MessageBox,
     ): Boolean
 
@@ -43,5 +52,5 @@ interface SendStore {
         sms: OutgoingSms,
     ): StoreAnswer<Boolean>
 
-    fun outboxRows(): StoreAnswer<List<MessageRef>>
+    fun outboxRows(): StoreAnswer<List<OutboxRow>>
 }

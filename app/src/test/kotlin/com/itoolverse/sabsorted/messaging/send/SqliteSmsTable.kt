@@ -12,11 +12,12 @@ internal class SqliteSmsTable : SmsTable {
     val deletions = mutableListOf<Pair<String, List<String>>>()
     var answersInsertWith: String? = null
     var throws = false
+    var throwsAfterInsert = false
     var beforeCall: () -> Unit = {}
 
     init {
         connection.execSQL(
-            "CREATE TABLE sms (_id INTEGER PRIMARY KEY AUTOINCREMENT, address TEXT, body TEXT, date INTEGER, " +
+            "CREATE TABLE sms (_id INTEGER PRIMARY KEY, address TEXT, body TEXT, date INTEGER, " +
                 "type INTEGER, read INTEGER, seen INTEGER, sub_id INTEGER DEFAULT -1)",
         )
     }
@@ -27,6 +28,7 @@ internal class SqliteSmsTable : SmsTable {
         val columns = values.keys.toList()
         val marks = columns.joinToString { "?" }
         run("INSERT INTO sms (${columns.joinToString()}) VALUES ($marks)", columns.map { values.getValue(it) })
+        check(!throwsAfterInsert) { "made up failure" }
         return number("SELECT last_insert_rowid()").toString()
     }
 
@@ -52,13 +54,13 @@ internal class SqliteSmsTable : SmsTable {
         return number("SELECT changes()").toInt()
     }
 
-    override fun ids(
+    override fun stamps(
         selection: String,
         arguments: List<String>,
-    ): List<Long> {
+    ): List<Pair<Long, Long>> {
         called()
-        return prepared("SELECT _id FROM sms WHERE $selection ORDER BY _id", arguments) { statement ->
-            buildList { while (statement.step()) add(statement.getLong(0)) }
+        return prepared("SELECT _id, date FROM sms WHERE $selection ORDER BY _id", arguments) { statement ->
+            buildList { while (statement.step()) add(statement.getLong(0) to statement.getLong(1)) }
         }
     }
 

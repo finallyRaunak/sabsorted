@@ -27,11 +27,11 @@ internal interface SmsTable {
         arguments: List<String>,
     ): Int
 
-    /** The ids of the rows selected, in order. Throws when Android gives no answer. */
-    fun ids(
+    /** The id and date of each row selected, by id. Throws when Android gives no answer. */
+    fun stamps(
         selection: String,
         arguments: List<String>,
-    ): List<Long>
+    ): List<Pair<Long, Long>>
 }
 
 private class ResolverSmsTable(
@@ -51,15 +51,15 @@ private class ResolverSmsTable(
         arguments: List<String>,
     ) = resolver.delete(Telephony.Sms.CONTENT_URI, selection, arguments.toTypedArray())
 
-    override fun ids(
+    override fun stamps(
         selection: String,
         arguments: List<String>,
-    ): List<Long> {
-        val columns = arrayOf("_id")
+    ): List<Pair<Long, Long>> {
+        val columns = arrayOf("_id", "date")
         val cursor =
             resolver.query(Telephony.Sms.CONTENT_URI, columns, selection, arguments.toTypedArray(), "_id ASC")
                 ?: throw NoCursorException()
-        return cursor.use { buildList { while (it.moveToNext()) add(it.getLong(0)) } }
+        return cursor.use { buildList { while (it.moveToNext()) add(it.getLong(0) to it.getLong(1)) } }
     }
 
     private fun contentValues(values: Map<String, Any>) =
@@ -127,19 +127,20 @@ class AndroidSendStore internal constructor(
     override fun find(sms: OutgoingSms): StoreAnswer<List<Long>> {
         val sim = sms.subId?.let { "sub_id=$it" } ?: "(sub_id IS NULL OR sub_id<0)"
         val selection = Selection().message(sms).add(sim).add(SENT_SIDE)
-        return answer { table.ids(selection.toString(), selection.arguments) }
+        return answer { table.stamps(selection.toString(), selection.arguments).map { it.first } }
     }
 
     override fun setBox(
         ref: MessageRef,
-        dateMs: Long,
+        sms: OutgoingSms,
         box: MessageBox,
     ): Boolean {
         val type = typeOf(box)
         if (ref.kind != MessageKind.SMS || type == null) return false
         // Sent side only, so that a received message that took the id is never turned into one of ours.
-        val selection = "_id=${ref.id} AND date=$dateMs AND $SENT_SIDE"
-        return write { table.update(mapOf(Telephony.Sms.TYPE to type), selection, emptyList()) } == 1
+        val selection = Selection().add("_id=${ref.id}").message(sms).add(SENT_SIDE)
+        val values = mapOf(Telephony.Sms.TYPE to type)
+        return write { table.update(values, selection.toString(), selection.arguments) } == 1
     }
 
     override fun delete(
@@ -151,12 +152,14 @@ class AndroidSendStore internal constructor(
         return answer {
             table.delete(selection.toString(), selection.arguments)
             // The count says nothing about why nothing went, so it is looked for.
-            table.ids(selection.toString(), selection.arguments).isEmpty()
+            table.stamps(selection.toString(), selection.arguments).isEmpty()
         }
     }
 
-    override fun outboxRows(): StoreAnswer<List<MessageRef>> =
-        answer { table.ids(OUTBOX, emptyList()).map { MessageRef(MessageKind.SMS, it) } }
+    override fun outboxRows(): StoreAnswer<List<OutboxRow>> =
+        answer {
+            table.stamps(OUTBOX, emptyList()).map { (id, date) -> OutboxRow(MessageRef(MessageKind.SMS, id), date) }
+        }
 
     private fun typeOf(box: MessageBox): Int? =
         when (box) {

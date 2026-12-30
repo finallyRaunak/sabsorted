@@ -1,7 +1,8 @@
 package com.itoolverse.sabsorted.messaging.send
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -58,16 +59,48 @@ class SendResultReceiverTest {
     }
 
     @Test
-    fun theBroadcastIsFinishedAfterTheWorkAlsoWhenItThrowsOrTakesTooLong() =
+    fun theBroadcastIsFinishedAfterTheWork() =
         runTest {
             val done = mutableListOf<String>()
 
             finishing({ done += "finished" }) { done += "worked" }
-            runCatching { finishing({ done += "after throw" }) { error("made up") } }
-            finishing({ done += "after limit" }) { awaitCancellation() }
+            advanceUntilIdle()
 
-            assertEquals(listOf("worked", "finished", "after throw", "after limit"), done)
+            assertEquals(listOf("worked", "finished"), done)
+            assertEquals(0, currentTime)
+        }
+
+    @Test
+    fun theLimitEndsTheWaitingAndTheWorkGoesOn() =
+        runTest {
+            val done = mutableListOf<String>()
+            val held = CompletableDeferred<Unit>()
+
+            val work =
+                finishing({ done += "finished" }) {
+                    held.await()
+                    done += "stored"
+                }
+            advanceUntilIdle()
+
+            assertEquals(listOf("finished"), done)
             // Under the ten seconds a receiver has.
             assertTrue(currentTime in 1..9_999)
+            assertTrue(work.isActive)
+            held.complete(Unit)
+            advanceUntilIdle()
+            assertEquals(listOf("finished", "stored"), done)
+        }
+
+    @Test
+    fun aWorkThatThrowsFinishesTheBroadcastAndCrashesNothing() =
+        runTest {
+            var finished = 0
+
+            // An error that got out would fail this test.
+            finishing({ finished++ }) { error("made up") }
+            advanceUntilIdle()
+
+            assertEquals(1, finished)
         }
 }

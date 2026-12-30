@@ -34,6 +34,10 @@ class AndroidSendStoreTest : SendStoreContract() {
         ready = false
     }
 
+    override fun loseTheInsertAnswer() {
+        table.throwsAfterInsert = true
+    }
+
     @Test
     fun anInsertedRowIsReadAndSeenWithItsDateAndSim() {
         val id = store.insertFailed(sms())
@@ -99,7 +103,7 @@ class AndroidSendStoreTest : SendStoreContract() {
         assertTrue(store.find(sms()) === StoreAnswer.Failed)
         assertTrue(store.delete(ref(id), sms()) === StoreAnswer.Failed)
         assertTrue(store.outboxRows() === StoreAnswer.Failed)
-        assertFalse(store.setBox(ref(id), 5_000, MessageBox.SENT))
+        assertFalse(store.setBox(ref(id), sms(), MessageBox.SENT))
     }
 
     @Test
@@ -114,6 +118,6 @@ class AndroidSendStoreTest : SendStoreContract() {
     fun setBoxNeverTouchesAReceivedMessage() {
         table.run("INSERT INTO sms (_id, date, type) VALUES (9, 5000, 1)")
 
-        assertFalse(store.setBox(ref(9), 5_000, MessageBox.FAILED))
+        assertFalse(store.setBox(ref(9), sms(address = "", body = ""), MessageBox.FAILED))
     }
 }

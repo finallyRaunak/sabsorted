@@ -16,6 +16,10 @@ class FakeSendStoreTest : SendStoreContract() {
         store.hasAccess = false
     }
 
+    override fun loseTheInsertAnswer() {
+        store.losesInsertAnswer = true
+    }
+
     @Test
     fun accessCanBeLostBetweenTwoCalls() {
         store.beforeCall = { if (it == StoreCall.FIND) store.hasAccess = false }

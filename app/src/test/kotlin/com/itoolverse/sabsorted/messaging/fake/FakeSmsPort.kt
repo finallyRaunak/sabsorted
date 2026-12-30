@@ -47,6 +47,11 @@ class FakeSmsPort : SmsPort {
     ) {
         check(!throwsBeforeRecording) { "made up failure" }
         check(active.any { it.subId == subId }) { "sim" }
+        check(parts.isNotEmpty() && sent.size == parts.size) { "requests" }
+        check(delivered == null || delivered.size == parts.size) { "requests" }
+        // Android looks at the text only where there is one part.
+        require(address.isNotEmpty()) { "address" }
+        require(parts.size > 1 || parts.single().isNotEmpty()) { "text" }
         handOvers += HandOver(address, parts, subId, sent, delivered)
         check(!throwsAfterRecording) { "made up failure" }
     }

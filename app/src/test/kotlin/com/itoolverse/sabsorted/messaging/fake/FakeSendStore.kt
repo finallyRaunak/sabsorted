@@ -3,6 +3,7 @@ package com.itoolverse.sabsorted.messaging.fake
 import com.itoolverse.sabsorted.data.model.MessageBox
 import com.itoolverse.sabsorted.data.model.MessageKind
 import com.itoolverse.sabsorted.data.model.MessageRef
+import com.itoolverse.sabsorted.data.store.OutboxRow
 import com.itoolverse.sabsorted.data.store.OutgoingSms
 import com.itoolverse.sabsorted.data.store.SendStore
 import com.itoolverse.sabsorted.data.store.StoreAnswer
@@ -31,18 +32,25 @@ class FakeSendStore : SendStore {
     val refused = mutableSetOf<StoreCall>()
     var hasAccess = true
     var beforeCall: (StoreCall) -> Unit = {}
-    private var lastId = 0L
+
+    /** The next insert writes its row and answers 0. */
+    var losesInsertAnswer = false
 
     fun put(
         sms: OutgoingSms,
         box: MessageBox,
     ): Long {
-        lastId += 1
-        rows[lastId] = FakeRow(sms.address, sms.body, sms.dateMs, sms.subId, box)
-        return lastId
+        // As SQLite numbers a table without AUTOINCREMENT: the id of the last row is used again.
+        val id = (rows.keys.maxOrNull() ?: 0) + 1
+        rows[id] = FakeRow(sms.address, sms.body, sms.dateMs, sms.subId, box)
+        return id
     }
 
-    override fun insertFailed(sms: OutgoingSms): Long = if (allows(StoreCall.INSERT)) put(sms, MessageBox.FAILED) else 0
+    override fun insertFailed(sms: OutgoingSms): Long {
+        if (!allows(StoreCall.INSERT)) return 0
+        val id = put(sms, MessageBox.FAILED)
+        return id.takeUnless { losesInsertAnswer }.also { losesInsertAnswer = false } ?: 0
+    }
 
     override fun find(sms: OutgoingSms): StoreAnswer<List<Long>> =
         answer(StoreCall.FIND) {
@@ -51,11 +59,11 @@ class FakeSendStore : SendStore {
 
     override fun setBox(
         ref: MessageRef,
-        dateMs: Long,
+        sms: OutgoingSms,
         box: MessageBox,
     ): Boolean {
         val asked = allows(StoreCall.SET_BOX) && ref.kind == MessageKind.SMS && box in SENT_SIDE - MessageBox.QUEUED
-        val row = rows[ref.id]?.takeIf { asked && it.dateMs == dateMs && it.box in SENT_SIDE }
+        val row = rows[ref.id]?.takeIf { asked && it.isMessage(sms) && it.box in SENT_SIDE }
         row?.box = box
         return row != null
     }
@@ -71,9 +79,11 @@ class FakeSendStore : SendStore {
             true
         }
 
-    override fun outboxRows(): StoreAnswer<List<MessageRef>> =
+    override fun outboxRows(): StoreAnswer<List<OutboxRow>> =
         answer(StoreCall.OUTBOX) {
-            rows.filterValues { it.box == MessageBox.OUTBOX }.keys.map { MessageRef(MessageKind.SMS, it) }
+            rows
+                .filterValues { it.box == MessageBox.OUTBOX }
+                .map { (id, row) -> OutboxRow(MessageRef(MessageKind.SMS, id), row.dateMs) }
         }
 
     private fun allows(call: StoreCall): Boolean {

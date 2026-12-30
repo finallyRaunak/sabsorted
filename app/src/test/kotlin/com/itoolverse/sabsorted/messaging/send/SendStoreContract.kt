@@ -32,6 +32,9 @@ abstract class SendStoreContract {
 
     protected abstract fun loseAccess()
 
+    /** The next insert writes its row and then fails. */
+    protected abstract fun loseTheInsertAnswer()
+
     @Test
     fun anInsertedRowIsInTheFailedBoxAndIsFound() {
         val id = store.insertFailed(sms())
@@ -61,8 +64,8 @@ abstract class SendStoreContract {
         val first = store.insertFailed(sms())
         val second = store.insertFailed(sms())
         val third = store.insertFailed(sms())
-        assertTrue(store.setBox(ref(first), 5_000, MessageBox.SENT))
-        assertTrue(store.setBox(ref(second), 5_000, MessageBox.OUTBOX))
+        assertTrue(store.setBox(ref(first), sms(), MessageBox.SENT))
+        assertTrue(store.setBox(ref(second), sms(), MessageBox.OUTBOX))
 
         assertEquals(listOf(first, second, third), store.find(sms()).value())
     }
@@ -78,16 +81,36 @@ abstract class SendStoreContract {
     }
 
     @Test
-    fun setBoxChangesOnlyTheRowOfThatIdAndDate() {
+    fun setBoxChangesOnlyTheRowOfThatIdAndMessage() {
         val id = store.insertFailed(sms())
 
-        assertFalse(store.setBox(ref(id), 5_001, MessageBox.SENT))
-        assertFalse(store.setBox(ref(id + 1), 5_000, MessageBox.SENT))
-        assertFalse(store.setBox(MessageRef(MessageKind.MMS, id), 5_000, MessageBox.SENT))
-        assertFalse(store.setBox(ref(id), 5_000, MessageBox.INBOX))
+        val others = listOf(sms(address = "+915550000002"), sms(body = "Another."), sms(dateMs = 5_001))
+        others.forEach { assertFalse(store.setBox(ref(id), it, MessageBox.SENT)) }
+        assertFalse(store.setBox(ref(id + 1), sms(), MessageBox.SENT))
+        assertFalse(store.setBox(MessageRef(MessageKind.MMS, id), sms(), MessageBox.SENT))
+        assertFalse(store.setBox(ref(id), sms(), MessageBox.INBOX))
         assertEquals(MessageBox.FAILED, boxOf(id))
-        assertTrue(store.setBox(ref(id), 5_000, MessageBox.OUTBOX))
+        assertTrue(store.setBox(ref(id), sms(), MessageBox.OUTBOX))
         assertEquals(MessageBox.OUTBOX, boxOf(id))
+    }
+
+    @Test
+    fun anIdUsedAgainAtTheSameDateIsLeftAlone() {
+        val id = store.insertFailed(sms())
+        assertTrue(store.delete(ref(id), sms()).value())
+        val other = sms(address = "+915550000002", body = "Another.")
+        assertEquals(id, store.insertFailed(other))
+
+        assertFalse(store.setBox(ref(id), sms(), MessageBox.SENT))
+        assertEquals(MessageBox.FAILED, boxOf(id))
+    }
+
+    @Test
+    fun anInsertThatFailsAfterTheRowWasWrittenGivesZeroAndTheRowIsFound() {
+        loseTheInsertAnswer()
+
+        assertEquals(0L, store.insertFailed(sms()))
+        assertEquals(1, store.find(sms()).value().size)
     }
 
     @Test
@@ -108,9 +131,9 @@ abstract class SendStoreContract {
     fun outboxRowsAreThoseInTheOutboxAlone() {
         store.insertFailed(sms())
         val out = store.insertFailed(sms(dateMs = 6_000))
-        store.setBox(ref(out), 6_000, MessageBox.OUTBOX)
+        store.setBox(ref(out), sms(dateMs = 6_000), MessageBox.OUTBOX)
 
-        assertEquals(listOf(ref(out)), store.outboxRows().value())
+        assertEquals(listOf(ref(out) to 6_000L), store.outboxRows().value().map { it.ref to it.dateMs })
     }
 
     @Test
@@ -119,7 +142,7 @@ abstract class SendStoreContract {
         loseAccess()
 
         assertEquals(0L, store.insertFailed(sms()))
-        assertFalse(store.setBox(ref(id), 5_000, MessageBox.SENT))
+        assertFalse(store.setBox(ref(id), sms(), MessageBox.SENT))
         assertTrue(store.find(sms()) === StoreAnswer.NoAccess)
         assertTrue(store.delete(ref(id), sms()) === StoreAnswer.NoAccess)
         assertTrue(store.outboxRows() === StoreAnswer.NoAccess)

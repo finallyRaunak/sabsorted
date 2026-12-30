@@ -6,6 +6,7 @@ import android.content.Intent
 import android.telephony.SmsMessage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -38,9 +39,7 @@ class SendResultReceiver : BroadcastReceiver() {
                 UNREADABLE
             }
         val pending = goAsync()
-        scope.launch {
-            finishing(pending::finish) { source.sending().take(address, code, error, status) }
-        }
+        scope.finishing(pending::finish) { source.sending().take(address, code, error, status) }
     }
 }
 
@@ -64,13 +63,22 @@ private fun reportStatus(
     format: String?,
 ): Int? = SmsMessage.createFromPdu(pdu, format)?.takeIf { it.isStatusReportMessage }?.status
 
-internal suspend fun finishing(
+/**
+ * Runs [work] and calls [finish] when it ends, at the latest after the time a receiver has. The limit ends the
+ * waiting alone: a result that is not stored is lost, and the message would then look as if it may not have gone.
+ * What [work] throws is dropped. Returns the work.
+ */
+internal fun CoroutineScope.finishing(
     finish: () -> Unit,
     work: suspend () -> Unit,
-) {
-    try {
-        withTimeoutOrNull(WORK_LIMIT_MS) { work() }
-    } finally {
-        finish()
+): Job {
+    val running = launch { runCatching { work() } }
+    launch {
+        try {
+            withTimeoutOrNull(WORK_LIMIT_MS) { running.join() }
+        } finally {
+            finish()
+        }
     }
+    return running
 }
