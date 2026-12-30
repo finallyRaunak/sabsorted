@@ -223,6 +223,17 @@ class MmsReaderTest {
     }
 
     @Test
+    fun theLaterNumbersOfTheTypeListAreKnownToo() {
+        val types = mapOf(0x4F to "audio/*", 0x50 to "video/*", 0x52 to "application/mikey")
+        types.forEach { (number, name) ->
+            val headers = Bytes().raw(0x80 or number)
+            val bytes = retrievedWith { raw(0x84, 0xA3).uintvar(1).part(headers, byteArrayOf(1)) }
+
+            assertEquals(name, retrieved(bytes).parts.single().contentType)
+        }
+    }
+
+    @Test
     fun nothingPrintsContent() {
         val notice = notice(LAB_NOTICE)
         val message = retrieved(LAB_RETRIEVED)
