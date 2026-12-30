@@ -114,11 +114,14 @@ internal class StoreOverlay(
     private val sources: ListSources,
     private val spec: ListSpec,
     /** Whether a message of this chat, listed then, can change nothing in the list any more. */
-    isSettled: (chatKey: String, listDateMs: Long) -> Boolean = { _, _ -> false },
+    private val isSettled: (chatKey: String, listDateMs: Long) -> Boolean = { _, _ -> false },
 ) {
     private val unrowed = Unrowed(sources, spec, isSettled)
     private var rules = Rules(null)
     private var userAnswered = false
+
+    // Without an archived message every chat is in the inbox, wherever a message that is hidden now may turn up.
+    private var mayBeArchived = true
 
     /** Whether nothing but the rows can say what the person hid. */
     val isBlind get() = rules.decisions == null
@@ -150,6 +153,8 @@ internal class StoreOverlay(
         val isNeeded = userAnswered || spec.starred || isShort
         if (decisions == null && isNeeded) throw ListUnavailable()
         userAnswered = userAnswered || decisions != null
+        mayBeArchived =
+            readable { sources.databases.user { it.dao().latestArchiveChange() != null } } != false
         rules = Rules(decisions)
     }
 
@@ -236,7 +241,9 @@ internal class StoreOverlay(
         known: Known,
     ): Need {
         val note = known.notes[stub.ref]
-        if (!spec.isBin || known.rules.decisions == null) return spec.needs(stub, row, effect, note)
+        if (!spec.isBin || known.rules.decisions == null) {
+            return spec.needs(stub, row, effect, note) { mayBeArchived && !isSettled(it.chatKey, it.listDateMs) }
+        }
         return if (note?.binAt != null) Need.READ else Need.SKIP
     }
 

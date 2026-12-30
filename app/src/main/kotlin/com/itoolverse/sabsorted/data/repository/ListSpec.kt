@@ -49,20 +49,31 @@ internal class ListSpec private constructor(
     /**
      * [row] counts for the message of [stub], and [effect] is where it says that message is. A row is trusted to
      * leave a message out only when the thread of both is known and, with it, agrees.
+     *
+     * A row that hides its message can be of a message that no longer fits it, which is then shown. The inbox's
+     * All reads all of these. A chat reads those of its own, and so do Archive and the tabs where
+     * [mayMoveChat] says that such a message can still change where its chat is.
      */
     fun needs(
         stub: MessageStub,
         row: MessageRow?,
         effect: Effect?,
         note: MessageDecisionRow?,
+        mayMoveChat: (MessageRow) -> Boolean,
     ): Need =
         when {
             starred -> if (note?.starredAt != null) Need.READ else Need.SKIP
             row == null || effect == null || isDoubtful(stub, row, effect, note) -> Need.READ
-            effect.placement !in places || (chatKey != null && row.chatKey != chatKey) -> Need.SKIP
+            chatKey != null && row.chatKey != chatKey -> Need.SKIP
+            effect.placement !in places -> ofHidden(row, mayMoveChat)
             isSideOnly(row, effect) -> Need.SIDE
             else -> Need.READ
         }
+
+    private fun ofHidden(
+        row: MessageRow,
+        mayMoveChat: (MessageRow) -> Boolean,
+    ) = if (places == SHOWING && (chatKey != null || mayMoveChat(row))) Need.READ else Need.SKIP
 
     private fun isDoubtful(
         stub: MessageStub,
