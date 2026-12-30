@@ -32,6 +32,7 @@ import com.itoolverse.sabsorted.parser.SenderFacts
 import com.itoolverse.sabsorted.parser.SortResult
 import com.itoolverse.sabsorted.parser.WordSpamRule
 import java.time.Instant
+import java.time.ZoneId
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -224,12 +225,7 @@ class MessageSorting(
         decisions: DecisionSnapshot,
     ): SortedMessage {
         val protected =
-            message.box.isIncoming &&
-                guarded({ true }) {
-                    val at = Instant.ofEpochMilli(message.dateMs)
-                    val check = MessageSorter().quickCheck(message.sender, textOf(message), at, clock.zone())
-                    check.failed || check.codes.isProtected
-                }
+            message.box.isIncoming && quickCheckFindsCode(message, clock.zone())
         val facts =
             SortedFacts(
                 prints.fingerprint,
@@ -273,6 +269,17 @@ internal fun textOf(message: StoredMessage): String =
         message.body
     } else {
         (listOfNotNull(message.subject) + message.parts.mapNotNull { it.text }).joinToString("\n")
+    }
+
+/** What the parser's quick check says of a message that full sorting has not read. When it fails, true. */
+internal fun quickCheckFindsCode(
+    message: StoredMessage,
+    zone: ZoneId,
+): Boolean =
+    guarded({ true }) {
+        val arrived = Instant.ofEpochMilli(message.dateMs)
+        val check = MessageSorter().quickCheck(message.sender, textOf(message), arrived, zone)
+        check.failed || check.codes.isProtected
     }
 
 // A message that breaks a reader is shown unsorted and the others go on. What was thrown may quote it.

@@ -6,12 +6,16 @@ package com.itoolverse.sabsorted.data.repository
 
 import com.itoolverse.sabsorted.data.db.KeeperWorld
 import com.itoolverse.sabsorted.data.fake.MADE_UP_TIME
+import com.itoolverse.sabsorted.data.fake.storedMms
 import com.itoolverse.sabsorted.data.fake.storedSms
 import com.itoolverse.sabsorted.data.identity.KeyMaker
 import com.itoolverse.sabsorted.data.identity.OwnNumbers
+import com.itoolverse.sabsorted.data.identity.PRINT_RECIPE
+import com.itoolverse.sabsorted.data.identity.printsOf
 import com.itoolverse.sabsorted.data.model.MessagePlace
 import com.itoolverse.sabsorted.data.model.StoredMessage
 import com.itoolverse.sabsorted.data.store.Contact
+import com.itoolverse.sabsorted.data.user.MessageDecisionRow
 import com.itoolverse.sabsorted.data.user.SenderList
 import com.itoolverse.sabsorted.parser.fixtures.SenderType
 import com.itoolverse.sabsorted.parser.fixtures.businessSender
@@ -99,6 +103,60 @@ class SpamAndBlockShownTest {
             world.receive(world.message(203))
             assertEquals(listOf(203L, 202L, 201L, 200L), inbox())
         }
+
+    // Spam before import, after it and while the rows are made again.
+    private suspend fun assertInInboxThroughout(spam: List<Long>) {
+        assertListed(inbox = listOf(1), spam = spam)
+        world.importAll()
+        assertListed(inbox = listOf(1), spam = spam)
+        world.loseDerived()
+        assertListed(inbox = listOf(1), spam = spam)
+    }
+
+    @Test
+    fun aCodeInTheSubjectOfAPictureMessageKeepsItOutOfSpamAlsoBeforeItIsSorted() =
+        runBlocking {
+            world.store.add(storedMms(subject = CODE_TEXT))
+
+            done(world.repo.markSpam(world.key(1)))
+
+            assertInInboxThroughout(spam = emptyList())
+        }
+
+    @Test
+    fun aMarkOnAMessageFoundToHoldACodeNeverShowsItInSpam() =
+        runBlocking {
+            val code = world.message(1, body = CODE_TEXT)
+            val other = world.message(2, sender = 2)
+            markedBefore(code)
+            markedBefore(other)
+
+            assertInInboxThroughout(spam = listOf(2))
+        }
+
+    // A mark that an act would not make now, as other rules or another phone's file can leave one.
+    private suspend fun markedBefore(message: StoredMessage) {
+        val prints = printsOf(message, OwnNumbers())
+        checkNotNull(
+            world.keeper.user { user ->
+                val info = checkNotNull(user.dao().info())
+                user.dao().putInfo(info.copy(lastChange = info.lastChange + 1))
+                user.dao().insertNote(
+                    MessageDecisionRow(
+                        kind = message.ref.kind,
+                        providerId = message.ref.id,
+                        fingerprint = prints.fingerprint,
+                        exactPrint = prints.exact,
+                        recipe = PRINT_RECIPE,
+                        dateMs = message.dateMs,
+                        markedSpamAt = 1,
+                        decidedAt = 1,
+                        changeSeq = info.lastChange + 1,
+                    ),
+                )
+            },
+        )
+    }
 
     private fun from(
         id: Long,

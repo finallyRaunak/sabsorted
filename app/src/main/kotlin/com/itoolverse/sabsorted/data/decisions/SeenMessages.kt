@@ -25,9 +25,8 @@ import com.itoolverse.sabsorted.data.store.NumberFormatter
 import com.itoolverse.sabsorted.data.store.PhoneClock
 import com.itoolverse.sabsorted.data.store.StoreAnswer
 import com.itoolverse.sabsorted.data.sync.Countries
+import com.itoolverse.sabsorted.data.sync.quickCheckFindsCode
 import com.itoolverse.sabsorted.data.user.MessageDecisionRow
-import com.itoolverse.sabsorted.parser.MessageSorter
-import java.time.Instant
 import kotlin.coroutines.cancellation.CancellationException
 
 /** What is kept of a message while an act runs: who and which, never its text. */
@@ -203,13 +202,8 @@ internal class SeenMessages(
         }
     }
 
-    // For a message that sorting has not read yet, the parser's quick check. When it fails, a code is assumed.
-    private fun mayHoldCode(message: StoredMessage): Boolean {
-        val text = message.body.ifEmpty { message.parts.mapNotNull { it.text }.joinToString("\n") }
-        val arrived = Instant.ofEpochMilli(message.dateMs)
-        val check = MessageSorter().quickCheck(message.sender, text, arrived, clock.zone())
-        return check.failed || check.codes.isProtected
-    }
+    // For a message that sorting has not read yet.
+    private fun mayHoldCode(message: StoredMessage) = quickCheckFindsCode(message, clock.zone())
 
     // A decision must not be lost to a damaged derived.db, so without rows the store alone is gone by.
     @Suppress("TooGenericExceptionCaught", "SwallowedException")
