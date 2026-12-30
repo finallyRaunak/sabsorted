@@ -1,5 +1,6 @@
 package com.itoolverse.sabsorted.lab
 
+import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
@@ -7,6 +8,7 @@ import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.provider.Telephony
 import androidx.test.platform.app.InstrumentationRegistry
+import com.itoolverse.sabsorted.lab.receive.LabSystemReceiver
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.rules.TestRule
@@ -41,6 +43,7 @@ class SmsRoleRule : TestRule {
                 assumeTrue("Only on an emulator", isLabEmulator())
                 val context = InstrumentationRegistry.getInstrumentation().targetContext
                 LabComponents.enableOnEmulator(context)
+                switchOffLabRecovery(context)
                 grantPermissions(context)
                 if (description.getAnnotation(WithoutSmsRole::class.java) != null) {
                     base.evaluate()
@@ -55,6 +58,15 @@ class SmsRoleRule : TestRule {
                 }
             }
         }
+}
+
+// It wakes when the role moves and marks unseen rows as seen, which are those of the test.
+private fun switchOffLabRecovery(context: Context) {
+    context.packageManager.setComponentEnabledSetting(
+        ComponentName(context, LabSystemReceiver::class.java),
+        PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+        PackageManager.DONT_KILL_APP,
+    )
 }
 
 private fun grantPermissions(context: Context) {
