@@ -158,7 +158,7 @@ internal class AppLists(
     }
 
     private suspend fun walk(spec: ListSpec): List<ListEntry> {
-        val candidates = Candidates(sources.databases, sources.heads)
+        val candidates = Candidates(sources.databases, sources.heads, sources.nowMs)
         val source =
             Listed(PAGE_SIZE) {
                 if (MessagePlace.BIN in

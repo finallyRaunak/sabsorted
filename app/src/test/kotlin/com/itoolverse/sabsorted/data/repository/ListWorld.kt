@@ -60,6 +60,7 @@ class ListWorld(
         observed = observed,
         importProgress = flowOf(ImportProgress.NotStarted),
         reading = reading,
+        nowMs = { sync.phone.now },
     )
 
     /** Message [id] from [sender]; a higher id is a minute newer. */

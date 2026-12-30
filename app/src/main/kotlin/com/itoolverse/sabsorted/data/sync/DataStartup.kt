@@ -17,7 +17,7 @@ import kotlinx.coroutines.sync.withLock
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.coroutines.cancellation.CancellationException
 
-enum class StartStep { OPEN, OWN_NUMBERS, CATCH_UP, IMPORT, LIGHT_PASS, CONTACTS, REBUILD, INDEX_CLEAN }
+enum class StartStep { OPEN, OWN_NUMBERS, CATCH_UP, IMPORT, LIGHT_PASS, CONTACTS, REBUILD, INDEX_CLEAN, PICTURE_CHECK }
 
 /** How a start went. A step in [failed] was not done, or not to the end. */
 class StartResult(
@@ -90,6 +90,8 @@ class DataStartup(
                 step(StartStep.REBUILD) { rebuild.run() == PassEnd.CLEAN }
                 step(StartStep.INDEX_CLEAN) { lock.withLock { cleaner.run() } }
                 importIfReplaced()
+                // Last, as it can take long and nothing waits for what it finds.
+                step(StartStep.PICTURE_CHECK) { sync.checkPictures() == PassEnd.CLEAN }
             } else {
                 forgetWithdrawn()
             }

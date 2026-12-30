@@ -20,6 +20,7 @@ class RowKey(
     val box: MessageBox,
     @ColumnInfo(name = "thread_id") val threadId: Long?,
     @ColumnInfo(name = "party_mark") val partyMark: Long?,
+    @ColumnInfo(name = "is_read") val isRead: Boolean,
 )
 
 /** What the lists ask of the index besides the rows at the ids the store gives. */
@@ -27,7 +28,7 @@ class RowKey(
 interface ListDao {
     /** The keys of all rows, a page after [afterRow], which starts at 0. */
     @Query(
-        "SELECT row_id, kind, provider_id, date_ms, box, thread_id, party_mark FROM message " +
+        "SELECT row_id, kind, provider_id, date_ms, box, thread_id, party_mark, is_read FROM message " +
             "WHERE row_id > :afterRow ORDER BY row_id LIMIT :limit",
     )
     suspend fun rowKeys(
@@ -37,7 +38,7 @@ interface ListDao {
 
     /** The keys of one chat's rows, a page after [afterRow], which starts at 0. */
     @Query(
-        "SELECT row_id, kind, provider_id, date_ms, box, thread_id, party_mark FROM message " +
+        "SELECT row_id, kind, provider_id, date_ms, box, thread_id, party_mark, is_read FROM message " +
             "WHERE chat_key = :chatKey AND row_id > :afterRow ORDER BY row_id LIMIT :limit",
     )
     suspend fun chatRowKeys(

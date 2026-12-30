@@ -7,11 +7,13 @@ package com.itoolverse.sabsorted.data.sync
 import com.itoolverse.sabsorted.data.model.MessageRef
 import com.itoolverse.sabsorted.data.store.MessageStore
 import com.itoolverse.sabsorted.data.store.StoreAnswer
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.coroutines.cancellation.CancellationException
+import kotlin.coroutines.coroutineContext
 
 /**
  * What wakes the keeping in step (DATA-13). One for the process. Calls for a pass that come while one runs
@@ -32,6 +34,10 @@ class MessageSync(
     private var served = 0L
     private var last = PassEnd.CLEAN
 
+    // Under [turn]: the id the check of the picture messages goes on after, and whether it missed any.
+    private var picturesAfter = Long.MIN_VALUE
+    private var isPictureMissed = false
+
     /** The app was opened or resumed, or the role regained: contacts too. */
     suspend fun onAppOpened(): PassEnd {
         isContactsDue.set(true)
@@ -43,6 +49,32 @@ class MessageSync(
 
     /** The pass alone, for a start of the app, which sorts stale rows as a step of its own. */
     internal suspend fun passAlone(): PassEnd = inStep()
+
+    /**
+     * Every picture message, once in a process (a pass asks only those that may have changed for their parties).
+     * A page at a time, with passes and writers free in between; stopped, it goes on where it was. After a
+     * failure it is all gone through again at the next call. Throws only when cancelled.
+     */
+    internal suspend fun checkPictures(): PassEnd {
+        var end = PassEnd.CLEAN
+        var isMore = true
+        while (isMore) {
+            coroutineContext.ensureActive()
+            turn.withLock {
+                val after = picturesAfter
+                val (looked, upTo) = if (after == Long.MAX_VALUE) PassEnd.CLEAN to null else pass.checkPictures(after)
+                end = end and looked
+                if (looked != PassEnd.CLEAN) isPictureMissed = true
+                if (upTo != null && looked != PassEnd.NO_ACCESS) picturesAfter = upTo
+                isMore = upTo != null && upTo < Long.MAX_VALUE && looked != PassEnd.NO_ACCESS
+                if (picturesAfter == Long.MAX_VALUE && isPictureMissed) {
+                    picturesAfter = Long.MIN_VALUE
+                    isPictureMissed = false
+                }
+            }
+        }
+        return end
+    }
 
     // What the pass or the comparison marked is sorted now. Outside [turn], so that no pass waits for it.
     private suspend fun sortStale(end: PassEnd) {

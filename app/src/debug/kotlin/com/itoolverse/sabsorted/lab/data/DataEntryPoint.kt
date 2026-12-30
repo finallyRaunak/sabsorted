@@ -78,6 +78,7 @@ internal fun DataEntryPoint.check(context: Context): DataCheck {
             phone(),
             countries(),
             numbers()::now,
+            phone()::nowMs,
         )
     return DataCheck(
         databases = databases(),

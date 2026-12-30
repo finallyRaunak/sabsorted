@@ -54,6 +54,7 @@ fun storedMms(
     subject: String? = null,
     parts: List<StoredPart> = listOf(textPart(0, "Made-up test message.")),
     notice: PictureNotice? = null,
+    threadId: Long? = null,
 ): StoredMessage =
     StoredMessage(
         MessageRef(MessageKind.MMS, id),
@@ -64,7 +65,7 @@ fun storedMms(
         null,
         false,
         null,
-        null,
+        threadId,
         subject,
         parts,
         notice,

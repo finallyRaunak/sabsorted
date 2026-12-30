@@ -11,6 +11,8 @@ import com.itoolverse.sabsorted.data.model.MessageStub
 import com.itoolverse.sabsorted.data.store.HighestIds
 import com.itoolverse.sabsorted.data.store.MessageStore
 import com.itoolverse.sabsorted.data.store.StoreAnswer
+import kotlinx.coroutines.flow.Flow
+import java.util.concurrent.ConcurrentHashMap
 
 private const val HEAD_PAGE = 500
 private const val NO_THREAD = Long.MIN_VALUE
@@ -22,7 +24,7 @@ internal val NEWEST_STUB: Comparator<MessageStub> =
         .thenByDescending { it.ref.id }
         .thenBy { it.ref.kind }
 
-/** Kind, id, date, box, thread and party mark of every message, newest first, in as little memory as they take. */
+/** Kind, id, date, box, read state, thread and party mark of every message, newest first, in as little memory as they take. */
 internal class Heads(
     sorted: List<MessageStub>,
 ) : AbstractList<MessageStub>() {
@@ -37,6 +39,7 @@ internal class Heads(
     private val boxes = ByteArray(sorted.size) { sorted[it].box.ordinal.toByte() }
     private val threads = LongArray(sorted.size) { sorted[it].threadId ?: NO_THREAD }
     private val marks = LongArray(sorted.size) { sorted[it].partyMark ?: NO_MARK }
+    private val reads = BooleanArray(sorted.size) { sorted[it].isRead }
 
     override val size: Int get() = ids.size
 
@@ -45,13 +48,13 @@ internal class Heads(
 
     override fun hashCode() = System.identityHashCode(this)
 
-    /** Read state and sending time are not held. */
+    /** The sending time is not held. */
     override fun get(index: Int) =
         MessageStub(
             MessageRef(MessageKind.entries[kinds[index].toInt()], ids[index]),
             dates[index],
             MessageBox.entries[boxes[index].toInt()],
-            isRead = false,
+            isRead = reads[index],
             threadId = threads[index].takeIf { it != NO_THREAD },
             partyMark = marks[index].takeIf { it != NO_MARK },
         )
@@ -63,11 +66,24 @@ internal class Heads(
  * longer the ones they were read with, and after a read of the store failed. Until then a message that is new
  * without a higher id, or whose date changed, can be missing from the lists that use them, never from the
  * inbox's All; the change signal, at the latest, corrects it.
+ *
+ * Beside them is held what the lists learned of picture messages: who those asked for are from or to, kept as
+ * the heads are, and which were found to be of others than their rows say.
  */
 internal class StoreHeads(
     private val store: MessageStore,
 ) {
     val kept = Kept<Heads>()
+
+    private val marks = Kept<ConcurrentHashMap<MessageRef, Long>>()
+
+    /** Candidates of every chat from then on. One that no longer differs is only read once more for it. */
+    val moved: MutableSet<MessageRef> = ConcurrentHashMap.newKeySet()
+
+    fun <S> watching(changes: Flow<S>): Flow<S> = marks.watching(kept.watching(changes))
+
+    /** The party marks the store told, by message, to read from and add to. */
+    suspend fun partyMarks(): MutableMap<MessageRef, Long> = checkNotNull(marks.get(Unit) { ConcurrentHashMap() })
 
     suspend fun current(): Heads {
         val highest = store.highestIds().rows()

@@ -64,6 +64,7 @@ internal class Listed(
 internal class Candidates(
     private val databases: DatabaseAccess,
     private val heads: StoreHeads,
+    private val nowMs: () -> Long,
 ) {
     /** The positions in the heads that no row counts for. Old once derived.db changed. */
     val unrowed = Kept<BitSet>()
@@ -71,8 +72,8 @@ internal class Candidates(
     suspend fun all(): List<MessageStub> = heads.current()
 
     /**
-     * The chat's rows and every message whose row does not say its chat by itself, picture messages among them;
-     * all messages when the index cannot say. A row
+     * The chat's rows and every message whose row does not say its chat by itself, recent picture messages among
+     * them; all messages when the index cannot say. A row
      * that went since the second was worked out leaves its message out until that change is announced.
      */
     suspend fun chat(chatKey: String): List<MessageStub> {
@@ -81,7 +82,8 @@ internal class Candidates(
         val rows = without?.let { keys { dao, after -> dao.chatRowKeys(chatKey, after, KEY_PAGE) } }
         if (without == null || rows == null) return all
         val inChat = rows.mapTo(HashSet()) { MessageRef(it.kind, it.providerId) }
-        val picked = all.indices.filter { without[it] || all[it].ref in inChat }.toIntArray()
+        val moved = heads.moved
+        val picked = all.indices.filter { without[it] || all[it].ref in inChat || all[it].ref in moved }.toIntArray()
         return object : AbstractList<MessageStub>() {
             override val size get() = picked.size
 
@@ -101,9 +103,12 @@ internal class Candidates(
         val rows = keys { dao, after -> dao.rowKeys(after, KEY_PAGE) } ?: return null
         val byMessage = rows.associateBy { MessageRef(it.kind, it.providerId) }
         val without = BitSet(all.size)
+        val now = nowMs()
         all.forEachIndexed { index, stub ->
             val row = byMessage[stub.ref]
-            without[index] = row == null || !saysChat(stub, row.dateMs, row.box, row.threadId, row.partyMark)
+            without[index] =
+                row == null ||
+                !saysChat(stub, row.dateMs, row.box, row.threadId, row.partyMark, row.isRead, now)
         }
         return without
     }

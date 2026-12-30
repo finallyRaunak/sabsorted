@@ -57,11 +57,12 @@ internal class CheckWorld(
                 ownNumbers = own,
                 observed = emptyList(),
                 importProgress = flowOf(ImportProgress.NotStarted),
+                nowMs = sync.phone::nowMs,
             )
         val heads = StoreHeads(sync.store)
         return AppLists(
             repository,
-            ListSources(sync.databases, sync.store, heads, sync.phone, sync.phone, countries, own),
+            ListSources(sync.databases, sync.store, heads, sync.phone, sync.phone, countries, own, sync.phone::nowMs),
         )
     }
 

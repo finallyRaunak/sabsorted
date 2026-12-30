@@ -50,11 +50,12 @@ class StoredMessageRepository(
     private val observed: List<Flow<Any?>> = observedTables(databases),
     override val importProgress: Flow<ImportProgress>,
     private val reading: ListReading = ListReading(),
+    nowMs: () -> Long = System::currentTimeMillis,
 ) : MessageRepository {
     private val heads = StoreHeads(store)
-    private val candidates = Candidates(databases, heads)
+    private val candidates = Candidates(databases, heads, nowMs)
     private val sources =
-        ListSources(databases, store, heads, sims, formatter, countries, forReading(ownNumbers))
+        ListSources(databases, store, heads, sims, formatter, countries, forReading(ownNumbers), nowMs)
 
     override fun chats(
         place: MessagePlace,
@@ -81,7 +82,7 @@ class StoredMessageRepository(
         )
 
     override fun changes(): Flow<Unit> =
-        merge(heads.kept.watching(store.changes()), candidates.unrowed.watching(observed.merge())).map { }
+        merge(heads.watching(store.changes()), candidates.unrowed.watching(observed.merge())).map { }
 
     private fun messages(
         spec: ListSpec,

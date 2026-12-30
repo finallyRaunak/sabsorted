@@ -21,6 +21,7 @@ import com.itoolverse.sabsorted.data.model.MessageStub
 import com.itoolverse.sabsorted.data.model.PartyRole
 import com.itoolverse.sabsorted.data.model.StoredMessage
 import com.itoolverse.sabsorted.data.model.isIncoming
+import com.itoolverse.sabsorted.data.model.partyMarkOf
 import com.itoolverse.sabsorted.data.repository.MessageHandle
 import com.itoolverse.sabsorted.data.repository.countsFor
 import com.itoolverse.sabsorted.data.repository.saysChat
@@ -118,10 +119,12 @@ internal class SeenMessages(
         val rows = rowsOf(shown.map { it.ref })
         val (named, others) = shown.partition { rows[it.ref]?.chatKey == chatKey }
         // The same check as the reader's, so that an act takes in what it shows.
+        val now = clock.nowMs()
         val untold =
             others.filterNot { stub ->
                 val row = rows[stub.ref]
-                row != null && saysChat(stub, row.dateMs, row.box, row.threadId, row.partyMark)
+                row != null &&
+                    saysChat(stub, row.dateMs, row.box, row.threadId, row.partyMark, row.isRead, now)
             }
         val candidates = mayBe.of(untold.map { it.ref }, chatKey)?.let { named.map { stub -> stub.ref } + it }
         val messages = candidates?.let { if (it.isEmpty()) emptyList() else store.read(it).rows() }
@@ -205,7 +208,7 @@ internal class SeenMessages(
                 incoming = incoming,
                 chatKey =
                     row
-                        ?.takeIf { it.countsFor(message.dateMs, message.box, message.threadId, null) }
+                        ?.takeIf { it.countsFor(message.dateMs, message.box, message.threadId, partyMarkOf(message.parties)) }
                         ?.chatKey
                         ?: keys.chatKey(message, country),
                 senderKey = senderKey,

@@ -53,7 +53,38 @@ internal class PassWindows(
     private val store: MessageStore,
     private val databases: DatabaseAccess,
     private val ownNumbers: suspend () -> OwnNumbers,
+    /** Whether a picture message with this row is to be asked for its parties now. */
+    private val isAsked: (MessageStub, MessageRow) -> Boolean,
 ) {
+    /**
+     * The picture messages of one page of rows after [after] that are from or to others than their rows say.
+     * The rows are walked and not the store, so that an index not yet filled asks nothing. Messages that have
+     * gone, and those without a row, are left to the pass.
+     */
+    suspend fun ofOthers(after: Long): Looked {
+        val rows = databases.requireDerived { it.dao().rowsAfterId(MessageKind.MMS, after, PAGE) }
+        val upTo = if (rows.size < PAGE) Long.MAX_VALUE else rows.last().providerId
+        if (rows.isEmpty()) return Looked(PassEnd.CLEAN, upTo)
+        val ids = rows.map { it.providerId }
+        val answer = store.readParties(ids.map { MessageRef(MessageKind.MMS, it) })
+        if (answer !is StoreAnswer.Rows) return Looked(endOf(answer), upTo)
+        val byId = rows.associateBy { it.providerId }
+        val moved =
+            answer.value
+                .filter { isOfOthers(checkNotNull(byId[it.ref.id]), partyMarkOf(it.parties)) }
+                .map { it.ref }
+        if (moved.isEmpty()) return Looked(PassEnd.CLEAN, upTo)
+        val whole = store.read(moved)
+        if (whole !is StoreAnswer.Rows) return Looked(endOf(whole), upTo)
+        val notes = databases.requireUser { it.dao().notesAt(MessageKind.MMS, ids) }
+        val window = Three(emptyMap(), byId, notes.associateBy { checkNotNull(it.providerId) })
+        val doubted = mutableListOf<MessageRef>()
+        val arrived = mutableListOf<MessageRef>()
+        val again = mutableListOf<MessageRef>()
+        val threads = compare(whole.value, window, doubted, arrived, again)
+        return Looked(PassEnd.CLEAN, upTo, Findings(doubted, arrived, again, threads))
+    }
+
     suspend fun next(
         kind: MessageKind,
         after: Long,
@@ -146,15 +177,15 @@ internal class PassWindows(
         note: MessageDecisionRow?,
     ) = isThreadBehind(row, stub.threadId) || row.placement != MessagePlace.INBOX || note?.holdsDecision == true
 
-    // The messages from or to others than their rows say. Of a picture message that takes a query each, which
-    // there are few enough of; one whose addresses cannot be read is left as it is.
+    // The messages from or to others than their rows say. Of a picture message that takes a query each, so only
+    // those that [isAsked] names; one whose addresses cannot be read is left as it is.
     private suspend fun otherParties(window: Three): StoreAnswer<Set<MessageRef>> {
         val pictures = mutableListOf<MessageRef>()
         val moved = mutableSetOf<MessageRef>()
         window.stubs.forEach { (id, stub) ->
             val row = window.rows[id] ?: return@forEach
             if (stub.ref.kind == MessageKind.MMS) {
-                pictures += stub.ref
+                if (isAsked(stub, row)) pictures += stub.ref
             } else if (isOfOthers(row, stub.partyMark)) {
                 moved += stub.ref
             }

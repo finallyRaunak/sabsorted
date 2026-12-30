@@ -58,6 +58,7 @@ internal class ListSources(
     val formatter: NumberFormatter,
     val countries: Countries,
     val ownNumbers: suspend () -> OwnNumbers,
+    val nowMs: () -> Long,
 )
 
 /** What the index says of itself. */
@@ -194,23 +195,39 @@ internal class StoreOverlay(
     }
 
     // A row would leave these picture messages out, or settle their chat, by parties that the light columns
-    // cannot check. Those from or to others now are taken as without a row. A message that is read whole anyway
-    // is checked there.
+    // cannot check. Those that may have changed and are from or to others now are taken as without a row. A
+    // message that is read whole anyway is checked there.
     private suspend fun otherParties(
         stubs: List<MessageStub>,
         rows: Map<MessageRef, MessageRow?>,
         known: Known,
     ): Set<MessageRef> {
-        val unread =
+        val now = sources.nowMs()
+        val asked =
             stubs.mapNotNull { stub ->
                 val row = rows[stub.ref]?.takeIf { it.kind == MessageKind.MMS && it.partyMark != null }
-                row?.takeIf { needOf(stub, it, known.effect(it), known) != Need.READ }?.let { stub.ref to it }
+                row
+                    ?.takeIf { mayBeOfOthers(stub, it, now) }
+                    ?.takeIf { needOf(stub, it, known.effect(it), known) != Need.READ }
+                    ?.let { stub.ref to it }
             }
-        if (unread.isEmpty()) return emptySet()
-        val answer = sources.store.readParties(unread.map { it.first }) as? StoreAnswer.Rows
-        val marks = answer?.value.orEmpty().associate { it.ref to partyMarkOf(it.parties) }
-        return unread.filter { (ref, row) -> marks[ref] != row.partyMark }.mapTo(mutableSetOf()) { it.first }
+        if (asked.isEmpty()) return emptySet()
+        val marks = sources.heads.partyMarks()
+        val untold = asked.map { it.first }.filterNot(marks::containsKey)
+        if (untold.isNotEmpty()) {
+            val answer = sources.store.readParties(untold) as? StoreAnswer.Rows
+            answer?.value?.forEach { marks[it.ref] = partyMarkOf(it.parties) }
+        }
+        val moved = asked.filter { (ref, row) -> marks[ref] != row.partyMark }.map { it.first }
+        sources.heads.moved += moved.filter(marks::containsKey)
+        return moved.toSet()
     }
+
+    private fun mayBeOfOthers(
+        stub: MessageStub,
+        row: MessageRow,
+        now: Long,
+    ) = stub.ref in sources.heads.moved || isAskedAfresh(stub.dateMs, stub.isRead, row.isRead, now)
 
     private fun needOf(
         stub: MessageStub,
@@ -260,6 +277,7 @@ internal class StoreOverlay(
         own: OwnNumbers,
     ): ShownMessage {
         val prints = printsOf(message, own)
+        noteMoved(message, known.rows[message.ref])
         val indexed =
             known.rows[message.ref]?.takeIf { it.countsFor(message) && isPrintOf(it.exactPrint, message, own) }
         val note = known.notes[message.ref]?.takeIf { isPrintOf(it.exactPrint, message, own) }
@@ -293,6 +311,16 @@ internal class StoreOverlay(
             warnings = effect.warnings,
             isStarred = note?.starredAt != null,
         )
+    }
+
+    // A message a list found to be from or to others than its row says: its chat is to find it.
+    private fun noteMoved(
+        message: StoredMessage,
+        row: MessageRow?,
+    ) {
+        if (message.ref.kind == MessageKind.MMS && row?.partyMark != null) {
+            if (row.partyMark != partyMarkOf(message.parties)) sources.heads.moved += message.ref
+        }
     }
 
     private suspend fun known(refs: List<MessageRef>): Known {

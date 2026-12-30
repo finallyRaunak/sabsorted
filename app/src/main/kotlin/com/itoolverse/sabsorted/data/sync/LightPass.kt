@@ -16,6 +16,7 @@ import com.itoolverse.sabsorted.data.identity.OwnNumbers
 import com.itoolverse.sabsorted.data.model.MessageKind
 import com.itoolverse.sabsorted.data.model.MessageRef
 import com.itoolverse.sabsorted.data.model.StoredMessage
+import com.itoolverse.sabsorted.data.repository.isAskedAfresh
 import com.itoolverse.sabsorted.data.store.MessageStore
 import com.itoolverse.sabsorted.data.store.NumberFormatter
 import com.itoolverse.sabsorted.data.store.PhoneClock
@@ -47,11 +48,35 @@ class LightPass(
     /** Throws only when cancelled. */
     suspend fun run(): PassEnd = guarded { pass(SameDatabases(databases)) }
 
+    /**
+     * Asks every picture message of one window after [after] for its parties, which [run] does only of those
+     * that may have changed, and writes again those that are from or to others. Gives how it ended and where
+     * the next window starts: Long.MAX_VALUE after the last, null when the store did not say. Throws only when
+     * cancelled.
+     */
+    suspend fun checkPictures(after: Long): Pair<PassEnd, Long?> {
+        var upTo: Long? = null
+        val end =
+            guarded {
+                val files = SameDatabases(databases)
+                if (files.requireUser { it.dao().info() } == null) return@guarded PassEnd.FAILED
+                val looked = PassWindows(store, files, ownNumbers) { _, _ -> true }.ofOthers(after)
+                upTo = looked.upTo
+                val settling = Settling(store, files, lock, catchUp, clock)
+                looked.end and guarded { bringInStep(looked.findings, settling) }
+            }
+        return end to upTo
+    }
+
     // A part that fails is left for the next pass, and the rest is gone through. Only lost access stops all.
     private suspend fun pass(files: DatabaseAccess): PassEnd {
         // Without its information row user.db cannot be written, and then no message row is.
         if (files.requireUser { it.dao().info() } == null) return PassEnd.FAILED
-        val looking = PassWindows(store, files, ownNumbers)
+        val now = clock.nowMs()
+        val looking =
+            PassWindows(store, files, ownNumbers) { stub, row ->
+                row.box != stub.box || isAskedAfresh(stub.dateMs, stub.isRead, row.isRead, now)
+            }
         val settling = Settling(store, files, lock, catchUp, clock)
         val waiting = UnmatchedNotes(store, files, writer, formatter, ownNumbers)
         var end = guarded { arrivals.retryPending() }
