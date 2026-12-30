@@ -9,8 +9,8 @@ data class Sim(
 
 /** Android's side of handing an SMS over, and the two clocks that tell how long ago that was. */
 interface SmsPort {
-    /** Empty when there is none or they cannot be asked about. */
-    fun sims(): List<Sim>
+    /** Empty when there is none. Null when that is not known: the query failed or the permission is missing. */
+    fun sims(): List<Sim>?
 
     /** Null when the person has chosen none. */
     fun defaultSmsSim(): Int?

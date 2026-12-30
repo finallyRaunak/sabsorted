@@ -27,9 +27,10 @@ interface ResultRecorder {
 
     /**
      * Called under the send lock before another try of [sendId], so that a result stored but not yet worked into
-     * the state is not missed.
+     * the state is not missed. False when there must be no other try: what is stored cannot be read or worked
+     * out, or a success of this send could not be written yet.
      */
-    suspend fun bringUpToDate(sendId: Long)
+    suspend fun bringUpToDate(sendId: Long): Boolean
 
     /** At each start and when the wait ends, without the send lock. Hands nothing over. */
     suspend fun settle()

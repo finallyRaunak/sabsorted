@@ -1,5 +1,7 @@
 package com.itoolverse.sabsorted.messaging.send
 
+import androidx.sqlite.SQLiteException
+import com.itoolverse.sabsorted.data.user.DeliveryResult
 import com.itoolverse.sabsorted.data.user.SendState
 import com.itoolverse.sabsorted.messaging.fake.StoreCall
 import kotlinx.coroutines.runBlocking
@@ -31,6 +33,12 @@ class SendResultRandomTest {
         private val taps = HashMap<Long, Int>()
         private var acts = ""
 
+        /** No part can be written, for as many acts as it takes to end again. */
+        private var isUnwritable = false
+
+        /** Sends with a success that this process was told and could not write. */
+        private val told = HashSet<Long>()
+
         private val choices: List<Pair<String, () -> Unit>> =
             listOf(
                 "send" to ::send,
@@ -44,6 +52,7 @@ class SendResultRandomTest {
                 "retry" to ::retry,
                 "wait" to { world.waitRunsOut(random.nextLong(RESULT_WAIT_MS * 2)) },
                 "restart" to ::restart,
+                "unwritable" to ::switchWrites,
             )
 
         fun play() {
@@ -55,7 +64,8 @@ class SendResultRandomTest {
                 val (name, act) = choices.random(random)
                 acts += " $name/$failure"
                 val stored = world.storedResults()
-                arm(failure)
+                // A lasting failure is not healed between acts.
+                if (!isUnwritable) arm(failure)
                 act()
                 heal()
                 world.assertKept(where(), stored)
@@ -64,6 +74,8 @@ class SendResultRandomTest {
                     .eachCount()
                     .forEach { (id, count) -> assertTrue("${where()}: sent twice", count <= taps.getValue(id)) }
             }
+            isUnwritable = false
+            heal()
             world.startAgainAndWaitItOut(where())
         }
 
@@ -91,7 +103,26 @@ class SendResultRandomTest {
         private fun heal() {
             world.failsDatabaseCall = { false }
             world.store.refused.clear()
-            world.driver.onStep = { _, _ -> }
+            world.driver.onStep = { _, sql ->
+                if (isUnwritable && sql.startsWith("UPDATE OR ABORT `send_part`")) {
+                    throw SQLiteException("Error code: 13, message: made-up full disk")
+                }
+            }
+        }
+
+        private fun switchWrites() {
+            isUnwritable = !isUnwritable
+            told.clear()
+            heal()
+        }
+
+        /** Notes a success about to be told that is news and cannot be written. */
+        private fun note(
+            address: ResultAddress,
+            isNews: (Pair<Int?, DeliveryResult?>) -> Boolean,
+        ) {
+            val stored = world.storedResults()[Triple(address.send, address.attempt, address.part)]
+            if (isUnwritable && stored != null && isNews(stored)) told += address.send
         }
 
         private fun send() {
@@ -118,6 +149,7 @@ class SendResultRandomTest {
             val handOver = world.radio.handOvers.randomOrNull(random) ?: return
             val address = handOver.sent.random(random)
             val code = if (random.nextInt(3) > 0) OK else 1 + random.nextInt(4)
+            if (code == OK) note(address) { it.first != OK }
             handsNothingOver { world.sender.result(address, code, null) }
         }
 
@@ -128,6 +160,7 @@ class SendResultRandomTest {
                     ?.delivered
                     ?.random(random) ?: return
             val status = listOf(-1, 0, 32, 64).random(random)
+            if (status == 0) note(address) { it.second != DeliveryResult.DELIVERED }
             handsNothingOver { world.sender.delivery(address, status) }
         }
 
@@ -150,10 +183,13 @@ class SendResultRandomTest {
             val more = world.radio.handOvers.size - before
             assertTrue("${where()}: two hand-overs for two taps on one button", more <= 1)
             assertTrue("${where()}: another try of a message that went", !wentAlready || more == 0)
+            assertTrue("${where()}: another try after a success was told", send.id !in told || more == 0)
             taps.merge(send.id, more, Int::plus)
         }
 
         private fun restart() {
+            // What was not written is lost with the process.
+            told.clear()
             if (random.nextBoolean()) world.radio.boot++
             world.restart()
             handsNothingOver { world.sender.recover() }

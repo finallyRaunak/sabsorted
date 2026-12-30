@@ -20,8 +20,8 @@ internal class Retry(
         seenAttempt: Int,
         waiting: Set<Long>,
     ): Boolean {
-        results.bringUpToDate(sendId)
-        val send = triable(sendId, waiting)?.takeIf { it.attempt == seenAttempt } ?: return false
+        val isUpToDate = results.bringUpToDate(sendId)
+        val send = triable(sendId, waiting)?.takeIf { isUpToDate && it.attempt == seenAttempt } ?: return false
         val sim = subId ?: send.simSubId
         val isReady = handOver.isAble(sim) && rows.ensure(send)
         return isReady && records.send(sendId)?.let { handOver.hand(it, sim) } == Handed.YES

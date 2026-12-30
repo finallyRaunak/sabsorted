@@ -174,7 +174,7 @@ class Sender(
         recipients,
         body,
         subId,
-        port.sims().firstOrNull { it.subId == subId }?.slot,
+        port.sims()?.firstOrNull { it.subId == subId }?.slot,
         nextDateMs(),
     )
 

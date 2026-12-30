@@ -4,6 +4,7 @@ import com.itoolverse.sabsorted.data.db.DatabaseAccess
 import com.itoolverse.sabsorted.data.model.MessageBox
 import com.itoolverse.sabsorted.data.store.MessageStore
 import com.itoolverse.sabsorted.data.store.SendStore
+import com.itoolverse.sabsorted.data.user.DeliveryResult
 import com.itoolverse.sabsorted.data.user.SendDao
 import com.itoolverse.sabsorted.data.user.SendPartRow
 import com.itoolverse.sabsorted.data.user.SendRow
@@ -46,7 +47,13 @@ class ResultBook(
     /** One report of one part: ids and codes, nothing of the message. */
     private class Report(
         val address: ResultAddress,
+        val isSuccess: Boolean,
         val change: (PartResult) -> PartResult,
+    )
+
+    /** The operation whose state moved, if one did. */
+    private class Moved(
+        val operationId: Long?,
     )
 
     /** Reports that could not be written, for the next chance. They are lost with the process. */
@@ -57,7 +64,7 @@ class ResultBook(
         code: Int,
         error: Int?,
     ) {
-        if (!address.isDelivery) take(Report(address) { it.withSent(code, error) })
+        if (!address.isDelivery) take(Report(address, code == RESULT_ACCEPTED) { it.withSent(code, error) })
     }
 
     override suspend fun delivery(
@@ -65,7 +72,9 @@ class ResultBook(
         status: Int,
     ) {
         val result = deliveryOf(status)
-        if (address.isDelivery && result != null) take(Report(address) { it.withDelivery(result) })
+        if (!address.isDelivery || result == null) return
+        val isSuccess = result == DeliveryResult.DELIVERED
+        take(Report(address, isSuccess) { it.withDelivery(result) })
     }
 
     override fun handingOver() = wait.unlessThere(RESULT_WAIT_MS)
@@ -77,8 +86,10 @@ class ResultBook(
         arrange()
     }
 
-    override suspend fun bringUpToDate(sendId: Long) {
-        (writeUnwritten() + sendId).distinct().forEach { workOut(it) }
+    override suspend fun bringUpToDate(sendId: Long): Boolean {
+        (writeUnwritten().toSet() - sendId).forEach { workOut(it) }
+        val isUpToDate = workOut(sendId)
+        return isUpToDate && unwritten.none { it.isSuccess && it.address.send == sendId }
     }
 
     override suspend fun settle() =
@@ -95,7 +106,9 @@ class ResultBook(
     // Stored before the wait for the send lock, so that nothing that holds it can cost the report.
     private suspend fun take(report: Report) =
         onIo {
-            if (!write(report)) unwritten.add(report)
+            // Kept until it is seen to be written, so that another try under the lock cannot miss it.
+            unwritten.add(report)
+            if (write(report)) unwritten.remove(report)
             lock.withLock {
                 // Also writes it, if it could not be written just now.
                 bringUpToDate(report.address.send)
@@ -122,8 +135,11 @@ class ResultBook(
         return written.map { it.address.send }
     }
 
-    private suspend fun workOut(sendId: Long) {
-        records.change { settle(it, sendId) }?.let { writeBoxes(it) }
+    /** False when the stored results could not be read, or what follows from them not be written. */
+    private suspend fun workOut(sendId: Long): Boolean {
+        val moved = records.change { Moved(settle(it, sendId)) } ?: return false
+        moved.operationId?.let { writeBoxes(it) }
+        return true
     }
 
     /** The operation whose rows are to be moved, when the state of [sendId] changed. */

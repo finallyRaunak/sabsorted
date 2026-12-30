@@ -40,10 +40,10 @@ internal class HandOver(
         val attempt: Int,
     )
 
-    fun isAble(subId: Int?) = access.isReady() && port.sims().any { it.subId == subId }
+    fun isAble(subId: Int?) = access.isReady() && port.sims()?.any { it.subId == subId } == true
 
-    /** Only where the SIMs can be asked about: with no role an empty list says nothing. */
-    fun isSimGone(subId: Int?) = subId != null && access.isReady() && port.sims().none { it.subId == subId }
+    /** Only where the SIMs are known and the role is there: else nothing is said about the SIM. */
+    fun isSimGone(subId: Int?) = subId != null && access.isReady() && port.sims()?.none { it.subId == subId } == true
 
     /** [send] is in UNDO_WAIT, or in FAILED or UNKNOWN for another try. */
     suspend fun hand(
@@ -63,7 +63,7 @@ internal class HandOver(
         subId: Int?,
     ): Ready? {
         val row = send.providerId
-        val sim = port.sims().firstOrNull { it.subId == subId }?.takeIf { access.isReady() }
+        val sim = port.sims()?.firstOrNull { it.subId == subId }?.takeIf { access.isReady() }
         val parts = sim?.let { orNull { port.parts(send.body.orEmpty(), it.subId) } }
         if (row == null || sim == null || parts == null) return null
         val attempt = if (send.state == SendState.UNDO_WAIT) send.attempt else send.attempt + 1

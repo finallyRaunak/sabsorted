@@ -23,7 +23,9 @@ private class FakeRadio : Radio<Request> {
     var default = 3
     val submitted = mutableListOf<Submitted>()
 
-    override fun sims() = active
+    var isUnknown = false
+
+    override fun sims() = active.takeUnless { isUnknown }
 
     override fun defaultSmsSubId() = default
 
@@ -69,6 +71,15 @@ class RadioSmsPortTest {
         sent: Int = parts.size,
         delivered: Int? = null,
     ) = port.send(NUMBER, parts, subId, addresses(sent, false), delivered?.let { addresses(it, true) })
+
+    @Test
+    fun nothingIsHandedOverWhileTheSimsAreNotKnown() {
+        radio.isUnknown = true
+
+        assertNull(port().sims())
+        assertThrows(IllegalStateException::class.java) { send(port()) }
+        assertEquals(emptyList<Submitted>(), radio.submitted)
+    }
 
     @Test
     fun oneRequestPerPartGoesWithTheHandOver() {

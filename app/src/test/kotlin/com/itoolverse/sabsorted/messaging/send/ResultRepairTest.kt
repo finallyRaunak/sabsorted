@@ -6,6 +6,7 @@ import com.itoolverse.sabsorted.messaging.fake.StoreCall
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -289,6 +290,106 @@ class ResultRepairTest {
         retry()
 
         assertEquals(1, world.radio.handOvers.size)
+    }
+
+    /** Sent, the wait ran out, and from then on no part can be written. */
+    private fun unwritableAfterTheWait(reports: Boolean = false) {
+        world.reports = reports
+        send()
+        world.waitRunsOut()
+        failStatements("UPDATE OR ABORT `send_part`")
+    }
+
+    private fun assertNoOtherTry() {
+        assertFalse(retry())
+        assertEquals(1, world.radio.handOvers.size)
+    }
+
+    @Test
+    fun aSuccessThatStillCannotBeWrittenStopsAnotherTry() {
+        unwritableAfterTheWait()
+        world.answer(0, OK)
+
+        assertNoOtherTry()
+        heal()
+        assertNoOtherTry()
+        assertEquals(listOf(SendState.SENT), world.states())
+    }
+
+    @Test
+    fun aDeliveryThatStillCannotBeWrittenStopsAnotherTry() {
+        unwritableAfterTheWait(reports = true)
+        world.report(0, 0)
+
+        assertNoOtherTry()
+    }
+
+    @Test
+    fun aSuccessOfOnePartThatCannotBeWrittenStopsAnotherTry() {
+        world.radio.partLength = 4
+        unwritableAfterTheWait()
+        runBlocking {
+            world.sender.result(
+                world.radio.handOvers
+                    .single()
+                    .sent
+                    .last(),
+                OK,
+                null,
+            )
+        }
+
+        assertNoOtherTry()
+    }
+
+    @Test
+    fun aFailureThatCannotBeWrittenDoesNotStopAnotherTry() {
+        unwritableAfterTheWait()
+        world.answer(0, 1)
+
+        assertTrue(retry())
+    }
+
+    @Test
+    fun aTryThatCannotReadTheResultsIsNoTry() {
+        send()
+        world.waitRunsOut()
+        world.failNextDatabaseCall()
+
+        assertNoOtherTry()
+    }
+
+    private fun assertNotSentWithoutAReason() {
+        assertEquals(listOf(SendState.FAILED), world.states())
+        assertEquals(emptyList<Any>(), parts())
+        assertEquals(0, world.radio.handOvers.size)
+    }
+
+    @Test
+    fun simsThatAreNotKnownAtTheTapAreNotTakenForAGoneSim() {
+        world.radio.simsUnknown = true
+        send()
+
+        assertNotSentWithoutAReason()
+    }
+
+    @Test
+    fun simsThatAreNotKnownWhenTheTimerFiresAreNotTakenForAGoneSim() {
+        waiting()
+        world.radio.simsUnknown = true
+        world.fire()
+
+        assertNotSentWithoutAReason()
+    }
+
+    @Test
+    fun simsThatAreNotKnownMakeNoOtherTry() {
+        world.radio.simsUnknown = true
+        send()
+
+        assertFalse(retry())
+        world.radio.simsUnknown = false
+        assertTrue(retry())
     }
 
     private companion object {
