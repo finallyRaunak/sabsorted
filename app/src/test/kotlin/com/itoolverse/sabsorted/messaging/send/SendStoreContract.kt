@@ -95,6 +95,17 @@ abstract class SendStoreContract {
     }
 
     @Test
+    fun setBoxWritesTheSimOnlyWhereOneIsGiven() {
+        val id = store.insertFailed(sms())
+
+        assertTrue(store.setBox(ref(id), sms(), MessageBox.OUTBOX, subId = 2))
+
+        assertEquals(listOf(id), store.find(sms(subId = 2)).value())
+        assertTrue(store.setBox(ref(id), sms(), MessageBox.SENT))
+        assertEquals(listOf(id), store.find(sms(subId = 2)).value())
+    }
+
+    @Test
     fun anIdUsedAgainAtTheSameDateIsLeftAlone() {
         val id = store.insertFailed(sms())
         assertTrue(store.delete(ref(id), sms()).value())

@@ -14,7 +14,7 @@ class FakeRow(
     val address: String,
     val body: String,
     val dateMs: Long,
-    val subId: Int?,
+    var subId: Int?,
     var box: MessageBox,
 ) {
     fun isMessage(sms: OutgoingSms) = address == sms.address && body == sms.body && dateMs == sms.dateMs
@@ -61,10 +61,12 @@ class FakeSendStore : SendStore {
         ref: MessageRef,
         sms: OutgoingSms,
         box: MessageBox,
+        subId: Int?,
     ): Boolean {
         val asked = allows(StoreCall.SET_BOX) && ref.kind == MessageKind.SMS && box in SENT_SIDE - MessageBox.QUEUED
         val row = rows[ref.id]?.takeIf { asked && it.isMessage(sms) && it.box in SENT_SIDE }
         row?.box = box
+        if (subId != null) row?.subId = subId
         return row != null
     }
 
