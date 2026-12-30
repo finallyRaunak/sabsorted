@@ -66,7 +66,8 @@ private fun tooLong(
 ): List<FetchedPart> {
     val isText = type != LAYOUT
     val name = if (isText) "full-text-$index.txt" else "full-layout-$index.smil"
-    val file = FetchedPart(FILE, data, null, name, contentId, name)
+    // A text is written as UTF-8, as the part keeps no character set; a layout is kept as it came.
+    val file = FetchedPart(FILE, if (isText) text.toByteArray() else data, null, name, contentId, name)
     if (!isText) return listOf(file)
     val beginning = text.cutToBytes(MAX_TEXT_BYTES)
     // A location of its own, as Android makes a file for HTML though the text is in its row.
@@ -78,21 +79,23 @@ private fun tooLong(
 private fun hasFile(part: FetchedPart) = part.contentType != PLAIN_TEXT && part.contentType != LAYOUT
 
 /**
- * Two parts of one location, written within one millisecond, would want one file, and the second is refused. Each
- * of them gets its place in the message into its location; those with none are equal too.
+ * Two parts of one location, written within one millisecond, would want one file, and the second is refused. Parts
+ * with no location are equal too. Where any two are, every part that makes a file gets its place in the message in
+ * front of its location: the places differ, so the locations do, whatever follows.
  */
 private fun apart(parts: List<FetchedPart>): List<FetchedPart> {
-    val uses = parts.filter(::hasFile).groupingBy { it.contentLocation }.eachCount()
-    val taken = uses.filterValues { it == 1 }.keys.filterNotNullTo(mutableSetOf())
-    return parts.mapIndexed { index, part ->
-        val location = part.contentLocation
-        if (!hasFile(part) || uses[location] == 1) {
-            part
-        } else {
-            var own = numbered(location ?: "part", index)
-            while (!taken.add(own)) own = numbered(own, index)
-            val name = if (location != null && part.name == location) own else part.name
-            FetchedPart(part.contentType, part.data, part.text, name, part.contentId, own)
-        }
-    }
+    val locations = parts.filter(::hasFile).map { it.contentLocation }
+    if (null !in locations && locations.toSet().size == locations.size) return parts
+    return parts.mapIndexed { index, part -> if (hasFile(part)) numbered(part, index) else part }
+}
+
+private fun numbered(
+    part: FetchedPart,
+    number: Int,
+): FetchedPart {
+    val location = part.contentLocation
+    val own = inFront("$number-", location ?: "part")
+    // The name of a part of ours stays: a screen tells by it that there is more.
+    val isRenamed = location != null && part.name == location && !isOurs(location)
+    return FetchedPart(part.contentType, part.data, part.text, if (isRenamed) own else part.name, part.contentId, own)
 }

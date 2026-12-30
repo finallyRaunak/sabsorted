@@ -51,15 +51,51 @@ class FetchedContentTest {
         assertEquals("a.jpg", locationOf("a.jpg"))
     }
 
+    // Cutting to fit must not give the same name back: a sender can write one that ends in the number.
+    @Test(timeout = 2_000)
+    fun namesAtTheLimitThatEndInTheirNumberAreToldApart() {
+        val full = "a".repeat(96) + ".jpg"
+        val numbered = "a".repeat(94) + "-0.jpg"
+
+        val stored = content(part(JPEG, location = full), part(JPEG, location = full), part(JPEG, location = numbered))
+
+        assertEquals(
+            3,
+            stored.parts
+                .map { it.contentLocation }
+                .toSet()
+                .size,
+        )
+        assertTrue(stored.parts.all { it.contentLocation!!.toByteArray().size <= 100 })
+    }
+
+    @Test
+    fun aSendersNameIsNeverTakenForOneOfOurs() {
+        val given = listOf("full-text-0.txt", "start-text-0.txt", "FULL-layout-1.smil", "a/full-text-9")
+
+        val stored = given.map { content(part(JPEG, location = it, name = it)).parts.single() }
+
+        val marked = listOf("x-full-text-0.txt", "x-start-text-0.txt", "x-FULL-layout-1.smil", "x-full-text-9")
+        assertEquals(marked, stored.map { it.contentLocation })
+        assertEquals(marked, stored.map { it.name })
+    }
+
+    @Test
+    fun theWholeOfALongTextCanBeReadFromItsFile() {
+        val text = "é".repeat(120_000)
+        val latin = MmsPart(PLAIN, text.toByteArray(Charsets.ISO_8859_1), 4, null, null, null)
+
+        val whole = content(latin).parts.last()
+
+        assertArrayEquals(text.toByteArray(), whole.data)
+    }
+
     @Test
     fun aNameThatCannotBeAFileNameIsMadeOne() {
         assertEquals("c.jpg", locationOf("a/b\\c.jpg"))
         assertEquals("a.jpg", locationOf("a\u0000.j\u001Fpg"))
-        assertNull(locationOf(".."))
-        assertNull(locationOf("a/.."))
-        assertNull(locationOf("."))
-        assertNull(locationOf("/"))
-        assertNull(locationOf(""))
+        // None is left, and a file with none is numbered.
+        listOf("..", "a/..", ".", "/", "").forEach { assertEquals("0-part", locationOf(it)) }
     }
 
     @Test
@@ -146,11 +182,12 @@ class FetchedContentTest {
                 part(PLAIN, location = "note"),
             ).parts
 
-        val files = stored.take(6).map { it.contentLocation }
+        val files = stored.take(6).map { it.contentLocation!! }
         assertEquals(6, files.toSet().size)
-        assertEquals(listOf("a-0.jpg", "a-1.jpg"), files.take(2))
-        assertEquals("a-0.jpg", stored[0].name)
-        assertTrue(files.all { it!!.toByteArray().size <= 100 })
+        assertEquals(listOf("0-a.jpg", "1-a.jpg"), files.take(2))
+        assertEquals("4-part", files[4])
+        assertEquals("0-a.jpg", stored[0].name)
+        assertTrue(files.all { it.toByteArray().size <= 100 })
         // A text in its row has no file to share.
         assertEquals(listOf("note", "note"), stored.drop(6).map { it.contentLocation })
     }

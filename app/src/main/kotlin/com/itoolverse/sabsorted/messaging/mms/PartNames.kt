@@ -9,36 +9,37 @@ package com.itoolverse.sabsorted.messaging.mms
 private const val MAX_NAME_BYTES = 100
 private const val MAX_EXTENSION_BYTES = 16
 
-/** The last piece of a path, with nothing a file name cannot hold, cut with its extension kept. Null for none. */
+/** How the names of the parts that keep a long text or layout begin. */
+private val OUR_NAMES = listOf("full-text-", "start-text-", "full-layout-")
+
+internal fun isOurs(name: String) = OUR_NAMES.any { name.startsWith(it, ignoreCase = true) }
+
+/**
+ * The last piece of a path, with nothing a file name cannot hold, cut with its extension kept. Null for none. One
+ * that reads like a name of ours gets "x-" in front.
+ */
 internal fun safeName(raw: String?): String? =
     raw
         ?.substringAfterLast('/')
         ?.substringAfterLast('\\')
         ?.filterNot { it.isISOControl() }
         ?.takeUnless { it.isBlank() || it == "." || it == ".." }
-        ?.let(::cutName)
+        ?.let { inFront(if (isOurs(it)) "x-" else "", it) }
 
-private fun cutName(name: String): String =
-    if (name.toByteArray().size <= MAX_NAME_BYTES) name else withExtension(name, "")
-
-internal fun numbered(
-    name: String,
-    number: Int,
-) = withExtension(name, "-$number")
-
-/** [name] with [added] before its extension, cut to fit. */
-private fun withExtension(
-    name: String,
+/** [added] and then [name], which is cut with its extension kept so that both fit. */
+internal fun inFront(
     added: String,
+    name: String,
 ): String {
+    val room = MAX_NAME_BYTES - added.toByteArray().size
+    if (name.toByteArray().size <= room) return added + name
     val dot = name.lastIndexOf('.')
     val extension =
         name
             .substring(if (dot > 0) dot else name.length)
             .takeIf { it.toByteArray().size <= MAX_EXTENSION_BYTES }
             .orEmpty()
-    val end = added + extension
-    return name.dropLast(extension.length).cutToBytes(MAX_NAME_BYTES - end.toByteArray().size) + end
+    return added + name.dropLast(extension.length).cutToBytes(room - extension.toByteArray().size) + extension
 }
 
 /** As many whole characters as fit in [bytes] of UTF-8. */
