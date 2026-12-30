@@ -14,8 +14,11 @@ import kotlin.random.Random
 
 private const val TURNS = 40
 
-/** Within this a swipe's word arrives: less than the poster waits before it posts again. */
+/** Within this the word of a swipe or a tap arrives: less than the poster waits before it posts again. */
 private const val INTENT_MS = 400L
+
+/** While it waits for a post to be listed, the poster looks at least this often. */
+private const val LOOK_MS = 500L
 
 class PosterWorld(
     val seed: Int,
@@ -37,7 +40,7 @@ class PosterWorld(
     private val slow = mutableMapOf<String, Long>()
     private val upgraded = mutableSetOf<String>()
 
-    /** Swipes whose word is still on its way: when, and what was swiped. */
+    /** Swipes and taps whose word is still on its way: when, and what. */
     private val intents = mutableListOf<Pair<Long, String>>()
     private var next = 1L
 
@@ -94,8 +97,10 @@ class PosterWorld(
     private fun arrive(
         alert: NewAlert,
         how: (NewAlert, (AlertEnd) -> Unit) -> Unit,
+        isMissed: Boolean = false,
     ) {
-        val isNew = !android.holds(alert.key.tag)
+        // A missed alert for one the summary counts is only waited for: it is not posted again.
+        val isNew = !android.holds(alert.key.tag) && !(isMissed && book.isCounted(alert.key.tag))
         val tag = alert.key.tag
         val isDue =
             isNew && hadRoom && arrivals < spare && alert.channel == code(0).channel && tag !in lost &&
@@ -133,7 +138,7 @@ class PosterWorld(
     private fun postMissed() {
         val alert = unseen().randomOrNull(random) ?: return
         book.log("missed ${alert.key.tag}")
-        arrive(alert.again(isReceived = false), poster::postMissed)
+        arrive(alert.again(isReceived = false), poster::postMissed, isMissed = true)
     }
 
     private fun count() {
@@ -193,53 +198,40 @@ class PosterWorld(
 
     private fun listedTags() = android.list().mapNotNull { it.tag }.filter { !it.startsWith(HEADER_PREFIX) }
 
-    /** Android takes it off the screen at once; its word comes a little later. */
-    private fun swipe() {
+    /**
+     * A swipe, or a tap on the alert itself. Android takes it off the screen at once; its word comes a little
+     * later.
+     */
+    private fun takeAway(how: String) {
         book.observe()
         val tag = listedTags().randomOrNull(random) ?: return
         val stood = if (tag == SUMMARY_TAG) book.stoodFor() else setOf(tag)
         book.dismissed.addAll(stood)
         book.gone.addAll(stood)
-        if (tag in slow) book.swipedLate.add(tag)
-        android.dismiss(tag)
-        book.log("swipe $tag $stood")
-        intents.add(clock.now() + random.nextLong(0, INTENT_MS) to tag)
-    }
-
-    /** Opened from the alert itself, which goes without a word. */
-    private fun tap() {
-        book.observe()
-        val tag = listedTags().randomOrNull(random) ?: return
-        book.log("tap $tag")
-        if (tag == SUMMARY_TAG) {
-            book.isSummaryTapped = true
-            val stood = book.stoodFor()
-            book.dismissed.addAll(stood)
-            book.gone.addAll(stood)
-        } else {
-            book.gone.add(tag)
-            book.messages[tag]?.let { noteTapped(tag, it) }
+        book.messages[tag]?.let { alert ->
+            // Gone before any look could see it, so the poster may take it for lost and post it once more.
+            val isUnseen = tag !in phone.looked && (android.listedFor(tag) ?: LOOK_MS) < LOOK_MS
+            if (isUnseen) {
+                book.allowedSounds.merge(tag, 1, Int::plus)
+            } else if (marks.isSeen(alert.key)) {
+                book.closed.add(tag)
+            }
         }
         android.dismiss(tag)
-    }
-
-    private fun noteTapped(
-        tag: String,
-        alert: NewAlert,
-    ) {
-        if (marks.isSeen(alert.key)) book.closed.add(tag) else book.tappedUnconfirmed.add(tag)
+        book.log("$how $tag $stood")
+        intents.add(clock.now() + random.nextLong(0, INTENT_MS) to tag)
     }
 
     private fun deliver() {
         while (true) {
             val due = intents.firstOrNull { it.first <= clock.now() } ?: return
             intents.remove(due)
-            // A summary posted since may have told more; the word of this swipe settles that too.
+            // A summary posted since may have told more; this word settles that too.
             if (due.second == SUMMARY_TAG) {
                 book.dismissed.addAll(book.inListedSummary)
                 book.gone.addAll(book.inListedSummary)
             }
-            book.log("word of swipe ${due.second}")
+            book.log("word of ${due.second}")
             poster.dismissed(due.second)
         }
     }
@@ -258,8 +250,8 @@ class PosterWorld(
     private fun other(action: Int) {
         when (action) {
             in APP_CALLS -> call(action)
-            13, 14 -> swipe()
-            15 -> tap()
+            13, 14 -> takeAway("swipe")
+            15 -> takeAway("tap")
             16 -> if (!isCalm) switch()
             17 -> if (!isCalm) phone.isFailing = !phone.isFailing
             18 -> problem()
@@ -296,7 +288,7 @@ class PosterWorld(
         book.log("NEW PROCESS")
         val again = unseen()
         again.forEach { book.allowedSounds.merge(it.key.tag, 1, Int::plus) }
-        again.forEach { arrive(it.again(isReceived = false), poster::postMissed) }
+        again.forEach { arrive(it.again(isReceived = false), poster::postMissed, isMissed = true) }
     }
 
     fun play() {

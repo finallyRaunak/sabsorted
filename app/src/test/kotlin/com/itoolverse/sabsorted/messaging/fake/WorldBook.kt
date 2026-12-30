@@ -45,13 +45,8 @@ class WorldBook(
     /** First posted without a sound, so nothing says they are heard before they are seen. */
     val silentFirst = mutableSetOf<String>()
 
-    /** Cases in which a second noise may be beyond the poster to prevent. Still a fault, but told apart. */
-    val tappedUnconfirmed = mutableSetOf<String>()
-    val swipedLate = mutableSetOf<String>()
-
     var everFailed = false
     var everSummaryOff = false
-    var isSummaryTapped = false
 
     /** Tags each posted summary stood for, by its stamp; and all a listed or a sounding one stood for. */
     private val summaries = mutableMapOf<Long, Set<String>>()
@@ -68,13 +63,7 @@ class WorldBook(
         tag: String? = null,
     ) {
         val about = trace.filter { tag == null || tag in it }.takeLast(14)
-        val case =
-            when {
-                law == 4 && tag in tappedUnconfirmed -> " [tapped before it was confirmed]"
-                law == 4 && tag in swipedLate -> " [swiped after a late listing]"
-                else -> ""
-            }
-        faults.add("law $law$case seed $seed: $what $about")
+        faults.add("law $law seed $seed: $what $about")
     }
 
     fun done(): (AlertEnd) -> Unit {
@@ -96,6 +85,9 @@ class WorldBook(
     fun summaryHeard(posting: Posting) {
         if (posting is Posting.Summary) heardInSummary.addAll(summaries[posting.stamp].orEmpty())
     }
+
+    /** Whether the summary counts it, by its file or by what has been listed. */
+    fun isCounted(tag: String) = tag in inListedSummary || file.read().counted.any { it.tag == tag }
 
     /** What the summary on the screen stands for. */
     fun stoodFor(): Set<String> = summaries[android.posting(SUMMARY_TAG)?.stamp].orEmpty()
@@ -190,8 +182,8 @@ class WorldBook(
         counted: Set<String>,
     ) {
         val summary = android.summaryCount ?: 0
-        // With no summary on the screen: one tapped away, or switched off, may leave its list behind.
-        val isExcused = summary == 0 && (isSummaryTapped || everSummaryOff)
+        // With no summary on the screen: one switched off may leave its list behind.
+        val isExcused = summary == 0 && everSummaryOff
         if (summary != counted.size && !isExcused) fault(6, "summary says $summary, counts ${counted.size}")
         counted.filter { it in listed }.forEach { fault(6, "$it is counted and listed", it) }
     }

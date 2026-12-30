@@ -34,6 +34,8 @@ class MeddledPhone(
     /** What is due by now, whatever else is going on. */
     var deliver: () -> Unit = {}
 
+    /** Tags that a look of the poster has seen since Android took them in anew. */
+    val looked = mutableSetOf<String>()
     var isFailing = false
     private var depth = 0
     private var isWorking = false
@@ -51,6 +53,7 @@ class MeddledPhone(
             override fun post(posting: Posting) =
                 around {
                     if (posting is Posting.Summary) book.summaryPosted(posting)
+                    if (!android.holds(posting.tag)) looked.remove(posting.tag)
                     android.post(posting)
                     book.log("  post ${posting.tag} sound=${posting.sound} again=${posting.again}")
                     book.observe()
@@ -62,7 +65,13 @@ class MeddledPhone(
                     book.log("  cancel $tag")
                 }
 
-            override fun list(): List<Shown> = around { android.list().also { book.observe(it) } }
+            override fun list(): List<Shown> =
+                around {
+                    android.list().also { listed ->
+                        listed.mapNotNullTo(looked) { it.tag }
+                        book.observe(listed)
+                    }
+                }
         }
 
     private val seenMarks =

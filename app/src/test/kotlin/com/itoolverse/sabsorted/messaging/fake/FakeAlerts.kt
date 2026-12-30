@@ -192,6 +192,9 @@ class FakeShownAlerts(
 
     fun posting(tag: String): Posting? = entries[tag]?.posting
 
+    /** How long it has been listed; null when it is not. */
+    fun listedFor(tag: String): Long? = entries[tag]?.let { clock.now() - it.listedAt }?.takeIf { it >= 0 }
+
     /** Android has it, listed already or not. */
     fun holds(tag: String) = tag in entries
 
