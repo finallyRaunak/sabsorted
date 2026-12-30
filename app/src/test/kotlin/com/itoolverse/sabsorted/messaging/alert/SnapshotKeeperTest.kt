@@ -232,7 +232,6 @@ class SnapshotKeeperTest {
             val senders = listOf("0000000001", "+910000000001", "+15550000001", "56161", "made-up@example.com")
             val toldChoices =
                 listOf(
-                    emptyMap(),
                     mapOf(1 to "IN", 2 to "IN"),
                     mapOf(1 to "IN", 2 to "GB"),
                     mapOf(2 to "GB"),
@@ -270,6 +269,71 @@ class SnapshotKeeperTest {
                     }
                 }
             }
+        }
+
+    // At a start the SIMs may not be loaded yet.
+    @Test
+    fun anEmptyListOfSimsIsNoAnswer() =
+        runBlocking {
+            for (abroad in listOf(true, false)) {
+                file.state = AlertState(simCountries = mapOf(1 to "IN"), anyAbroad = abroad)
+                told = emptyMap()
+
+                keeper.refresh()
+
+                assertEquals(abroad, file.state?.anyAbroad)
+            }
+        }
+
+    @Test
+    fun withNoFileAndNoAnswerOfTheSimsOneMayBeAbroad() =
+        runBlocking {
+            for (answer in listOf(null, emptyMap<Int, String?>())) {
+                file.state = null
+                told = answer
+
+                keeper.refresh()
+
+                assertEquals(true, file.state?.anyAbroad)
+            }
+        }
+
+    @Test
+    fun aSimThatNoLongerSaysIndiaIsNotTakenForItWhileASimIsAbroad() =
+        runBlocking {
+            val formatter = FakePhone()
+            list("PHONE_NUMBER:+910000000001", SenderList.BLOCKED)
+            told = mapOf(1 to "IN", 2 to "GB")
+            keeper.refresh()
+            told = mapOf(1 to null, 2 to "GB")
+
+            keeper.refresh()
+
+            val state = checkNotNull(file.state)
+            assertEquals(mapOf(2 to "GB"), state.simCountries)
+            val key = checkNotNull(KeyMaker(formatter, OwnNumbers()).senderKey("0000000001", null))
+            val row = messageRow(1, senderKey = key.value, keyAssumed = key.assumed)
+            val lists = DecisionSnapshot(0, emptyList(), emptyList(), emptyList(), null, anyAbroad = true)
+            val own = state.senderKeyOf("0000000001", 1, formatter)
+            assertEquals(actingKey(row, lists), own)
+            assertEquals(AlertWay.SOUND, decide(state, own, null, isCode = true, isRepeat = false))
+        }
+
+    @Test
+    fun aSimWithoutACountryKeepsIndiaWhereSetOrNoSimIsAbroad() =
+        runBlocking {
+            file.state = AlertState(simCountries = mapOf(1 to "IN", 2 to "IN"))
+            told = mapOf(1 to null, 2 to null)
+            phone.now = PhoneState(simCountries = mapOf(2 to "IN"))
+
+            keeper.refresh()
+
+            assertEquals(mapOf(1 to "IN", 2 to "IN"), file.state?.simCountries)
+
+            told = mapOf(1 to null, 2 to null, 3 to "GB")
+            keeper.refresh()
+
+            assertEquals(mapOf(2 to "IN", 3 to "GB"), file.state?.simCountries)
         }
 
     @Test
@@ -474,6 +538,6 @@ class SnapshotKeeperTest {
             }
 
             assertNull(atTheWrite)
-            assertEquals(AlertState(), file.state)
+            assertEquals(AlertState(anyAbroad = true), file.state)
         }
 }

@@ -90,18 +90,25 @@ class SnapshotKeeper(
         told: Map<Int, String?>?,
     ): AlertState {
         val set = phone?.simCountries.orEmpty()
-        val named = told.orEmpty().mapNotNull { (sim, iso) -> countryCodeOf(iso)?.let { sim to it } }.toMap()
+        // An empty answer is no answer: at a start the SIMs may not be loaded yet.
+        val present = told?.takeIf { it.isNotEmpty() }
+        val named = present.orEmpty().mapNotNull { (sim, iso) -> countryCodeOf(iso)?.let { sim to it } }.toMap()
         val countries = before?.simCountries.orEmpty() + named + set
         // As the lists judge it, by the SIMs that are in; a country the person set for one counts as well.
+        // Not known is never "no", as then alerts only sound more.
         val abroad =
-            if (told == null) {
-                before?.anyAbroad == true || anyAbroadOf(set.values.toList()) == true
+            if (present == null) {
+                before?.anyAbroad != false || anyAbroadOf(set.values.toList()) == true
             } else {
-                anyAbroadOf(told.values + told.keys.map { countries[it] }) == true
+                anyAbroadOf(present.values + present.keys.map { countries[it] }) == true
             }
+        // While one is abroad the lists assume nothing of a SIM that names no country, so India, once said, is
+        // not kept for it.
+        val unnamed = present.orEmpty().keys - named.keys - set.keys
+        val kept = countries.filterNot { (sim, iso) -> abroad && sim in unnamed && anyAbroadOf(listOf(iso)) == false }
         val known = before.privacy()
         return copy(
-            simCountries = countries,
+            simCountries = kept,
             anyAbroad = abroad,
             privacy =
                 AlertPrivacy(
