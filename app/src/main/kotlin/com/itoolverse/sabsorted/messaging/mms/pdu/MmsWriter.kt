@@ -3,7 +3,7 @@
 package com.itoolverse.sabsorted.messaging.mms.pdu
 
 private val PHONE_NUMBER = Regex("\\+?[0-9.\\-]+")
-private const val BETWEEN_DIGITS = " \u00A0()/"
+private const val BETWEEN_DIGITS = " \u00A0()"
 
 /** An m-send-req. The server fills in who it is from. With a layout part, it comes first and names the whole. */
 fun writeSendRequest(

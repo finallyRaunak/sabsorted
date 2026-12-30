@@ -111,6 +111,9 @@ internal class WspInput(
         return WspInput(data, from, at)
     }
 
+    /** Whether nothing but spaces is left. Reads nothing. */
+    fun isOnlySpaces(): Boolean = (at until end).all { data[it] == ' '.code.toByte() }
+
     /**
      * Whether a whole header named in text stands here: a token, its NUL, and a text with its NUL. Reads nothing.
      */
