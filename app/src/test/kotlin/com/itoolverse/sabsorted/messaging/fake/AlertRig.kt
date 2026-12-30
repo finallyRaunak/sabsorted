@@ -23,6 +23,10 @@ class AlertRig(
     val executor = ManualExecutor()
     private val appLimit = limit
 
+    /** The places kept free for what arrives next, and what that leaves. */
+    val spare = limit / 5
+    val room = limit - limit / 5
+
     var poster = newPoster()
         private set
 
@@ -46,6 +50,15 @@ class AlertRig(
             executor.runAll()
         }
     }
+
+    /** Ordinary messages received now, oldest first. */
+    fun ordinary(
+        ids: LongRange,
+        chat: (Long) -> String? = { null },
+    ) = ids.map { alert(it, received = it, chat = chat(it)) }
+
+    /** Posted, with the background work not run. */
+    fun queue(alerts: List<NewAlert>) = alerts.forEach { poster.post(it, done(it.key)) }
 
     fun missed(alert: NewAlert) {
         poster.postMissed(alert, done(alert.key))

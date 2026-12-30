@@ -1,0 +1,38 @@
+package com.itoolverse.sabsorted.messaging.alert
+
+import com.itoolverse.sabsorted.messaging.fake.PosterWorld
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+private const val SEEDS = 300
+
+/**
+ * Whatever happens, in any order, these hold:
+ * 1. A message is noted as seen only if its alert was listed, a listed summary counted it, it was swiped away or
+ *    it was held back.
+ * 2. Every other one is not seen at the end.
+ * 3. A sounding one that is seen has been heard.
+ * 4. None sounds twice, but for a code found late, and once more in a new process if it was not seen.
+ * 5. When all is quiet, the codes listed are the newest, and places are free for what comes next.
+ * 6. The summary says how many it counts, and none of them has an alert of its own.
+ * 7. A new code is with Android as soon as it is posted, while places are free.
+ * 8. Every call is answered once.
+ */
+class PosterRandomTest {
+    @Test
+    fun whateverHappensTheLawsHold() {
+        val faults = mutableListOf<Pair<Int, String>>()
+        repeat(SEEDS) { seed ->
+            val world = PosterWorld(seed)
+            val thrown = runCatching { world.play() }.exceptionOrNull()
+            thrown?.let { faults.add(seed to "law 0 seed $seed: threw $it ${it.stackTrace.take(5).toList()}") }
+            world.faults.forEach { faults.add(seed to it) }
+        }
+        val report =
+            faults.groupBy { it.second.substringBefore(" seed") }.toSortedMap().map { (law, found) ->
+                "$law: ${found.map { it.first }.distinct().size} seeds, first " +
+                    found.minBy { it.first }.second.take(900)
+            }
+        assertTrue(report.joinToString("\n", prefix = "\n"), faults.isEmpty())
+    }
+}

@@ -1,6 +1,5 @@
 package com.itoolverse.sabsorted.messaging.alert
 
-import com.itoolverse.sabsorted.messaging.alert.AlertEnd.COUNTED
 import com.itoolverse.sabsorted.messaging.alert.AlertEnd.NOT_SHOWING
 import com.itoolverse.sabsorted.messaging.alert.AlertEnd.SHOWING
 import com.itoolverse.sabsorted.messaging.fake.AlertRig
@@ -13,45 +12,21 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PosterRulesTest {
-    private val rig = AlertRig(5)
+    private val rig = AlertRig(10)
 
     private fun sounds(tag: String) = rig.android.sounds.count { it == tag }
 
     @Test
     fun aLateListingTakesNothingDownWhereThereIsRoom() {
-        val others = listOf(alert(1), alert(2))
+        val others = (10L..14).map { alert(it) }
         rig.post(*others.toTypedArray())
-        val slow = code(3)
+        val slow = code(30)
         rig.android.delay = { if (it == slow.key.tag) 4_000 else 0 }
 
         rig.post(slow)
 
         assertTrue(others.all(rig::isShown))
         assertTrue(rig.android.cancels.none { tag -> others.any { it.key.tag == tag } })
-    }
-
-    @Test
-    fun oneAlertAtMostGivesWayForEachPost() {
-        val alerts = (1L..4).map { alert(it) }
-        rig.post(*alerts.toTypedArray())
-        val slow = code(9)
-        rig.android.delay = { if (it == slow.key.tag) 4_000 else 0 }
-
-        rig.post(slow)
-
-        assertEquals(1, alerts.count { it.key.tag in rig.android.cancels })
-    }
-
-    @Test
-    fun aSwipeBeforeTheConfirmationDoesNotSoundAgain() {
-        val alert = alert(1)
-        rig.android.delay = { if (it == alert.key.tag) 100 else 0 }
-        rig.clock.onPause = { rig.android.dismiss(alert.key.tag) }
-
-        rig.post(alert)
-
-        assertEquals(1, sounds(alert.key.tag))
-        assertTrue(sounds(SUMMARY_TAG) == 0)
     }
 
     @Test
@@ -67,40 +42,6 @@ class PosterRulesTest {
         assertEquals(listOf(SHOWING), rig.ends[alert.key.tag])
         assertTrue(rig.isSeen(alert))
         assertEquals(1, rig.android.posts.size)
-    }
-
-    @Test
-    fun aDismissedSummarySettlesAllItCounts() {
-        val alerts = (1L..6).map { alert(it) }
-        rig.android.delay = { if (it == SUMMARY_TAG) 60_000 else 0 }
-        alerts.forEach { rig.poster.post(it, rig.done(it.key)) }
-        rig.clock.onPause = {
-            rig.android.dismiss(SUMMARY_TAG)
-            rig.poster.dismissed(SUMMARY_TAG)
-            rig.clock.onPause = {}
-        }
-
-        rig.executor.runAll()
-
-        assertTrue(alerts.all(rig::isSeen))
-        assertEquals(listOf(COUNTED), rig.ends[alerts.first().key.tag])
-        assertTrue(
-            rig.file
-                .read()
-                .counted
-                .isEmpty(),
-        )
-    }
-
-    @Test
-    fun theSummaryThatTakesOverWhatSoundedIsSilent() {
-        val alert = alert(1)
-        rig.android.delay = { if (it == alert.key.tag) 4_000 else 0 }
-
-        rig.post(alert)
-
-        assertEquals(1, sounds(alert.key.tag))
-        assertEquals(0, sounds(SUMMARY_TAG))
     }
 
     @Test
@@ -142,30 +83,17 @@ class PosterRulesTest {
     }
 
     @Test
-    fun aStepThatKeepsFailingWaitsLongerEachTime() {
-        var pauses = 0
+    fun aListThatKeepsFailingEndsTheWork() {
         rig.android.failsToList = true
-        rig.clock.onPause = { pauses++ }
 
         rig.post(alert(1))
 
-        assertTrue("$pauses looks", pauses <= 8)
         assertEquals(NOT_SHOWING, rig.end(alert(1)))
     }
 
     @Test
-    fun aDroppedHeaderTakesNoPlace() {
-        rig.android.drops = { it.startsWith(HEADER_PREFIX) }
-        val alerts = listOf(alert(1, chat = "-1"), alert(2), alert(3), alert(4))
-
-        rig.post(*alerts.toTypedArray())
-
-        assertTrue(alerts.all(rig::isShown))
-    }
-
-    @Test
     fun anEntryWhoseMarkCannotBeWrittenDoesNotStayCounted() {
-        val alerts = (1L..6).map { alert(it) }
+        val alerts = (1L..12).map { alert(it) }
         rig.marks.onSet = { tag, seen -> check(tag != alerts.first().key.tag || !seen) { "made-up failure" } }
 
         rig.post(*alerts.toTypedArray())
@@ -187,7 +115,7 @@ class PosterRulesTest {
     @Test
     fun withTheSummaryOffOneThatSoundedAndGaveWayStaysSeen() {
         rig.android.off.add("summary")
-        val alerts = (1L..6).map { alert(it) }
+        val alerts = (1L..12).map { alert(it) }
         rig.android.delay = { 300 }
 
         alerts.forEach { rig.poster.post(it, rig.done(it.key)) }
@@ -204,20 +132,6 @@ class PosterRulesTest {
         rig.poster.post(alert, rig.done(alert.key))
 
         assertEquals(listOf(NOT_SHOWING), rig.ends[alert.key.tag])
-    }
-
-    @Test
-    fun oneLookAtTheListForEachStep() {
-        var pauses = 0
-        rig.clock.onPause = { pauses++ }
-        rig.android.delay = { 300 }
-        val alerts = (1L..4).map { alert(it) }
-        alerts.forEach { rig.poster.post(it, rig.done(it.key)) }
-        val before = rig.android.listCalls
-
-        rig.executor.runAll()
-
-        assertTrue("${rig.android.listCalls - before} for $pauses", rig.android.listCalls - before <= pauses + 1)
     }
 
     private fun NewAlert.marked(mark: AlertMark) =

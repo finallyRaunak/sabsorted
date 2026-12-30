@@ -16,7 +16,7 @@ private const val WAIT_MS = 1_000L
 
 /** One effect of the background work hangs, and posts go on reaching Android. */
 class PosterThreadsTest {
-    private val rig = AlertRig(5)
+    private val rig = AlertRig(10)
     private val hanging = CountDownLatch(1)
     private val release = CountDownLatch(1)
     private val threads = mutableListOf<Thread>()
@@ -70,7 +70,7 @@ class PosterThreadsTest {
     @Test
     fun whileTheFileHangs() {
         rig.file.onWrite = ::hang
-        (1L..5).map { alert(it) }.forEach { rig.poster.post(it, rig.done(it.key)) }
+        (1L..9).map { alert(it) }.forEach { rig.poster.post(it, rig.done(it.key)) }
         startWorker()
 
         postsReachAndroid()
@@ -93,8 +93,8 @@ class PosterThreadsTest {
 
     @Test
     fun aNewPostOfTheSameAlertIsNeitherCancelledNorMarkedUnseenAfterwards() {
-        val alerts = (1L..5).map { alert(it) }
-        rig.post(*alerts.take(4).toTypedArray())
+        val alerts = (1L..9).map { alert(it) }
+        rig.post(*alerts.take(7).toTypedArray())
         val first = alerts.first()
         var posted = false
         // Between the note that it is not seen and its removal, a code is found in it.
@@ -105,7 +105,7 @@ class PosterThreadsTest {
             }
         }
 
-        rig.post(alerts.last())
+        rig.post(*alerts.drop(7).toTypedArray())
 
         assertTrue(posted)
         assertTrue(rig.android.cancels.none { it == first.key.tag })

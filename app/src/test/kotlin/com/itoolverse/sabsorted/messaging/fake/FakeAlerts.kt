@@ -69,8 +69,9 @@ class FakeAlertBuilder : AlertBuilder<FakeNotification> {
 }
 
 /**
- * Android as the app's source reading found it: a new notification over [limit] is dropped without a word,
- * cancelling a group's header takes the group with it, and one can be listed late.
+ * Android as the app's source reading found it: a new notification over [limit] is dropped without a word; one
+ * that replaces another makes a noise only when it says so again; changes that come too fast are shed; cancelling
+ * a group's header takes the group with it; and one can be listed late, holding its place and heard before that.
  */
 class FakeShownAlerts(
     private val clock: FakeAlertClock,
@@ -94,6 +95,13 @@ class FakeShownAlerts(
 
     /** Changes to a showing notification are shed, as Android does with quick ones. */
     var shedUpdates = 0
+
+    /** When set, more changes than this within a second are shed. */
+    var updatesPerSecond: Int? = null
+    private val updateTimes = ArrayDeque<Long>()
+
+    /** Told of every noise as it is made. */
+    var onSound: (Posting) -> Unit = {}
 
     var failsToPost = false
     var failsToList = false
@@ -123,15 +131,26 @@ class FakeShownAlerts(
         life.effect()
         posts.add(posting)
         val old = entries[posting.tag]
-        if (old != null && shedUpdates > 0) {
-            shedUpdates--
-            return
-        }
+        if (old != null && isShed()) return
         if (old == null && (entries.size >= limit || drops(posting.tag))) return
-        if (posting.sound && (old == null || posting.again)) sounds.add(posting.tag)
+        if (posting.sound && (old == null || posting.again)) {
+            sounds.add(posting.tag)
+            onSound(posting)
+        }
         val listedAt = old?.listedAt ?: (clock.now() + delay(posting.tag))
         val shown = Shown(posting.tag, posting.group, clock.now(), posting.isCode, posting.listDateMs, posting.stamp)
         entries[posting.tag] = Entry(posting, shown, listedAt)
+    }
+
+    private fun isShed(): Boolean {
+        if (shedUpdates > 0) {
+            shedUpdates--
+            return true
+        }
+        while (updateTimes.isNotEmpty() && updateTimes.first() <= clock.now() - 1_000) updateTimes.removeFirst()
+        val isTooFast = updateTimes.size >= (updatesPerSecond ?: Int.MAX_VALUE)
+        if (!isTooFast) updateTimes.add(clock.now())
+        return isTooFast
     }
 
     override fun cancel(tag: String) {
@@ -172,6 +191,9 @@ class FakeShownAlerts(
     val tags get() = list().mapNotNull { it.tag }.toSet()
 
     fun posting(tag: String): Posting? = entries[tag]?.posting
+
+    /** Android has it, listed already or not. */
+    fun holds(tag: String) = tag in entries
 
     /** What the listed summary says, null without one. */
     val summaryCount get() = (posting("SUMMARY") as Posting.Summary?)?.count?.takeIf { "SUMMARY" in tags }

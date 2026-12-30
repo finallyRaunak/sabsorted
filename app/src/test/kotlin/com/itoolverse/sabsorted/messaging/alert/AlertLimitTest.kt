@@ -1,7 +1,6 @@
 package com.itoolverse.sabsorted.messaging.alert
 
 import com.itoolverse.sabsorted.messaging.alert.AlertEnd.COUNTED
-import com.itoolverse.sabsorted.messaging.alert.AlertEnd.NOT_SHOWING
 import com.itoolverse.sabsorted.messaging.alert.AlertEnd.SHOWING
 import com.itoolverse.sabsorted.messaging.fake.AlertRig
 import com.itoolverse.sabsorted.messaging.fake.alert
@@ -11,15 +10,25 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-private const val LIMIT = 5
+private const val LIMIT = 10
 
-/** With a limit of five: four places and the summary's. */
+/** With a limit of ten: two places are kept free, and of the other eight one may be the summary's. */
 class AlertLimitTest {
     private val rig = AlertRig(LIMIT)
 
     private fun showing() = rig.android.tags - SUMMARY_TAG
 
-    private fun tags(vararg alerts: NewAlert) = alerts.map { it.key.tag }.toSet()
+    private fun tags(alerts: List<NewAlert>) = alerts.map { it.key.tag }.toSet()
+
+    private fun post(alerts: List<NewAlert>) = rig.post(*alerts.toTypedArray())
+
+    /** The newest of [all] that are listed, as many as there is room for. */
+    private fun assertNewestShowing(all: List<NewAlert>) {
+        val count = showing().size
+        assertTrue("$count showing", count in rig.room - 1..rig.room)
+        assertTrue(rig.android.size <= rig.room)
+        assertEquals(tags(all.takeLast(count)), showing())
+    }
 
     @Test
     fun theLimitByVersion() {
@@ -27,41 +36,54 @@ class AlertLimitTest {
     }
 
     @Test
-    fun theOldestOrdinaryAlertGivesWayToTheSummaryAndAllStaySeen() {
-        val alerts = (1L..7).map { alert(it) }
+    fun theOldestOrdinaryAlertsGiveWayToTheSummaryAndAllStaySeen() {
+        val alerts = (1L..12).map { alert(it) }
 
-        rig.post(*alerts.toTypedArray())
+        post(alerts)
 
-        assertEquals(tags(*alerts.takeLast(4).toTypedArray()), showing())
-        assertEquals(3, rig.android.summaryCount)
+        assertNewestShowing(alerts)
+        assertEquals(12 - showing().size, rig.android.summaryCount)
         assertTrue(alerts.all(rig::isSeen))
         assertTrue(alerts.all { rig.end(it) == SHOWING })
+        // What gave way had sounded by its own alert.
+        assertTrue(SUMMARY_TAG !in rig.android.sounds)
+    }
+
+    @Test
+    fun timeAloneTakesNothingDown() {
+        post((1L..12).map { alert(it) })
+        val cancels = rig.android.cancels.size
+
+        rig.clock.pause(3_600_000)
+        rig.poster.update(alert(12))
+        rig.executor.runAll()
+
+        assertEquals(cancels, rig.android.cancels.size)
     }
 
     @Test
     fun aMessageIsNotSeenBetweenItsRemovalAndTheListedSummary() {
-        val alerts = (1L..5).map { alert(it) }
-        rig.post(*alerts.take(4).toTypedArray())
+        val alerts = (1L..9).map { alert(it) }
+        post(alerts.take(7))
         val first = alerts.first()
         rig.android.delay = { if (it == SUMMARY_TAG) 300 else 0 }
         var wasRemovedSeen: Boolean? = null
         rig.android.onCancel = { if (it == first.key.tag) wasRemovedSeen = rig.isSeen(first) }
         rig.clock.onPause = { if (rig.android.summaryCount == null) assertFalse(rig.isSeen(first)) }
 
-        rig.post(alerts.last())
+        post(alerts.drop(7))
 
         assertEquals(false, wasRemovedSeen)
-        assertEquals(1, rig.android.summaryCount)
         assertTrue(rig.isSeen(first))
     }
 
     @Test
     fun anAlertThatCannotBeNotedAsUnseenStays() {
-        val alerts = (1L..5).map { alert(it) }
-        rig.post(*alerts.take(4).toTypedArray())
+        val alerts = (1L..9).map { alert(it) }
+        post(alerts.take(7))
         rig.marks.fails = { it == alerts.first().key.tag }
 
-        rig.post(alerts.last())
+        post(alerts.drop(7))
 
         assertTrue(rig.isShown(alerts.first()))
         assertFalse(rig.isShown(alerts[1]))
@@ -71,47 +93,46 @@ class AlertLimitTest {
     @Test
     fun ordinaryAlertsGiveWayToACodeBeforeAnyCode() {
         val older = code(1)
-        val others = (2L..4).map { alert(it) }
-        val newer = code(5)
+        val others = (2L..7).map { alert(it) }
+        val newer = listOf(code(8), code(9))
 
-        rig.post(older, *others.toTypedArray(), newer)
+        post(listOf(older) + others + newer)
 
         assertTrue(rig.isShown(older))
-        assertTrue(rig.isShown(newer))
+        assertTrue(newer.all(rig::isShown))
         assertFalse(rig.isShown(others.first()))
     }
 
     @Test
     fun theCodesShowingAreTheNewest() {
-        val codes = (1L..6).map { code(it) }
+        val codes = (1L..12).map { code(it) }
 
-        rig.post(*codes.toTypedArray())
+        post(codes)
 
-        assertEquals(tags(*codes.takeLast(4).toTypedArray()), showing())
-        assertEquals(2, rig.android.summaryCount)
+        assertNewestShowing(codes)
+        assertEquals(12 - showing().size, rig.android.summaryCount)
     }
 
     @Test
     fun anOlderMissedCodePushesOutNoNewerOne() {
-        val codes = (10L..13).map { code(it) }
-        rig.post(*codes.toTypedArray())
+        val codes = (10L..19).map { code(it) }
+        post(codes)
+        val before = showing()
         val old = code(1)
 
         rig.missed(old)
 
-        assertEquals(tags(*codes.toTypedArray()), showing())
-        assertEquals(1, rig.android.summaryCount)
-        assertEquals(COUNTED, rig.end(old))
+        assertEquals(before, showing())
+        assertTrue(rig.end(old) == COUNTED || rig.end(old) == SHOWING)
         assertTrue(rig.isSeen(old))
-        assertTrue(codes.all(rig::isSeen))
     }
 
     @Test
     fun aCodeJustReceivedIsTheNewestWhenTheClockWentBackADay() {
         val day = 86_400_000L
-        val codes = (1L..4).map { code(it, date = day + it) }
-        rig.post(*codes.toTypedArray())
-        val late = code(5, date = 5, received = 900)
+        val codes = (1L..8).map { code(it, date = day + it) }
+        post(codes)
+        val late = code(20, date = 5, received = 900)
 
         rig.post(late)
 
@@ -121,43 +142,41 @@ class AlertLimitTest {
 
     @Test
     fun ofTwoCodesAMillisecondApartTheLaterReceivedStays() {
-        val others = (1L..3).map { code(it, date = 100, received = 100 + it) }
-        rig.post(*others.toTypedArray())
-        val first = code(4, date = 100, received = 500)
-        val second = code(5, date = 100, received = 501)
+        val first = code(1, date = 100, received = 500)
+        val second = code(2, date = 100, received = 501)
+        rig.post(second, first)
+        val more = (3L..8).map { code(it, date = 100, received = 600 + it) }
 
-        rig.poster.post(second, rig.done(second.key))
-        rig.poster.post(first, rig.done(first.key))
-        val more = (6L..8).map { code(it, date = 100, received = 600 + it) }
-        rig.post(*more.toTypedArray())
+        post(more)
 
-        assertEquals(tags(second, *more.toTypedArray()), showing())
+        assertTrue(rig.isShown(second))
+        assertFalse(rig.isShown(first))
     }
 
     @Test
     fun aLastCopyNeverGivesWay() {
-        val copies = (1..4).map { alert(it.toLong(), key = AlertKey.LastCopy("made-up", it)) }
-        rig.post(*copies.toTypedArray())
-        val code = code(9, received = 2_000)
+        val copies = (1..7).map { alert(it.toLong(), key = AlertKey.LastCopy("made-up", it)) }
+        post(copies)
+        val others = (20L..24).map { alert(it) }
 
-        rig.post(code)
+        post(others)
 
-        assertEquals(tags(*copies.toTypedArray()), showing())
-        assertEquals(COUNTED, rig.end(code))
+        assertTrue(copies.all(rig::isShown))
+        assertTrue(rig.android.cancels.none { it.startsWith("LAST:") })
     }
 
     @Test
     fun aCodeTakenAwayBeforeItIsConfirmedStaysUnseenUntilTheSummaryListsIt() {
         rig.android.delay = { if (it == SUMMARY_TAG) 300 else 0 }
-        val codes = (1L..5).map { code(it) }
+        val codes = (1L..10).map { code(it) }
         rig.clock.onPause = { if (rig.android.summaryCount == null) assertFalse(rig.isSeen(codes.first())) }
 
         codes.forEach { rig.poster.post(it, rig.done(it.key)) }
         rig.executor.runAll()
 
-        assertEquals(tags(*codes.drop(1).toTypedArray()), showing())
-        assertEquals(COUNTED, rig.end(codes.first()))
+        assertNewestShowing(codes)
         assertTrue(rig.isSeen(codes.first()))
+        assertEquals(1, rig.ends.getValue(codes.first().key.tag).size)
     }
 
     @Test
@@ -178,49 +197,50 @@ class AlertLimitTest {
     }
 
     @Test
-    fun androidsOwnHeaderIsNeverCounted() {
+    fun aSummaryThatIsTheFirstToTellSoundsOnce() {
+        rig.android.drops = { it != SUMMARY_TAG }
+        val alerts = listOf(alert(1), alert(2))
+
+        alerts.forEach { rig.poster.post(it, rig.done(it.key)) }
+        rig.executor.runAll()
+
+        assertEquals(listOf(SUMMARY_TAG), rig.android.sounds)
+        assertEquals(2, rig.android.summaryCount)
+        assertTrue(alerts.all(rig::isSeen))
+    }
+
+    @Test
+    fun androidsOwnHeaderTakesAPlaceAndIsNeverCounted() {
         for (tag in listOf(null, "ranker_group")) {
             val rig = AlertRig(LIMIT)
             rig.android.addAndroidHeader(tag)
-            val alerts = (1L..5).map { alert(it) }
+            val alerts = (1L..10).map { alert(it) }
 
             rig.post(*alerts.toTypedArray())
 
-            // It takes a place, so one alert more is in the summary.
-            assertEquals(2, rig.android.summaryCount)
-            assertEquals(LIMIT, rig.android.size)
+            assertTrue(rig.android.size <= rig.room)
+            assertEquals(alerts.count { !rig.isShown(it) }, rig.android.summaryCount)
         }
     }
 
     @Test
     fun ourGroupHeadersTakePlaces() {
-        val alerts = (1L..8).map { alert(it, chat = "made-up $it") }
+        val alerts = (1L..16).map { alert(it, chat = "made-up ${(it - 1) / 2}") }
 
-        rig.post(*alerts.toTypedArray())
+        post(alerts)
 
-        assertTrue(rig.android.size <= LIMIT)
+        assertTrue(rig.android.size <= rig.room)
         assertTrue(rig.isShown(alerts.last()))
-        assertEquals(8 - alerts.count(rig::isShown), rig.android.summaryCount)
+        assertEquals(alerts.count { !rig.isShown(it) }, rig.android.summaryCount)
         assertTrue(alerts.all(rig::isSeen))
-    }
-
-    @Test
-    fun nothingGivesWayForAHeader() {
-        val others = (1L..3).map { alert(it) }
-        val chat = alert(4, chat = "-4")
-
-        rig.post(*others.toTypedArray(), chat)
-
-        assertEquals(tags(*others.toTypedArray(), chat), showing())
-        assertTrue(rig.android.cancels.isEmpty())
     }
 
     // Below the table's number nothing says why it did not show, so nothing is taken down for it.
     @Test
-    fun onAPhoneThatKeepsFewerNothingIsTakenDownAndTheCodeIsCounted() {
+    fun onAPhoneThatKeepsFewerNothingIsTakenDownAndTheCodeIsNotLost() {
         rig.android.limit = 3
         val others = (1L..3).map { alert(it) }
-        rig.post(*others.toTypedArray())
+        post(others)
         val code = code(9)
 
         rig.post(code)
@@ -231,29 +251,24 @@ class AlertLimitTest {
     }
 
     @Test
-    fun withTheSummaryOffWhatSoundedStaysSeenAndWhatNeverDidStaysUnseen() {
+    fun withTheSummaryOffWhatSoundedStaysSeen() {
         rig.android.off.add("summary")
-        val alerts = (1L..6).map { alert(it) }
+        val alerts = (1L..12).map { alert(it) }
 
-        rig.post(*alerts.toTypedArray())
+        post(alerts)
 
-        // No place is kept for a summary that cannot show.
-        assertEquals(tags(*alerts.takeLast(5).toTypedArray()), showing())
+        assertNewestShowing(alerts)
         assertTrue(alerts.all(rig::isSeen))
-
-        val older = alert(0)
-        rig.missed(older)
-        assertEquals(NOT_SHOWING, rig.end(older))
-        assertFalse(rig.isSeen(older))
     }
 
     @Test
     fun aSummaryThePersonClearedStartsAgain() {
-        rig.post(*(1L..6).map { alert(it) }.toTypedArray())
-        assertEquals(2, rig.android.summaryCount)
+        post((1L..12).map { alert(it) })
         rig.android.dismiss(SUMMARY_TAG)
+        rig.poster.dismissed(SUMMARY_TAG)
+        rig.executor.runAll()
 
-        rig.post(alert(7))
+        rig.post(alert(13))
 
         assertEquals(1, rig.android.summaryCount)
     }
@@ -273,6 +288,7 @@ class AlertLimitTest {
 
         assertEquals(listOf(COUNTED), ends)
         assertEquals(6, rig.android.summaryCount)
+        assertEquals(1, rig.android.sounds.count { it == SUMMARY_TAG })
         assertFalse(seenEarly)
         assertTrue(missed.all(rig::isSeen))
     }

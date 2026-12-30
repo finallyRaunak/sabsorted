@@ -177,7 +177,7 @@ class CheckedPosterTest {
     }
 
     @Test
-    fun anUpdateIsSilentOnlyIfShowingAndTriedAgainWhenShed() {
+    fun anUpdateMakesNoSoundChangesOnlyWhatIsThereAndIsTriedAgainWhenShed() {
         val alert = alert(1)
         rig.poster.update(alert)
         rig.executor.runAll()
@@ -190,7 +190,7 @@ class CheckedPosterTest {
 
         val update = rig.android.posts.last()
         assertEquals(3, rig.android.posts.size)
-        assertFalse(update.sound)
+        assertEquals(1, rig.android.sounds.size)
         assertEquals(
             update.stamp,
             rig.android
