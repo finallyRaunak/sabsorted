@@ -16,17 +16,26 @@ class FileAlertFloor(
 ) : AlertFloor {
     override fun now(): Long? = runCatching { path.readText().toLong() }.getOrNull()
 
+    override fun startAt(ms: Long) {
+        synchronized(lock) {
+            // One that is there and cannot be read is lost, not missing, and is never started again.
+            runCatching { if (!path.exists()) write(ms) }
+        }
+    }
+
     override fun lowerTo(ms: Long) {
         synchronized(lock) {
             runCatching {
                 val known = now()
                 val next = minOf(ms, known ?: (clock() - WINDOW_MS))
-                if (next != known) {
-                    path.parentFile?.mkdirs()
-                    files.replace(path, next.toString())
-                }
+                if (next != known) write(next)
             }
         }
+    }
+
+    private fun write(ms: Long) {
+        path.parentFile?.mkdirs()
+        files.replace(path, ms.toString())
     }
 
     private companion object {

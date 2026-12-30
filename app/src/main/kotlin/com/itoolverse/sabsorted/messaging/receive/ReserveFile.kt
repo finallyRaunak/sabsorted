@@ -38,6 +38,7 @@ internal class ReserveEntry(
 class ReserveFile(
     private val path: File,
     private val size: Int = SIZE,
+    private val read: (File) -> ByteArray = File::readBytes,
 ) {
     /** Writes real zeros up to the full size, so that the space is taken. Never clears what is there. */
     fun prepare(): Boolean =
@@ -77,21 +78,23 @@ class ReserveFile(
             }.getOrDefault(false)
         }
 
-    /** Every whole message. */
+    /** Every whole message, none when the file cannot be read. */
     internal fun entries(): List<ReserveEntry> =
-        synchronized(lock) {
-            runCatching {
-                val all = path.readBytes()
-                val found = mutableListOf<ReserveEntry>()
-                var place = 0
-                while (place * PLACE < all.size) {
-                    val entry = entryAt(all, place)
-                    entry?.let(found::add)
-                    place += entry?.places ?: 1
-                }
-                found
-            }.getOrDefault(emptyList())
+        synchronized(lock) { runCatching { readEntries() }.getOrDefault(emptyList()) }
+
+    // Throws when the file cannot be read: what is in it is then not known, and nothing may be written over it.
+    private fun readEntries(): List<ReserveEntry> {
+        if (!path.exists()) return emptyList()
+        val all = read(path)
+        val found = mutableListOf<ReserveEntry>()
+        var place = 0
+        while (place * PLACE < all.size) {
+            val entry = entryAt(all, place)
+            entry?.let(found::add)
+            place += entry?.places ?: 1
         }
+        return found
+    }
 
     internal fun setFlag(
         id: String,
@@ -100,7 +103,7 @@ class ReserveFile(
     ): Boolean =
         synchronized(lock) {
             runCatching {
-                val entry = entries().firstOrNull { it.id == id } ?: return false
+                val entry = readEntries().firstOrNull { it.id == id } ?: return false
                 val flags = if (on) entry.flags or flag else entry.flags and flag.inv()
                 write(entry.place.toLong() * PLACE + FLAGS_AT, byteArrayOf(flags.toByte()))
             }.isSuccess
@@ -110,7 +113,7 @@ class ReserveFile(
     internal fun free(id: String): Boolean =
         synchronized(lock) {
             runCatching {
-                entries().filter { it.id == id }.forEach {
+                readEntries().filter { it.id == id }.forEach {
                     val start = it.place.toLong() * PLACE
                     // The mark goes first: without it the rest is never read.
                     write(start, ByteArray(Int.SIZE_BYTES))
@@ -151,7 +154,7 @@ class ReserveFile(
     }
 
     private fun freeRun(needed: Int): Int? {
-        val taken = entries().flatMap { it.place until it.place + it.places }.toSet()
+        val taken = readEntries().flatMap { it.place until it.place + it.places }.toSet()
         val count = (path.length() / PLACE).toInt()
         return (0..count - needed).firstOrNull { start -> (start until start + needed).none { it in taken } }
     }

@@ -2,6 +2,7 @@ package com.itoolverse.sabsorted.messaging.receive
 
 import com.itoolverse.sabsorted.data.model.MessageRef
 import com.itoolverse.sabsorted.messaging.alert.AlertContent
+import com.itoolverse.sabsorted.messaging.alert.AlertKey
 
 /** Where a received message is now. */
 sealed interface Kept {
@@ -16,6 +17,12 @@ sealed interface Kept {
     /** Neither took it: its alert is the last copy. */
     data object Nowhere : Kept
 }
+
+/** What became of a delivery. [lastCopy] is empty unless the message could not be kept. */
+class Delivered(
+    val kept: Kept,
+    val lastCopy: List<AlertKey.LastCopy>,
+)
 
 /**
  * What an alert is made from, once a message has been saved, held or given up. [arrivedAtMs] of a saved one is

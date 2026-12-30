@@ -8,6 +8,7 @@ import com.itoolverse.sabsorted.data.store.NewSms
 import com.itoolverse.sabsorted.data.store.NumberFormatter
 import com.itoolverse.sabsorted.data.store.ReceiveStore
 import com.itoolverse.sabsorted.messaging.alert.AlertContent
+import com.itoolverse.sabsorted.messaging.alert.AlertKey
 import com.itoolverse.sabsorted.messaging.alert.AlertStateFile
 import com.itoolverse.sabsorted.messaging.alert.MessageAlerts
 import com.itoolverse.sabsorted.messaging.alert.NewAlert
@@ -46,33 +47,41 @@ class Receiver(
     private val arrivals: ArrivalClock = ArrivalClock.process,
     private val checks: BoundedCheck = BoundedCheck(),
 ) {
+    /** [replaces]: the id of the last copy an earlier try at this message showed, taken over by a new one. */
     fun deliver(
         raw: IncomingSms,
         hand: Hand,
-    ) {
+        replaces: String? = null,
+    ): Delivered {
         val arrivedAtMs = receiving { arrivals.next() } ?: System.currentTimeMillis()
-        alert(save(raw, arrivedAtMs, hand), hand)
+        val saved = save(raw, arrivedAtMs, hand)
+        return Delivered(saved.kept, alert(saved, hand, replaces))
     }
 
     /**
      * Posts the alert of a message that was saved, held or given up, then starts what follows. Releases [hand]
-     * once the alert is settled, or at once when none could be posted.
+     * once the alert is settled, or at once when none could be posted. Gives the keys of a last copy.
      */
     fun alert(
         saved: SavedMessage,
         hand: Hand,
-    ) {
+        replaces: String? = null,
+    ): List<AlertKey.LastCopy> {
         var isHandedOver = false
+        var lastCopy = emptyList<AlertKey.LastCopy>()
         try {
             // Before the alert, so that a death before it is found by the check for missed alerts.
             if (saved.kept != Kept.Nowhere) receiving { parts.alertFloor().lowerTo(saved.arrivedAtMs) }
             val judged = judge(saved, parts, checks)
-            val alerts = receiving { alertsOf(saved, judged, receiving { elapsed() }, UUID.randomUUID().toString()) }
+            val copyId = replaces ?: UUID.randomUUID().toString()
+            val alerts = receiving { alertsOf(saved, judged, receiving { elapsed() }, copyId) }
+            lastCopy = alerts.orEmpty().mapNotNull { it.key as? AlertKey.LastCopy }
             isHandedOver = alerts != null && post(alerts, hand)
         } finally {
             if (!isHandedOver) receiving { hand.release() }
         }
         receiving { afterReceive().run((saved.kept as? Kept.Row)?.ref) }
+        return lastCopy
     }
 
     private fun save(
@@ -98,25 +107,24 @@ class Receiver(
             val ref = MessageRef(MessageKind.SMS, id)
             receiving { hand.savedAs(ref) }
             incomplete?.let {
-                receiving {
-                    parts.heldFiles().keepBeside(
-                        ref,
-                        sms.arrivedAtMs,
-                        it.asRaw(sms.arrivedAtMs),
-                    )
-                }
+                val raw = it.asRaw(sms.arrivedAtMs)
+                val isBeside = receiving { parts.heldFiles().keepBeside(ref, sms.arrivedAtMs, raw) } == true
+                if (!isBeside) holdAsAlerted(raw)
             }
             return Kept.Row(ref)
         }
         val fileId = receiving { parts.heldFiles().hold(HeldMessage.Sms(sms)) }
-        // With no row to keep them beside, the parts are held on their own, as already alerted.
-        incomplete?.let {
-            receiving {
-                val held = parts.heldFiles()
-                held.hold(it.asRaw(sms.arrivedAtMs))?.let { rawId -> held.markAlerted(rawId, true) }
-            }
-        }
+        // With no row to keep them beside, the parts are held on their own.
+        incomplete?.let { holdAsAlerted(it.asRaw(sms.arrivedAtMs)) }
         return fileId?.let(Kept::InFile) ?: Kept.Nowhere
+    }
+
+    // What could be read is alerted already, so the raw parts of the same message get no alert of their own.
+    private fun holdAsAlerted(raw: HeldMessage) {
+        receiving {
+            val held = parts.heldFiles()
+            held.hold(raw)?.let { held.markAlerted(it, true) }
+        }
     }
 
     private fun holdUnreadable(

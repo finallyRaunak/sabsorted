@@ -43,4 +43,21 @@ class FileAlertFloorTest {
 
         assertEquals(NOW - DAY, floor().now())
     }
+
+    @Test
+    fun theFirstFloorIsWrittenOnlyWhereThereIsNone() {
+        floor().startAt(NOW)
+        floor().startAt(NOW - DAY)
+
+        assertEquals(NOW, floor().now())
+    }
+
+    @Test
+    fun aFloorThatCannotBeReadIsNotTakenForNone() {
+        path.writeText("not a number")
+
+        floor().startAt(NOW)
+
+        assertNull(floor().now())
+    }
 }

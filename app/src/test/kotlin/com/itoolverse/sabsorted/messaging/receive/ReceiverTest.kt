@@ -14,6 +14,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.atomic.AtomicInteger
 
 private const val DAY = 24 * 60 * 60 * 1_000L
 
@@ -29,7 +31,7 @@ class ReceiverTest {
     fun savedThenAlertedThenSortedAndNothingElseBefore() {
         harness.deliver(sms("See you at six"))
 
-        assertEquals(listOf("insert", "isRepeat", "post", "setSeen", "sorted"), harness.events)
+        assertEquals(listOf("insert", "lowerTo", "isRepeat", "post", "setSeen", "sorted"), harness.events)
         val alert = harness.alerts.posted.single()
         assertEquals("SMS:1:$NOW", alert.key.tag)
         assertEquals(AlertContent.TEXT, alert.content)
@@ -335,5 +337,69 @@ class ReceiverTest {
         val alert = harness.alerts.posted.single()
         assertEquals(AlertChannel.OTHER, alert.channel)
         assertNull(alert.codes)
+    }
+
+    @Test
+    fun rawPartsThatCannotBeKeptBesideTheirRowAreHeld() {
+        harness.disk.isFull = true
+
+        harness.deliver(delivery("$SENDER|one ", "bad"))
+
+        assertEquals(
+            "one ",
+            harness.alerts.posted
+                .single()
+                .body,
+        )
+        val file = harness.held.list().single()
+        assertEquals(2, (file.message as HeldMessage.RawSms).pdus.size)
+        assertTrue(file.isAlerted)
+    }
+
+    @Test
+    fun aQuickCheckThatIsNotBackInTimeAlertsOnOther() {
+        val slow = ReceivingHarness(folder.root, checks = BoundedCheck(limitMs = 50, hanging = AtomicInteger()))
+        val release = CountDownLatch(1)
+        slow.onStep = { if (it == "sorter") release.await() }
+
+        slow.deliver(sms("Your OTP is 482915"))
+        release.countDown()
+
+        val alert = slow.alerts.posted.single()
+        assertEquals(AlertChannel.OTHER, alert.channel)
+        assertNull(alert.codes)
+        assertFalse(slow.isAnyInHand)
+    }
+
+    @Test
+    fun deliverTellsWhereTheMessageIs() {
+        val saved = harness.receiver.deliver(sms("one"), harness.inHand.take())
+        harness.store.refuses = true
+        val held = harness.receiver.deliver(sms("two"), harness.inHand.take())
+
+        assertEquals(harness.store.smsRef(1), (saved.kept as Kept.Row).ref)
+        assertEquals(
+            harness.held
+                .list()
+                .single()
+                .id,
+            (held.kept as Kept.InFile).id,
+        )
+        assertEquals(emptyList<AlertKey.LastCopy>(), saved.lastCopy + held.lastCopy)
+    }
+
+    @Test
+    fun aSecondTryPostsItsLastCopyInPlaceOfTheFirst() {
+        val small = ReceivingHarness(folder.root, reserveSize = 0)
+        small.store.refuses = true
+        small.disk.isFull = true
+
+        val first = small.receiver.deliver(sms("a".repeat(1_500)), small.inHand.take())
+        val second = small.receiver.deliver(sms("a".repeat(1_500)), small.inHand.take(), first.lastCopy.first().id)
+
+        assertEquals(Kept.Nowhere, first.kept)
+        assertEquals(2, first.lastCopy.size)
+        assertEquals(first.lastCopy, second.lastCopy)
+        assertEquals((first.lastCopy + second.lastCopy), small.alerts.posted.map { it.key })
     }
 }

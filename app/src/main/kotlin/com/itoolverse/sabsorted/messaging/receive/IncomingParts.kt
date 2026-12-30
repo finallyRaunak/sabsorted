@@ -40,7 +40,10 @@ fun IncomingSms.join(
     reader: PduReader,
     arrivedAtMs: Long,
 ): JoinedSms {
-    val parts = pdus.map { pdu -> runCatching { reader.read(pdu, format) }.getOrNull() }
+    val parts =
+        pdus.map { pdu ->
+            if (pdu.isEmpty()) null else runCatching { reader.read(pdu, format) }.getOrNull()
+        }
     val read = parts.filterNotNull()
     if (read.isEmpty()) return JoinedSms(null, isPartMissing = false)
     val sms =

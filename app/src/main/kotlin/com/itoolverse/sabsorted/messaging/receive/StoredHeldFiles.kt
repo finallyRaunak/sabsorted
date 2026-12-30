@@ -17,7 +17,7 @@ private const val ALERTED = 2
  * [folder] holds message text and is to stay out of every backup. A file is one line of checksum and one of
  * contents, and is replaced whole (DATA-38).
  */
-@Suppress("TooManyFunctions") // The seven of HeldFiles and what they share.
+@Suppress("TooManyFunctions") // Those of HeldFiles and what they share.
 class StoredHeldFiles(
     private val folder: File,
     private val reserve: ReserveFile,
@@ -30,7 +30,7 @@ class StoredHeldFiles(
         runCatching {
             val id = newId()
             val record = HeldRecord(message, appVersion).encode()
-            id.takeIf { create(fileOf(id), record) || reserve.put(id, record) }
+            id.takeIf { create(fileOf(id), record) { reserve.put(id, record) } }
         }.getOrNull()
 
     override fun list(): List<HeldFile> =
@@ -77,6 +77,21 @@ class StoredHeldFiles(
         dateMs: Long,
     ): Boolean = runCatching { besideOf(ref, dateMs).exists() }.getOrDefault(false)
 
+    override fun deleteBeside(
+        ref: MessageRef,
+        dateMs: Long,
+    ): Boolean =
+        synchronized(lock) {
+            runCatching {
+                val file = besideOf(ref, dateMs)
+                files.delete(File(file.path + TEMPORARY))
+                if (file.exists()) {
+                    files.delete(file)
+                    files.sync(folder)
+                }
+            }.isSuccess
+        }
+
     private fun fileOf(id: String) = File(folder, id + HELD)
 
     private fun besideOf(
@@ -93,24 +108,27 @@ class StoredHeldFiles(
         return HeldFile(id, record.message, flags and TRIED != 0, flags and ALERTED != 0, record.appVersion)
     }
 
-    /** Leaves nothing behind when it fails, so that the space is free and the reserve holds the only copy. */
+    /**
+     * Writes a new file. When that is not confirmed, [elsewhere] is asked to take the message, and a file that is
+     * there goes only if it did: it may be the one copy. A file is there only once all of it was written.
+     */
     private fun create(
         file: File,
         record: ByteArray,
+        elsewhere: () -> Boolean = { false },
     ): Boolean {
-        val written =
-            runCatching {
-                if (!folder.isDirectory) {
-                    folder.mkdirs()
-                    files.sync(files.folderOf(folder))
-                }
-                files.replace(file, heldText(0, record))
-            }.isSuccess
-        if (!written) {
-            runCatching { files.delete(File(file.path + TEMPORARY)) }
-            runCatching { files.delete(file) }
+        runCatching {
+            if (!folder.isDirectory) {
+                folder.mkdirs()
+                files.sync(files.folderOf(folder))
+            }
         }
-        return written
+        val isConfirmed = runCatching { files.replace(file, heldText(0, record)) }.isSuccess
+        // Before the other place is tried, so that the space is free.
+        if (!isConfirmed) runCatching { files.delete(File(file.path + TEMPORARY)) }
+        val isElsewhere = !isConfirmed && elsewhere()
+        if (isElsewhere) runCatching { files.delete(file) }
+        return isConfirmed || isElsewhere || file.exists()
     }
 
     // Under the lock of delete, so that a mark never brings a deleted file back.

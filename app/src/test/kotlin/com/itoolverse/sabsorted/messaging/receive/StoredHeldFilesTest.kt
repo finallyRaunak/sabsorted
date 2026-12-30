@@ -13,7 +13,11 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import java.io.IOException
 import java.io.RandomAccessFile
+import java.util.concurrent.CyclicBarrier
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.concurrent.thread
 
 class StoredHeldFilesTest {
     @get:Rule
@@ -22,10 +26,12 @@ class StoredHeldFilesTest {
     private val disk = FullDisk()
     private val reservePath by lazy { File(folder.root, "reserve") }
     private val reserve by lazy { ReserveFile(reservePath).also { it.prepare() } }
-    private var ids = 0
+    private val ids = AtomicInteger()
 
     private fun held() =
-        StoredHeldFiles(File(folder.root, "incoming_hold"), reserve, appVersion = 7, files = disk) { "id${++ids}" }
+        StoredHeldFiles(File(folder.root, "incoming_hold"), reserve, appVersion = 7, files = disk) {
+            "id${ids.incrementAndGet()}"
+        }
 
     private fun message(
         body: String,
@@ -152,5 +158,78 @@ class StoredHeldFilesTest {
 
         assertEquals(emptyList<String>(), bodies())
         assertTrue(file.exists())
+    }
+
+    @Test
+    fun aReserveThatCannotBeReadIsNeitherWrittenOverNorSaidToBeFree() {
+        var isUnreadable = false
+        val flaky =
+            ReserveFile(reservePath, read = { if (isUnreadable) throw IOException("read") else it.readBytes() })
+        flaky.prepare()
+        assertTrue(flaky.put("first", byteArrayOf(1)))
+        isUnreadable = true
+
+        assertFalse(flaky.put("second", byteArrayOf(2)))
+        assertFalse(flaky.free("first"))
+        assertFalse(flaky.setFlag("first", 1, true))
+        assertTrue(flaky.entries().isEmpty())
+
+        isUnreadable = false
+        assertEquals(listOf("first"), flaky.entries().map { it.id })
+    }
+
+    @Test
+    fun aFileWhoseFolderIsNotConfirmedIsKeptWhenTheReserveCannotTakeIt() {
+        held().hold(message("first"))
+        disk.isFolderUnconfirmed = true
+        val none = ReserveFile(File(folder.root, "not-made"))
+
+        val id =
+            StoredHeldFiles(File(folder.root, "incoming_hold"), none, 7, disk) { "second" }
+                .hold(message("second", NOW + 1))
+
+        assertEquals("second", id)
+        assertEquals(listOf("first", "second"), bodies())
+    }
+
+    @Test
+    fun aFileWhoseFolderIsNotConfirmedGivesWayToTheReserve() {
+        held().hold(message("first"))
+        disk.isFolderUnconfirmed = true
+
+        assertNotNull(held().hold(message("second", NOW + 1)))
+
+        assertEquals(listOf("first", "second"), bodies())
+        assertEquals(1, File(folder.root, "incoming_hold").list().orEmpty().size)
+    }
+
+    @Test
+    fun whatWasKeptBesideARowCanBeRemoved() {
+        val ref = MessageRef(MessageKind.SMS, 4)
+        held().keepBeside(ref, NOW, HeldMessage.RawSms(listOf(byteArrayOf(1)), "3gpp", 1, NOW))
+
+        assertTrue(held().deleteBeside(ref, NOW))
+        assertTrue(held().deleteBeside(ref, NOW))
+
+        assertFalse(held().isPartMissing(ref, NOW))
+    }
+
+    @Test
+    fun fortyMessagesHeldAtOnceOnAFullDiskAreAllThere() {
+        disk.isFull = true
+        val files = held()
+        val together = CyclicBarrier(40)
+        val expected = (10 until 50).map { "message $it" }
+
+        val threads =
+            expected.mapIndexed { index, body ->
+                thread {
+                    together.await()
+                    files.hold(message(body, NOW + index))
+                }
+            }
+        threads.forEach { it.join() }
+
+        assertEquals(expected, bodies())
     }
 }

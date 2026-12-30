@@ -41,9 +41,15 @@ private object NoNumbers : NumberFormatter {
     ): String? = null
 }
 
-/** A disk that takes no new file. */
+/** A disk that takes no new file, or does not confirm a folder. */
 internal class FullDisk : SafeFiles() {
     var isFull = false
+    var isFolderUnconfirmed = false
+
+    override fun sync(path: File) {
+        if (isFolderUnconfirmed) throw IOException("folder")
+        super.sync(path)
+    }
 
     override fun write(
         file: File,
@@ -58,10 +64,14 @@ internal class FullDisk : SafeFiles() {
 internal class ReceivingHarness(
     folder: File,
     reserveSize: Int = 256 * 1024,
+    val store: FakeReceiveStore = FakeReceiveStore(),
+    private val checks: BoundedCheck = BoundedCheck(),
 ) : ReceiveParts {
     val broken = mutableSetOf<String>()
     val events = mutableListOf<String>()
-    val store = FakeReceiveStore()
+
+    /** Called before a step goes on, on the thread that takes it. */
+    var onStep: (String) -> Unit = {}
     val disk = FullDisk()
     val reserve = ReserveFile(File(folder, "reserve"), reserveSize).also { it.prepare() }
     val held = StoredHeldFiles(File(folder, "incoming_hold"), reserve, appVersion = 7, files = disk)
@@ -72,11 +82,40 @@ internal class ReceivingHarness(
     var clock = NOW
     private val sorter = MessageSorter()
 
+    private fun note(step: String) {
+        events.add(step)
+        onStep(step)
+    }
+
+    private val notedFloor =
+        object : AlertFloor by floor {
+            override fun lowerTo(ms: Long) {
+                note("lowerTo")
+                floor.lowerTo(ms)
+            }
+        }
+
+    private val notedHeld =
+        object : HeldFiles by held {
+            override fun hold(message: HeldMessage): String? {
+                note("hold")
+                return held.hold(message)
+            }
+
+            override fun markAlerted(
+                id: String,
+                alerted: Boolean,
+            ): Boolean {
+                note("markAlerted")
+                return held.markAlerted(id, alerted)
+            }
+        }
+
     init {
-        alerts.marks = StoredSeenMarks(store, held) { _, _, _ -> false }
-        alerts.onPost = { events.add("post") }
+        alerts.marks = StoredSeenMarks(store, notedHeld) { _, _, _ -> false }
+        alerts.onPost = { note("post") }
         store.onCall = {
-            events.add(it)
+            note(it)
             check(it !in broken)
         }
     }
@@ -90,10 +129,11 @@ internal class ReceivingHarness(
             },
             afterReceive = {
                 check("after" !in broken)
-                AfterReceive { events.add("sorted") }
+                AfterReceive { note("sorted") }
             },
             elapsed = { 5L },
             arrivals = ArrivalClock { clock },
+            checks = checks,
         )
 
     fun deliver(raw: IncomingSms) = receiver.deliver(raw, inHand.take())
@@ -113,14 +153,15 @@ internal class ReceivingHarness(
         value: T,
     ): T {
         check(name !in broken)
+        onStep(name)
         return value
     }
 
     override fun receiveStore(): ReceiveStore = part("store", store)
 
-    override fun heldFiles(): HeldFiles = part("held", held)
+    override fun heldFiles(): HeldFiles = part("held", notedHeld)
 
-    override fun alertFloor(): AlertFloor = part("floor", floor)
+    override fun alertFloor(): AlertFloor = part("floor", notedFloor)
 
     override fun alertStateFile(): AlertStateFile = part("state", state)
 

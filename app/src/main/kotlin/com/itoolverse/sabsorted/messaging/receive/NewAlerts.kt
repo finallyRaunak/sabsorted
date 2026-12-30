@@ -8,6 +8,7 @@ import com.itoolverse.sabsorted.messaging.alert.AlertWay
 import com.itoolverse.sabsorted.messaging.alert.NewAlert
 import com.itoolverse.sabsorted.parser.AlertChannel
 import com.itoolverse.sabsorted.parser.CodeResult
+import java.text.BreakIterator
 
 /** Android cuts alert text at 1,024 characters. This leaves room for a number beside each piece. */
 internal const val PIECE_CHARS = 1_000
@@ -63,13 +64,25 @@ internal fun alertsOf(
     }
 }
 
-/** In pieces of at most [PIECE_CHARS], no pair of characters cut in two. */
+/**
+ * In pieces of at most [PIECE_CHARS], cut between characters as a person sees them, so that a vowel sign or a
+ * joined emoji stays whole. One longer than a piece is cut, though never inside a pair.
+ */
 internal fun piecesOf(text: String): List<String> {
+    val characters = BreakIterator.getCharacterInstance().apply { setText(text) }
     val pieces = mutableListOf<String>()
     var start = 0
     do {
         var end = minOf(start + PIECE_CHARS, text.length)
-        if (end < text.length && text[end - 1].isHighSurrogate() && text[end].isLowSurrogate()) end--
+        if (end < text.length) {
+            val boundary = if (characters.isBoundary(end)) end else characters.preceding(end)
+            end =
+                when {
+                    boundary > start -> boundary
+                    text[end - 1].isHighSurrogate() && text[end].isLowSurrogate() -> end - 1
+                    else -> end
+                }
+        }
         pieces += text.substring(start, end)
         start = end
     } while (start < text.length)

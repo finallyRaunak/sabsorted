@@ -69,12 +69,21 @@ interface HeldFiles {
         ref: MessageRef,
         dateMs: Long,
     ): Boolean
+
+    /** Removes what [keepBeside] kept, when its message goes. True when nothing of it is left. */
+    fun deleteBeside(
+        ref: MessageRef,
+        dateMs: Long,
+    ): Boolean
 }
 
 /** The time from which a missed alert counts (DATA-18). */
 interface AlertFloor {
     /** Never raises it. */
     fun lowerTo(ms: Long)
+
+    /** The first floor. Writes only where there is none. */
+    fun startAt(ms: Long)
 
     fun now(): Long?
 }
