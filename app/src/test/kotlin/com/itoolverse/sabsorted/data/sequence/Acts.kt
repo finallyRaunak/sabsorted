@@ -206,6 +206,7 @@ internal suspend fun SequenceApp.finishedClean(end: PassEnd) {
     // What is linked by now is found; a note made while a part was unread takes the print of the whole.
     live.values.forEach {
         it.isLinkDue = false
+        it.isRereadDue = false
         if (it.unread.isEmpty() && it.uid.isNoteWhole == false) it.uid.isNoteWhole = true
     }
     isIndexClean = true

@@ -80,7 +80,7 @@ internal suspend fun SequenceApp.checkSearch() {
         for (one in all) {
             val isFindable =
                 one.full.box != MessageBox.DRAFT && typed in textOf(one.stored()) && one.unread.isEmpty() &&
-                    !one.isUnindexed && MessagePlace.BIN !in expected(one).places
+                    !one.isUnindexed && !one.isRereadDue && MessagePlace.BIN !in expected(one).places
             if (isFindable && one.ref !in refs) fail("search says it is complete and misses one", say(one))
         }
     }
@@ -111,7 +111,8 @@ internal suspend fun SequenceApp.checkSearch() {
                         it.address.takeLast(10) == phoneSender(sender).takeLast(10) &&
                             (!isReceived || it.role == PartyRole.FROM)
                     }
-                if (one.full.box == MessageBox.DRAFT || one.unread.isNotEmpty() || one.isUnindexed) continue
+                val isUnknown = one.unread.isNotEmpty() || one.isUnindexed || one.isRereadDue
+                if (one.full.box == MessageBox.DRAFT || isUnknown) continue
                 if (isOf && one.ref !in refs && MessagePlace.BIN !in expected(one).places) {
                     fail("a contact's name misses a message", say(one))
                 }

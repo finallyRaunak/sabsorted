@@ -86,6 +86,9 @@ internal class Live(
     var full: StoredMessage,
 ) {
     val unread = mutableSetOf<Int>()
+
+    /** A part came back: the index may be without it until the next pass. */
+    var isRereadDue = false
     var isLinkDue = false
 
     /** Changed in a way that the light pass is documented not to see in the index. */
