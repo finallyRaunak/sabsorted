@@ -251,7 +251,6 @@ class RereadPartTest {
             val read = pictureOf("made-up-hash", "made-up-other")
             val others =
                 mapOf(
-                    "sender" to pictureOf(null, "made-up-other", sender = 2),
                     "subject" to pictureOf(null, "made-up-other", subject = "Another subject"),
                     "text" to pictureOf(null, "made-up-other", caption = "Another caption."),
                     "picture" to pictureOf(null, "made-up-new"),
@@ -265,6 +264,21 @@ class RereadPartTest {
                 assertEquals(name, 0, page.messages.size)
                 assertEquals(name, false, page.complete)
             }
+        }
+
+    // A pass sees who it is from without its parts, and its row is written again.
+    @Test
+    fun `a message from another sender is found as that sender's while a part cannot be read`() =
+        runBlocking<Unit> {
+            val read = pictureOf("made-up-hash", "made-up-other")
+            val other = pictureOf(null, "made-up-other", sender = 2)
+
+            val found = replacedBy(read, other, "subject").messages.single()
+
+            assertEquals(phoneSender(2), found.sender)
+            assertEquals(world.rowOf(other.ref).chatKey, found.chatKey)
+            assertEquals(true, found.chatKey.endsWith(phoneSender(2)))
+            assertEquals(world.exactOf(other), found.handle.exactPrint)
         }
 
     @Test
