@@ -36,6 +36,11 @@ class OutgoingPart(
     override fun toString() = "OutgoingPart(${data.size} bytes)"
 }
 
+private val WEB_ADDRESS = Regex("https?://[^/?#\\s].*", RegexOption.IGNORE_CASE)
+
+/** Whether a content location may be asked for: a web address, and nothing that leads into the phone. */
+fun isFetchable(contentLocation: String?): Boolean = contentLocation != null && WEB_ADDRESS.matches(contentLocation)
+
 sealed interface MmsRead {
     /** The notice that a message waits at [contentLocation]. */
     @Suppress("LongParameterList") // What a notice says.
@@ -47,6 +52,8 @@ sealed interface MmsRead {
         val size: Long?,
         val expiry: Expiry?,
     ) : MmsRead {
+        val mayBeFetched: Boolean get() = isFetchable(contentLocation)
+
         override fun toString() = "Notification(content hidden)"
     }
 

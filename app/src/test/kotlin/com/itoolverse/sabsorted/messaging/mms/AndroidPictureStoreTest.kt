@@ -102,6 +102,16 @@ class AndroidPictureStoreTest {
     }
 
     @Test
+    fun expiredRowsAreNotEvenReadByTheLookBeforeTheAlert() {
+        repeat(3) { store.insertNotice(notice(expiresAt = AT_SECONDS - 1), AT_MS) }
+        val waiting = store.insertNotice(notice(), AT_MS)
+        android.pictureRowsGiven = 0
+
+        assertEquals(listOf(waiting), found(notice()))
+        assertEquals(1, android.pictureRowsGiven)
+    }
+
+    @Test
     fun aNoticeWithNoExpiryNeverRunsOut() {
         val id = store.insertNotice(notice(expiresAt = null), AT_MS)
         phone.nowSeconds = Int.MAX_VALUE.toLong()
@@ -161,6 +171,23 @@ class AndroidPictureStoreTest {
         assertEquals(listOf("137 $FROM 106"), android.addressesOf(left))
         assertEquals(emptyList<String>(), android.addressesOf(nameless))
         assertEquals(1, android.addressesOf(whole).size)
+    }
+
+    @Test
+    fun anotherAppsRowIsNeverGivenASender() {
+        android.refusesAddresses = true
+        android.creator = "com.example.other"
+        val theirs = store.insertNotice(notice(), AT_MS)
+        android.creator = null
+        val unsaid = store.insertNotice(notice(transactionId = "T2"), AT_MS)
+        android.creator = ""
+        val empty = store.insertNotice(notice(transactionId = "T3"), AT_MS)
+        android.refusesAddresses = false
+
+        assertEquals(2, store.finishSenders())
+
+        assertEquals(emptyList<String>(), android.addressesOf(theirs))
+        assertEquals(listOf(1, 1), listOf(unsaid, empty).map { android.addressesOf(it).size })
     }
 
     @Test

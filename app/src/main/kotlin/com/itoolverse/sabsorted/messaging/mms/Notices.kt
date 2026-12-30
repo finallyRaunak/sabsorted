@@ -47,16 +47,35 @@ class Notices(
     ): NoticeEnd? {
         // Without an answer it is inserted: a double is better than a loss.
         val waiting = receiving { pictures().findNotice(notice) } as? StoreAnswer.Rows
-        return if (waiting?.value.isNullOrEmpty()) {
+        if (!waiting?.value.isNullOrEmpty()) {
+            // The row may have been left with no sender, between its two writes.
+            waiting.value.forEach { addSender(it, notice.sender) }
+            return NoticeEnd.Repeat
+        }
+        // One that the store has not taken yet waits in a file, and gets its row and its alert from there.
+        return if (isHeld(notice, arrivedAtMs)) {
+            NoticeEnd.Repeat
+        } else {
             val id = receiving { pictures().insertNotice(notice, arrivedAtMs) } ?: 0
             val ref = MessageRef(MessageKind.MMS, id)
             if (id > 0) NoticeEnd.Saved(ref, notice.sender, storedDate(arrivedAtMs)) else null
-        } else {
-            // The row may have been left with no sender, between its two writes.
-            waiting.value.forEach { addSender(it, notice.sender) }
-            NoticeEnd.Repeat
         }
     }
+
+    // False when what is held cannot be told: the notice then goes on, as a double is better than a loss.
+    private fun isHeld(
+        notice: Notice,
+        nowMs: Long,
+    ): Boolean =
+        receiving {
+            val files = held()
+            val listed = files.list()
+            files.isListWhole() &&
+                listed.any { file ->
+                    val other = (file.message as? HeldMessage.Notice)?.takeUnless { file.isStored }
+                    other?.let(::noticeOf)?.isRepeatedBy(notice, nowMs / MILLIS_IN_SECOND) == true
+                }
+        } == true
 
     private fun inFile(
         message: HeldMessage.Notice,
@@ -118,6 +137,15 @@ class Notices(
             stored(it, message.subId, message.arrivedAtMs)
         }
 }
+
+private fun Notice.isRepeatedBy(
+    other: Notice,
+    nowSeconds: Long,
+): Boolean =
+    transactionId == other.transactionId &&
+        contentLocation == other.contentLocation &&
+        (subId == null || other.subId == null || subId == other.subId) &&
+        (expiresAtSeconds ?: 0).let { it <= 0 || it >= nowSeconds }
 
 private fun stored(
     read: MmsRead.Notification,

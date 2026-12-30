@@ -72,6 +72,9 @@ class FakeReceiveTables {
     /** Android takes no address of a picture message. */
     var refusesAddresses = false
 
+    /** How many rows of picture messages were handed to the picture store. */
+    var pictureRowsGiven = 0
+
     /** The query of a picture message's rows fails. */
     var failsPictureQueries = false
 
@@ -102,7 +105,7 @@ class FakeReceiveTables {
                 val all = source("pdu", null)
                 return RowSource { columns, selection, order ->
                     check(!failsPictureQueries) { "made-up failure" }
-                    all.open(columns, selection, order)
+                    all.open(columns, selection, order).also { pictureRowsGiven += it.count }
                 }
             }
 

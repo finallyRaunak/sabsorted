@@ -58,6 +58,23 @@ class MmsWriterTest {
     }
 
     @Test
+    fun onlyANumberIsSaidToBeOne() {
+        val to = listOf("a@example.invalid", "+915550000003", "54321", "+91 (555) 00-00003", "SHOP")
+
+        val bytes = writeSendRequest("T1", to, emptyList())
+
+        val read = readMms(bytes.copyOf().also { it[1] = 0x84.toByte() }) as MmsRead.Retrieved
+        // The reader takes the suffix off, so the bytes are what is looked at.
+        assertEquals(5, read.to.size)
+        listOf("+915550000003/TYPE=PLMN", "54321/TYPE=PLMN", "+9155500-00003/TYPE=PLMN").forEach {
+            assertEquals(it, true, contains(bytes, "$it\u0000".toByteArray()))
+        }
+        listOf("a@example.invalid", "SHOP").forEach {
+            assertEquals(it, true, contains(bytes, "$it\u0000".toByteArray()))
+        }
+    }
+
+    @Test
     fun withALayoutThePartsAreRelated() {
         val parts =
             listOf(

@@ -46,8 +46,8 @@ internal class Fields {
     ): Boolean {
         when (header) {
             Header.MESSAGE_TYPE -> input.octet()
-            Header.TRANSACTION_ID -> transactionId = input.stringValue().plainText()
-            Header.FROM -> sender = input.optional { from() } ?: sender
+            Header.TRANSACTION_ID -> transactionId = transactionId ?: input.plainText()
+            Header.FROM -> sender = sender ?: input.optional { from() }
             Header.SUBJECT -> subject = input.optionalString { encodedString() } ?: subject
             else -> return false
         }
@@ -55,9 +55,9 @@ internal class Fields {
     }
 }
 
-// Kept one byte to a character, as Android keeps them, so that they go back as they came.
-private fun WspInput.plainText(): String? =
-    readOrNull { String(text(), Charsets.ISO_8859_1) }?.takeIf { it.isNotEmpty() }
+// A text to its NUL, whatever it starts with. Kept one byte to a character, as Android keeps them, so that it
+// goes back as it came.
+private fun WspInput.plainText(): String? = String(text(), Charsets.ISO_8859_1).takeIf { it.isNotEmpty() }
 
 /** A header the message can do without: null when its value cannot be decoded. */
 internal fun <T> WspInput.optional(read: WspInput.() -> T): T? {
@@ -91,14 +91,17 @@ private fun notification(input: WspInput): MmsRead {
     var location: String? = null
     var size: Long? = null
     var expiry: Expiry? = null
-    while (!input.done) {
-        val header = input.header()
-        if (header == null || fields.read(header, input)) continue
-        when (header) {
-            Header.CONTENT_LOCATION -> location = input.stringValue().plainText()
-            Header.MESSAGE_SIZE -> size = input.optional { longInteger() }?.takeIf { it >= 0 } ?: size
-            Header.EXPIRY -> expiry = input.optional { expiry() } ?: expiry
-            else -> input.value()
+    // Damage after what a fetch needs costs nothing: it ends the headers, and what was read is kept.
+    readOrNull {
+        while (!input.done) {
+            val header = input.header()
+            if (header == null || fields.read(header, input)) continue
+            when (header) {
+                Header.CONTENT_LOCATION -> location = location ?: input.plainText()
+                Header.MESSAGE_SIZE -> size = input.optional { longInteger() }?.takeIf { it >= 0 } ?: size
+                Header.EXPIRY -> expiry = input.optional { expiry() } ?: expiry
+                else -> input.value()
+            }
         }
     }
     // Without these it can be neither fetched nor answered.

@@ -75,8 +75,9 @@ private fun WspInput.charsetNumber(): Int? =
 /** Every part must be there in full, so that a message cut short is not taken for a whole one. */
 internal fun WspInput.parts(depth: Int = 1): List<MmsPart> {
     val count = uintvar()
-    // A count beyond what is left is a lie, and is refused before anything is made for it.
-    if (count > left / SMALLEST_PART) malformed()
+    // A count beyond what is left is a lie, and is refused before anything is made for it. No parts with bytes
+    // left is no whole message either.
+    if (count > left / SMALLEST_PART || (count == 0L && !done)) malformed()
     val parts = mutableListOf<MmsPart>()
     repeat(count.toInt()) {
         val headersLength = uintvar()
@@ -100,7 +101,9 @@ private fun part(
 ): List<MmsPart> {
     val type = readOrNull { headers.contentType() } ?: ContentType(UNKNOWN_TYPE)
     if (type.isMultipart && depth < MAX_DEPTH) {
-        readOrNull { WspInput(data).parts(depth + 1) }?.let { return it }
+        // Taken apart only where that keeps every byte: there are parts, and nothing is left after them.
+        val inner = WspInput(data)
+        readOrNull { inner.parts(depth + 1) }?.takeIf { it.isNotEmpty() && inner.done }?.let { return it }
     }
     val read = PartHeaders()
     readOrNull { while (!headers.done) headers.partHeader(read) }

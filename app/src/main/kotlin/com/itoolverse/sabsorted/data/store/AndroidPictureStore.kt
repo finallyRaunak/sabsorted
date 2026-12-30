@@ -13,8 +13,8 @@ private const val FROM = 137
 private const val UTF_8_NUMBER = 106
 private const val NOTICES = "m_type=$NOTIFICATION AND msg_box=$INBOX"
 
-private val NOTICE_COLUMNS = arrayOf("_id", "tr_id", "ct_l", "sub_id", "exp")
-private val THREAD_COLUMNS = arrayOf("_id", "thread_id")
+private val NOTICE_COLUMNS = arrayOf("_id", "tr_id", "ct_l", "sub_id")
+private val THREAD_COLUMNS = arrayOf("_id", "thread_id", "creator")
 
 /** [PictureStore] over Android's telephony provider. */
 @Suppress("TooManyFunctions") // One for each thing asked of the store.
@@ -23,12 +23,14 @@ class AndroidPictureStore internal constructor(
     private val tables: PictureTables,
     private val messages: ReceiveStore,
     private val now: () -> Long,
+    private val ownPackage: String,
 ) : PictureStore {
     constructor(context: Context, access: SmsAccess) : this(
         access,
         AndroidPictureTables(context),
         AndroidReceiveStore(context, access),
         System::currentTimeMillis,
+        context.packageName,
     )
 
     override fun insertNotice(
@@ -83,18 +85,21 @@ class AndroidPictureStore internal constructor(
         arrivedAtMs: Long?,
     ): StoreAnswer<List<Long>> =
         answer {
-            val second = arrivedAtMs?.let { " AND date=${it / MILLIS_IN_SECOND}" }.orEmpty()
-            val nowSeconds = now() / MILLIS_IN_SECOND
+            // The look before an alert leaves expired rows to the store, so that it reads only what still waits.
+            val condition =
+                if (arrivedAtMs == null) {
+                    "(exp IS NULL OR exp<=0 OR exp>=${now() / MILLIS_IN_SECOND})"
+                } else {
+                    "date=${arrivedAtMs / MILLIS_IN_SECOND}"
+                }
             tables
                 .messages()
-                .rows(NOTICE_COLUMNS, NOTICES + second, "_id", Int.MAX_VALUE) { row ->
+                .rows(NOTICE_COLUMNS, "$NOTICES AND $condition", "_id", Int.MAX_VALUE) { row ->
                     val isSame =
                         row.text("tr_id") == notice.transactionId &&
                             row.text("ct_l") == notice.contentLocation &&
                             (notice.subId == null || row.subId == null || row.subId == notice.subId)
-                    val expiry = row.number("exp") ?: 0
-                    val isWaiting = arrivedAtMs != null || expiry <= 0 || expiry >= nowSeconds
-                    row.id.takeIf { isSame && isWaiting }
+                    row.id.takeIf { isSame }
                 }.filterNotNull()
         }
 
@@ -126,7 +131,12 @@ class AndroidPictureStore internal constructor(
             if (!access.isReady()) return@orElse 0
             tables
                 .messages()
-                .rows(THREAD_COLUMNS, NOTICES, "_id", Int.MAX_VALUE) { it.id to it.number("thread_id") }
+                .rows(THREAD_COLUMNS, NOTICES, "_id", Int.MAX_VALUE) { row ->
+                    // Another app's row is never written to.
+                    val creator = row.text("creator")
+                    val isOurs = creator.isNullOrEmpty() || creator == ownPackage
+                    if (isOurs) row.id to row.number("thread_id") else null
+                }.filterNotNull()
                 .count { (id, thread) -> orElse(false) { finish(id, thread) } }
         }
 

@@ -18,5 +18,7 @@ fun fakePictureStore(
         access,
         android.pictureTables,
         AndroidReceiveStore(access, android.tables),
-    ) { phone.nowSeconds * 1_000 }
+        { phone.nowSeconds * 1_000 },
+        "com.itoolverse.sabsorted",
+    )
 }

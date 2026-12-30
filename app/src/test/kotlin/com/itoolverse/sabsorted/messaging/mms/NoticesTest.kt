@@ -119,6 +119,58 @@ class NoticesTest {
     }
 
     @Test
+    fun aRepeatOfAHeldNoticeIsNotHeldAgain() {
+        android.refuses = true
+        save()
+
+        assertEquals(NoticeEnd.Repeat, save(atMs = AT_MS + 5_000))
+        android.refuses = false
+        assertEquals(NoticeEnd.Repeat, save(atMs = AT_MS + 9_000))
+
+        assertEquals(1, held.list().size)
+        assertEquals(0L, android.count("pdu"))
+    }
+
+    @Test
+    fun anotherSimOrAnotherIdIsNoRepeatOfAHeldNotice() {
+        android.refuses = true
+        save()
+        val otherId = LAB_NOTICE.copyOf().also { it[4] = 'X'.code.toByte() }
+
+        assertTrue(notices.save(LAB_NOTICE, 3, AT_MS + 1) is NoticeEnd.Held)
+        assertTrue(save(otherId, AT_MS + 2) is NoticeEnd.Held)
+        // With no SIM said, it may be the same one.
+        assertEquals(NoticeEnd.Repeat, notices.save(LAB_NOTICE, null, AT_MS + 3))
+        assertEquals(3, held.list().size)
+    }
+
+    @Test
+    fun aHeldNoticeThatHasExpiredIsNoRepeat() {
+        android.refuses = true
+        save()
+
+        assertTrue(save(atMs = AT_MS + 259_201_000) is NoticeEnd.Held)
+    }
+
+    @Test
+    fun aHeldLookUpThatFailsOrIsNotWholeChangesNothing() {
+        android.refuses = true
+        save()
+        val notWhole =
+            object : HeldFiles by held {
+                override fun isListWhole() = false
+            }
+        val failing =
+            object : HeldFiles by held {
+                override fun list() = error("made-up failure")
+            }
+
+        assertTrue(Notices({ store }, { notWhole }).save(LAB_NOTICE, 2, AT_MS + 1) is NoticeEnd.Held)
+        assertTrue(Notices({ store }, { failing }).save(LAB_NOTICE, 2, AT_MS + 2) is NoticeEnd.Held)
+        assertEquals(3, held.list().size)
+    }
+
+    @Test
     fun aNoticeThatCannotBeReadIsHeldAsItCame() {
         val end = save(UNREADABLE) as NoticeEnd.Held
 

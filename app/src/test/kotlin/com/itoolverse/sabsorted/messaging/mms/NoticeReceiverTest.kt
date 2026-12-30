@@ -5,6 +5,7 @@ import com.itoolverse.sabsorted.data.model.MessageRef
 import com.itoolverse.sabsorted.data.store.SmsAccess
 import com.itoolverse.sabsorted.messaging.alert.AlertContent
 import com.itoolverse.sabsorted.messaging.alert.AlertKey
+import com.itoolverse.sabsorted.messaging.alert.AlertWay
 import com.itoolverse.sabsorted.messaging.fake.fakePictureStore
 import com.itoolverse.sabsorted.messaging.receive.HoldMemory
 import com.itoolverse.sabsorted.messaging.receive.HoldRetry
@@ -123,6 +124,58 @@ class NoticeReceiverTest {
         assertTrue(alert.key is AlertKey.LastCopy)
         assertEquals(AlertContent.NOT_KEPT_PICTURE, alert.content)
         assertEquals(LAB_SENDER, alert.sender)
+    }
+
+    private fun retry(): HoldRetry {
+        val access =
+            object : SmsAccess {
+                override fun isReady() = true
+            }
+        return HoldRetry(phone, phone.receiver, phone.inHand, { notices }, textReader, 7, access, HoldMemory())
+    }
+
+    private fun sounds() = phone.alerts.posted.count { it.way == AlertWay.SOUND }
+
+    @Test
+    fun repeatsOfAHeldNoticeGiveOneRowAndOneSound() {
+        phone.store.refuses = true
+        receive()
+        receive()
+        receive()
+        phone.store.refuses = false
+
+        assertTrue(retry().run())
+
+        assertEquals(1L, phone.store.android.count("pdu"))
+        assertEquals(1, sounds())
+        assertEquals(emptyList<Any>(), phone.held.list())
+    }
+
+    @Test
+    fun aRepeatAfterTheStoreRecoveredAndBeforeTheRetryMakesNoSecondRow() {
+        phone.store.refuses = true
+        receive()
+        phone.store.refuses = false
+
+        assertEquals(NoticeEnd.Repeat, receive())
+        assertTrue(retry().run())
+
+        assertEquals(1L, phone.store.android.count("pdu"))
+        assertEquals(1, sounds())
+    }
+
+    @Test
+    fun aNoticeHeldByAProcessThatEndedBeforeItsAlertStillSounds() {
+        phone.store.refuses = true
+        notices.save(LAB_NOTICE, 2, NOW - 5_000)
+
+        assertEquals(NoticeEnd.Repeat, receive())
+        phone.store.refuses = false
+        phone.alerts.marks = StoredSeenMarks(phone.store, phone.held, pictures::setSeen)
+        assertTrue(retry().run())
+
+        assertEquals(1L, phone.store.android.count("pdu"))
+        assertEquals(1, sounds())
     }
 
     @Test

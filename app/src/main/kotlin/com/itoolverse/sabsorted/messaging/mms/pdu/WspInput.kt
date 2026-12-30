@@ -109,15 +109,19 @@ internal class WspInput(
     }
 
     /**
-     * The name of the next header as a number with its top bit set, or null for one named in text, which is
-     * passed over with its value.
+     * The name of the next header as a number with its top bit set, or null for what is none: a header named in
+     * text, passed over with its value, and an octet that can start no header, passed over alone as Android's
+     * parser does.
      */
     fun header(): Int? {
         val first = peek()
         if (first >= HIGH_BIT) return octet()
-        if (first <= LENGTH_QUOTE || first == TEXT_QUOTE) malformed()
-        text()
-        stringValue()
+        if (first <= LENGTH_QUOTE) {
+            at++
+        } else {
+            text()
+            stringValue()
+        }
         return null
     }
 }

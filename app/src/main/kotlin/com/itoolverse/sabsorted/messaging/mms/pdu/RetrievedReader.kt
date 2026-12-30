@@ -42,8 +42,11 @@ private class RetrievedFields {
 
 internal fun retrieved(input: WspInput): MmsRead {
     val fields = RetrievedFields()
-    // The content type is the last header: the body follows it.
-    while (fields.body == null && !input.done) input.header()?.let { fields.read(it, input) }
+    // The content type is the last header: the body follows it. Damage ends the reading, and an answer or a
+    // body read before it still counts.
+    readOrNull {
+        while (fields.body == null && !input.done) input.header()?.let { fields.read(it, input) }
+    }
     if (fields.status != RETRIEVE_OK) return MmsRead.NotRetrieved(fields.status, fields.common.transactionId)
     val body = fields.body ?: malformed()
     return MmsRead.Retrieved(
