@@ -48,6 +48,8 @@ internal suspend fun DerivedDao.save(
     putValues(values.map { it.at(rowId) })
     // A name read before access was withdrawn is not written after it was forgotten.
     val name = search.name.takeIf { it.isEmpty() || state(SyncKey.NAMES_FORGOTTEN) == null }.orEmpty()
+    // Asked before the words are replaced: a name that goes is still in the index file until it is cleaned.
+    if (old != null) cleanupDueIfNameGoes(rowId, name)
     putSearch(listOf(SearchRow(rowId, search.body, search.sender, search.extra, name)))
 }
 

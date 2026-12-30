@@ -244,20 +244,49 @@ abstract class DerivedDao {
     abstract suspend fun contactsFound()
 
     /**
-     * Takes every contact's name out, with no message read or sorted. The index is due to be cleaned of them,
-     * and the change is counted as in [markStale], so that names read before are not used again. Done once.
+     * Takes every contact's name out, with no message read or sorted. The index is due to be cleaned, also when
+     * nothing is left to clear: a name changed earlier can still be in it. The change is counted as in
+     * [markStale], so that names read before are not used again. Done once. The marker keeps whether there was
+     * anything to forget.
      */
     @Transaction
     open suspend fun forgetContacts() {
         if (state(SyncKey.NAMES_FORGOTTEN) != null) return
-        if (clearNames() + deleteContacts() > 0) putState(SyncKey.INDEX_CLEANUP_DUE, true.toString())
+        val forgotten = clearNames() + deleteContacts()
+        putState(SyncKey.INDEX_CLEANUP_DUE, true.toString())
         putState(SyncKey.STALE_MARKS, (staleMarks() + 1).toString())
-        putState(SyncKey.NAMES_FORGOTTEN, true.toString())
+        putState(SyncKey.NAMES_FORGOTTEN, (forgotten > 0).toString())
     }
 
-    /** Contacts can be read again. */
+    /**
+     * Contacts can be read again. Who counted as a contact when a row was sorted is not kept, and one deleted
+     * meanwhile is in no list to compare with: where something was forgotten, every row is to be sorted again.
+     * In one transaction, so that it is done once and is not lost by a death.
+     */
+    @Transaction
+    open suspend fun namesAllowed() {
+        if (state(SyncKey.NAMES_FORGOTTEN) == true.toString()) {
+            clearAllRuleVersions()
+            putState(SyncKey.STALE_MARKS, (staleMarks() + 1).toString())
+        }
+        clearNamesForgotten()
+    }
+
+    @Query("UPDATE message SET rule_version = 0")
+    protected abstract suspend fun clearAllRuleVersions()
+
     @Query("DELETE FROM sync_state WHERE `key` = 'NAMES_FORGOTTEN'")
-    abstract suspend fun namesAllowed()
+    protected abstract suspend fun clearNamesForgotten()
+
+    /** The index is due to be cleaned when the row at [rowId] holds a contact's name other than [name]. */
+    @Query(
+        "INSERT OR REPLACE INTO sync_state (`key`, value) SELECT 'INDEX_CLEANUP_DUE', 'true' " +
+            "FROM search_index WHERE rowid = :rowId AND name != '' AND name != :name",
+    )
+    abstract suspend fun cleanupDueIfNameGoes(
+        rowId: Long,
+        name: String,
+    )
 
     @Query("UPDATE search_index SET name = '' WHERE name != ''")
     protected abstract suspend fun clearNames(): Int

@@ -10,9 +10,12 @@ package com.itoolverse.sabsorted.data.identity
 import com.itoolverse.sabsorted.data.model.MessageKind
 import com.itoolverse.sabsorted.data.model.StoredMessage
 
-// Neither is a character of a digest.
+// None of these is a character of a digest.
 private const val FIELD_MARK = ","
 private const val PART_MARK = ":"
+
+// An empty text: it is compared like any content, and tells nothing about which message this is.
+private const val EMPTY_TEXT = "="
 
 /**
  * A digest of each thing of a picture message that can be compared one by one: who it is with, its subject, and
@@ -42,6 +45,8 @@ internal fun contentPrintsOf(
             val content =
                 if (part.text == null && part.sha256 == null) {
                     ""
+                } else if (part.text?.isEmpty() == true) {
+                    EMPTY_TEXT
                 } else {
                     digest {
                         text(part.text)
@@ -89,13 +94,13 @@ private fun compared(
     message: StoredMessage,
 ): Likeness {
     if (now.size != kept.size || now[0] != kept[0] || now[1] != kept[1]) return Likeness.OTHER
-    var isContent = message.subject != null
+    var isContent = !message.subject.isNullOrEmpty()
     val isAgreed =
         kept.drop(2).zip(now.drop(2)).all { (old, new) ->
             val (oldType, oldContent) = old.split(PART_MARK)
             val (newType, newContent) = new.split(PART_MARK)
             val isKnownBoth = oldContent.isNotEmpty() && newContent.isNotEmpty()
-            isContent = isContent || isKnownBoth
+            isContent = isContent || (isKnownBoth && newContent != EMPTY_TEXT)
             oldType == newType && (!isKnownBoth || oldContent == newContent)
         }
     return when {

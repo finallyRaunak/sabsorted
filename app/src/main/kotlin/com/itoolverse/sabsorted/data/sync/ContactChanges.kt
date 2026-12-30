@@ -82,6 +82,8 @@ class ContactChanges(
         lock.withLock {
             files.requireDerived { derived ->
                 derived.dao().replaceContacts(now.map { KnownContactRow(it.first, it.second) })
+                // A name that went leaves the file with the next clean, not with one for each change.
+                if ((known - now).isNotEmpty()) derived.dao().putState(SyncKey.INDEX_CLEANUP_DUE, true.toString())
                 // Not when more rows were written without names meanwhile.
                 if (derived.dao().state(SyncKey.CONTACTS_MISSED) == missed) derived.dao().contactsFound()
             }

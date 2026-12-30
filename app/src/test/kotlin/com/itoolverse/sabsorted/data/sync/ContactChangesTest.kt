@@ -18,6 +18,7 @@ import com.itoolverse.sabsorted.parser.RULE_VERSION
 import com.itoolverse.sabsorted.parser.fixtures.phoneSender
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -293,5 +294,89 @@ class ContactChangesTest {
             world.sync.onAppOpened()
 
             assertEquals("in a byte of the file", false, holdsTheName())
+        }
+
+    @Test
+    fun `a removed or renamed contact's name leaves every byte at the next start`() =
+        runBlocking<Unit> {
+            val renamed = listOf(Contact(phoneSender(1), "Another Madeup"))
+            listOf(emptyList(), renamed).forEachIndexed { index, contacts ->
+                if (index > 0) world.reset()
+                readInWithAName()
+                world.phone.contacts = contacts
+
+                start()
+
+                assertEquals("change $index", false, holdsTheName())
+            }
+        }
+
+    @Test
+    fun `a changed name asks for the clean without cleaning there and then`() =
+        runBlocking<Unit> {
+            readInWithAName()
+            world.phone.contacts = emptyList()
+
+            world.sync.onAppOpened()
+
+            assertNotNull(world.derived.dao().state(SyncKey.INDEX_CLEANUP_DUE))
+        }
+
+    @Test
+    fun `forgetting asks for the clean also when it finds nothing to clear`() =
+        runBlocking<Unit> {
+            started()
+
+            world.derived.dao().forgetContacts()
+
+            assertNotNull(world.derived.dao().state(SyncKey.INDEX_CLEANUP_DUE))
+        }
+
+    @Test
+    fun `a contact deleted while access was gone is noticed once it is back`() =
+        runBlocking<Unit> {
+            readInWithAName()
+            world.phone.contactsAllowed = false
+            start()
+            world.phone.contacts = emptyList()
+            world.phone.contactsAllowed = true
+            val sorted = world.sorted
+
+            start()
+
+            assertEquals("every row, once", sorted + 2, world.sorted)
+            start()
+            assertEquals(sorted + 2, world.sorted)
+        }
+
+    @Test
+    fun `a death after access returned still sorts the rows again`() =
+        runBlocking<Unit> {
+            readInWithAName()
+            world.phone.contactsAllowed = false
+            start()
+            world.phone.contacts = emptyList()
+            world.phone.contactsAllowed = true
+            val sorted = world.sorted
+            // Compared and not yet sorted again.
+            world.contacts.run()
+
+            start()
+
+            assertEquals(sorted + 2, world.sorted)
+        }
+
+    @Test
+    fun `where no name was forgotten nothing is sorted again when access returns`() =
+        runBlocking<Unit> {
+            started()
+            world.phone.contactsAllowed = false
+            start()
+            world.phone.contactsAllowed = true
+            val sorted = world.sorted
+
+            start()
+
+            assertEquals(sorted, world.sorted)
         }
 }

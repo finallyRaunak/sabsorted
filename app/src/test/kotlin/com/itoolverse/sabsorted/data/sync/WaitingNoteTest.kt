@@ -175,6 +175,7 @@ class WaitingNoteTest {
             world.writer.write(listOf(UNREAD), Origin.NEW)
 
             val row = world.rowOf(READ.ref)
-            assertEquals(true to true, row.codeProtected to row.codeAlerted)
+            // The alert alone is not taken as given: the part that cannot be read now may hold another code.
+            assertEquals(true to false, row.codeProtected to row.codeAlerted)
         }
 }

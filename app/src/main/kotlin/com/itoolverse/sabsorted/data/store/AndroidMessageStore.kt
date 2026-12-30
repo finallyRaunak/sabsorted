@@ -205,10 +205,21 @@ class AndroidMessageStore(
         answer {
             val prints = messages.groupBy({ it.ref }, { it.exactPrint })
             byKindAndIds(prints.keys).sumOf { (kind, ids) ->
+                // Those marked already are left out first: reading a message whole reads all its parts.
+                val differing = stubsOf(kind, ids).filter { it.isRead != read }.mapTo(mutableSetOf()) { it.ref.id }
+                val unmarked =
+                    if (differing.isEmpty()) {
+                        emptyList()
+                    } else {
+                        messages(
+                            kind,
+                            idSelection(differing),
+                            differing,
+                        )
+                    }
                 val shown =
-                    messages(kind, idSelection(ids), ids).filter { message ->
-                        message.isRead != read &&
-                            prints[message.ref].orEmpty().any { isPrintOf(it, message, ownNumbers) }
+                    unmarked.filter { message ->
+                        prints[message.ref].orEmpty().any { isPrintOf(it, message, ownNumbers) }
                     }
                 beforeMarking()
                 shown.sumOf { markRead(it, read) }

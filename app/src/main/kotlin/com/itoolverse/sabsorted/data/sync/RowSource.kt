@@ -24,6 +24,7 @@ import com.itoolverse.sabsorted.parser.Category
 import com.itoolverse.sabsorted.parser.Reason
 
 /** What the row is built from, besides the message. */
+@Suppress("LongParameterList") // One for each thing a row is built from.
 internal class RowSource(
     val facts: SortedFacts,
     /** The row at this id now, whosever it is. */
@@ -34,6 +35,8 @@ internal class RowSource(
     val country: String?,
     /** How [old] stands to a message of another print that has a part unread. */
     val likeness: Likeness = Likeness.OTHER,
+    /** Every part that could be read for [old] can be read now: the message is a print of it. */
+    val isAllStillRead: Boolean = false,
 ) {
     /**
      * What [old] holds against hiding goes on: a protected code, what holds it back from sender and word rules,
@@ -41,9 +44,12 @@ internal class RowSource(
      */
     val isOfOld = likeness != Likeness.OTHER
 
-    /** An alert is taken as given only for surely this message: a second alert is better than none. */
+    /**
+     * An alert is taken as given only when nothing that was read then is unreadable now, as that could hold
+     * another code: a second alert is better than none.
+     */
     val isAlerted
-        get() = old?.codeAlerted == true && (old.exactPrint == facts.exactPrint || likeness == Likeness.SAME)
+        get() = old?.codeAlerted == true && (old.exactPrint == facts.exactPrint || isAllStillRead)
 }
 
 internal fun rowFor(

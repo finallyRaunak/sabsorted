@@ -288,7 +288,8 @@ class MessageWriter(
                 val note = notes[ref]?.takeIf { it.exactPrint == facts.exactPrint }
                 val country = note?.country ?: ofSim[message.subId]
                 val likeness = old[ref]?.let { likenessTo(it, message, own) } ?: Likeness.OTHER
-                val source = RowSource(facts, old[ref], markedStale, note, country, likeness)
+                val isAllStillRead = old[ref]?.let { isPrintOf(it.exactPrint, message, own) } == true
+                val source = RowSource(facts, old[ref], markedStale, note, country, likeness, isAllStillRead)
                 derived.dao().save(rowFor(message, source, keys, decisions), old[ref], one)
             }
             state.forEach { (key, value) -> derived.dao().putState(key, value) }

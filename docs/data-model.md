@@ -227,7 +227,8 @@ Indexes: unique (`kind`, `provider_id`); (`placement`, `category`, `list_date_ms
 **Contacts that cannot be read, and access taken away.** The two are told apart by asking for the permission:
 
 - A read that fails while access is allowed changes nothing. Rows sorted meanwhile have no name; once contacts can be read, every contact's messages are sorted again, also when the address book is as it was.
-- When access is no longer allowed, `known_contact` is emptied and the names are cleared from the search index, in one transaction, and the index is cleaned of them (`DATA-25`). No message is read or sorted for this, so none changes its place, and it is also done while the SMS role is not held. When access returns, the names come back with the next comparison.
+- When access is no longer allowed, `known_contact` is emptied and the names are cleared from the search index, in one transaction, and the index is cleaned of them (`DATA-25`). No message is read or sorted for this, so none changes its place, and it is also done while the SMS role is not held. When access returns, the names come back with the next comparison. Where something had been forgotten, that comparison marks every row to be sorted again: a contact deleted meanwhile is in neither list, and who counted as a contact is not kept.
+- A name that is changed or removed while access stays is cleaned out of the index at the next start, not at each change.
 
 ### `user.db`
 

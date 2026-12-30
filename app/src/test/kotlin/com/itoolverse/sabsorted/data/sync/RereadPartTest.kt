@@ -349,9 +349,33 @@ class RereadPartTest {
             val read = pictureOf("made-up-hash", "made-up-other")
             val now = pictureOf(null, "made-up-other")
 
-            assertEquals(true to true, writtenOver(read, now))
+            // The alert alone is not taken as given: what cannot be read now may hold another code.
+            assertEquals(true to false, writtenOver(read, now))
             world.reset()
             assertEquals(MessagePlace.INBOX, placedOver(read, now))
+        }
+
+    @Test
+    fun `a fuller reading of the message keeps its alert too`() =
+        runBlocking<Unit> {
+            val read = pictureOf(null, "made-up-other")
+
+            assertEquals(true to true, writtenOver(read, pictureOf("made-up-hash", "made-up-other")))
+        }
+
+    @Test
+    fun `an empty subject or text is nothing that was compared`() =
+        runBlocking<Unit> {
+            listOf("" to null, null to "").forEachIndexed { index, (subject, caption) ->
+                if (index > 0) world.reset()
+                val read = pictureOf("made-up-hash", subject = subject, caption = caption)
+                val now = pictureOf(null, subject = subject, caption = caption)
+
+                val page = replacedBy(read, now, phoneSender(1))
+
+                assertEquals("case $index", 0, page.messages.size)
+                assertEquals("case $index", false, page.complete)
+            }
         }
 
     @Test
