@@ -16,12 +16,16 @@ sealed interface HeldMessage {
         override val arrivedAtMs get() = sms.arrivedAtMs
     }
 
-    /** No part could be read. */
+    /**
+     * The parts as they came, of a message that could not be read, or could not be read whole. [isCopy]: what
+     * could be read was saved or held on its own, so these are never put in the store as a message.
+     */
     class RawSms(
         val pdus: List<ByteArray>,
         val format: String?,
         val subId: Int?,
         override val arrivedAtMs: Long,
+        val isCopy: Boolean = false,
     ) : HeldMessage
 
     /** The notice of a picture message, as it came. */

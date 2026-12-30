@@ -265,4 +265,13 @@ class StoredHeldFilesTest {
         assertEquals(1, files())
         assertEquals(listOf("first", "second", "third"), bodies())
     }
+
+    @Test
+    fun aRawCopyIsToldFromAMessageThatCouldNotBeRead() {
+        val held = held()
+        held.hold(HeldMessage.RawSms(listOf(byteArrayOf(1)), "3gpp", 1, NOW))
+        held.hold(HeldMessage.RawSms(listOf(byteArrayOf(2)), "3gpp", 1, NOW + 1, isCopy = true))
+
+        assertEquals(listOf(false, true), held.list().map { (it.message as HeldMessage.RawSms).isCopy })
+    }
 }

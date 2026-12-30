@@ -13,6 +13,7 @@ private const val VERSION = 1
 private const val SMS = 1
 private const val RAW_SMS = 2
 private const val NOTICE = 3
+private const val RAW_COPY = 4
 
 internal class HeldRecord(
     val message: HeldMessage,
@@ -30,7 +31,7 @@ internal class HeldRecord(
                 }
 
                 is HeldMessage.RawSms -> {
-                    out.writeByte(RAW_SMS)
+                    out.writeByte(if (message.isCopy) RAW_COPY else RAW_SMS)
                     out.writeOptional(message.subId) { writeInt(it) }
                     out.writeOptional(message.format) { writeText(it) }
                     out.writeInt(message.pdus.size)
@@ -95,9 +96,10 @@ internal class HeldRecord(
                     HeldMessage.Sms(NewSms(sender, body, arrivedAtMs, readOptional { readLong() }, subId))
                 }
 
-                RAW_SMS -> {
+                RAW_SMS, RAW_COPY -> {
                     val format = readOptional { readText() }
-                    HeldMessage.RawSms(List(readInt()) { readBytesWithLength() }, format, subId, arrivedAtMs)
+                    val pdus = List(readInt()) { readBytesWithLength() }
+                    HeldMessage.RawSms(pdus, format, subId, arrivedAtMs, isCopy = kind == RAW_COPY)
                 }
 
                 NOTICE -> {

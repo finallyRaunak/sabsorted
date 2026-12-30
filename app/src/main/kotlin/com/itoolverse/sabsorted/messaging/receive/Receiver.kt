@@ -112,20 +112,26 @@ class Receiver(
     /**
      * Posts the alert of a message that was saved, held or given up, then starts what follows. Releases [hand]
      * once the alert is settled, or at once when none could be posted. Gives the keys of a last copy.
+     * [replaces]: alerts of this message that go once its own shows. [isHeard]: the person was alerted of it
+     * before, so it makes no sound. [isJustReceived]: false for one that was held for later.
      */
     fun alert(
         saved: SavedMessage,
         hand: Hand,
-        replaces: List<AlertKey.LastCopy> = emptyList(),
+        replaces: List<AlertKey> = emptyList(),
+        isHeard: Boolean = false,
+        isJustReceived: Boolean = true,
     ): List<AlertKey.LastCopy> {
         var isHandedOver = false
         var lastCopy = emptyList<AlertKey.LastCopy>()
         try {
             // Before the alert, so that a death before it is found by the check for missed alerts.
             if (saved.kept != Kept.Nowhere) receiving { parts.alertFloor().lowerTo(saved.arrivedAtMs) }
-            val judged = judge(saved, parts, checks)
-            val copyId = replaces.firstOrNull()?.id ?: UUID.randomUUID().toString()
-            val alerts = receiving { alertsOf(saved, judged, receiving { elapsed() }, copyId) }
+            val judged = judge(saved, parts, checks).let { if (isHeard) it.quietened() else it }
+            val earlier = replaces.firstNotNullOfOrNull { it as? AlertKey.LastCopy }
+            val copyId = earlier?.id ?: UUID.randomUUID().toString()
+            val received = if (isJustReceived) receiving { elapsed() } else null
+            val alerts = receiving { alertsOf(saved, judged, received, copyId) }
             lastCopy = alerts.orEmpty().mapNotNull { it.key as? AlertKey.LastCopy }
             isHandedOver = alerts != null && post(alerts, hand, replaces)
         } finally {
@@ -162,8 +168,9 @@ class Receiver(
             return Kept.Row(ref)
         }
         val fileId = receiving { parts.heldFiles().hold(HeldMessage.Sms(sms)) }
-        // With no row to keep them beside, the parts are held on their own.
-        incomplete?.let { holdAsAlerted(it.asRaw(sms.arrivedAtMs)) }
+        // With no row to keep them beside, the parts are held on their own. They are all there is of the
+        // message when its text could not be held.
+        incomplete?.let { holdAsAlerted(it.asRaw(sms.arrivedAtMs, isCopy = fileId != null)) }
         return fileId?.let(Kept::InFile) ?: Kept.Nowhere
     }
 
@@ -173,7 +180,7 @@ class Receiver(
         dateMs: Long,
         delivery: IncomingSms,
     ) {
-        val raw = delivery.asRaw(dateMs)
+        val raw = delivery.asRaw(dateMs, isCopy = true)
         val isBeside = receiving { parts.heldFiles().keepBeside(ref, dateMs, raw) } == true
         if (!isBeside) holdAsAlerted(raw)
     }
@@ -200,7 +207,7 @@ class Receiver(
     private fun post(
         alerts: List<NewAlert>,
         hand: Hand,
-        replaces: List<AlertKey.LastCopy>,
+        replaces: List<AlertKey>,
     ): Boolean {
         val open = AtomicInteger(alerts.size)
         val taken =
@@ -233,7 +240,7 @@ class Receiver(
 // Only once the message's own alert is there, or is held back on purpose (DATA-19). The poster takes the
 // first piece itself when the new alert shows.
 private fun ReceiveParts.removeReplaced(
-    old: List<AlertKey.LastCopy>,
+    old: List<AlertKey>,
     end: AlertEnd,
 ) {
     val gone =

@@ -435,4 +435,18 @@ class ReceiverTest {
                 .way,
         )
     }
+
+    @Test
+    fun rawPartsAreACopyOnlyWhenTheirTextWasKept() {
+        harness.store.refuses = true
+        harness.deliver(delivery("$SENDER|half ", "bad"))
+
+        assertTrue(
+            harness.held
+                .list()
+                .mapNotNull { it.message as? HeldMessage.RawSms }
+                .single()
+                .isCopy,
+        )
+    }
 }
