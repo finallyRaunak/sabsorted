@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // Moving a damaged database out of the way, so that it can be finished after the process ends half way
 // (DATA-39).
 

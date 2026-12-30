@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // What a list shows of a message besides where: its star, its category and what rule holds it in Spam.
 
 package com.itoolverse.sabsorted.lab.data

@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // A made-up group of picture messages that list this phone's own number, with decisions about it.
 
 package com.itoolverse.sabsorted.data.sync

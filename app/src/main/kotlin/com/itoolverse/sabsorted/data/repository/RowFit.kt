@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // Whether a row can be taken for its message without reading it. The lists and the acts on a chat ask the same.
 
 package com.itoolverse.sabsorted.data.repository

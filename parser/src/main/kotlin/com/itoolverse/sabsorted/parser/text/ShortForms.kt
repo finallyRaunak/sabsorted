@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 package com.itoolverse.sabsorted.parser.text
 
 // The code words written with a point after each letter, such as `O.T.P.` and `ओ. टी. पी.` (RULE-6).

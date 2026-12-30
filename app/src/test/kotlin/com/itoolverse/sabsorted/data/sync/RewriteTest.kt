@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // What a row that is written again keeps and takes anew.
 
 package com.itoolverse.sabsorted.data.sync

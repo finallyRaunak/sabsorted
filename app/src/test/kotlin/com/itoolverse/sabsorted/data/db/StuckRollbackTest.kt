@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // A transaction whose end and rollback both fail. Room would keep the connection for ever.
 
 package com.itoolverse.sabsorted.data.db

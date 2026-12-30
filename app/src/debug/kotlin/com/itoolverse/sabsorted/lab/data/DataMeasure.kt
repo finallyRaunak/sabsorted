@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // Times, the plan of the word query, a held lock, the way in while it is held, and memory.
 
 package com.itoolverse.sabsorted.lab.data

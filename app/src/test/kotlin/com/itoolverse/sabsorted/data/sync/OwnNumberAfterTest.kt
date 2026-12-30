@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // What was stored before the own number was known keeps its print, and goes on as the same message.
 
 package com.itoolverse.sabsorted.data.sync

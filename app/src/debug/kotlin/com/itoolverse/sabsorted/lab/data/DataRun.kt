@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // Work that the script ends the process in the middle of, and how far it has come. The state is written before
 // the work starts and every fifth of a second while it goes on.
 

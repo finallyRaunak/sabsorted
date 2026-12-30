@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // A part of a picture message that could not be read when it was noted, or cannot be read now.
 
 package com.itoolverse.sabsorted.data.sync

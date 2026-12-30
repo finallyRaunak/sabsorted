@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // The queries of Android's store, with every cursor closed by what reads it.
 
 package com.itoolverse.sabsorted.data.store

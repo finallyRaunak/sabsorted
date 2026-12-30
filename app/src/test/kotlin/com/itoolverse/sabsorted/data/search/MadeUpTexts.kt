@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // Made-up message texts, each with what a person may type to find it.
 
 package com.itoolverse.sabsorted.data.search

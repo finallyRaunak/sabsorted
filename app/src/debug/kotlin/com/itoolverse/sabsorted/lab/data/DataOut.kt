@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // The answers of the data commands: small files of numbers and ids in the Lab's folder, which the script reads.
 
 package com.itoolverse.sabsorted.lab.data

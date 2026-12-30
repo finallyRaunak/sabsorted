@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // The threat words of SCAM-1, and when one is a threat to come rather than news, a request or a denial.
 
 package com.itoolverse.sabsorted.parser.spam

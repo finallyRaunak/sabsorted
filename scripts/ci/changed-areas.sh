@@ -1,8 +1,4 @@
 #!/usr/bin/env bash
-# SabSorted: SMS Organizer
-# Copyright (C) 2026 The SabSorted authors
-# SPDX-License-Identifier: GPL-3.0-or-later
-#
 # Usage: changed-areas.sh <base-sha>
 # Prints which parts of the project changed since the branch left <base-sha>, as
 # parser=, app= and ui= lines for $GITHUB_OUTPUT. Without a usable base, or for a

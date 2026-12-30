@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // What typed text asks of the index. Nothing typed gets there but letters, marks and digits in lower case,
 // so none of it is an operator, a column name or a quote. Either of two ways to find something is asked for
 // with two queries, as what an `OR` inside one query binds to depends on how SQLite was built.

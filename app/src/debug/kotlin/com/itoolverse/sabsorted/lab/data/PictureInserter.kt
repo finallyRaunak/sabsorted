@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // A made-up picture message: its row, its addresses, a text part and a small picture.
 
 package com.itoolverse.sabsorted.lab.data

@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // Whatever a step throws is a failure to tell; all messages here are made up.
 @file:Suppress(
     "LongMethod",

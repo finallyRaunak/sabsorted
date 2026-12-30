@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // The messages of Android's store, listed by queries of the Lab's own, so that a store class that leaves
 // some out is found out by the check.
 

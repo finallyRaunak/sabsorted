@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // What typed words ask for. They are prepared the same way as the text in the index.
 
 // Named for the function; the class is only its answer.

@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // The values of a row, each read the same way whatever the store put in the column. Nothing here touches Android.
 
 package com.itoolverse.sabsorted.data.store

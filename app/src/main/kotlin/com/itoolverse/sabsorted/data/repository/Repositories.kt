@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // What screens and later parts of the app see of the data. A screen depends on these alone.
 
 package com.itoolverse.sabsorted.data.repository

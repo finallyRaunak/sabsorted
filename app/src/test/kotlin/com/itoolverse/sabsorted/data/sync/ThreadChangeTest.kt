@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // Android can give the messages of a chat another thread id, also with nothing else changed.
 
 package com.itoolverse.sabsorted.data.sync

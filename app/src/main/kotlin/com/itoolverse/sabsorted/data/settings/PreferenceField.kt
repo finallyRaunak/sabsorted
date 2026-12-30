@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // How one value of a state class is kept in a preferences file. A key or value that no field reads is left
 // in the file as it is.
 

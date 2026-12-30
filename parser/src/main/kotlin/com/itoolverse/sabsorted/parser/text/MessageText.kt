@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 package com.itoolverse.sabsorted.parser.text
 
 /** The working copy of one message body, cut into words and sentences (RULE-5, 6, 52, 59). */

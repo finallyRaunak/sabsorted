@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // What of a picture message can be compared when not all of it can be read. A print says only whether all is
 // the same, so each field and part has a digest of its own as well.
 

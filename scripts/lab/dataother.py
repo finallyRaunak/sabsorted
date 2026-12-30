@@ -1,7 +1,4 @@
 #!/usr/bin/env python3
-# SabSorted: SMS Organizer
-# Copyright (C) 2026 The SabSorted authors
-# SPDX-License-Identifier: GPL-3.0-or-later
 """The proofs for schema versions, for the way in staying free and for lost access."""
 
 import subprocess

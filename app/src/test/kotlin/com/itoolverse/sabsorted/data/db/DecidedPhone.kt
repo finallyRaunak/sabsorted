@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // A made-up phone with 300 messages and every kind of decision, and what has to hold of it after a start.
 
 package com.itoolverse.sabsorted.data.db

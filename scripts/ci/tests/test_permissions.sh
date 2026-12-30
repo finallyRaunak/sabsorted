@@ -1,8 +1,4 @@
 #!/usr/bin/env bash
-# SabSorted: SMS Organizer
-# Copyright (C) 2026 The SabSorted authors
-# SPDX-License-Identifier: GPL-3.0-or-later
-#
 # Tests for check-permissions.sh. A stand-in aapt2 prints the report, so no APK or SDK is needed.
 set -euo pipefail
 

@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // What a fill puts into the store: the made-up messages of the practice set, with other numbers and dates.
 
 package com.itoolverse.sabsorted.lab.data

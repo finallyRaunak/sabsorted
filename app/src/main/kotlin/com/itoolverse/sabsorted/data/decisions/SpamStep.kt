@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // The mark and the spam rules of the person, as they bear on one row.
 
 package com.itoolverse.sabsorted.data.decisions

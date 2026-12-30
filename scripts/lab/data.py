@@ -1,7 +1,4 @@
 #!/usr/bin/env python3
-# SabSorted: SMS Organizer
-# Copyright (C) 2026 The SabSorted authors
-# SPDX-License-Identifier: GPL-3.0-or-later
 """Proves the data layer on a test emulator: `data.py <proof> <serial> [--seed N]`.
 
 Needs the debug build of the foss variant (`:app:assembleFossDebug`), and for `versions` its test APK

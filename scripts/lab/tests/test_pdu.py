@@ -1,7 +1,4 @@
 #!/usr/bin/env python3
-# SabSorted: SMS Organizer
-# Copyright (C) 2026 The SabSorted authors
-# SPDX-License-Identifier: GPL-3.0-or-later
 """Tests for pdu.py: the exact bytes of what the emulator console is given."""
 
 import sys

@@ -1,7 +1,4 @@
 #!/usr/bin/env python3
-# SabSorted: SMS Organizer
-# Copyright (C) 2026 The SabSorted authors
-# SPDX-License-Identifier: GPL-3.0-or-later
 """What the proofs of the data layer share: the app on a test emulator, its `data-*` commands and the
 emulator's store as another app sees it.
 

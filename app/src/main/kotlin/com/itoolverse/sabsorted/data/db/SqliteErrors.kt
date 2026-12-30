@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // Which failures mean that a database file is damaged, and which say nothing about what it holds.
 
 package com.itoolverse.sabsorted.data.db

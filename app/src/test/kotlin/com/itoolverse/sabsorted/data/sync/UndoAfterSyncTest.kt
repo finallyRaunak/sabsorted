@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // Undo of an act on the recycle bin, after the app caught up with changes made to the store meanwhile.
 
 package com.itoolverse.sabsorted.data.sync

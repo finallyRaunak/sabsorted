@@ -1,8 +1,4 @@
 #!/usr/bin/env bash
-# SabSorted: SMS Organizer
-# Copyright (C) 2026 The SabSorted authors
-# SPDX-License-Identifier: GPL-3.0-or-later
-#
 # Tests for check-no-firebase.sh. A stand-in gradlew prints the reports.
 set -euo pipefail
 

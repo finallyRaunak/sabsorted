@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // Decisions are written in `user { }` with `derived { }` inside it, so that what happens to derived data does
 // not turn a saved decision into no answer.
 

@@ -155,9 +155,7 @@ python3 scripts/ci/check-source-rules.py
 
 `./gradlew ktlintFormat` fixes most style problems. Settings are in `.editorconfig`, `config/detekt/detekt.yml` and `config/lint/lint.xml`.
 
-New `.kt`, `.kts`, `.sh` and `.py` files need the licence header. Copy it from any existing file. Check with `bash scripts/ci/check-licence-headers.sh`.
-
-`check-source-rules.py` and `check-licence-headers.sh` read tracked files only, so `git add` new files before running them.
+`check-source-rules.py` reads tracked files only, so `git add` new files before running it.
 
 ## CI
 
@@ -165,7 +163,7 @@ New `.kt`, `.kts`, `.sh` and `.py` files need the licence header. Copy it from a
 
 | Job | What it does |
 |-----|--------------|
-| `guard` | Checks that no private file is tracked, checks licence headers and source rules (`check-source-rules.py`), and tests the CI scripts. |
+| `guard` | Checks that no private file is tracked, checks source rules (`check-source-rules.py`), and tests the CI scripts. |
 | `changes` | Works out which areas changed (`scripts/ci/changed-areas.sh`), so other jobs can be skipped. |
 | `parser` | Parser tests. |
 | `app-unit` | App unit tests. |

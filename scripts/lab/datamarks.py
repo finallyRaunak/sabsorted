@@ -1,7 +1,4 @@
 #!/usr/bin/env python3
-# SabSorted: SMS Organizer
-# Copyright (C) 2026 The SabSorted authors
-# SPDX-License-Identifier: GPL-3.0-or-later
 """The pass marks of the proofs of the data layer. Each takes what was read and judges it, and touches no
 device, so that a test can hand each the fault it is about.
 

@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // A phone number that asks a person for money speaks of no bill of theirs (step 15). The words are few:
 // a notice read as talk is the worse mistake.
 

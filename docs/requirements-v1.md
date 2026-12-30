@@ -407,7 +407,7 @@ The file format is in the [data model](data-model.md).
   - If the file is broken or too large to be safe, the app says so and does not crash. Any messages already added stay, and the count is shown.
 - **BACKUP-19** "Back up every week" is a switch, on once a passphrase is set. When off, "Back up now" still works.
 - **BACKUP-20** After the first sorting is done, the inbox shows one card, once, offering to set up the weekly backup. Closing it is final; Settings still shows that backup is off. **(Proposed)**
-- **BACKUP-21** If a new backup holds less than half as many messages as the one before, the app removes no old backup and asks, on the Backup page and in one alert: keep the old backups, or go on as usual. Until the person answers, the old backups are kept, and new ones replace only each other, so there are never more than four. **(Proposed)**
+- **BACKUP-21** If a new backup holds less than half as many messages as the one before, the app removes no old backup and asks, on the Backup page and in one alert: keep the old backups, or go on as usual. Until the person answers, the old backups are kept, and new ones replace only each other, so there are never more than four.
 
 ## LOCK: app lock
 
@@ -522,7 +522,6 @@ These are targets, to be confirmed in Phase 2, mainly on a phone with 4 GB of me
 | `BACKUP-12` | Backup and restore wait without the SMS role |
 | `BACKUP-14` | Restored bin entries start their days again; what counts as the same message; only complete messages from a damaged file |
 | `BACKUP-20` | One card after first sorting offers weekly backup |
-| `BACKUP-21` | Ask before old backups are removed after a sharp drop in messages |
 | `LOCK-2` | Lock after 1 minute away |
 | `LOCK-4` | Locked alerts show no text; reply opens the app; Copy asks to unlock |
 | `LOCK-7` | Block screenshots and hide amounts, both off |

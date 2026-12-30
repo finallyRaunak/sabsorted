@@ -1,7 +1,4 @@
 #!/usr/bin/env python3
-# SabSorted: SMS Organizer
-# Copyright (C) 2026 The SabSorted authors
-# SPDX-License-Identifier: GPL-3.0-or-later
 """Measures how long an incoming SMS waits until it is saved and until its alert shows, on a test
 emulator with the Lab set up as the SMS app.
 

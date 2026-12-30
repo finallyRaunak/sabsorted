@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // Steps 1 to 5 of RULE-15, in their order, with the conflicts of RULE-48.
 
 package com.itoolverse.sabsorted.parser.sorting

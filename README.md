@@ -8,4 +8,4 @@ A free, open-source SMS app for Android that sorts your inbox on your phone. Bui
 
 To build it yourself, see [building and testing](docs/building.md). For how it is put together, see [architecture](docs/architecture.md).
 
-Licence: GPL-3.0-or-later. See [`LICENSE`](LICENSE) and [`LICENSE-EXCEPTION.md`](LICENSE-EXCEPTION.md).
+Copyright (C) 2026 The SabSorted authors. Licence: GPL-3.0-or-later. See [`LICENSE`](LICENSE) and [`LICENSE-EXCEPTION.md`](LICENSE-EXCEPTION.md).

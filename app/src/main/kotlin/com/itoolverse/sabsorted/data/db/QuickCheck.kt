@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // What `PRAGMA quick_check` says about a file, and when that is proof of damage (DATA-39).
 
 package com.itoolverse.sabsorted.data.db

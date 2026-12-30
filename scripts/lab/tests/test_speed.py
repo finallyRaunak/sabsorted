@@ -1,7 +1,4 @@
 #!/usr/bin/env python3
-# SabSorted: SMS Organizer
-# Copyright (C) 2026 The SabSorted authors
-# SPDX-License-Identifier: GPL-3.0-or-later
 """Tests for speed.py. A made-up phone answers for adb, with made-up logs, so no device is needed."""
 
 import json

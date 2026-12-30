@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // The bulk selling patterns of RULE-40, one function for each row of its table. Each needs a link
 // or a number to call.
 

@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // derived.db: opened, and made again when it is lost. The loss is written into user.db before anything of
 // the old file is removed.
 

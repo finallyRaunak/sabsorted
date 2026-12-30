@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // Random sequences of what a phone, a person and the app do, run over the real data layer, with a simple model
 // beside it of what must hold after every step: nothing is lost, hidden or moved to another message.
 //

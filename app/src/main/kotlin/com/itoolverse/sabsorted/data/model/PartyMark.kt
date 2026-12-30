@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // A short mark of who a message is from or to, to tell without its text that an id holds other parties.
 
 package com.itoolverse.sabsorted.data.model

@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 package com.itoolverse.sabsorted.data.db
 
 /** Reads an exported schema file. Objects become maps, arrays lists and numbers text. */

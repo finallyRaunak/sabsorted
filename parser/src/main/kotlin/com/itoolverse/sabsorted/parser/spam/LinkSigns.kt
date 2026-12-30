@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // What makes an address itself look odd (RULE-42).
 
 package com.itoolverse.sabsorted.parser.spam

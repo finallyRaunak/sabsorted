@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // The process ends at step n, for every n, and a new one starts on the same files.
 
 package com.itoolverse.sabsorted.data.db

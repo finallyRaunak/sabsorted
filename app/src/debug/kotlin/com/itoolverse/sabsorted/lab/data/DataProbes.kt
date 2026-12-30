@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 @file:Suppress("MagicNumber") // Made-up dates, and times a second apart.
 
 // Made-up messages for the search, for equal messages and for numbers that end alike, and what is found.

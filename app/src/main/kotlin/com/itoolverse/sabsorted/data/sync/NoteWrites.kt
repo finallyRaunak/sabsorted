@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // The writes of a note plan, inside one transaction on user.db. A decision may have been made since the plan,
 // so each note is read again.
 

@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // What a pass asks of the store, and how far it gets when the store fails part of the way.
 
 package com.itoolverse.sabsorted.data.sync

@@ -1,7 +1,4 @@
 #!/usr/bin/env python3
-# SabSorted: SMS Organizer
-# Copyright (C) 2026 The SabSorted authors
-# SPDX-License-Identifier: GPL-3.0-or-later
 """Fails when a test class takes longer than the limit, judged from JUnit XML results.
 
 Also fails when a directory holds no result or a result cannot be read, so that a wrong path

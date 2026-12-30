@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // What a sort result holds, as the rows of extracted values.
 
 package com.itoolverse.sabsorted.data.sync

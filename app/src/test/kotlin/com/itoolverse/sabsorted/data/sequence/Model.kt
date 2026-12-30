@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // The small types of one model; a copy of a message names what differs.
 @file:Suppress("MatchingDeclarationName", "LongParameterList")
 

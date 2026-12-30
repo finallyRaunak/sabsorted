@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // The few things done with files here, each on disk when it returns (DATA-38). Open, so that a test can stop
 // the process at any one of them.
 

@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // Reading the rows of one query so that a row that cannot be read stops no other. Nothing here touches Android.
 
 package com.itoolverse.sabsorted.data.store

@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // One number for all that the person decided, to compare before and after.
 
 package com.itoolverse.sabsorted.lab.data

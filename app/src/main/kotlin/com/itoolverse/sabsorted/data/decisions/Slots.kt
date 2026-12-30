@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // What a decision can set, each read and written inside a transaction on user.db. A row is read and copied,
 // as a write replaces it whole.
 

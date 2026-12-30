@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // How long a chat takes to open: one old chat of a single message, and the newest.
 
 package com.itoolverse.sabsorted.lab.data

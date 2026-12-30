@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // The queries for who messages are from or to, and what the store's other queries share with them.
 
 package com.itoolverse.sabsorted.data.store

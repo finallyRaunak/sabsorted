@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // The decisions of user.db, counted by kind, and every linked note held against the row it names.
 
 package com.itoolverse.sabsorted.lab.data

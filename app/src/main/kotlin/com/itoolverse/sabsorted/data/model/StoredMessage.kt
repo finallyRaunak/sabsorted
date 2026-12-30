@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // A message as Android's store holds it. No class here that holds text or an address is a data class:
 // a generated toString would put it into logs.
 

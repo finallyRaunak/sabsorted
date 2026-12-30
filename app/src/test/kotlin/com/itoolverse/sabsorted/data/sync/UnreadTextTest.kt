@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // A picture message whose text cannot be read: it may hold a code, so the person's spam rules leave it where
 // it is, and once it can be read it is sorted again.
 

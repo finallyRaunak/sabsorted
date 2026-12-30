@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // How the two databases are opened. Neither ever drops a table by itself: without a migration, also to an
 // older version, the first use throws and the file keeps what it holds.
 

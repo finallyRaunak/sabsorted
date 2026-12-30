@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // Whether a message is compatible with the one a note was made of: nothing contradicts (DATA-42).
 
 package com.itoolverse.sabsorted.data.sync

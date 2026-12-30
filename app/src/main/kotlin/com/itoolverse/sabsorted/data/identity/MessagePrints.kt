@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // The two checks of a message's content: the fingerprint finds candidates (DATA-9), the exact print
 // decides (DATA-42). Both are stored, so a change to what goes into them needs a new PRINT_RECIPE.
 

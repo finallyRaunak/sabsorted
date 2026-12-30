@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // One preferences file that holds a state class, and what its callers see when it cannot be used.
 
 package com.itoolverse.sabsorted.data.settings

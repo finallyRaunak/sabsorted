@@ -1,7 +1,4 @@
 #!/usr/bin/env python3
-# SabSorted: SMS Organizer
-# Copyright (C) 2026 The SabSorted authors
-# SPDX-License-Identifier: GPL-3.0-or-later
 """The backup experiments on test emulators that run a debug build.
 
     backup.py c1 --serial emulator-5554                  write with nobody using the app

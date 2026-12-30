@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // Every act of a person, on one made-up inbox, with what has to be there afterwards.
 
 package com.itoolverse.sabsorted.data.db

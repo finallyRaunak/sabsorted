@@ -1,8 +1,4 @@
 #!/usr/bin/env bash
-# SabSorted: SMS Organizer
-# Copyright (C) 2026 The SabSorted authors
-# SPDX-License-Identifier: GPL-3.0-or-later
-#
 # Usage: check-no-lab.sh <release apk> <R8 mapping file of that build>
 # Fails when any entry of the APK (dex, manifest, resources or any other file) or its name
 # mentions the debug-only Lab, the made-up test messages or a library that only the Lab uses.

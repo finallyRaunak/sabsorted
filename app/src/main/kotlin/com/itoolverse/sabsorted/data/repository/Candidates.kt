@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // Where a list looks for its messages: down the store by date, or through a list of them made beforehand.
 
 package com.itoolverse.sabsorted.data.repository

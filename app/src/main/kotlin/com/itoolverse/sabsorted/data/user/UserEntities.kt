@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // The decision tables of user.db: what only the person can make again. Never dropped, only migrated.
 
 package com.itoolverse.sabsorted.data.user

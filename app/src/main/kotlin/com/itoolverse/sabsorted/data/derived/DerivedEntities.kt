@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // The tables of derived.db: what can be thrown away and made again from Android's store and user.db.
 
 package com.itoolverse.sabsorted.data.derived

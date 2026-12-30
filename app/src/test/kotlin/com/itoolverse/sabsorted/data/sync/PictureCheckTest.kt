@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // Every picture message is compared with its row by its parties once in a process, at the start of the app.
 
 package com.itoolverse.sabsorted.data.sync

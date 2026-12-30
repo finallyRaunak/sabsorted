@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // Of which picture messages lists, chats and acts ask the store who they are from or to.
 
 package com.itoolverse.sabsorted.data.repository

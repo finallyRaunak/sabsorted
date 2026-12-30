@@ -1,6 +1,3 @@
-# SabSorted: SMS Organizer
-# Copyright (C) 2026 The SabSorted authors
-# SPDX-License-Identifier: GPL-3.0-or-later
 """Every pass mark holds for good numbers and does not hold for the fault it is about."""
 
 import sys

@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // What a page is when the lock comes to it later than it was read, and an import that is cancelled.
 
 package com.itoolverse.sabsorted.data.sync

@@ -1,7 +1,4 @@
 #!/usr/bin/env python3
-# SabSorted: SMS Organizer
-# Copyright (C) 2026 The SabSorted authors
-# SPDX-License-Identifier: GPL-3.0-or-later
 """The proofs for another app's changes, for twins and like numbers, and for the search.
 
 Where the app is open or is opened, the app itself brings everything up to date: nothing that runs a pass

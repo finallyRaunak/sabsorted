@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 @file:Suppress("MatchingDeclarationName") // Named for the function; the class is only its answer.
 
 package com.itoolverse.sabsorted.data.decisions

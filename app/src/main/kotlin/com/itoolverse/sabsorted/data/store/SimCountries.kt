@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // What a SIM says of its country. Nothing here touches Android.
 
 package com.itoolverse.sabsorted.data.store

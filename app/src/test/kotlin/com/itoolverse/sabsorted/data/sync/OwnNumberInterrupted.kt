@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // A changed own number that is cut short at each step, then an act, then a start that hears something else.
 
 package com.itoolverse.sabsorted.data.sync

@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // Every command has the same signature, whether it needs all of it or not.
 @file:Suppress("TooManyFunctions", "UnusedParameter")
 

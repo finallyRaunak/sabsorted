@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // Full storage at any one statement is not damage: nothing is moved, and the same keeper goes on working.
 
 package com.itoolverse.sabsorted.data.db

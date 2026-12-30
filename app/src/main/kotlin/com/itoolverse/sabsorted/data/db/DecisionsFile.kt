@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // user.db: found, checked, set aside when damaged, and made when there is none. It is never removed, never
 // written over, and never replaced without the person being told (DATA-39).
 

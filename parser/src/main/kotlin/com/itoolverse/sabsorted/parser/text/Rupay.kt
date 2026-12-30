@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 package com.itoolverse.sabsorted.parser.text
 
 // `500 rupay` is a spelling of rupees; `RuPay` also names a card and a way to pay with it.

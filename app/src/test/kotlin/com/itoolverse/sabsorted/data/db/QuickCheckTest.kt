@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // What quick_check answers, and which answers move user.db: only those that prove damage (DATA-39).
 
 package com.itoolverse.sabsorted.data.db

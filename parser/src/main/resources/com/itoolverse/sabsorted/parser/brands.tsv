@@ -1,7 +1,3 @@
-# SabSorted: SMS Organizer
-# Copyright (C) 2026 The SabSorted authors
-# SPDX-License-Identifier: GPL-3.0-or-later
-#
 # Brands: one per line, tab-separated.
 # Columns: id <tab> name <tab> other names separated by | (may be left out)
 # A ! before a name: it is never looked for in message text, because it is also an ordinary word or everyday

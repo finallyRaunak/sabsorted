@@ -1,7 +1,4 @@
 #!/usr/bin/env python3
-# SabSorted: SMS Organizer
-# Copyright (C) 2026 The SabSorted authors
-# SPDX-License-Identifier: GPL-3.0-or-later
 """The proofs that kill the app's process during an import, a rebuild and a catch-up.
 
 A kill counts only when state read afterwards shows that it met the work the proof is about. The delays

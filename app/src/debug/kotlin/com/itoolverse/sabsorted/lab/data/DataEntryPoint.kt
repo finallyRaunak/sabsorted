@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // The app's own instances, so that a command acts on the same objects as the app, never on second ones.
 
 package com.itoolverse.sabsorted.lab.data

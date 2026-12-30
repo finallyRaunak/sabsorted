@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // The statements inside one transaction are alike to a death: none of them is saved. So of each run of writes
 // only the first and the last are tried, and every begin and end. The small import tries them all.
 

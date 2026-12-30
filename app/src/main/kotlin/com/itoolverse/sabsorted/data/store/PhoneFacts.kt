@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // What else is asked of the phone, each behind an interface so that logic tests need no Android.
 
 package com.itoolverse.sabsorted.data.store

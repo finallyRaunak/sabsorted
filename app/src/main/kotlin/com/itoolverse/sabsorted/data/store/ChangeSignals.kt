@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // Changes that are announced by a callback, as a flow.
 
 @file:Suppress("MatchingDeclarationName") // Named after what it does, not after what the function takes.

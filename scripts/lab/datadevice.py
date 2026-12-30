@@ -1,7 +1,4 @@
 #!/usr/bin/env python3
-# SabSorted: SMS Organizer
-# Copyright (C) 2026 The SabSorted authors
-# SPDX-License-Identifier: GPL-3.0-or-later
 """The device under a proof: its store as another app sees it, its SMS role and its clock, and how it is
 made ready and left as it was. Part of `databench.Bench`."""
 

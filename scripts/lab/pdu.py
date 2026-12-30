@@ -1,7 +1,4 @@
 #!/usr/bin/env python3
-# SabSorted: SMS Organizer
-# Copyright (C) 2026 The SabSorted authors
-# SPDX-License-Identifier: GPL-3.0-or-later
 """Builds incoming SMS PDUs for the emulator console command `sms pdu <hex>`.
 
 Every number is a made-up one and every default text is made up. See 3GPP TS 23.040 for the layout.

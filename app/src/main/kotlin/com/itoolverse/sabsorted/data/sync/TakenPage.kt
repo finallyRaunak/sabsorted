@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // A page as the writer takes it up, before the lock, and what is to be saved with its rows.
 
 package com.itoolverse.sabsorted.data.sync

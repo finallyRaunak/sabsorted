@@ -1,7 +1,4 @@
 #!/usr/bin/env python3
-# SabSorted: SMS Organizer
-# Copyright (C) 2026 The SabSorted authors
-# SPDX-License-Identifier: GPL-3.0-or-later
 """The navigation experiment's steps that a device test cannot take.
 
   nav.py emulator-5554 --out DIR death     screens and typed text after the process was ended

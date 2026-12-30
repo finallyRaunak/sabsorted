@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // Whether the rows have caught up with the store and the decisions. It reads only, so asking it while the app
 // is open changes nothing of what the app does by itself. All its numbers are 0 once they have.
 

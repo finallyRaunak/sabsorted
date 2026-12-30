@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // An older note that waits, and a newer one made while a part of the message could not be read.
 
 package com.itoolverse.sabsorted.data.sync

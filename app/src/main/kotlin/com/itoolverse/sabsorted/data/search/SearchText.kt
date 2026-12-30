@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // How text is prepared for the search index, and typed words for a look-up in it. The `simple` tokenizer only
 // splits at ASCII signs, so all else that is not part of a word is taken out here.
 

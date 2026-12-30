@@ -1,7 +1,4 @@
 #!/usr/bin/env python3
-# SabSorted: SMS Organizer
-# Copyright (C) 2026 The SabSorted authors
-# SPDX-License-Identifier: GPL-3.0-or-later
 """A made-up picture message server, on 127.0.0.1 only, which an emulator reaches as 10.0.2.2.
 
     mmsc.py [--port 0]

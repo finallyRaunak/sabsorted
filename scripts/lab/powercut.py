@@ -1,7 +1,4 @@
 #!/usr/bin/env python3
-# SabSorted: SMS Organizer
-# Copyright (C) 2026 The SabSorted authors
-# SPDX-License-Identifier: GPL-3.0-or-later
 """Cuts the power of a test emulator while the Lab commits numbers, and looks what survived.
 
 The script starts the emulator itself, kills that one process at a random moment, starts it again

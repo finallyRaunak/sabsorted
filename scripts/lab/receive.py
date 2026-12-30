@@ -1,7 +1,4 @@
 #!/usr/bin/env python3
-# SabSorted: SMS Organizer
-# Copyright (C) 2026 The SabSorted authors
-# SPDX-License-Identifier: GPL-3.0-or-later
 """Receive experiments A1 to A17 and the store probes, on a test emulator only.
 
     receive.py --serial emulator-5554 --report results.md [--runs N] [--runs-from N] A1 A16:control

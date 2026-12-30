@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // Collecting a query for as long as the screen lives, while the database under it is replaced.
 
 package com.itoolverse.sabsorted.data.db

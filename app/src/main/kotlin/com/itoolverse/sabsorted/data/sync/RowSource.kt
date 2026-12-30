@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // The row that is written for one message: what sorting said, its keys, and the person's decisions applied.
 
 package com.itoolverse.sabsorted.data.sync

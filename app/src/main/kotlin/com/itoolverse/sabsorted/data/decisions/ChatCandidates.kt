@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // The messages an act is about, as Android's store holds them now (DATA-10).
 
 package com.itoolverse.sabsorted.data.decisions

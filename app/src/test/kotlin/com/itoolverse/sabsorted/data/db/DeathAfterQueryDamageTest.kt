@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // The process ends at step n of what follows damage met by a query in a database that was open and healthy.
 
 package com.itoolverse.sabsorted.data.db

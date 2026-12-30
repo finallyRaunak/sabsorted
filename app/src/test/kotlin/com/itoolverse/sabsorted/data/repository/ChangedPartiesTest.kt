@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // Another sender or other participants under the same id, date, box and thread.
 
 package com.itoolverse.sabsorted.data.repository

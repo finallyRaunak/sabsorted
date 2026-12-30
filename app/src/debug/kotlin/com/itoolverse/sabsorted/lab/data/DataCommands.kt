@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // The Lab's commands on the data layer. Each returns at once and works on a thread of its own, so that no
 // broadcast is held for minutes: its answer is the file `<command>.json`, written when it is done.
 

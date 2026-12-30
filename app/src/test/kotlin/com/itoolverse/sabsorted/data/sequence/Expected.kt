@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // The rules of the lists said a second time, case by case.
 @file:Suppress("LongMethod", "CyclomaticComplexMethod", "ComplexCondition", "MaxLineLength")
 

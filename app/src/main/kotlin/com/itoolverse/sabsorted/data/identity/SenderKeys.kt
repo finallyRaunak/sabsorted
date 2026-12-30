@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // Who a person or sender is (DATA-41). Numbers are never shortened in a key: two people in two countries
 // can share their last 10 digits.
 

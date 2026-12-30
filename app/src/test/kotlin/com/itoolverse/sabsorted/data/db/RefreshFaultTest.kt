@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // Room looks for changed tables in a coroutine of its own, which nothing waits for. It catches what SQLite
 // throws there and nothing else, and what it does not catch ends the process.
 

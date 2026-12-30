@@ -1,7 +1,3 @@
-# SabSorted: SMS Organizer
-# Copyright (C) 2026 The SabSorted authors
-# SPDX-License-Identifier: GPL-3.0-or-later
-#
 # Sender codes: the middle part of a business sender name, one per line, tab-separated.
 # Columns: code <tab> brand id <tab> category (MONEY, ORDERS or -) <tab> source
 # The source is a page that states the code (the company's own page, or the regulator's public list of

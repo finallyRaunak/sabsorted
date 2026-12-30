@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // The page was read before the lock was taken. Where a row or a note says that an id may hold another
 // message by now, or the message another state, the store is asked: nothing stale is written over newer, or
 // takes a note away.

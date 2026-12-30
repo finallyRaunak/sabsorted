@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // Whether a stored exact print is of a message as it is read now. A part of a picture message can be
 // unreadable for a while, which gives the same message another print.
 

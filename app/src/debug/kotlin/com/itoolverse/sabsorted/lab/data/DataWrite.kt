@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // Puts made-up messages into Android's store and takes out again only what it put in. It notes their ids.
 
 package com.itoolverse.sabsorted.lab.data

@@ -877,7 +877,7 @@ It runs weekly, only while charging, idle and with enough battery, and can be st
 - **Reading a store that changes.** The highest ids are noted first. Pages are read in `_id` order, each starting after the last id read, never by position, so a message added or deleted meanwhile cannot make another one be skipped. Messages arriving during a run go into the next one. A page that fails or returns no cursor fails the run.
 - Decisions, lists and settings are read together in one transaction after the last page.
 - After the last page the rows up to the noted ids are counted again. If more are there than were written, the run fails and nothing old is deleted.
-- **A sharp drop asks first** **(Proposed)**: while `needs_answer` is set, the backups from before the drop are kept, and later runs replace only each other, keeping the newest two. When a record with the mark is removed, the mark and the number (`seq`) of the drop move to the next newer record in the same write, so it is never lost with the file. So at most four files are kept while the question waits. The person chooses to keep the old backups (their records are dropped, so the app never removes those files) or to go on (normal removal). Either answer clears the flag.
+- **A sharp drop asks first**: while `needs_answer` is set, the backups from before the drop are kept, and later runs replace only each other, keeping the newest two. When a record with the mark is removed, the mark and the number (`seq`) of the drop move to the next newer record in the same write, so it is never lost with the file. So at most four files are kept while the question waits. The person chooses to keep the old backups (their records are dropped, so the app never removes those files) or to go on (normal removal). Either answer clears the flag.
 
 ## Restore
 
@@ -951,7 +951,6 @@ The fields below follow that page. Whether real files from other tools read well
 | Alert channel | Picked by the quick check, before sorting |
 | Picture message decoder | A bundled copy of Android's own code |
 | Undo timer more than 30 seconds late | Sends nothing |
-| Sharp drop in a backup (under half) | Ask before any old backup is removed |
 | SQLite driver | `BundledSQLiteDriver` |
 | `user.db` durability | Rollback journal, so Room sets `synchronous=FULL` |
 | Clock jump | Earlier, or 1 to 7 days later: removal waits a day |

@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // When an observer that got nothing tries again: never by itself, and never because another observer did.
 
 package com.itoolverse.sabsorted.data.db

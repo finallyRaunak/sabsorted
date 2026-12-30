@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // A row can say that a message is hidden while the message no longer fits the row: a part cannot be read, or
 // another app changed its text in place. Such a message is shown, so each list has to read it to tell.
 

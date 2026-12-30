@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // Whether derived.db and the lists fit Android's store and user.db. It writes nothing and holds the text of
 // at most one page. What it cannot read is counted, never taken as fitting.
 

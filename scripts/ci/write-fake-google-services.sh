@@ -1,8 +1,4 @@
 #!/usr/bin/env bash
-# SabSorted: SMS Organizer
-# Copyright (C) 2026 The SabSorted authors
-# SPDX-License-Identifier: GPL-3.0-or-later
-#
 # Usage: write-fake-google-services.sh <path>
 # Writes a made-up Firebase config, so that CI can build the play variant. It belongs
 # to no project and an app built with it cannot reach Firebase. An existing file is
