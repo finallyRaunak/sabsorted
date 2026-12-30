@@ -1,6 +1,9 @@
 // Posts the app's alerts, asks Android whether each is really listed, and only then notes the message as
 // alerted. A call hands the alert to Android on the caller's own thread and returns; everything after that is
-// the worker's. No call waits for the worker.
+// the worker's. No call waits for the worker, and none looks at what is listed unless it has to.
+//
+// How an alert sounds is Android's business: a sounding message is always handed over to sound "once", so
+// Android sounds it when it is not there and keeps quiet when it is. Nothing here guesses whether it was heard.
 
 package com.itoolverse.sabsorted.messaging.alert
 
@@ -18,99 +21,107 @@ class CheckedPoster(
     limit: Int,
 ) : MessageAlerts {
     private val board = Board(limit)
-    private val desk = Desk(port, marks, board, clock, limit)
-    private val worker = PosterWorker(desk, SummaryCount(desk, file))
+    private val worker = PosterWorker(Desk(port, marks, board, clock, limit), file, ::tell)
 
     override fun post(
         alert: NewAlert,
         done: (AlertEnd) -> Unit,
-    ) = once(done).let { guarded(it) { hand(alert, it, isMissed = false) } }
+    ) = once(done).let { answer ->
+        guarded(answer) {
+            if (!isSettled(alert, answer)) hand(alert, answer, isUpgrade = isLateCode(alert))
+        }
+    }
 
     override fun postMissed(
         alert: NewAlert,
         done: (AlertEnd) -> Unit,
-    ) = once(done).let { guarded(it) { hand(alert, it, isMissed = true) } }
+    ) = once(done).let { answer ->
+        guarded(answer) {
+            if (!isSettled(alert, answer)) missed(alert, answer)
+        }
+    }
+
+    // Held back on purpose, or swiped or tapped away: nothing to post.
+    private fun isSettled(
+        alert: NewAlert,
+        done: (AlertEnd) -> Unit,
+    ): Boolean {
+        val tag = alert.key.tag
+        val end =
+            when {
+                // A last copy is posted for a blocked sender too, without a sound: it is all there is.
+                alert.way == AlertWay.HOLD_BACK && alert.kind() != Kind.LAST_COPY -> AlertEnd.HELD_BACK
+
+                board.isDismissed(tag) -> AlertEnd.SHOWING
+
+                else -> return false
+            }
+        board.add(Command.Settled(tag, end, done))
+        return true
+    }
+
+    /** A code found in a message whose alert this process handed over as something else. */
+    private fun isLateCode(alert: NewAlert) = alert.kind() == Kind.CODE && board.handedAsCode(alert.key.tag) == false
+
+    // One that is listed, on its way or counted is only waited for, unless a code was found in it since.
+    private fun missed(
+        alert: NewAlert,
+        done: (AlertEnd) -> Unit,
+    ) {
+        val tag = alert.key.tag
+        var isUpgrade = isLateCode(alert)
+        var isThere = board.isPending(tag) || board.isOwing(tag) || isCounted(tag)
+        if (!isThere) {
+            val shown = quietly(emptyList()) { port.list() }.firstOrNull { it.tag == tag }
+            isThere = shown != null
+            isUpgrade = isUpgrade || (shown != null && !shown.isCode && alert.kind() == Kind.CODE)
+        }
+        if (isThere && !isUpgrade) {
+            board.add(Command.Missed(tag, done))
+        } else {
+            hand(alert, done, isUpgrade)
+        }
+    }
+
+    // Until the worker has read the file, only the file knows what an earlier process counted.
+    private fun isCounted(tag: String) =
+        board.isCounted(tag) ?: quietly(false) { file.read().counted.any { it.tag == tag } }
 
     private fun hand(
         alert: NewAlert,
         done: (AlertEnd) -> Unit,
-        isMissed: Boolean,
+        isUpgrade: Boolean,
     ) {
-        val tag = alert.key.tag
         val kind = alert.kind()
-        when {
-            // A last copy is posted for a blocked sender too, without a sound: it is all there is of the message.
-            alert.way == AlertWay.HOLD_BACK && kind != Kind.LAST_COPY -> board.add(Command.HeldBack(tag, done))
-
-            isMissed && board.isDismissed(tag) -> board.add(Command.Dismissed(tag, done))
-
-            else -> show(alert, kind, done, isMissed)
-        }
-    }
-
-    private fun show(
-        alert: NewAlert,
-        kind: Kind,
-        done: (AlertEnd) -> Unit,
-        isMissed: Boolean,
-    ) {
-        val tag = alert.key.tag
-        val (known, listedNow) = lookUp(tag)
-        val isUpgrade = known.isThere && !known.isCode && kind == Kind.CODE
-        val wantsSound = alert.way == AlertWay.SOUND && !(isMissed && wasHeard(tag))
-        val sound = wantsSound && (!known.isThere || (isUpgrade && !isMissed))
         val group = if (kind == Kind.LAST_COPY) null else alert.chatKey?.let(groups::of)
-        val posting = Posting.Message(alert, group, sound, desk.stamp(), again = sound && isUpgrade)
-        if (!desk.allowed(posting)) {
-            quietly(Unit) { done(AlertEnd.NOT_ALLOWED) }
+        val sound = alert.way == AlertWay.SOUND
+        val posting = Posting.Message(alert, group, sound, board.stamp(clock.now()), again = sound && isUpgrade)
+        if (!quietly(false) { port.allowed(posting) }) {
+            tell(AlertEnd.NOT_ALLOWED, done)
             return
         }
-        val item = Item(posting, kind, Rank(alert.receivedElapsedMs, alert.listDateMs), clock.now())
+        val item = Item(posting, kind, Rank(alert.receivedElapsedMs, alert.listDateMs))
         item.dones.add(done)
-        item.isUpgrade = isUpgrade
-        item.wantsSound = wantsSound
-        item.wantStamp = if (known.isThere && !isUpgrade) 0 else posting.stamp
-        if (!handOver(posting, listedNow) { isFull -> posted(item, isFull, known.isThere) }) {
-            quietly(Unit) { done(AlertEnd.NOT_SHOWING) }
+        item.soundsAgain = posting.again
+        if (!handOver(posting) { isDropped -> Command.Posted(item.also { it.isDropped = isDropped }) }) {
+            tell(AlertEnd.NOT_SHOWING, done)
         }
     }
 
-    // One that was there already was heard; a new one that Android was sure to drop was not.
-    private fun posted(
-        item: Item,
-        isFull: Boolean,
-        isThere: Boolean,
-    ): Command {
-        item.isDropped = isFull && !isThere
-        item.hasSounded = isThere || (item.posting.sound && !item.isDropped)
-        return Command.Posted(item)
-    }
-
-    /** From memory, or with one look when memory knows nothing. With it, the size of the list if looked. */
-    private fun lookUp(tag: String): Pair<Known, Int> {
-        board.known(tag)?.let { return it to 0 }
-        val listed = quietly(emptyList()) { port.list() }
-        val shown = listed.firstOrNull { it.tag == tag }
-        return Known(shown != null, shown?.isCode == true) to listed.count { it.tag != tag }
-    }
-
-    private fun wasHeard(tag: String): Boolean =
-        board.isSilent(tag)
-            ?: quietly(false) { file.read().counted.any { it.tag == tag && it.hasSounded } }
-
-    /** Gives [posting] to Android, outside every lock, and then the worker what [command] makes of it. */
+    /**
+     * Gives [posting] to Android, outside every lock, and then the worker what [command] makes of it, told
+     * whether Android was sure to drop it for lack of a place.
+     */
     private fun handOver(
         posting: Posting,
-        listedNow: Int,
-        command: (isFull: Boolean) -> Command,
+        command: (isDropped: Boolean) -> Command,
     ): Boolean {
-        val isFull = board.begin(posting.tag, posting.group, listedNow)
+        val isDropped = board.begin(posting.tag, posting.group)
         var next: Command? = null
         try {
-            val isPosted = quietly(false) { port.post(posting).let { true } }
-            if (isPosted) next = command(isFull)
+            if (quietly(false) { port.post(posting).let { true } }) next = command(isDropped)
         } finally {
-            board.end(posting.tag, next)
+            board.end(posting, next, isDropped)
         }
         return next != null
     }
@@ -122,11 +133,16 @@ class CheckedPoster(
 
     override fun update(alert: NewAlert) =
         guarded(null) {
-            val (known, listedNow) = lookUp(alert.key.tag)
+            val tag = alert.key.tag
+            val isListed = !board.isUnwanted(tag) && port.list().any { it.tag == tag }
+            val isPending = !board.isUnwanted(tag) && board.isPending(tag)
             val group = alert.chatKey?.let(groups::of)
-            val posting = Posting.Message(alert, group, sound = false, stamp = desk.stamp())
-            if (known.isThere && desk.allowed(posting)) {
-                handOver(posting, listedNow) { Command.Updated(posting, alert.kind()) }
+            val posting = Posting.Message(alert, group, alert.way == AlertWay.SOUND, board.stamp(clock.now()))
+            if ((isListed || isPending) && port.allowed(posting)) {
+                val command = Command.Updated(posting, alert.kind())
+                // Posted by the worker when it may be: it could be gone by the person's hand, with the word
+                // of that still under way.
+                if (isListed) handOver(posting) { command } else board.add(command)
             }
         }
 
@@ -144,16 +160,14 @@ class CheckedPoster(
         key: AlertKey.Problem,
         chatKey: String?,
     ) = guarded(null) {
-        // A problem has no time of its own; it is the newest thing there is when it is told.
+        // A problem has no time of its own; it is the newest thing there is when it is told. Told again, it
+        // is a new one, whatever the person did with the last.
         val now = clock.now()
-        val posting = Posting.Problem(key, chatKey, listDateMs = 0, stamp = desk.stamp())
-        if (desk.allowed(posting)) {
-            handOver(posting, 0) { isFull ->
-                val item = Item(posting, Kind.PROBLEM, Rank(now, 0), now)
-                item.isDropped = isFull
-                item.hasSounded = !isFull
-                Command.Posted(item)
-            }
+        val posting = Posting.Problem(key, chatKey, listDateMs = 0, stamp = board.stamp(now))
+        if (port.allowed(posting)) {
+            board.forgetDismissed(key.tag)
+            val item = Item(posting, Kind.PROBLEM, Rank(now, 0))
+            handOver(posting) { isDropped -> Command.Posted(item.also { it.isDropped = isDropped }) }
         }
     }
 
@@ -164,10 +178,13 @@ class CheckedPoster(
             board.add(Command.Removed(key.tag))
         }
 
-    /** The person swiped the alert with this tag away, the summary's included. It is settled as seen. */
+    /**
+     * The person swiped or tapped the alert with this tag away, the summary's included. It is settled as seen,
+     * and in this process never posted again.
+     */
     fun dismissed(tag: String) =
         guarded(null) {
-            if (tag != SUMMARY_TAG) board.takeDown(tag)
+            if (tag != SUMMARY_TAG) board.dismiss(tag)
             board.add(Command.Dismissed(tag))
         }
 
@@ -178,6 +195,21 @@ class CheckedPoster(
         return { end -> if (isTold.compareAndSet(false, true)) done(end) }
     }
 
+    /** One caller's answer. What it throws is its own, and keeps no other from being told. */
+    @Suppress("TooGenericExceptionCaught") // An error goes on to the uncaught handler by way of the executor.
+    private fun tell(
+        end: AlertEnd,
+        done: (AlertEnd) -> Unit,
+    ) {
+        try {
+            quietly(Unit) { done(end) }
+        } catch (error: Error) {
+            rethrow(error)
+        }
+    }
+
+    private fun rethrow(error: Error) = quietly(Unit) { executor.execute { throw error } }
+
     /** An error is not thrown at the caller: it goes to the uncaught handler by way of the worker's thread. */
     @Suppress("TooGenericExceptionCaught")
     private fun guarded(
@@ -185,18 +217,20 @@ class CheckedPoster(
         work: () -> Unit,
     ) {
         try {
-            quietly(false) { work().let { true } }.also { isWell ->
-                if (!isWell) quietly(Unit) { done?.invoke(AlertEnd.NOT_SHOWING) }
-            }
+            val isWell = quietly(false) { work().let { true } }
+            if (!isWell && done != null) tell(AlertEnd.NOT_SHOWING, done)
             start()
         } catch (error: Error) {
-            done?.invoke(AlertEnd.NOT_SHOWING)
-            executor.execute { throw error }
+            done?.let { tell(AlertEnd.NOT_SHOWING, it) }
+            rethrow(error)
         }
     }
 
     private fun start() {
-        if (!board.claim()) return
+        if (!board.claim()) {
+            clock.wake()
+            return
+        }
         // Refused: with the worker claimed and not running, its state is this thread's to settle.
         if (!quietly(false) { executor.execute(worker::run).let { true } }) worker.abandon()
     }

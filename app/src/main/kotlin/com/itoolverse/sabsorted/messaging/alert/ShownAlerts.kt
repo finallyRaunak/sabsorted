@@ -18,8 +18,9 @@ private const val LAST_LOW_API = 30
 fun alertLimit(api: Int): Int = if (api in FIRST_LOW_API..LAST_LOW_API) LOW_LIMIT else USUAL_LIMIT
 
 /**
- * One notification to post. [sound]: it may make a noise when it appears; without it, nothing is heard or
- * popped up. [again]: it makes its noise also in place of one with the same tag, which otherwise stays quiet.
+ * One notification to post. [sound]: it makes a noise when it appears, and Android keeps quiet for one that
+ * replaces another of the same tag; without it, nothing is heard or popped up. [again]: it makes its noise also
+ * in place of one with the same tag.
  * [stamp] rises with every change, so that a change Android has not taken can be told from one it has.
  */
 sealed class Posting(
@@ -34,8 +35,11 @@ sealed class Posting(
 
     override fun toString() = "Posting($tag, sound=$sound)"
 
-    /** The same, to be shown again without a sound. */
-    open fun silent(): Posting = this
+    /** The same, to be handed over once more. [again] as above. */
+    open fun repost(again: Boolean): Posting = this
+
+    /** The same, without a sound: for one that has made it and may still be there. */
+    open fun quiet(): Posting = this
 
     class Message(
         val alert: NewAlert,
@@ -46,7 +50,9 @@ sealed class Posting(
     ) : Posting(alert.key.tag, group, alert.listDateMs, sound, stamp, again) {
         override val isCode get() = alert.kind() == Kind.CODE
 
-        override fun silent() = Message(alert, group, sound = false, stamp = stamp)
+        override fun repost(again: Boolean) = Message(alert, group, sound, stamp, again)
+
+        override fun quiet() = Message(alert, group, sound = false, stamp = stamp)
     }
 
     /** The header of one chat's group. Android shows it in place of the group's alerts when they are folded. */
@@ -71,9 +77,7 @@ sealed class Posting(
         listDateMs: Long,
         stamp: Long,
         sound: Boolean = true,
-    ) : Posting(key.tag, null, listDateMs, sound, stamp) {
-        override fun silent() = Problem(key, chatKey, listDateMs, stamp, sound = false)
-    }
+    ) : Posting(key.tag, null, listDateMs, sound, stamp)
 }
 
 /** One of the app's notifications as Android lists it. [tag] is null for one that is not ours. */

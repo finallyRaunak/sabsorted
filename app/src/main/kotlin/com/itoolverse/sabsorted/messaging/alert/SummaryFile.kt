@@ -6,17 +6,18 @@ import com.itoolverse.sabsorted.data.db.SafeFiles
 import java.io.File
 
 /**
- * [isMarked]: the message was noted as alerted once a listed summary counted it. [hasSounded]: it was heard, by
- * its own alert or the summary's.
+ * [isTold]: a summary that counts it was listed. [isLoud]: the summary is still to sound for it. [wasShown]:
+ * its own alert was listed.
  */
 data class Counted(
     val tag: String,
     val listDateMs: Long,
-    val isMarked: Boolean,
-    val hasSounded: Boolean = false,
+    val isTold: Boolean,
+    val isLoud: Boolean = false,
+    val wasShown: Boolean = false,
 )
 
-/** [wasListed]: Android has shown the summary. If it is then gone, the person cleared it. */
+/** [wasListed]: Android showed the summary when this was written. */
 data class SummaryState(
     val wasListed: Boolean = false,
     val counted: List<Counted> = emptyList(),
@@ -31,7 +32,7 @@ interface SummaryFile {
 }
 
 private const val VERSION = "1"
-private const val FIELDS = 4
+private const val FIELDS = 5
 
 class StoredSummaryFile(
     private val path: File,
@@ -47,8 +48,8 @@ class StoredSummaryFile(
                     lines.drop(2).map { line ->
                         val fields = line.split(' ')
                         require(fields.size == FIELDS)
-                        val (isMarked, hasSounded) = fields.drop(2).map { it.toBooleanStrict() }
-                        Counted(fields[0], fields[1].toLong(), isMarked, hasSounded)
+                        val (isTold, isLoud, wasShown) = fields.drop(2).map { it.toBooleanStrict() }
+                        Counted(fields[0], fields[1].toLong(), isTold, isLoud, wasShown)
                     },
             )
         }.getOrDefault(SummaryState())
@@ -57,7 +58,9 @@ class StoredSummaryFile(
         runCatching {
             val lines =
                 listOf(VERSION, state.wasListed.toString()) +
-                    state.counted.map { "${it.tag} ${it.listDateMs} ${it.isMarked} ${it.hasSounded}" }
+                    state.counted.map {
+                        "${it.tag} ${it.listDateMs} ${it.isTold} ${it.isLoud} ${it.wasShown}"
+                    }
             files.replace(path, lines.joinToString("\n"))
         }.isSuccess
 }

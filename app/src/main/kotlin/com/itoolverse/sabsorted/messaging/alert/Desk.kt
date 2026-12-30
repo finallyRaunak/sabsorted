@@ -11,6 +11,9 @@ interface AlertClock {
     fun now(): Long
 
     fun pause(ms: Long)
+
+    /** Ends the pause under way, or the next one if none is: there is new work. */
+    fun wake() {}
 }
 
 /** What a failing call to Android, the store or a file leaves. An error is not caught here. */
@@ -26,8 +29,6 @@ internal inline fun <T> quietly(
     }
 
 internal enum class Kind { ORDINARY, CODE, LAST_COPY, PROBLEM, HEADER, SUMMARY, FOREIGN }
-
-internal val Kind.isMessage get() = this == Kind.ORDINARY || this == Kind.CODE
 
 private val PROBLEM_PREFIXES = ProblemKind.entries.map { "${it.name}:" }
 private const val ROW_FIELDS = 3
@@ -52,6 +53,8 @@ internal fun markedKey(tag: String): AlertKey? {
         }
     }
 }
+
+internal fun isMessage(tag: String) = markedKey(tag) != null
 
 internal fun kindOf(
     tag: String?,
@@ -96,35 +99,34 @@ internal data class Rank(
 internal class Item(
     var posting: Posting,
     val kind: Kind,
-    var rank: Rank,
-    var at: Long,
+    val rank: Rank,
 ) {
+    val tag get() = posting.tag
     val dones = mutableListOf<(AlertEnd) -> Unit>()
-    var posts = 1
 
-    /** The list must show this stamp or a later one. Zero: being listed at all is enough. */
-    var wantStamp = 0L
-
-    /** The places were all taken when it was posted, so Android did not take it. */
+    /** Android was sure to drop it: no place was left. */
     var isDropped = false
 
-    /** It was to make a noise, and has been handed to Android to make it. */
-    var hasSounded = false
-    var wantsSound = false
+    /** A code found late: it is to sound also in place of the alert that was not one. */
+    var soundsAgain = false
 
-    /** It has had one alert give way. */
-    var hasGiven = false
-
-    /** An ordinary alert with this tag is showing, and only the new one counts. */
-    var isUpgrade = false
-
-    /** A new look of an alert already dealt with: nothing is noted or counted for it. */
+    /** New content for one already dealt with: nothing is noted or counted for it. */
     var isUpdate = false
 
-    val tag get() = posting.tag
+    /** A cancel of the worker's may have taken it down, so it is owed to Android again, quietly. */
+    var isCancelled = false
+
+    /** It has made its noise, or would make it twice: posted again without one. */
+    var isQuiet = false
+    var posts = 1
+    var postedAt = 0L
+
+    /** Since when every look has missed it, and the last of those looks. */
+    var missedSince: Long? = null
+    var lookedAt = 0L
 }
 
-@Suppress("TooManyFunctions") // The one place that touches the phone.
+@Suppress("TooManyFunctions", "LongParameterList") // The one place that touches the phone, but for the summary file.
 internal class Desk(
     private val port: ShownAlerts,
     private val marks: SeenMarks,
@@ -132,30 +134,37 @@ internal class Desk(
     val clock: AlertClock,
     val limit: Int,
 ) {
-    val pending = LinkedHashMap<String, Item>()
+    val notes = Notes(this)
+    val waiting = LinkedHashMap<String, Item>()
 
-    /** Given up and perhaps still on its way: it holds a place until then. */
-    val late = mutableMapOf<String, Item>()
+    /** Giving way: tag to chat group. Cancelled once the summary that counts it is listed. */
+    val leaving = LinkedHashMap<String, String?>()
 
-    /** Headers posted and not yet listed: tag to group. */
-    val headers = mutableMapOf<String, String>()
+    /** Given up and perhaps still on its way. */
+    val late = mutableSetOf<String>()
 
     /** When each alert of this process was received. */
     val received = mutableMapOf<String, Long>()
 
-    /** What the person swiped away in this process. */
-    val dismissed = mutableSetOf<String>()
+    /** Messages posted to make no sound: one of these that gives way uncounted has never sounded. */
+    val silent = mutableSetOf<String>()
+
+    /** The chat of each group, for its header. */
+    val chats = mutableMapOf<String, String>()
 
     /** Cancelled and perhaps still listed for a moment. */
-    private val cancelled = mutableSetOf<String>()
+    val cancelled = mutableSetOf<String>()
 
-    /** The list as looked at once for this step, less what was cancelled since. */
+    /** Posted by a caller while the worker cancelled the same tag: which came first is not known. */
+    val crossed = mutableSetOf<String>()
+
+    /** The list as looked at for this step, less what was cancelled since. */
     val view = mutableListOf<Shown>()
     var isViewed = false
         private set
     var isSummaryAllowed = false
 
-    private val finished = mutableListOf<() -> Unit>()
+    private val finished = mutableListOf<Pair<AlertEnd, (AlertEnd) -> Unit>>()
 
     fun stamp(): Long = board.stamp(clock.now())
 
@@ -172,36 +181,24 @@ internal class Desk(
 
     fun rank(shown: Shown) = Rank(received[shown.tag], shown.listDateMs, shown.postedAt)
 
-    /**
-     * Places taken apart from the summary's and that of [except]: listed, or posted and not yet listed. A header
-     * counts only once listed: it may have been dropped, and the summary's place covers one on its way.
-     */
-    fun places(except: String? = null): Int {
-        val there = view.mapNotNullTo(mutableSetOf()) { it.tag }
-        val coming = pending.values.filter { !it.isUpdate }.map { it.tag } + late.keys
-        return view.count { it.tag != SUMMARY_TAG && (except == null || it.tag != except) } +
-            coming.count { it !in there && it != except }
-    }
-
     fun allowed(posting: Posting): Boolean = quietly(false) { port.allowed(posting) }
 
     fun post(posting: Posting) {
         cancelled.remove(posting.tag)
         quietly(Unit) { port.post(posting) }
-        // Taken down by a caller while it was on its way.
-        if (posting.tag != SUMMARY_TAG && board.isRemoved(posting.tag)) cancel(posting.tag)
+        // Taken down while it was on its way.
+        if (posting.tag != SUMMARY_TAG && board.isUnwanted(posting.tag)) cancel(posting.tag)
     }
 
     fun cancel(tag: String) {
         cancelled.add(tag)
-        late.remove(tag)
-        headers.remove(tag)
         view.removeAll { it.tag == tag }
         quietly(Unit) { port.cancel(tag) }
+        if (board.isTouched(tag)) crossed.add(tag)
     }
 
     /** True when written, and for an alert of which nothing is written. */
-    fun mark(
+    fun write(
         tag: String,
         seen: Boolean,
     ): Boolean {
@@ -209,13 +206,13 @@ internal class Desk(
         return quietly(false) { marks.set(key, seen) }
     }
 
-    /** Told after the step, outside every lock. */
+    /** Told after the step. */
     fun finish(
         dones: List<(AlertEnd) -> Unit>,
         end: AlertEnd,
     ) {
-        dones.forEach { done -> finished.add { done(end) } }
+        dones.forEach { finished.add(end to it) }
     }
 
-    fun takeFinished(): List<() -> Unit> = finished.toList().also { finished.clear() }
+    fun takeFinished(): List<Pair<AlertEnd, (AlertEnd) -> Unit>> = finished.toList().also { finished.clear() }
 }

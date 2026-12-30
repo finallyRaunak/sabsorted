@@ -3,16 +3,17 @@
 
 package com.itoolverse.sabsorted.messaging.alert
 
-/** What a caller leaves for the worker. [dones] are those still to be told. */
+/** What a caller leaves for the worker. */
 internal sealed class Command(
     val tag: String?,
     val dones: List<(AlertEnd) -> Unit> = emptyList(),
 ) {
-    /** Handed to Android, or about to be counted as such. */
+    /** A new notification was handed to Android. */
     class Posted(
         val item: Item,
     ) : Command(item.tag, item.dones.toList())
 
+    /** New content for one that is listed or on its way. */
     class Updated(
         val posting: Posting,
         val kind: Kind,
@@ -24,10 +25,17 @@ internal sealed class Command(
 
     class Dismissed(
         tag: String,
-        done: ((AlertEnd) -> Unit)? = null,
-    ) : Command(tag, listOfNotNull(done))
+    ) : Command(tag)
 
-    class HeldBack(
+    /** Nothing to post: the message counts as alerted. */
+    class Settled(
+        tag: String,
+        val end: AlertEnd,
+        done: (AlertEnd) -> Unit,
+    ) : Command(tag, listOf(done))
+
+    /** A missed alert that is listed, on its way or counted already: only its answer is owed. */
+    class Missed(
         tag: String,
         done: (AlertEnd) -> Unit,
     ) : Command(tag, listOf(done))
@@ -38,147 +46,156 @@ internal sealed class Command(
     ) : Command(null, listOf(done))
 }
 
-/** What is known of one alert. */
-internal class Known(
-    val isThere: Boolean,
-    val isCode: Boolean,
-)
-
 @Suppress("TooManyFunctions") // Each a moment under the one lock.
 internal class Board(
     private val limit: Int,
 ) {
     private val inbox = ArrayDeque<Command>()
 
-    /** A number for each thing a caller did to a tag, so that the worker sees what happened meanwhile. */
-    private val numbers = mutableMapOf<String, Long>()
-    private var seen = emptyMap<String, Long>()
-    private var lastNumber = 0L
-
     /** Tags and chat groups a caller is handing to Android right now. */
     private val inHand = mutableListOf<Pair<String, String?>>()
     private val removed = mutableSetOf<String>()
 
-    /** As the worker last saw Android's list: our tags, and whether each is a code. Null before its first look. */
-    private var listed: Map<String, Boolean>? = null
-    private var others = 0
-    private val pending = mutableMapOf<String, Boolean>()
+    /** What the person swiped or tapped away in this process. */
+    private val dismissed = mutableSetOf<String>()
 
-    /** Not listed and perhaps holding a place all the same. */
-    private var coming = emptySet<String>()
-    private var silent = emptySet<String>()
-    private var dismissed = emptySet<String>()
+    /** For each tag handed to Android by this process, whether it was a code the last time. */
+    private val handed = mutableMapOf<String, Boolean>()
+
+    /** Handed over and not yet seen in the list, as of the worker's last step. */
+    private var pending = emptySet<String>()
+
+    /** What Android is believed to hold: our tags, and how many of its own. */
+    private val held = mutableSetOf<String>()
+    private var others = 0
+
+    /** Alerted, with the note not yet written. */
+    private var owing = emptySet<String>()
+
+    /** What the summary counts. Null before the worker has read its file. */
+    private var counted: Set<String>? = null
     private var lastStamp = 0L
     private var isRunning = false
 
+    /** Rises with every call, also across processes, as it follows the time since boot. */
     @Synchronized
     fun stamp(now: Long): Long = maxOf(now, lastStamp + 1).also { lastStamp = it }
 
-    /** Null when memory knows nothing of it. */
+    /** Whether Android, as far as is known, has a place for [tag], beside all else it holds. */
     @Synchronized
-    fun known(tag: String): Known? {
-        val code = pending[tag] ?: listed?.get(tag)
-        return when {
-            code != null -> Known(isThere = true, isCode = code)
-            listed != null -> Known(isThere = false, isCode = false)
-            else -> null
-        }
-    }
+    fun hasPlace(tag: String) = (held + inHand.map { it.first } - tag).size + others < limit
 
-    /**
-     * A caller is about to hand [tag] to Android. True when the places were all taken already, so that Android
-     * is sure to drop a new one. [listedNow] is the size of the list, for before the worker's first look.
-     */
+    /** A caller is about to hand [tag] to Android. True when Android is sure to drop it: no place is left. */
     @Synchronized
     fun begin(
         tag: String,
         group: String?,
-        listedNow: Int,
     ): Boolean {
-        // The summary counts too: Android's limit knows no difference.
-        val taken = (listed?.keys.orEmpty() + pending.keys + coming + inHand.map { it.first }) - tag
-        numbers[tag] = ++lastNumber
+        val taken = (held + inHand.map { it.first }) - tag
+        val isDropped = tag !in held && taken.size + others >= limit
         removed.remove(tag)
         inHand.add(tag to group)
-        return maxOf(taken.size + others, listedNow) >= limit
+        return isDropped
     }
 
     /** The hand-over is over; [command] is null when Android was not given it. */
     @Synchronized
     fun end(
-        tag: String,
+        posting: Posting,
         command: Command?,
+        isDropped: Boolean,
     ) {
-        inHand.removeAt(inHand.indexOfFirst { it.first == tag })
-        command?.let(::add)
+        inHand.removeAt(inHand.indexOfFirst { it.first == posting.tag })
+        if (command == null) return
+        handed[posting.tag] = posting.isCode
+        if (!isDropped) held.add(posting.tag)
+        if (command is Command.Posted) pending = pending + posting.tag
+        inbox.add(command)
     }
 
     @Synchronized
     fun add(command: Command) {
-        if (command is Command.Posted) pending[command.item.tag] = command.item.kind == Kind.CODE
         inbox.add(command)
     }
 
-    /** A caller takes [tag] down, or the person did. Anything the worker had in mind for it no longer holds. */
+    /** A caller takes [tag] down. Anything the worker had in mind for it no longer holds. */
     @Synchronized
     fun takeDown(tag: String) {
-        numbers[tag] = ++lastNumber
         removed.add(tag)
-        pending.remove(tag)
-        listed = listed?.minus(tag)
-        coming = coming - tag
+        held.remove(tag)
+        pending = pending - tag
     }
 
     @Synchronized
-    fun isRemoved(tag: String) = tag in removed
-
-    /** Whether a caller did something to [tag] that the worker has not taken into account. */
-    @Synchronized
-    fun isTouched(tag: String) =
-        numbers[tag] != seen[tag] || inHand.any { it.first == tag } || inbox.any { it.tag == tag }
-
-    @Synchronized
-    fun isComing(group: String) =
-        inHand.any { it.second == group } ||
-            inbox.any { it is Command.Posted && it.item.posting.group == group }
-
-    @Synchronized
-    fun drain(): List<Command> {
-        seen = numbers.toMap()
-        return inbox.toList().also { inbox.clear() }
+    fun dismiss(tag: String) {
+        dismissed.add(tag)
+        takeDown(tag)
     }
 
-    /** What the worker saw and holds, for callers until its next look. [view] null: Android could not be asked. */
     @Synchronized
-    fun publish(
-        view: List<Shown>?,
-        held: Map<String, Boolean>,
-        stillComing: Set<String>,
-        silentTags: Set<String>,
-        dismissedTags: Set<String>,
-    ) {
-        if (view != null) {
-            listed = view.mapNotNull { shown -> shown.tag?.let { it to shown.isCode } }.toMap()
-            others = view.count { it.tag == null }
-        }
-        pending.clear()
-        pending.putAll(held)
-        inbox.filterIsInstance<Command.Posted>().forEach { pending[it.item.tag] = it.item.kind == Kind.CODE }
-        coming = stillComing
-        silent = silentTags
-        dismissed = dismissedTags
-        val live = listed?.keys.orEmpty() + pending.keys + inHand.map { it.first } + inbox.mapNotNull { it.tag }
-        numbers.keys.retainAll(live)
-        removed.retainAll(live)
-        seen = seen.filterKeys { it in live }
+    fun forgetDismissed(tag: String) {
+        dismissed.remove(tag)
     }
-
-    /** Whether it was heard already, by its own alert or a summary. Null before the worker's first look. */
-    @Synchronized
-    fun isSilent(tag: String): Boolean? = if (listed == null) null else tag in silent
 
     @Synchronized
     fun isDismissed(tag: String) = tag in dismissed
+
+    /** Taken down by the app or the person: it must not be on the screen. */
+    @Synchronized
+    fun isUnwanted(tag: String) = tag in removed || tag in dismissed
+
+    @Synchronized
+    fun handedAsCode(tag: String): Boolean? = handed[tag]
+
+    @Synchronized
+    fun isPending(tag: String) = tag in pending || inHand.any { it.first == tag }
+
+    @Synchronized
+    fun isCounted(tag: String): Boolean? = counted?.contains(tag)
+
+    @Synchronized
+    fun isOwing(tag: String) = tag in owing
+
+    @Synchronized
+    fun counts(tags: Set<String>) {
+        counted = tags
+    }
+
+    /** Whether a caller did something to [tag] that the worker has not taken in. */
+    @Synchronized
+    fun isTouched(tag: String) = inHand.any { it.first == tag } || inbox.any { it.tag == tag }
+
+    @Synchronized
+    fun isComing(group: String) = coming(group).isNotEmpty()
+
+    /** The tags of a chat's group that are on their way. */
+    @Synchronized
+    fun coming(group: String): List<String> =
+        inHand.filter { it.second == group }.map { it.first } +
+            inbox.filterIsInstance<Command.Posted>().filter { it.item.posting.group == group }.map { it.item.tag }
+
+    @Synchronized
+    fun drain(): List<Command> = inbox.toList().also { inbox.clear() }
+
+    /**
+     * What the worker saw and holds, for callers until its next step. [view] null: Android could not be asked.
+     * [waiting]: by tag, whether Android is sure to have dropped it. [owed]: tags whose note is still to come.
+     */
+    @Synchronized
+    fun publish(
+        view: List<Shown>?,
+        waiting: Map<String, Boolean>,
+        owed: Set<String>,
+    ) {
+        owing = owed.toSet()
+        val arriving = inbox.filterIsInstance<Command.Posted>().map { it.item.tag }
+        pending = waiting.keys + arriving
+        if (view == null) return
+        held.clear()
+        view.mapNotNullTo(held) { it.tag }
+        held.addAll(waiting.filterValues { !it }.keys + arriving)
+        others = view.count { it.tag == null }
+    }
 
     /** True when the caller has to start the worker. */
     @Synchronized
@@ -196,6 +213,6 @@ internal class Board(
     @Synchronized
     fun abandon() {
         isRunning = false
-        pending.clear()
+        pending = emptySet()
     }
 }

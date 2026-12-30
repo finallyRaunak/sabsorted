@@ -1,176 +1,213 @@
-// Android drops a new notification over its limit without a word, so the app keeps one place free for the
-// summary and makes room itself (DATA-16). The worker's.
+// Android drops a new notification over its limit without a word, so places are kept free ahead of what
+// arrives next, and one for the summary (DATA-16). The worker's.
 
 package com.itoolverse.sabsorted.messaging.alert
 
+private const val SPARE_PART = 5
+
+/** How long a header posted and not yet listed is taken to be on its way. */
+private const val HEADER_MS = 500L
+
+@Suppress("TooManyFunctions") // One small step each, over the same places.
 internal class AlertRoom(
     private val desk: Desk,
     private val summary: SummaryCount,
 ) {
-    /** What the place of the summary's own leaves to everything else. */
-    val capacity get() = if (desk.isSummaryAllowed) desk.limit - 1 else desk.limit
+    /** What messages, headers and problems may take: a fifth is kept free, and the summary's place. */
+    val most = desk.limit - desk.limit / SPARE_PART - 1
 
+    /** Those that could not be noted as not alerted, so they stay. */
+    private val staying = mutableSetOf<String>()
+
+    /** Groups whose header was posted, and when. */
+    private val headed = mutableMapOf<String, Long>()
+
+    @Suppress("LongParameterList") // What one is chosen by.
     private class Victim(
         val tag: String,
         val group: String?,
         val kind: Kind,
         val rank: Rank,
-    )
-
-    /**
-     * With more alerts than places, has one give way for [item], once. If nothing may give way to a message, it
-     * is the one to go.
-     */
-    fun fit(item: Item) {
-        if (item.hasGiven || desk.places() <= capacity) return
-        item.hasGiven = giveOne(item.kind, item.rank, item.tag) ||
-            (item.kind.isMessage && giveWay(item.tag, item.posting.group))
+        val listDateMs: Long,
+        val listed: Boolean,
+        val item: Item?,
+    ) {
+        /** Listed, or never taken by Android: what becomes of it is known. */
+        val isKnown get() = listed || item?.isDropped == true
     }
 
+    fun start() = staying.clear()
+
     /**
-     * Ordinary alerts give way first, then problems, then codes: never a last copy, and never a code for anything
-     * but a newer code, a last copy or the summary. One that Android never took frees nothing: it goes too, but
-     * is not the one. True when one that held a place went.
+     * Whether a place may still be made for [item]: something is leaving, or another is next to give way. One
+     * that is itself next, and of which nothing is known, has nothing to wait for.
      */
-    fun giveOne(
-        kind: Kind,
-        rank: Rank,
-        tag: String,
-    ): Boolean {
-        val refused = mutableSetOf(tag)
-        var isFreed = false
-        var victim = pick(kind, rank, refused)
-        while (victim != null && !isFreed) {
-            val isHeld = desk.listed(victim.tag) != null || desk.pending[victim.tag]?.isDropped != true
-            refused.add(victim.tag)
-            isFreed = giveWay(victim.tag, victim.group) && isHeld
-            if (!isFreed) victim = pick(kind, rank, refused)
+    fun canMakeRoom(item: Item) = desk.leaving.isNotEmpty() || victim()?.let { it.tag != item.tag } == true
+
+    // Listed, or posted and waiting for a place. A header counts only once listed: it may have been dropped,
+    // and nothing is taken down for one on its way.
+    private fun places(): Int {
+        val listed = desk.view.count { it.tag != SUMMARY_TAG && it.tag !in desk.leaving }
+        return listed + desk.waiting.values.count { !it.isUpdate && desk.listed(it.tag) == null }
+    }
+
+    private fun headersComing() =
+        headed.count { (group, at) ->
+            desk.clock.now() - at < HEADER_MS && desk.listed(HEADER_PREFIX + group) == null
         }
-        return isFreed
-    }
 
-    /** Listed, and those posted and not yet listed. */
     private fun candidates(): List<Victim> {
         val listed =
             desk.view.mapNotNull { shown ->
-                shown.tag?.let { Victim(it, shown.group, kindOf(it, shown.isCode), desk.rank(shown)) }
+                val tag = shown.tag ?: return@mapNotNull null
+                val kind = kindOf(tag, shown.isCode)
+                val item = desk.waiting[tag]
+                Victim(tag, shown.group, item?.kind ?: kind, desk.rank(shown), shown.listDateMs, true, item)
             }
         val coming =
-            (desk.pending.values + desk.late.values)
-                .filter { item -> !item.isUpdate && desk.listed(item.tag) == null }
-                .map { Victim(it.tag, it.posting.group, it.kind, it.rank) }
-        return listed + coming
+            desk.waiting.values
+                .filter { !it.isUpdate && desk.listed(it.tag) == null }
+                .map { Victim(it.tag, it.posting.group, it.kind, it.rank, it.posting.listDateMs, false, it) }
+        return (listed + coming).filter { it.tag !in desk.leaving && it.tag !in staying }
     }
 
-    private fun pick(
-        kind: Kind,
-        rank: Rank,
-        refused: Set<String>,
-    ): Victim? {
-        val all = candidates().filter { it.tag !in refused }
+    /**
+     * Which gives way when there are too many: the oldest ordinary alert, then problems, then the oldest code.
+     * Never a last copy, and never the newest code.
+     */
+    private fun victim(): Victim? {
+        if (places() <= most) return null
+        val all = candidates()
+        val newestCode = all.filter { it.kind == Kind.CODE }.maxByOrNull { it.rank }?.tag
+        val order = listOf(Kind.ORDINARY, Kind.PROBLEM, Kind.CODE)
+        return all
+            .filter { it.kind in order && it.tag != newestCode }
+            .minWithOrNull(compareBy<Victim> { order.indexOf(it.kind) }.thenBy { it.rank })
+    }
 
-        fun oldest(
-            of: Kind,
-            olderOnly: Boolean = false,
-        ) = all.filter { it.kind == of && (!olderOnly || it.rank < rank) }.minByOrNull { it.rank }
-
-        // Ordinary alerts give way first, then problems.
-        fun other() = oldest(Kind.ORDINARY) ?: oldest(Kind.PROBLEM)
-
-        return when (kind) {
-            Kind.CODE -> {
-                other() ?: oldest(Kind.CODE, olderOnly = true)
+    /** One step towards the places kept free. False when there is nothing to do, or nothing yet. */
+    @Suppress("ReturnCount") // Each a state in which there is no more to do.
+    fun makeRoom(): Boolean {
+        val victim = victim()?.takeIf { it.isKnown && !desk.board.isTouched(it.tag) } ?: return false
+        val tag = victim.tag
+        val isCounted = isMessage(tag) && desk.isSummaryAllowed
+        // Noted as not alerted before anything else, so that a death in between leaves it to be found.
+        // With the summary off, only one that had sounded may stay noted as alerted.
+        val needsNote =
+            if (isCounted) {
+                victim.listed || desk.notes.isWritten(tag)
+            } else {
+                tag in desk.silent && desk.notes.isWritten(tag)
             }
+        val owed = desk.notes.drop(tag)
+        // Whoever waited for a summary to tell of it has seen it listed by now.
+        if (owed.isNotEmpty() || victim.listed) summary.settled(tag, AlertEnd.SHOWING)
+        if (needsNote && !desk.notes.unsee(tag)) {
+            staying.add(tag)
+            desk.notes.owe(tag, victim.rank, owed)
+            return true
+        }
+        // A caller has posted it meanwhile: that post settles it.
+        if (desk.board.isTouched(tag)) {
+            desk.finish(owed, AlertEnd.SHOWING)
+            return true
+        }
+        val waited =
+            desk.waiting
+                .remove(tag)
+                ?.dones
+                .orEmpty()
+        val dones = owed + waited
+        desk.leaving[tag] = victim.group
+        if (isCounted) {
+            count(victim, dones)
+        } else {
+            leaveOut(victim, dones)
+        }
+        return true
+    }
 
-            Kind.LAST_COPY -> {
-                other() ?: oldest(Kind.CODE)
-            }
+    private fun count(
+        victim: Victim,
+        dones: List<(AlertEnd) -> Unit>,
+    ) {
+        val isLoud = !victim.listed && victim.item?.posting?.sound == true && !desk.notes.isWritten(victim.tag)
+        summary.add(victim.tag, victim.listDateMs, isLoud, wasShown = victim.listed)
+        summary.await(setOf(victim.tag), dones)
+    }
 
-            // The only code is not given up for a count of one.
-            Kind.SUMMARY -> {
-                other() ?: oldest(Kind.CODE).takeIf { all.count { it.kind == Kind.CODE } > 1 }
-            }
-
-            Kind.ORDINARY -> {
-                oldest(Kind.ORDINARY, olderOnly = true)
-            }
-
-            else -> {
-                oldest(Kind.ORDINARY)
-            }
+    // With the summary switched off, a message that was showing counts as alerted, by the person's choice.
+    private fun leaveOut(
+        victim: Victim,
+        dones: List<(AlertEnd) -> Unit>,
+    ) {
+        if (victim.listed && victim.tag !in desk.silent) {
+            desk.notes.owe(victim.tag, victim.rank, dones)
+        } else {
+            desk.finish(dones, AlertEnd.NOT_SHOWING)
         }
     }
 
     /**
-     * Takes an alert down. A message is first noted as not alerted and counted in the summary, and noted again
-     * once the summary is listed. False, and the alert stays, when that first note failed or a caller has posted
-     * the tag meanwhile.
+     * Cancels one that gives way, once the summary that counts it is listed, or at once when there is nothing to
+     * wait for, or all Android's places are taken and the summary or a code has none.
      */
-    private fun giveWay(
-        tag: String,
-        group: String?,
-    ): Boolean {
-        val isCounted = markedKey(tag) != null && desk.isSummaryAllowed
-        // Looked at before the note, so none is made for a newer post, and again after it.
-        val isFree =
-            !desk.board.isTouched(tag) &&
-                (!isCounted || desk.mark(tag, false)) &&
-                !desk.board.isTouched(tag)
-        if (!isFree) return false
-        val item = desk.pending[tag] ?: desk.late[tag]
-        if (isCounted) count(tag, item) else leaveOut(tag, item)
-        desk.pending.remove(tag)
+    @Suppress("ReturnCount") // Each a state in which there is no more to do.
+    fun cancelReady(): Boolean {
+        val isNoPlace =
+            desk.view.size >= desk.limit &&
+                (desk.listed(SUMMARY_TAG) == null || desk.waiting.values.any(::isShutOut))
+        val tag =
+            desk.leaving.keys.firstOrNull {
+                desk.listed(it) == null || isNoPlace || !summary.isStillToTell(it)
+            } ?: return false
+        desk.leaving.remove(tag)
+        if (desk.board.isTouched(tag)) return true
         desk.cancel(tag)
-        group?.let(::dropHeaderIfAlone)
         return true
     }
 
-    // One that is waited for no longer was confirmed, so it has been heard.
-    private fun count(
-        tag: String,
-        item: Item?,
-    ) {
-        val hasSounded = item?.hasSounded ?: true
-        val date = item?.posting?.listDateMs ?: desk.listed(tag)?.listDateMs ?: 0
-        item?.let { summary.await(setOf(tag), it.dones) }
-        summary.add(tag, date, item != null && item.wantsSound && !hasSounded, hasSounded)
+    private fun isShutOut(item: Item) =
+        (item.kind == Kind.CODE || item.kind == Kind.LAST_COPY) && desk.listed(item.tag) == null
+
+    // Cancelling a header takes its whole group with it, so only one with no alert left goes.
+    private fun hasChild(group: String) =
+        desk.view.any { it.group == group && it.tag != HEADER_PREFIX + group && it.tag != null } ||
+            desk.waiting.values.any { it.posting.group == group } ||
+            desk.board.isComing(group)
+
+    /** Takes down one header that has no alert left. */
+    fun tidyHeader(): Boolean {
+        headed.keys.retainAll { hasChild(it) || desk.listed(HEADER_PREFIX + it) != null }
+        val empty =
+            desk.view.firstOrNull {
+                it.tag?.startsWith(HEADER_PREFIX) == true && it.group?.let(::hasChild) == false
+            } ?: return false
+        desk.cancel(empty.tag.orEmpty())
+        // One posted into the group just then may have gone with it.
+        empty.group?.let { desk.crossed.addAll(desk.board.coming(it)) }
+        headed.remove(empty.group)
+        return true
     }
 
-    /** With the summary switched off, a message that had sounded counts as alerted, by the person's choice. */
-    private fun leaveOut(
-        tag: String,
-        item: Item?,
-    ) {
-        val hasSounded = markedKey(tag) != null && item?.hasSounded != false
-        if (hasSounded) desk.mark(tag, true)
-        item?.let { desk.finish(it.dones, if (hasSounded) AlertEnd.SHOWING else AlertEnd.NOT_SHOWING) }
-    }
-
-    /** Gives the chat of [item] its header, when there is a free place. Nothing gives way for a header. */
-    fun header(item: Item) {
-        val message = item.posting as? Posting.Message
-        val group = message?.group
-        val chatKey = message?.alert?.chatKey
-        if (group == null || chatKey == null) return
-        val tag = HEADER_PREFIX + group
-        if (tag in desk.headers || desk.listed(tag) != null || desk.places() + desk.headers.size >= capacity) return
-        desk.headers[tag] = group
-        desk.post(Posting.Header(group, chatKey, message.listDateMs, desk.stamp()))
-    }
-
-    private fun dropHeaderIfAlone(group: String) {
-        val tag = HEADER_PREFIX + group
-        val hasChild =
-            desk.view.any { it.group == group && it.tag != tag && it.tag != null } ||
-                desk.pending.values.any { it.posting.group == group } ||
-                desk.board.isComing(group)
-        // Cancelling a header takes the whole group with it, so only one without children goes.
-        if (!hasChild && (tag in desk.headers || desk.listed(tag) != null)) desk.cancel(tag)
-    }
-
-    fun tidyHeaders() {
-        desk.view.forEach { desk.headers.remove(it.tag) }
-        val groups = desk.view.filter { it.tag?.startsWith(HEADER_PREFIX) == true }.mapNotNull { it.group }
-        (groups + desk.headers.values).distinct().forEach(::dropHeaderIfAlone)
+    /** Gives one chat with two alerts or more its header, when there is a free place: nothing gives way for it. */
+    @Suppress("ReturnCount") // Each a state in which there is no more to do.
+    fun header(): Boolean {
+        if (places() + headersComing() >= most) return false
+        val children =
+            desk.view
+                .filter { it.tag != null && it.tag !in desk.leaving && kindOf(it.tag, it.isCode) != Kind.HEADER }
+                .groupBy { it.group }
+        val (group, alerts) =
+            children.entries.firstOrNull { (group, alerts) ->
+                alerts.size > 1 && group in desk.chats && group !in headed &&
+                    desk.listed(HEADER_PREFIX + group) == null
+            } ?: return false
+        val name = group.orEmpty()
+        val posting =
+            Posting.Header(name, desk.chats.getValue(name), alerts.maxOf { it.listDateMs }, desk.stamp())
+        headed[name] = desk.clock.now()
+        if (desk.allowed(posting)) desk.post(posting)
+        return true
     }
 }
