@@ -5,6 +5,10 @@
 package com.itoolverse.sabsorted.data.sync
 
 import com.itoolverse.sabsorted.data.fake.MADE_UP_TIME
+import com.itoolverse.sabsorted.data.repository.StoredSearchRepository
+import com.itoolverse.sabsorted.data.repository.SearchFilter
+import com.itoolverse.sabsorted.data.identity.OwnNumbers
+import com.itoolverse.sabsorted.data.fake.filePart
 import com.itoolverse.sabsorted.data.fake.storedMms
 import com.itoolverse.sabsorted.data.fake.storedSms
 import com.itoolverse.sabsorted.data.model.MessagePlace
@@ -109,6 +113,41 @@ class OwnNumberChangeTest {
             assertEquals(PassEnd.CLEAN, world.ownNumbers.run())
             group.assertFollowed("with access")
             assertFalse(world.unfinished())
+        }
+
+    @Test
+    fun `a row follows also while a part of its message cannot be read`() =
+        runBlocking<Unit> {
+            val group = filled()
+            val was = group.plain
+            val part = filePart(1, sha256 = null, byteLength = 0)
+            val unread =
+                storedMms(was.ref.id, was.parties, was.dateMs, was.box, parts = was.parts + part, threadId = was.threadId)
+            world.store.replace(was.ref, unread)
+            world.reported = OWN_NUMBERS
+
+            assertEquals(PassEnd.CLEAN, world.ownNumbers.run())
+
+            assertEquals(group.after, world.rowOf(was.ref).chatKey)
+            assertNotNull(group.chat(group.after)?.pinnedAt)
+            assertNotNull(group.chat(group.after)?.mutedAt)
+            val search = StoredSearchRepository(world.databases, world.store, world.phone, { OwnNumbers(listOf(OWN)) })
+            val found = search.search("made", SearchFilter(), null, 10).messages
+            assertEquals(setOf(group.after), found.filter { it.handle.ref.kind == was.ref.kind }.map { it.chatKey }.toSet())
+        }
+
+    @Test
+    fun `a row of another message at the id keeps its chat key`() =
+        runBlocking<Unit> {
+            val group = filled()
+            val was = group.plain
+            val another = listOf(Party(PartyRole.FROM, phoneSender(5)), Party(PartyRole.TO, OWN))
+            world.store.replace(was.ref, storedMms(was.ref.id, another, was.dateMs, was.box, threadId = was.threadId))
+            world.reported = OWN_NUMBERS
+
+            assertEquals(PassEnd.CLEAN, world.ownNumbers.run())
+
+            assertEquals(group.before, world.rowOf(was.ref).chatKey)
         }
 
     @Test

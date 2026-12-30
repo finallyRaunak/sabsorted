@@ -10,6 +10,7 @@ import com.itoolverse.sabsorted.data.db.requireDerived
 import com.itoolverse.sabsorted.data.db.requireUser
 import com.itoolverse.sabsorted.data.db.requireUserThere
 import com.itoolverse.sabsorted.data.decisions.WriterLock
+import com.itoolverse.sabsorted.data.derived.MessageRow
 import com.itoolverse.sabsorted.data.identity.KeyMaker
 import com.itoolverse.sabsorted.data.identity.OwnNumbers
 import com.itoolverse.sabsorted.data.identity.PRINT_RECIPE
@@ -17,6 +18,7 @@ import com.itoolverse.sabsorted.data.identity.isPrintOf
 import com.itoolverse.sabsorted.data.model.MessageKind
 import com.itoolverse.sabsorted.data.model.MessageRef
 import com.itoolverse.sabsorted.data.model.StoredMessage
+import com.itoolverse.sabsorted.data.model.partyMarkOf
 import com.itoolverse.sabsorted.data.settings.PhoneState
 import com.itoolverse.sabsorted.data.settings.PhoneStateRepository
 import com.itoolverse.sabsorted.data.store.MessageStore
@@ -68,7 +70,7 @@ private class Renamed(
     val ref: MessageRef,
     val formerKeys: Set<String>,
     val chatKey: String,
-    /** The row of this very message, null without one. */
+    /** The row of this message, null without one. */
     val rowId: Long?,
     val rowKey: String?,
 )
@@ -185,8 +187,7 @@ class OwnNumberChange(
                                     it.recipe == PRINT_RECIPE && isPrintOf(it.exactPrint, message, change.own)
                                 }
                             // A row of another message at this id says nothing of this one.
-                            val row =
-                                rows[message.ref]?.takeIf { isPrintOf(it.exactPrint, message, change.own) }
+                            val row = rows[message.ref]?.takeIf { it.isChatOf(message, change.own) }
                             val country = note?.country ?: countries.ofSim(message.subId)
                             renamed(message, country, change, row?.rowId, row?.chatKey)
                         }
@@ -255,6 +256,13 @@ class OwnNumberChange(
             PassEnd.FAILED
         }
 }
+
+// The chat key hangs on the parties alone, so a row of that date and those parties follows also while its
+// message cannot be read as it was.
+private fun MessageRow.isChatOf(
+    message: StoredMessage,
+    own: OwnNumbers,
+) = isPrintOf(exactPrint, message, own) || (dateMs == message.dateMs && partyMark == partyMarkOf(message.parties))
 
 @Suppress("LongParameterList") // What one message is renamed by.
 private fun renamed(
