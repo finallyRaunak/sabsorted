@@ -50,6 +50,8 @@ class FaultyDriver(
         val connection = inner.open(fileName)
         return object : SQLiteConnection by connection {
             override fun prepare(sql: String): SQLiteStatement {
+                // SQLite undoes a transaction without a lock. Room keeps a connection whose rollback fails for good.
+                if (sql.startsWith("ROLLBACK")) return connection.prepare(sql)
                 if (name in busy) throw sqliteError(BUSY)
                 val statement = connection.prepare(sql)
                 return object : SQLiteStatement by statement {
