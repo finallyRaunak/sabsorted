@@ -38,7 +38,10 @@ class OutgoingPart(
 
 private val WEB_ADDRESS = Regex("https?://[^/?#\\s].*", RegexOption.IGNORE_CASE)
 
-/** Whether a content location may be asked for: a web address, and nothing that leads into the phone. */
+/**
+ * Whether a content location may be asked for: it is an http or https address with something after the two
+ * slashes. Which host it names is not looked at.
+ */
 fun isFetchable(contentLocation: String?): Boolean = contentLocation != null && WEB_ADDRESS.matches(contentLocation)
 
 sealed interface MmsRead {

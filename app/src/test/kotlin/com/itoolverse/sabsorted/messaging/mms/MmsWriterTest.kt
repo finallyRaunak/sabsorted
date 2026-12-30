@@ -75,6 +75,24 @@ class MmsWriterTest {
     }
 
     @Test
+    fun whatPeopleWriteBetweenDigitsIsTakenOut() {
+        val written =
+            mapOf(
+                "+91 (0) 55500 00003" to "+915550000003",
+                "+91\u00A055500\u00A000004" to "+915550000004",
+                "55500/00005" to "5550000005",
+                "(0) 55500 00006" to "05550000006",
+            )
+
+        val bytes = writeSendRequest("T1", written.keys.toList(), emptyList())
+
+        written.values.forEach {
+            val header = byteArrayOf(0x97.toByte()) + "$it/TYPE=PLMN\u0000".toByteArray()
+            assertEquals(it, true, contains(bytes, header))
+        }
+    }
+
+    @Test
     fun withALayoutThePartsAreRelated() {
         val parts =
             listOf(

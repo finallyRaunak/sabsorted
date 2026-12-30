@@ -171,6 +171,24 @@ class NoticesTest {
     }
 
     @Test
+    fun aHeldFileMarkedUnreadableIsNoFirstCopy() {
+        android.refuses = true
+        held.hold(HeldMessage.Notice(LAB_NOTICE, false, 2, AT_MS))
+
+        assertTrue(save(atMs = AT_MS + 1) is NoticeEnd.Held)
+        assertEquals(2, held.list().size)
+    }
+
+    @Test
+    fun aHeldFileAlreadyStoredIsNoFirstCopy() {
+        android.refuses = true
+        val first = save() as NoticeEnd.Held
+        held.markStored(first.fileId)
+
+        assertTrue(save(atMs = AT_MS + 1) is NoticeEnd.Held)
+    }
+
+    @Test
     fun aNoticeThatCannotBeReadIsHeldAsItCame() {
         val end = save(UNREADABLE) as NoticeEnd.Held
 

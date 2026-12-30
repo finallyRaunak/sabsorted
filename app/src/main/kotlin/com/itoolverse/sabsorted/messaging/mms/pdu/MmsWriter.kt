@@ -3,7 +3,7 @@
 package com.itoolverse.sabsorted.messaging.mms.pdu
 
 private val PHONE_NUMBER = Regex("\\+?[0-9.\\-]+")
-private const val BETWEEN_DIGITS = " ()"
+private const val BETWEEN_DIGITS = " \u00A0()/"
 
 /** An m-send-req. The server fills in who it is from. With a layout part, it comes first and names the whole. */
 fun writeSendRequest(
@@ -37,7 +37,9 @@ fun writeSendRequest(
 
 // The suffix is for numbers alone, as PduComposer's rule has it. What people put between digits goes first.
 private fun addressOf(recipient: String): String {
-    val number = recipient.filterNot { it in BETWEEN_DIGITS }
+    // In "+91 (0) 555" the zero is for calls from inside the country.
+    val written = if (recipient.trimStart().startsWith('+')) recipient.replace("(0)", "") else recipient
+    val number = written.filterNot { it in BETWEEN_DIGITS }
     return if (PHONE_NUMBER.matches(number)) "$number$PHONE_SUFFIX" else recipient
 }
 

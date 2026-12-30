@@ -72,7 +72,7 @@ class Notices(
             val listed = files.list()
             files.isListWhole() &&
                 listed.any { file ->
-                    val other = (file.message as? HeldMessage.Notice)?.takeUnless { file.isStored }
+                    val other = (file.message as? HeldMessage.Notice)?.takeIf { it.isReadable && !file.isStored }
                     other?.let(::noticeOf)?.isRepeatedBy(notice, nowMs / MILLIS_IN_SECOND) == true
                 }
         } == true

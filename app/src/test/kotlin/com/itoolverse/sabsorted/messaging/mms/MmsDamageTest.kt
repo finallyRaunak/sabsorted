@@ -34,8 +34,8 @@ private val TAILS =
         "984100",
         "8905800442000000",
         "88058103",
-        "582D",
-        "582D5900",
+        "00582D",
+        "00582D5900",
     )
 
 /** The headers of the lab notice one at a time, so that something can stand between them. */
@@ -78,6 +78,8 @@ class MmsDamageTest {
         val random = Random(20_261_231)
         repeat(3_000) {
             val noise = random.nextBytes(1 + random.nextInt(40))
+            // Text straight after the location is the rest of a cut one, and another test's matter.
+            if (noise[0] in ' '.code..'~'.code) noise[0] = 0
             assertLabNotice("$it", LAB_NOTICE + noise)
         }
     }
