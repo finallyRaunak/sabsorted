@@ -2,6 +2,7 @@ package com.itoolverse.sabsorted.messaging.receive
 
 import com.itoolverse.sabsorted.data.model.MessageKind
 import com.itoolverse.sabsorted.data.store.NewSms
+import com.itoolverse.sabsorted.data.store.SmsAccess
 import com.itoolverse.sabsorted.messaging.alert.AlertEnd
 import com.itoolverse.sabsorted.messaging.alert.AlertKey
 import com.itoolverse.sabsorted.messaging.alert.AlertState
@@ -38,7 +39,10 @@ class HoldRetryTest {
             notices = { notices },
             reader = { pdu, format -> reader.read(pdu, format) },
             appVersion = version,
-            holdsRole = { harness.role() },
+            access =
+                object : SmsAccess {
+                    override fun isReady() = harness.role()
+                },
             memory = memory,
         )
 
@@ -292,18 +296,17 @@ class HoldRetryTest {
         assertEquals(1, rows())
     }
 
+    // The row then rings at most once more, through the check for missed alerts.
     @Test
-    fun aSeenMarkThatCannotBeWrittenKeepsTheFile() {
+    fun aSeenMarkThatCannotBeWrittenDoesNotKeepTheFile() {
         holdDelivery("$SENDER|hello")
         harness.broken.add("setSeen")
 
-        assertFalse(retry().run())
-
-        assertEquals(1, files().size)
-        harness.broken.clear()
         assertTrue(retry().run())
+
+        assertTrue("setSeen" in harness.events)
+        assertEquals(emptyList<HeldFile>(), files())
         assertEquals(1, rows())
-        assertTrue(harness.store.isSeen(harness.store.smsRef(1)))
     }
 
     @Test
@@ -404,15 +407,213 @@ class HoldRetryTest {
         assertEquals(emptyList<HeldFile>(), files())
     }
 
-    @Test
-    fun aCopyWhoseRowIsNotFoundIsKeptAndNeverInserted() {
+    private fun holdCopy() =
         harness.held.hold(HeldMessage.RawSms(delivery("$SENDER|half ", "bad").pdus, "3gpp", 1, NOW, isCopy = true))
-        version = VERSION + 1
+
+    @Test
+    fun aCopyWhoseMessageIsGoneIsDeletedAndNeverInserted() {
+        holdCopy()
 
         assertTrue(retry().run())
 
         assertEquals(0, rows())
+        assertEquals(emptyList<HeldFile>(), files())
+    }
+
+    @Test
+    fun aCopyIsKeptWhileTheStoreGivesNoAnswer() {
+        holdCopy()
+        harness.broken.add("findSmsAnyText")
+
+        retry().run()
+
         assertEquals(1, files().size)
+    }
+
+    @Test
+    fun aCopyIsKeptWhileItsTextIsStillHeld() {
+        holdDelivery("$SENDER|half ", "bad")
+        harness.store.refuses = true
+
+        retry().run()
+
+        assertEquals(2, files().size)
+    }
+
+    @Test
+    fun aCopyGoesBesideARowThatHasLessOfItsText() {
+        harness.store.insert(NewSms(SENDER, "half ", NOW, NOW - 1_000, 1))
+        holdCopy()
+        reader = PduReader { pdu, _ -> SmsPart(SENDER, String(pdu), NOW - 1_000) }
+
+        assertTrue(retry().run())
+
+        assertTrue(harness.held.isPartMissing(harness.store.smsRef(1), NOW))
+        assertEquals(emptyList<HeldFile>(), files())
+    }
+
+    // An update may read a part that comes before the one the row's sent time was taken from.
+    @Test
+    fun aCopyFindsItsRowByTheSentTimeOfAnyOfItsParts() {
+        harness.store.insert(NewSms(SENDER, "second", NOW, NOW - 1_000, 1))
+        harness.held.hold(HeldMessage.RawSms(delivery("first", "second").pdus, "3gpp", 1, NOW, isCopy = true))
+        reader =
+            PduReader { pdu, _ ->
+                SmsPart(SENDER, String(pdu), if (String(pdu) == "first") NOW - 2_000 else NOW - 1_000)
+            }
+
+        assertTrue(retry().run())
+
+        assertTrue(harness.held.isPartMissing(harness.store.smsRef(1), NOW))
+    }
+
+    private fun holdOnlyCopy() =
+        harness.held.hold(HeldMessage.RawSms(delivery("$SENDER|half ", "bad").pdus, "3gpp", 1, NOW))!!
+
+    @Test
+    fun theOnlyCopyWithAPartThatCanBeReadDoesNotWaitForAnUpdate() {
+        holdOnlyCopy()
+
+        assertTrue(retry().run())
+
+        assertEquals(1, rows())
+        assertTrue(harness.held.isPartMissing(harness.store.smsRef(1), NOW))
+        assertEquals(emptyList<HeldFile>(), files())
+    }
+
+    private fun tries(
+        isRestarted: Boolean,
+        times: Int = 5,
+    ) = repeat(times) {
+        if (isRestarted) restart()
+        retry().run()
+    }
+
+    private fun aDeleteThatFails(isRestarted: Boolean) {
+        holdDelivery("$SENDER|hello")
+        harness.broken.add("findSms")
+        harness.disk.isDeleteRefused = true
+
+        tries(isRestarted)
+
+        assertEquals(1, rows())
+        harness.disk.isDeleteRefused = false
+        tries(isRestarted, times = 1)
+        assertEquals(emptyList<HeldFile>(), files())
+        assertEquals(1, rows())
+    }
+
+    @Test
+    fun aDeleteThatFailsNeverAddsARow() = aDeleteThatFails(isRestarted = false)
+
+    @Test
+    fun aDeleteThatFailsNeverAddsARowAfterRestarts() = aDeleteThatFails(isRestarted = true)
+
+    private fun restThatCannotBeKept(
+        isRestarted: Boolean,
+        isDiskFull: Boolean,
+    ) {
+        holdOnlyCopy()
+        version = VERSION + 1
+        if (isDiskFull) harness.disk.isFull = true else harness.disk.isBesideRefused = true
+        // With a full disk nothing can be noted in the file, so only a store that answers can tell.
+        if (!isDiskFull || !isRestarted) {
+            harness.broken.add("findSms")
+            harness.broken.add("findSmsAnyText")
+        }
+
+        tries(isRestarted)
+
+        assertEquals(1, rows())
+        assertEquals(1, files().size)
+        harness.disk.isFull = false
+        harness.disk.isBesideRefused = false
+        harness.broken.clear()
+        tries(isRestarted, times = 1)
+        // With nothing noted in the file a new process cannot know of the row, once the disk takes the
+        // mark again: one more, for the mark that failed.
+        assertEquals(if (isDiskFull && isRestarted) 2 else 1, rows())
+        assertTrue(harness.held.isPartMissing(harness.store.smsRef(rows().toLong()), NOW))
+        assertEquals(emptyList<HeldFile>(), files())
+    }
+
+    @Test
+    fun aRestThatCannotBeKeptNeverAddsARow() = restThatCannotBeKept(isRestarted = false, isDiskFull = false)
+
+    @Test
+    fun aRestThatCannotBeKeptNeverAddsARowAfterRestarts() = restThatCannotBeKept(isRestarted = true, isDiskFull = false)
+
+    @Test
+    fun norOnAFullDisk() = restThatCannotBeKept(isRestarted = false, isDiskFull = true)
+
+    @Test
+    fun norOnAFullDiskAfterRestarts() = restThatCannotBeKept(isRestarted = true, isDiskFull = true)
+
+    @Test
+    fun aSeenMarkThatFailsNeverAddsARow() {
+        holdDelivery("$SENDER|hello")
+        harness.broken.add("findSms")
+        harness.broken.add("setSeen")
+
+        tries(isRestarted = true)
+
+        assertEquals(1, rows())
+    }
+
+    private fun aRowThePersonDeleted(isRestarted: Boolean) {
+        holdDelivery("$SENDER|hello")
+        harness.disk.isDeleteRefused = true
+        retry().run()
+        harness.store.remove(harness.store.smsRef(1))
+        harness.disk.isDeleteRefused = false
+
+        tries(isRestarted)
+
+        assertEquals(0, rows())
+        assertEquals(emptyList<HeldFile>(), files())
+    }
+
+    @Test
+    fun aMessageThePersonDeletedDoesNotComeBack() = aRowThePersonDeleted(isRestarted = false)
+
+    @Test
+    fun aMessageThePersonDeletedDoesNotComeBackAfterARestart() = aRowThePersonDeleted(isRestarted = true)
+
+    @Test
+    fun aCheckOfAccessWithoutAnAnswerWaits() {
+        holdDelivery("$SENDER|hello")
+        harness.role = { error("made-up failure") }
+
+        assertFalse(retry().run())
+
+        assertEquals(0, rows())
+    }
+
+    @Test
+    fun anAlertConfirmedWhileTheFilesAreReadDoesNotSoundAgain() {
+        harness.alerts.confirms = false
+        holdDelivery("$SENDER|hello")
+        harness.alerts.confirms = true
+        harness.afterList = {
+            harness.afterList = {}
+            harness.alerts.confirmAll()
+        }
+
+        assertTrue(retry().run())
+
+        assertEquals(
+            AlertWay.SILENT,
+            harness.alerts.posted
+                .last()
+                .way,
+        )
+    }
+
+    @Test
+    fun aReserveThatCannotBeReadCountsAsSomethingHeld() {
+        harness.isReserveUnreadable = true
+
+        assertFalse(retry().run())
     }
 
     private fun holdNotice(isReadable: Boolean = true) =

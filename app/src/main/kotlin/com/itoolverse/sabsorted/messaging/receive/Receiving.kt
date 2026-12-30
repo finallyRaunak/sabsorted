@@ -44,6 +44,8 @@ class HeldFile(
     val isTried: Boolean,
     val isAlerted: Boolean,
     val appVersion: Long,
+    /** Android's store has taken it: it is never inserted again. */
+    val isStored: Boolean = false,
 )
 
 /** Messages kept in files until Android's store takes them (DATA-19). Nothing here throws. */
@@ -53,7 +55,12 @@ interface HeldFiles {
 
     fun list(): List<HeldFile>
 
+    /** False when what is held may be more than [list] gives: a place that holds some cannot be read. */
+    fun isListWhole(): Boolean
+
     fun markTried(id: String): Boolean
+
+    fun markStored(id: String): Boolean
 
     fun markAlerted(
         id: String,

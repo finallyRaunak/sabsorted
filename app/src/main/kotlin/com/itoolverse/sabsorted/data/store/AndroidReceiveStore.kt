@@ -49,6 +49,11 @@ class AndroidReceiveStore internal constructor(
         sinceMs: Long,
     ): StoreAnswer<List<FoundRow>> = answer { matching(sms, "date>=$sinceMs", sameSim = true) }
 
+    override fun findSmsAnyText(
+        sms: NewSms,
+        sinceMs: Long,
+    ): StoreAnswer<List<FoundRow>> = answer { matching(sms, "date>=$sinceMs", sameSim = true, anyText = true) }
+
     override fun isRepeat(
         ref: MessageRef,
         sms: NewSms,
@@ -69,6 +74,7 @@ class AndroidReceiveStore internal constructor(
         sms: NewSms,
         condition: String,
         sameSim: Boolean,
+        anyText: Boolean = false,
     ): List<FoundRow> {
         val sent = sms.sentAtMs?.takeIf { it > 0 }
         val sentIs = if (sent == null) "(date_sent IS NULL OR date_sent=0)" else "date_sent=$sent"
@@ -76,7 +82,7 @@ class AndroidReceiveStore internal constructor(
         return rows(MessageKind.SMS, SMS_FOUND_COLUMNS, selection) { row ->
             val isSame =
                 row.text("address").orEmpty() == sms.sender.orEmpty() &&
-                    row.text("body") == sms.body &&
+                    (anyText || row.text("body") == sms.body) &&
                     (!sameSim || sms.subId == null || row.subId == sms.subId)
             if (isSame) FoundRow(row.id, row.number("date") ?: 0, row.number("seen") == 1L) else null
         }.filterNotNull()

@@ -5,6 +5,7 @@ package com.itoolverse.sabsorted.messaging.receive
 import android.content.Context
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
+import androidx.work.ListenableWorker
 import androidx.work.OneTimeWorkRequest
 import androidx.work.WorkerParameters
 import com.itoolverse.sabsorted.data.sync.UniqueWork
@@ -46,16 +47,24 @@ class HeldRetries(
 ) {
     /** At each start, each opening of the app and after a message was held. */
     fun now() {
-        val since = waitingSince()
-        receiving {
-            if (since == null) work.cancel(HELD_WORK) else plan(since, ExistingWorkPolicy.REPLACE)
+        // Held over both, so that a run that found nothing never cancels the job of a later one.
+        synchronized(lock) {
+            val since = waitingSince()
+            receiving {
+                if (since == null) work.cancel(HELD_WORK) else plan(since, ExistingWorkPolicy.REPLACE)
+            }
         }
     }
 
-    /** From the job itself, which must neither cancel nor take the place of the run it is in. */
-    fun fromWorker() {
-        val since = waitingSince() ?: return
-        receiving { plan(since, ExistingWorkPolicy.APPEND_OR_REPLACE) }
+    /**
+     * From the job itself, which must neither cancel nor take the place of the run it is in. A job that was
+     * stopped has had its place taken, and sets none.
+     */
+    fun fromWorker(isStopped: () -> Boolean = { false }) {
+        synchronized(lock) {
+            val since = waitingSince()
+            if (since != null && !isStopped()) receiving { plan(since, ExistingWorkPolicy.APPEND_OR_REPLACE) }
+        }
     }
 
     private fun plan(
@@ -69,6 +78,11 @@ class HeldRetries(
                 .build()
         work.enqueue(HELD_WORK, policy, request)
     }
+
+    private companion object {
+        /** One for the process. */
+        val lock = Any()
+    }
 }
 
 /** Implemented by the application: how a worker, which is made by WorkManager, gets at the held messages. */
@@ -76,13 +90,18 @@ interface HeldSource {
     fun heldRetries(): HeldRetries
 }
 
+internal fun runHeld(
+    app: Any,
+    isStopped: () -> Boolean,
+): ListenableWorker.Result {
+    val source = app as? HeldSource ?: return ListenableWorker.Result.failure()
+    source.heldRetries().fromWorker(isStopped)
+    return ListenableWorker.Result.success()
+}
+
 class HoldWorker(
     context: Context,
     params: WorkerParameters,
 ) : CoroutineWorker(context, params) {
-    override suspend fun doWork(): Result {
-        val source = applicationContext as? HeldSource ?: return Result.failure()
-        withContext(Dispatchers.IO) { source.heldRetries().fromWorker() }
-        return Result.success()
-    }
+    override suspend fun doWork(): Result = withContext(Dispatchers.IO) { runHeld(applicationContext) { isStopped } }
 }

@@ -62,6 +62,11 @@ class FakeReceiveStore(
         sinceMs: Long,
     ): StoreAnswer<List<FoundRow>> = call("findSms") { store.findSms(sms, sinceMs) }
 
+    override fun findSmsAnyText(
+        sms: NewSms,
+        sinceMs: Long,
+    ): StoreAnswer<List<FoundRow>> = call("findSmsAnyText") { store.findSmsAnyText(sms, sinceMs) }
+
     override fun isRepeat(
         ref: MessageRef,
         sms: NewSms,

@@ -274,4 +274,15 @@ class StoredHeldFilesTest {
 
         assertEquals(listOf(false, true), held.list().map { (it.message as HeldMessage.RawSms).isCopy })
     }
+
+    @Test
+    fun theMarkOfAMessageInTheStoreStays() {
+        val id = held().hold(HeldMessage.RawSms(listOf(byteArrayOf(1)), "3gpp", 1, NOW))!!
+        assertFalse(held().list().single().isStored)
+
+        assertTrue(held().markStored(id))
+
+        assertTrue(held().list().single().isStored)
+        assertFalse(held().list().single().isTried)
+    }
 }

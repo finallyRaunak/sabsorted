@@ -35,6 +35,7 @@ internal class ReserveEntry(
  *
  * [prepare] is never called while a message is being received.
  */
+@Suppress("TooManyFunctions") // What is done with the one file.
 class ReserveFile(
     private val path: File,
     private val size: Int = SIZE,
@@ -81,6 +82,9 @@ class ReserveFile(
     /** Every whole message, none when the file cannot be read. */
     internal fun entries(): List<ReserveEntry> =
         synchronized(lock) { runCatching { readEntries() }.getOrDefault(emptyList()) }
+
+    /** False when what is in the reserve is not known. */
+    internal fun isReadable(): Boolean = synchronized(lock) { runCatching { readEntries() }.isSuccess }
 
     // Throws when the file cannot be read: what is in it is then not known, and nothing may be written over it.
     private fun readEntries(): List<ReserveEntry> {
