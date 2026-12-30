@@ -242,7 +242,7 @@ class DecisionWriter(
                     // up again, so that no chat is split.
                     overtaken = generationId != generation || dao.latestArchiveChange() != madeBefore
                     val now = clock.nowMs()
-                    if (!overtaken) marks.ids.forEach { set(NoteSlot(it, ARCHIVED, now), null) }
+                    if (!overtaken) marks.ids.forEach { set(NoteSlot(it, ARCHIVED, now, isAct = false), null) }
                 }
             }
         } while (overtaken)

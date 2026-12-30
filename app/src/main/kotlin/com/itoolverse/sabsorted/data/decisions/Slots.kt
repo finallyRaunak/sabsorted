@@ -58,6 +58,8 @@ internal class NoteSlot<V>(
     private val noteId: Long,
     private val field: NoteField<V>,
     private val nowMs: Long,
+    /** False for what the app does on its own. */
+    private val isAct: Boolean = true,
 ) : Slot<V> {
     override val key = "note:$noteId:${field.name}"
 
@@ -71,7 +73,9 @@ internal class NoteSlot<V>(
         seq: Long,
     ) {
         val note = note(dao)
-        dao.updateNote(field.put(note, value).copy(decidedAt = note.decidedAt ?: nowMs, changeSeq = seq))
+        val decidedSeq = if (isAct) seq else note.decidedSeq
+        val written = field.put(note, value)
+        dao.updateNote(written.copy(decidedAt = note.decidedAt ?: nowMs, decidedSeq = decidedSeq, changeSeq = seq))
     }
 }
 

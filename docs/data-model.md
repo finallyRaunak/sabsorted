@@ -122,16 +122,16 @@ Two messages with the same fingerprint are then one of three things:
 | Row at (`kind`, `provider_id`) has the same `exact_print` | Match |
 | Row is missing, or differs | **The content wins.** The id is not trusted. Search that `kind` for the fingerprint |
 | Exact match found | Point the note at the new id. Of several, the lowest id not already claimed. One note goes to one message |
-| Only one compatible match, claimed by no note | Point the note at it, with only the fields that may follow (`DATA-42`) |
+| Only one compatible match in the whole store (of a time without milliseconds: in its whole second), claimed by no note | Point the note at it, with only the fields that may follow (`DATA-42`) |
 | Not found | Keep the note, **empty its `provider_id`**, set `unmatched_since`, apply it to nothing, try again after the next sync or restore |
 
 When id and content disagree, **no delete runs** in that pass, for that message. The note is re-pointed and waits.
 
 **Every read and write of a decision by id also compares `exact_print`.** If the person acts on a message whose id still belongs to an older note of another message, the older note is first unlinked (its `provider_id` emptied) and a new one is made. Two notes are never merged.
 
-**Two notes for one message:** the newest decision holds. A message whose note already records a decision keeps that note, and an older note that fits it too stays unlinked and waits.
+**Two notes for one message:** the newest decision holds, by `decided_seq`; of several waiting notes that fit one message, the newest is tried first. A message whose note already records a decision keeps that note, and an older note that fits it too stays unlinked and waits.
 
-**A bin entry is matched more strictly**, because it can lead to a delete. It stores `identical_count`, the number of messages with its `exact_print` when it was binned, and it is counted again whenever another such message is added. It is re-pointed only to an exact match, and only if at least that many still exist. With fewer, the missing one may be the binned one, so the entry stays unmatched and nothing is hidden or deleted. **An entry that was unmatched and is matched again counts its days from that moment** **(Proposed)**, so a message that comes back is never deleted at once.
+**A bin entry is matched more strictly**, because it can lead to a delete. It stores `identical_count`, the number of messages with its `exact_print` when it was binned, and it is counted again whenever another such message is added, and each time it is matched again: the count only goes up. A count that could not be told is taken only while the entry is at a message. It is re-pointed only to an exact match, and only if at least that many still exist. With fewer, the missing one may be the binned one, so the entry stays unmatched and nothing is hidden or deleted. **An entry that was unmatched and is matched again counts its days from that moment** **(Proposed)**, so a message that comes back is never deleted at once.
 
 ### Identical messages
 
@@ -240,7 +240,7 @@ The database holds `message_decision`, `chat_decision`, `sender_rule`, `sender_c
 
 | Table | Columns | Key and indexes |
 |-------|---------|-----------------|
-| `message_decision` | `id` (never reused), `kind`, `provider_id` (empty when unmatched), `fingerprint`, `exact_print`, `recipe`, `date_ms`, `starred_at`, `archived_at`, `bin_at`, `identical_count`, `corrected_category`, `country`, `not_spam_at`, `marked_spam_at`, `decided_at`, `kept_at`, `unmatched_since`, `change_seq` | key `id`; unique (`kind`, `provider_id`); index `fingerprint`, `bin_at`, `starred_at`, `archived_at`, `change_seq` |
+| `message_decision` | `id` (never reused), `kind`, `provider_id` (empty when unmatched), `fingerprint`, `exact_print`, `recipe`, `date_ms`, `starred_at`, `archived_at`, `bin_at`, `identical_count`, `corrected_category`, `country`, `not_spam_at`, `marked_spam_at`, `decided_at`, `decided_seq`, `kept_at`, `unmatched_since`, `change_seq` | key `id`; unique (`kind`, `provider_id`); index `fingerprint`, `bin_at`, `starred_at`, `archived_at`, `change_seq` |
 | `chat_decision` | `chat_key`, `pinned_at`, `muted_at` (group chats only), `change_seq` | key `chat_key` |
 | `sender_rule` | `sender_key`, `list` (`BLOCKED`, `TRUSTED`, `MUTED`, `NOT_SPAM`), `created_at`, `removed_at`, `change_seq` | key (`sender_key`, `list`) |
 | `sender_correction` | `sender_key`, `category`, `created_at`, `removed_at`, `change_seq` | key (`sender_key`, `created_at`). A new choice adds a row and sets `removed_at` on the one before |
@@ -258,7 +258,7 @@ The database holds `message_decision`, `chat_decision`, `sender_rule`, `sender_c
 
 `send.body` and `attachment_files` are kept while the state is anything but `SENT` or `DELIVERED`, also for `FAILED` and `UNKNOWN`: without the SMS role Android hides those rows, and the text must still show. They are cleared when the message is sent, goes back to a draft, or is deleted for good. With the role, the message is shown once, from Android's store.
 
-`decided_at` is set when the person, or a setting they switched on, first changes a note, and is never cleared. It is empty on a note that only records a country. `kept_at` is set when the person takes a message out of the bin.
+`decided_at` is set when the person, or a setting they switched on, first changes a note, and is never cleared. It is empty on a note that only records a country. `decided_seq` is the change number of the person's latest act on the note, also one that clears a field or an Undo; sync never changes it, and a compatible match carries it along. It orders the notes that wait, so a backup holds it and a restore numbers the notes it adds anew, keeping their relative order. `kept_at` is set when the person takes a message out of the bin.
 
 ### Effective placement (`DATA-12`)
 
@@ -268,7 +268,7 @@ One placement per message, first match wins:
 |-----------|------|
 | `BIN` | `bin_at` set |
 | `BLOCKED` | The sender is on the blocked list. In a group chat, that means the member who sent the message |
-| `SPAM` | The message is sorted (an unsorted one may hold a code) and is not protected as a code (RULE-63), and: the person marked it; or the sender is not trusted and a `spam_rule` matches. For a message that arrived before `derived_lost_at`, a `spam_rule` made before that time does not count. A "Not spam" on the message newer than the mark and every matching rule overrides this |
+| `SPAM` | The message is sorted, or the person marked it and the quick check, on the same text as full sorting, finds no code; it is not protected as a code (RULE-63); and: the person marked it; or the sender is not trusted and a `spam_rule` matches. For a message that arrived before `derived_lost_at`, a `spam_rule` made before that time does not count. A "Not spam" on the message newer than the mark and every matching rule overrides this |
 | `ARCHIVE` | `archived_at` set |
 | `INBOX` | Otherwise |
 

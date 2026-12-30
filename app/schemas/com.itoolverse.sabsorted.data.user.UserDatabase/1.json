@@ -2,11 +2,11 @@
   "formatVersion": 1,
   "database": {
     "version": 1,
-    "identityHash": "48cce1e6b86fcdf5951d7aafacd64266",
+    "identityHash": "1a6b56f7189979bce8918e6c0a0ad659",
     "entities": [
       {
         "tableName": "message_decision",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `kind` TEXT NOT NULL, `provider_id` INTEGER, `fingerprint` TEXT NOT NULL, `exact_print` TEXT NOT NULL, `recipe` INTEGER NOT NULL, `date_ms` INTEGER NOT NULL, `starred_at` INTEGER, `archived_at` INTEGER, `bin_at` INTEGER, `identical_count` INTEGER, `corrected_category` TEXT, `country` TEXT, `not_spam_at` INTEGER, `marked_spam_at` INTEGER, `decided_at` INTEGER, `kept_at` INTEGER, `unmatched_since` INTEGER, `change_seq` INTEGER NOT NULL)",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `kind` TEXT NOT NULL, `provider_id` INTEGER, `fingerprint` TEXT NOT NULL, `exact_print` TEXT NOT NULL, `recipe` INTEGER NOT NULL, `date_ms` INTEGER NOT NULL, `starred_at` INTEGER, `archived_at` INTEGER, `bin_at` INTEGER, `identical_count` INTEGER, `corrected_category` TEXT, `country` TEXT, `not_spam_at` INTEGER, `marked_spam_at` INTEGER, `decided_at` INTEGER, `decided_seq` INTEGER, `kept_at` INTEGER, `unmatched_since` INTEGER, `change_seq` INTEGER NOT NULL)",
         "fields": [
           {
             "fieldPath": "id",
@@ -92,6 +92,11 @@
           {
             "fieldPath": "decidedAt",
             "columnName": "decided_at",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "decidedSeq",
+            "columnName": "decided_seq",
             "affinity": "INTEGER"
           },
           {
@@ -437,7 +442,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '48cce1e6b86fcdf5951d7aafacd64266')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '1a6b56f7189979bce8918e6c0a0ad659')"
     ]
   }
 }

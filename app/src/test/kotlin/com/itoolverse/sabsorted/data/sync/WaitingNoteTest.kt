@@ -112,6 +112,24 @@ class WaitingNoteTest {
         }
 
     @Test
+    fun `of two waiting notes the newest decision holds when the message comes back under another id`() =
+        bothOrders { older, newer ->
+            twice(older, newer)
+            world.store.replace(READ.ref, READ)
+            world.pass.run()
+            world.store.remove(READ.ref)
+            world.pass.run()
+            val back = picture("made-up-hash", id = 2)
+            world.store.add(back)
+
+            assertEquals(PassEnd.CLEAN, world.sync.onStoreChanged())
+
+            val isBinned = newer == Act.BIN
+            assertEquals("$newer: bin", if (isBinned) listOf(2L) else emptyList(), lists.chats(MessagePlace.BIN))
+            assertEquals("$newer: starred", if (isBinned) emptyList() else listOf(2L), lists.starred())
+        }
+
+    @Test
     fun `a death at each step of the match leaves the newest decision in force`() =
         bothOrders { older, newer ->
             twice(older, newer)

@@ -94,6 +94,20 @@ class NoteMatcherTest {
         }
 
     @Test
+    fun `of two waiting notes the one acted on last takes the message, also when it was made first`() =
+        runBlocking<Unit> {
+            val later = world.addNote(sms(9), providerId = null) { it.copy(starredAt = 1, decidedSeq = 8) }
+            val earlier =
+                world.addNote(sms(8), providerId = null) { it.copy(binAt = 5, identicalCount = 1, decidedSeq = 7) }
+
+            write(sms(4))
+
+            assertEquals(4L, world.noteById(later).providerId)
+            assertNull(world.noteById(earlier).providerId)
+            assertEquals(MessagePlace.INBOX, world.rows().single().placement)
+        }
+
+    @Test
     fun `a bin entry stays unmatched when one of the equal messages it counted is missing`() =
         runBlocking<Unit> {
             val id = world.addNote(sms(9), providerId = null) { it.copy(binAt = 5, identicalCount = 2) }
@@ -129,11 +143,90 @@ class NoteMatcherTest {
         }
 
     @Test
+    fun `a bin entry matched to one of two equal messages counts both, and never moves to the other`() =
+        runBlocking<Unit> {
+            val id = world.addNote(sms(9), providerId = null) { it.copy(binAt = 5, identicalCount = 1) }
+            write(sms(4), sms(5))
+            assertEquals(4L, world.noteById(id).providerId)
+            assertEquals(2, world.noteById(id).identicalCount)
+
+            world.store.remove(sms(4).ref)
+            world.pass.run()
+
+            assertNull(world.noteById(id).providerId)
+            assertEquals(MessagePlace.INBOX, world.rowOf(sms(5).ref).placement)
+        }
+
+    @Test
+    fun `a waiting bin entry counts equal messages that other notes hold`() =
+        runBlocking<Unit> {
+            val id = world.addNote(sms(9), providerId = null) { it.copy(binAt = 5, identicalCount = 1) }
+            world.addNote(sms(4)) { it.copy(starredAt = 1) }
+            world.addNote(sms(5)) { it.copy(starredAt = 2) }
+
+            write(sms(4), sms(5))
+
+            assertNull(world.noteById(id).providerId)
+            assertEquals(2, world.noteById(id).identicalCount)
+        }
+
+    @Test
+    fun `a bin entry that was never counted takes no count from messages it is not linked to`() =
+        runBlocking<Unit> {
+            val id = world.addNote(sms(3)) { it.copy(binAt = 5, identicalCount = null) }
+
+            // The id holds another message, and two equal ones are on the same page.
+            write(sms(3, body = "Another made-up line."), sms(4), sms(5))
+            world.writer.write(listOf(sms(4), sms(5)), Origin.REBUILD)
+
+            assertNull(world.noteById(id).providerId)
+            assertNull(world.noteById(id).identicalCount)
+            assertTrue(world.rows().none { it.placement == MessagePlace.BIN })
+        }
+
+    private suspend fun twoInOneSecond(
+        first: Long,
+        second: Long,
+    ) {
+        val start = AT - AT % 1_000
+        val id = world.addNote(sms(3, dateMs = start), providerId = null) { it.copy(starredAt = 1) }
+        // The other is on a later page.
+        world.store.add(sms(second, dateMs = start + 200))
+
+        write(sms(first, dateMs = start + 100))
+
+        assertEquals(1L, world.noteById(id).starredAt)
+        assertTrue(world.allNotes().none { it.id != id })
+    }
+
+    @Test
+    fun `two messages within the note's whole second get nothing, also when one is on no page`() =
+        runBlocking<Unit> { twoInOneSecond(first = 7, second = 20) }
+
+    @Test
+    fun `two messages within the note's whole second get nothing, with the ids the other way round`() =
+        runBlocking<Unit> { twoInOneSecond(first = 20, second = 7) }
+
+    @Test
+    fun `the only message within the note's whole second takes what may follow`() =
+        runBlocking<Unit> {
+            val start = AT - AT % 1_000
+            world.addNote(sms(3, dateMs = start), providerId = null) { it.copy(starredAt = 1) }
+            world.store.add(sms(8, dateMs = start + 1_000))
+            val message = sms(7, dateMs = start + 999)
+
+            write(message)
+
+            assertEquals(1L, world.noteAt(message.ref)?.starredAt)
+        }
+
+    @Test
     fun `over a number that lost its country code only what may follow follows`() =
         runBlocking<Unit> {
             val id =
                 world.addNote(sms(3), providerId = null) {
-                    it.copy(starredAt = 1, correctedCategory = Category.MONEY, binAt = 2, markedSpamAt = 3)
+                    val acted = it.copy(decidedSeq = 6, markedSpamAt = 3)
+                    acted.copy(starredAt = 1, correctedCategory = Category.MONEY, binAt = 2)
                 }
             val without = sms(7, address = phoneSender(1).removePrefix("+91"))
 
@@ -141,6 +234,8 @@ class NoteMatcherTest {
 
             val new = checkNotNull(world.noteAt(without.ref))
             assertEquals(1L, new.starredAt)
+            // What followed keeps its place among the person's acts.
+            assertEquals(6L, new.decidedSeq)
             assertEquals(Category.MONEY, new.correctedCategory)
             assertNull(new.binAt)
             assertNull(new.markedSpamAt)

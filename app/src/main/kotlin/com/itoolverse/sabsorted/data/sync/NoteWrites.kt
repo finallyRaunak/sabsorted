@@ -52,7 +52,10 @@ internal class NoteWrites(
         plan.follows.forEach { follow(it) }
         plan.counts.forEach { count ->
             val note = note(count.noteId)
-            if (note.binAt != null && count.equal > (note.identicalCount ?: 0)) {
+            // One that was never counted takes a count only at a message: without one, the count would let
+            // it move to a message that may not be the one that was binned.
+            val mayCount = note.identicalCount != null || note.providerId != null
+            if (note.binAt != null && mayCount && count.equal > (note.identicalCount ?: 0)) {
                 update(note.copy(identicalCount = count.equal))
             }
         }
@@ -111,6 +114,7 @@ internal class NoteWrites(
                 notSpamAt = note.notSpamAt,
                 keptAt = note.keptAt,
                 decidedAt = note.decidedAt,
+                decidedSeq = note.decidedSeq,
                 changeSeq = seq,
             ),
         )

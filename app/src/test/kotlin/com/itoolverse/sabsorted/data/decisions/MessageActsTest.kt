@@ -67,6 +67,36 @@ class MessageActsTest {
         }
 
     @Test
+    fun everyActOfThePersonNumbersTheNoteAndWhatTheAppDoesOnItsOwnDoesNot() =
+        runBlocking {
+            ready()
+            val ref = world.receive(sms(1))
+
+            suspend fun numbered(): Long? {
+                val number = world.noteAt(ref)?.decidedSeq
+                val info = checkNotNull(world.user.dao().info())
+                assertEquals(info.lastChange, number)
+                return number
+            }
+
+            repo.setStarred(world.handle(ref), true)
+            val starred = checkNotNull(numbered())
+            val cleared = repo.setStarred(world.handle(ref), false)
+            assertTrue(checkNotNull(numbered()) > starred)
+            val before = checkNotNull(numbered())
+            repo.undo(checkNotNull(cleared.undo))
+            assertTrue(checkNotNull(numbered()) > before)
+
+            val chat = world.rowOf(ref).chatKey
+            repo.setArchived(chat, true)
+            val archived = checkNotNull(numbered())
+            world.writer.unarchive(chat)
+
+            assertNull(world.noteAt(ref)?.archivedAt)
+            assertEquals(archived, world.noteAt(ref)?.decidedSeq)
+        }
+
+    @Test
     fun anActThatChangesNothingWritesNothing() =
         runBlocking {
             ready()
