@@ -1,0 +1,914 @@
+{
+  "formatVersion": 1,
+  "database": {
+    "version": 2,
+    "identityHash": "7467abce371d27fddc110e01ef2fff87",
+    "entities": [
+      {
+        "tableName": "message_decision",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `kind` TEXT NOT NULL, `provider_id` INTEGER, `fingerprint` TEXT NOT NULL, `exact_print` TEXT NOT NULL, `recipe` INTEGER NOT NULL, `date_ms` INTEGER NOT NULL, `starred_at` INTEGER, `archived_at` INTEGER, `bin_at` INTEGER, `identical_count` INTEGER, `corrected_category` TEXT, `country` TEXT, `not_spam_at` INTEGER, `marked_spam_at` INTEGER, `decided_at` INTEGER, `decided_seq` INTEGER, `kept_at` INTEGER, `unmatched_since` INTEGER, `change_seq` INTEGER NOT NULL)",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "kind",
+            "columnName": "kind",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "providerId",
+            "columnName": "provider_id",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "fingerprint",
+            "columnName": "fingerprint",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "exactPrint",
+            "columnName": "exact_print",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "recipe",
+            "columnName": "recipe",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "dateMs",
+            "columnName": "date_ms",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "starredAt",
+            "columnName": "starred_at",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "archivedAt",
+            "columnName": "archived_at",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "binAt",
+            "columnName": "bin_at",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "identicalCount",
+            "columnName": "identical_count",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "correctedCategory",
+            "columnName": "corrected_category",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "country",
+            "columnName": "country",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "notSpamAt",
+            "columnName": "not_spam_at",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "markedSpamAt",
+            "columnName": "marked_spam_at",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "decidedAt",
+            "columnName": "decided_at",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "decidedSeq",
+            "columnName": "decided_seq",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "keptAt",
+            "columnName": "kept_at",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "unmatchedSince",
+            "columnName": "unmatched_since",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "changeSeq",
+            "columnName": "change_seq",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_message_decision_kind_provider_id",
+            "unique": true,
+            "columnNames": [
+              "kind",
+              "provider_id"
+            ],
+            "orders": [],
+            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_message_decision_kind_provider_id` ON `${TABLE_NAME}` (`kind`, `provider_id`)"
+          },
+          {
+            "name": "index_message_decision_fingerprint",
+            "unique": false,
+            "columnNames": [
+              "fingerprint"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_message_decision_fingerprint` ON `${TABLE_NAME}` (`fingerprint`)"
+          },
+          {
+            "name": "index_message_decision_bin_at",
+            "unique": false,
+            "columnNames": [
+              "bin_at"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_message_decision_bin_at` ON `${TABLE_NAME}` (`bin_at`)"
+          },
+          {
+            "name": "index_message_decision_starred_at",
+            "unique": false,
+            "columnNames": [
+              "starred_at"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_message_decision_starred_at` ON `${TABLE_NAME}` (`starred_at`)"
+          },
+          {
+            "name": "index_message_decision_archived_at",
+            "unique": false,
+            "columnNames": [
+              "archived_at"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_message_decision_archived_at` ON `${TABLE_NAME}` (`archived_at`)"
+          },
+          {
+            "name": "index_message_decision_change_seq",
+            "unique": false,
+            "columnNames": [
+              "change_seq"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_message_decision_change_seq` ON `${TABLE_NAME}` (`change_seq`)"
+          }
+        ]
+      },
+      {
+        "tableName": "chat_decision",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`chat_key` TEXT NOT NULL, `pinned_at` INTEGER, `muted_at` INTEGER, `change_seq` INTEGER NOT NULL, PRIMARY KEY(`chat_key`))",
+        "fields": [
+          {
+            "fieldPath": "chatKey",
+            "columnName": "chat_key",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "pinnedAt",
+            "columnName": "pinned_at",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "mutedAt",
+            "columnName": "muted_at",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "changeSeq",
+            "columnName": "change_seq",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "chat_key"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_chat_decision_change_seq",
+            "unique": false,
+            "columnNames": [
+              "change_seq"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_chat_decision_change_seq` ON `${TABLE_NAME}` (`change_seq`)"
+          }
+        ]
+      },
+      {
+        "tableName": "sender_rule",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`sender_key` TEXT NOT NULL, `list` TEXT NOT NULL, `created_at` INTEGER NOT NULL, `removed_at` INTEGER, `change_seq` INTEGER NOT NULL, PRIMARY KEY(`sender_key`, `list`))",
+        "fields": [
+          {
+            "fieldPath": "senderKey",
+            "columnName": "sender_key",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "list",
+            "columnName": "list",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "createdAt",
+            "columnName": "created_at",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "removedAt",
+            "columnName": "removed_at",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "changeSeq",
+            "columnName": "change_seq",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "sender_key",
+            "list"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_sender_rule_change_seq",
+            "unique": false,
+            "columnNames": [
+              "change_seq"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_sender_rule_change_seq` ON `${TABLE_NAME}` (`change_seq`)"
+          }
+        ]
+      },
+      {
+        "tableName": "sender_correction",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`sender_key` TEXT NOT NULL, `category` TEXT NOT NULL, `created_at` INTEGER NOT NULL, `removed_at` INTEGER, `change_seq` INTEGER NOT NULL, PRIMARY KEY(`sender_key`, `created_at`))",
+        "fields": [
+          {
+            "fieldPath": "senderKey",
+            "columnName": "sender_key",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "category",
+            "columnName": "category",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "createdAt",
+            "columnName": "created_at",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "removedAt",
+            "columnName": "removed_at",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "changeSeq",
+            "columnName": "change_seq",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "sender_key",
+            "created_at"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_sender_correction_change_seq",
+            "unique": false,
+            "columnNames": [
+              "change_seq"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_sender_correction_change_seq` ON `${TABLE_NAME}` (`change_seq`)"
+          }
+        ]
+      },
+      {
+        "tableName": "spam_rule",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `rule_type` TEXT NOT NULL, `value` TEXT NOT NULL, `created_at` INTEGER NOT NULL, `removed_at` INTEGER, `change_seq` INTEGER NOT NULL)",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "ruleType",
+            "columnName": "rule_type",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "value",
+            "columnName": "value",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "createdAt",
+            "columnName": "created_at",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "removedAt",
+            "columnName": "removed_at",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "changeSeq",
+            "columnName": "change_seq",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_spam_rule_rule_type_value",
+            "unique": true,
+            "columnNames": [
+              "rule_type",
+              "value"
+            ],
+            "orders": [],
+            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_spam_rule_rule_type_value` ON `${TABLE_NAME}` (`rule_type`, `value`)"
+          },
+          {
+            "name": "index_spam_rule_change_seq",
+            "unique": false,
+            "columnNames": [
+              "change_seq"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_spam_rule_change_seq` ON `${TABLE_NAME}` (`change_seq`)"
+          }
+        ]
+      },
+      {
+        "tableName": "db_info",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER NOT NULL, `generation_id` TEXT NOT NULL, `last_change` INTEGER NOT NULL, `imported_at` INTEGER, `derived_lost_at` INTEGER, PRIMARY KEY(`id`))",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "generationId",
+            "columnName": "generation_id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "lastChange",
+            "columnName": "last_change",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "importedAt",
+            "columnName": "imported_at",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "derivedLostAt",
+            "columnName": "derived_lost_at",
+            "affinity": "INTEGER"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "id"
+          ]
+        }
+      },
+      {
+        "tableName": "operation",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER NOT NULL, `type` TEXT NOT NULL, `state` TEXT NOT NULL, `owner` TEXT, `created_at` INTEGER NOT NULL, `updated_at` INTEGER NOT NULL, `attempts` INTEGER NOT NULL, `next_try_at` INTEGER, `error_code` TEXT, PRIMARY KEY(`id`))",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "type",
+            "columnName": "type",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "state",
+            "columnName": "state",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "owner",
+            "columnName": "owner",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "createdAt",
+            "columnName": "created_at",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "updatedAt",
+            "columnName": "updated_at",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "attempts",
+            "columnName": "attempts",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "nextTryAt",
+            "columnName": "next_try_at",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "errorCode",
+            "columnName": "error_code",
+            "affinity": "TEXT"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_operation_state_type",
+            "unique": false,
+            "columnNames": [
+              "state",
+              "type"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_operation_state_type` ON `${TABLE_NAME}` (`state`, `type`)"
+          }
+        ]
+      },
+      {
+        "tableName": "send",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER NOT NULL, `operation_id` INTEGER NOT NULL, `chat_key` TEXT NOT NULL, `recipient` TEXT NOT NULL, `kind` TEXT NOT NULL, `provider_id` INTEGER, `fingerprint` TEXT NOT NULL, `exact_print` TEXT NOT NULL, `body` TEXT, `attachment_files` TEXT, `transaction_id` TEXT, `message_date_ms` INTEGER NOT NULL, `sim_slot` INTEGER, `sim_sub_id` INTEGER, `state` TEXT NOT NULL, `attempt` INTEGER NOT NULL, `part_count` INTEGER, `undo_until` INTEGER, `handed_at` INTEGER, `handed_elapsed` INTEGER, `boot_count` INTEGER, `pdu_file` TEXT, PRIMARY KEY(`id`))",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "operationId",
+            "columnName": "operation_id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "chatKey",
+            "columnName": "chat_key",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "recipient",
+            "columnName": "recipient",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "kind",
+            "columnName": "kind",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "providerId",
+            "columnName": "provider_id",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "fingerprint",
+            "columnName": "fingerprint",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "exactPrint",
+            "columnName": "exact_print",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "body",
+            "columnName": "body",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "attachmentFiles",
+            "columnName": "attachment_files",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "transactionId",
+            "columnName": "transaction_id",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "messageDateMs",
+            "columnName": "message_date_ms",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "simSlot",
+            "columnName": "sim_slot",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "simSubId",
+            "columnName": "sim_sub_id",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "state",
+            "columnName": "state",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "attempt",
+            "columnName": "attempt",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "partCount",
+            "columnName": "part_count",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "undoUntil",
+            "columnName": "undo_until",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "handedAt",
+            "columnName": "handed_at",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "handedElapsed",
+            "columnName": "handed_elapsed",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "bootCount",
+            "columnName": "boot_count",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "pduFile",
+            "columnName": "pdu_file",
+            "affinity": "TEXT"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_send_state",
+            "unique": false,
+            "columnNames": [
+              "state"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_send_state` ON `${TABLE_NAME}` (`state`)"
+          },
+          {
+            "name": "index_send_kind_provider_id",
+            "unique": false,
+            "columnNames": [
+              "kind",
+              "provider_id"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_send_kind_provider_id` ON `${TABLE_NAME}` (`kind`, `provider_id`)"
+          },
+          {
+            "name": "index_send_operation_id",
+            "unique": false,
+            "columnNames": [
+              "operation_id"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_send_operation_id` ON `${TABLE_NAME}` (`operation_id`)"
+          }
+        ]
+      },
+      {
+        "tableName": "send_part",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`send_id` INTEGER NOT NULL, `attempt` INTEGER NOT NULL, `part_index` INTEGER NOT NULL, `sent_result` INTEGER, `sent_error` INTEGER, `delivery_result` TEXT, PRIMARY KEY(`send_id`, `attempt`, `part_index`))",
+        "fields": [
+          {
+            "fieldPath": "sendId",
+            "columnName": "send_id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "attempt",
+            "columnName": "attempt",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "partIndex",
+            "columnName": "part_index",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sentResult",
+            "columnName": "sent_result",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "sentError",
+            "columnName": "sent_error",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "deliveryResult",
+            "columnName": "delivery_result",
+            "affinity": "TEXT"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "send_id",
+            "attempt",
+            "part_index"
+          ]
+        }
+      },
+      {
+        "tableName": "draft",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`chat_key` TEXT NOT NULL, `recipients` TEXT NOT NULL, `body` TEXT NOT NULL, `attachment_files` TEXT, `sim_slot` INTEGER, `updated_at` INTEGER NOT NULL, PRIMARY KEY(`chat_key`))",
+        "fields": [
+          {
+            "fieldPath": "chatKey",
+            "columnName": "chat_key",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "recipients",
+            "columnName": "recipients",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "body",
+            "columnName": "body",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "attachmentFiles",
+            "columnName": "attachment_files",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "simSlot",
+            "columnName": "sim_slot",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "updatedAt",
+            "columnName": "updated_at",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "chat_key"
+          ]
+        }
+      },
+      {
+        "tableName": "mms_download",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`operation_id` INTEGER NOT NULL, `provider_id` INTEGER NOT NULL, `transaction_id` TEXT NOT NULL, `content_location` TEXT NOT NULL, `sim_sub_id` INTEGER, `write_id` TEXT, `state` TEXT NOT NULL, `expires_at` INTEGER, `pdu_file` TEXT, `is_reported` INTEGER NOT NULL, `asked_elapsed` INTEGER, `boot_count` INTEGER, `new_provider_id` INTEGER, `code_alerted` INTEGER NOT NULL, `ack_state` TEXT NOT NULL, PRIMARY KEY(`operation_id`))",
+        "fields": [
+          {
+            "fieldPath": "operationId",
+            "columnName": "operation_id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "providerId",
+            "columnName": "provider_id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "transactionId",
+            "columnName": "transaction_id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "contentLocation",
+            "columnName": "content_location",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "simSubId",
+            "columnName": "sim_sub_id",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "writeId",
+            "columnName": "write_id",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "state",
+            "columnName": "state",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "expiresAt",
+            "columnName": "expires_at",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "pduFile",
+            "columnName": "pdu_file",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "isReported",
+            "columnName": "is_reported",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "askedElapsed",
+            "columnName": "asked_elapsed",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "bootCount",
+            "columnName": "boot_count",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "newProviderId",
+            "columnName": "new_provider_id",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "codeAlerted",
+            "columnName": "code_alerted",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "ackState",
+            "columnName": "ack_state",
+            "affinity": "TEXT",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "operation_id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_mms_download_provider_id",
+            "unique": true,
+            "columnNames": [
+              "provider_id"
+            ],
+            "orders": [],
+            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_mms_download_provider_id` ON `${TABLE_NAME}` (`provider_id`)"
+          }
+        ]
+      },
+      {
+        "tableName": "chat_sim",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`chat_key` TEXT NOT NULL, `sim_slot` INTEGER NOT NULL, `sim_sub_id` INTEGER NOT NULL, PRIMARY KEY(`chat_key`))",
+        "fields": [
+          {
+            "fieldPath": "chatKey",
+            "columnName": "chat_key",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "simSlot",
+            "columnName": "sim_slot",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "simSubId",
+            "columnName": "sim_sub_id",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "chat_key"
+          ]
+        }
+      }
+    ],
+    "setupQueries": [
+      "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '7467abce371d27fddc110e01ef2fff87')"
+    ]
+  }
+}

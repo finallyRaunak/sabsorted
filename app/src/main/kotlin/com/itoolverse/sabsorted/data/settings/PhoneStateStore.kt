@@ -25,6 +25,7 @@ private const val SIM_SEPARATOR = "="
 
 /** No number holds this character. */
 private const val NUMBER_SEPARATOR = "\u0000"
+private const val STEP_SEPARATOR = ","
 private const val PURGE_SUSPENDED = "purge_suspended"
 private const val PHONE_STATE_WAS_RESET = "phone_state_was_reset"
 private const val APP_LOCK = "app_lock"
@@ -56,7 +57,31 @@ private val PHONE_STATE_FIELDS: List<PreferenceField<PhoneState, *>> =
         optionalLongField("last_seen_ms", { lastSeenMs }, { copy(lastSeenMs = it) }),
         booleanField(APP_LOCK, { appLock }, { copy(appLock = it) }),
         enumField("usage_consent", { usageConsent }, { copy(usageConsent = it) }),
+        optionalLongField("alert_floor_ms", { alertFloorMs }, { copy(alertFloorMs = it) }),
+        booleanField("had_role", { hadRole }, { copy(hadRole = it) }),
+        optionalBooleanField("is_sms_creator_trusted", { isSmsCreatorTrusted }, { copy(isSmsCreatorTrusted = it) }),
+        optionalBooleanField("is_mms_creator_trusted", { isMmsCreatorTrusted }, { copy(isMmsCreatorTrusted = it) }),
+        stringField("clock_step", { clockStep }, { copy(clockStep = it) }, ::clockStepOf, ::storedStep),
     )
+
+private fun storedStep(step: ClockStep?): String =
+    step
+        ?.run {
+            listOf(
+                toMs,
+                fromMs,
+                elapsedMs,
+                bootCount,
+                highestSms,
+                highestMms,
+            ).joinToString(STEP_SEPARATOR)
+        }.orEmpty()
+
+@Suppress("MagicNumber") // The places of storedStep.
+private fun clockStepOf(stored: String): ClockStep? =
+    stored.split(STEP_SEPARATOR).mapNotNull(String::toLongOrNull).takeIf { it.size == 6 }?.let {
+        ClockStep(it[0], it[1], it[2], it[3].toInt(), it[4], it[5])
+    }
 
 private fun afterDamage() =
     preferencesOf(

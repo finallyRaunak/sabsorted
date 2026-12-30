@@ -1,5 +1,6 @@
 // How one value of a state class is kept in a preferences file. A key or value that no field reads is left
 // in the file as it is.
+@file:Suppress("TooManyFunctions") // One for each type of value.
 
 package com.itoolverse.sabsorted.data.settings
 
@@ -48,6 +49,15 @@ internal fun <S> booleanField(
     get: S.() -> Boolean,
     put: S.(Boolean) -> S,
 ) = PreferenceField(name, get, put, { it as? Boolean }) { key, value -> this[booleanPreferencesKey(key)] = value }
+
+internal fun <S> optionalBooleanField(
+    name: String,
+    get: S.() -> Boolean?,
+    put: S.(Boolean?) -> S,
+) = PreferenceField(name, get, put, { it as? Boolean }) { key, value ->
+    val preference = booleanPreferencesKey(key)
+    if (value == null) remove(preference) else this[preference] = value
+}
 
 internal inline fun <S, reified E : Enum<E>> enumField(
     name: String,

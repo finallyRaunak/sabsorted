@@ -248,7 +248,7 @@ Room then gives `user.db` [one connection](https://dl.google.com/dl/android/mave
 
 [`secure_delete`](https://www.sqlite.org/pragma.html#pragma_secure_delete) is also set on every connection of both databases, by wrapping the driver so that each connection it opens runs it. The pinned SQLite library already has it on by default; setting it stays as a guard.
 
-The database holds `message_decision`, `chat_decision`, `sender_rule`, `sender_correction`, `spam_rule` and `db_info`. The other tables below, and any other table for work that is not built, are added by a migration when that work is built.
+The database holds `message_decision`, `chat_decision`, `sender_rule`, `sender_correction`, `spam_rule`, `db_info`, and since version 2 `operation`, `send`, `send_part`, `draft`, `mms_download` and `chat_sim`. The other tables below, and any other table for work that is not built, are added by a migration when that work is built.
 
 | Table | Columns | Key and indexes |
 |-------|---------|-----------------|
@@ -258,11 +258,11 @@ The database holds `message_decision`, `chat_decision`, `sender_rule`, `sender_c
 | `sender_correction` | `sender_key`, `category`, `created_at`, `removed_at`, `change_seq` | key (`sender_key`, `created_at`). A new choice adds a row and sets `removed_at` on the one before |
 | `spam_rule` | `id`, `rule_type` (`SENDER` for "Mark as spam"), `value`, `created_at`, `removed_at`, `change_seq` | key `id`; unique (`rule_type`, `value`) |
 | `db_info` | `generation_id`, `last_change`, `imported_at`, `derived_lost_at` | one row |
-| `operation` | `id`, `type`, `state`, `owner` (the process that runs it), `created_at`, `updated_at`, `attempts`, `next_try_at`, `error_code` | key `id`; index (`state`, `type`) |
-| `send` | `id`, `operation_id`, `chat_key`, `recipient`, `kind`, `provider_id`, `fingerprint`, `exact_print`, `body`, `attachment_files`, `transaction_id`, `message_date_ms`, `sim_slot`, `sim_sub_id`, `state`, `attempt`, `part_count`, `undo_until`, `handed_at`, `handed_elapsed`, `boot_count`, `pdu_file` | key `id`; index `state`, (`kind`, `provider_id`) |
+| `operation` | `id` (random), `type`, `state`, `owner` (the process that runs it), `created_at`, `updated_at`, `attempts`, `next_try_at`, `error_code` | key `id`; index (`state`, `type`) |
+| `send` | `id` (random, so that a late result never fits a send of a newer file), `operation_id`, `chat_key`, `recipient`, `kind`, `provider_id`, `fingerprint`, `exact_print`, `body`, `attachment_files`, `transaction_id`, `message_date_ms`, `sim_slot`, `sim_sub_id`, `state`, `attempt`, `part_count`, `undo_until`, `handed_at`, `handed_elapsed`, `boot_count`, `pdu_file` | key `id`; index `state`, (`kind`, `provider_id`), `operation_id` |
 | `send_part` | `send_id`, `attempt`, `part_index`, `sent_result`, `sent_error`, `delivery_result` | key (`send_id`, `attempt`, `part_index`) |
-| `draft` | `chat_key`, `body`, `attachment_files`, `sim_slot`, `updated_at` | key `chat_key` |
-| `mms_download` | `operation_id`, `provider_id`, `transaction_id`, `content_location`, `write_id`, `state`, `expires_at`, `pdu_file` (of the current attempt), `new_provider_id`, `ack_state` | key `operation_id`; unique (`provider_id`) |
+| `draft` | `chat_key`, `recipients`, `body`, `attachment_files`, `sim_slot`, `updated_at` | key `chat_key` |
+| `mms_download` | `operation_id`, `provider_id`, `transaction_id`, `content_location`, `sim_sub_id`, `write_id`, `state`, `expires_at`, `pdu_file` (of the current attempt), `is_reported` (Android said it is whole), `asked_elapsed`, `boot_count`, `new_provider_id`, `code_alerted`, `ack_state` | key `operation_id`; unique (`provider_id`) |
 | `delete_item` | `operation_id`, `decision_id`, `kind`, `provider_id`, `exact_print`, `automatic`, `bin_at`, `started`, `done` | key (`operation_id`, `decision_id`) |
 | `restore_state` | `operation_id`, `file_uri`, `header_hash`, `wrapped_key`, `writing_record`, `writing_tr_id`, `added`, `skipped` | key `operation_id` |
 | `backup_file` | `seq` (running number), `name`, `uri`, `created_at`, `message_count`, `verified_at`, `needs_answer` | key `seq`; unique `name` |
