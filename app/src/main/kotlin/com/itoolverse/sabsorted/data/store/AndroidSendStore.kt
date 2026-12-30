@@ -134,12 +134,14 @@ class AndroidSendStore internal constructor(
         ref: MessageRef,
         sms: OutgoingSms,
         box: MessageBox,
+        subId: Int?,
     ): Boolean {
         val type = typeOf(box)
         if (ref.kind != MessageKind.SMS || type == null) return false
         // Sent side only, so that a received message that took the id is never turned into one of ours.
         val selection = Selection().add("_id=${ref.id}").message(sms).add(SENT_SIDE)
-        val values = mapOf(Telephony.Sms.TYPE to type)
+        val sim = subId?.let { mapOf(Telephony.Sms.SUBSCRIPTION_ID to it) }.orEmpty()
+        val values = mapOf(Telephony.Sms.TYPE to type) + sim
         return write { table.update(values, selection.toString(), selection.arguments) } == 1
     }
 

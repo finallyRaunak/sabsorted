@@ -35,12 +35,14 @@ interface SendStore {
 
     /**
      * Moves the sent-side row of [ref] to [box], which is sent, outbox or failed, only where it still has the
-     * address, text and date of [sms]. True only when that one row changed.
+     * address, text and date of [sms]. A [subId] is written as the row's SIM too; null leaves the SIM as it is.
+     * True only when that one row changed.
      */
     fun setBox(
         ref: MessageRef,
         sms: OutgoingSms,
         box: MessageBox,
+        subId: Int? = null,
     ): Boolean
 
     /**

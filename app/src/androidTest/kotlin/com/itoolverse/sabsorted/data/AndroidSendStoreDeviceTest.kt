@@ -85,6 +85,22 @@ class AndroidSendStoreDeviceTest {
     }
 
     @Test
+    fun theBoxChangeWritesTheSimWhereOneIsGiven() {
+        val sim = SubscriptionManager.getDefaultSmsSubscriptionId()
+        assumeTrue("The phone names no SIM for SMS", sim >= 0)
+        val message = message(BASE_MS + 7, subId = null)
+        val id = insert(message)
+        val ref = MessageRef(MessageKind.SMS, id)
+
+        assertTrue(store.setBox(ref, message, MessageBox.OUTBOX, sim))
+
+        assertEquals("$sim", row(id)?.last())
+        assertEquals(listOf(id), store.find(message(BASE_MS + 7, subId = sim)).rows())
+        assertTrue(store.setBox(ref, message, MessageBox.FAILED))
+        assertEquals("$sim", row(id)?.last())
+    }
+
+    @Test
     fun deleteRemovesThatMessageAloneAndNoOtherWithTheSameText() {
         val message = message(BASE_MS + 3)
         val other = message(BASE_MS + 4)
