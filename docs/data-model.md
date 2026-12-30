@@ -996,7 +996,7 @@ Only real phones can show these. Some are confirmed again when the code is writt
 | Last-copy alert | A long message in several alerts: how much can really be read back, locked and unlocked |
 | Guarded delete | A delete with a wrong selection removes nothing, for SMS and picture messages |
 | Delivery reports | Which statuses networks really send, also for long messages |
-| Ids | Do ids get reused or changed by other apps, phone transfer tools or maker stores |
+| Ids | Do ids get reused or changed by phone transfer tools or maker stores (an id used again after another app deleted the newest message is handled on emulators) |
 | Fingerprint | Do text, time and address survive a transfer and another SMS app unchanged |
 | Send results | Delivery after the app is killed, after a force stop, after a reboot |
 | SIM removed | Which error each phone returns |
@@ -1006,7 +1006,7 @@ Only real phones can show these. Some are confirmed again when the code is writt
 | Battery savers | Delivery of messages and the weekly backup under each maker's limits |
 | Backup folder | Writing unattended, and finding files after a reinstall |
 | Argon2id | Time and memory on a 4 GB phone, and how much memory small phones give the app |
-| SQLite driver | A damaged file is reported and not deleted; full-text search and `quick_check` work; added app size; 16 KB pages |
+| SQLite driver | On phones, that a damaged file is reported and not deleted, and that full-text search and `quick_check` work (seen on emulators with Android 8 and 17, the latter with 16 KB pages); added app size |
 | Numbers | `formatNumberToE164` on Indian numbers in their usual written forms, across Android versions |
 | SIM details | Whether the SIM's country and own number can be read on each maker |
 | Group picture messages | Whether the notice names other recipients |
@@ -1016,8 +1016,9 @@ Only real phones can show these. Some are confirmed again when the code is writt
 | Phone makers' block lists | Whether a maker's own list also drops messages before the app sees them |
 | Leaving during undo | The text is saved as a draft when the app goes off screen, and nothing is handed over, also when the app is closed from recent apps or the screen is turned off |
 | Picture notice | Content location and SIM read back as written, so a repeat is found |
-| Search `optimize` | How long it and the checkpoint take on a large index, and that removed words are gone from the database and its log |
-| Large message stores | How long the first import, a pass over all messages, and a list worked out from all ids and dates take on a phone with many messages |
+| Search `optimize` | How long it and the checkpoint take on a large index on a phone (on emulators with 10,000 messages a removed word was in no byte of the database or its log within seconds) |
+| Large message stores | How long the first import, a pass over all messages, and a list worked out from all ids and dates take on a phone with many messages. On emulators 50,000 messages were read in and sorted in 2 to 3 minutes, with no more memory than 10,000 needed. Too slow there, and to be improved with the screens: opening a very old chat while no message has a row yet (20 to 32 seconds), and archiving a chat and the first page of Archive, Spam and Blocked with 50,000 messages (2 to 4 seconds) |
+| Lists during a long write | A list waits while `user.db` is being written. Every such write is short by design; how short on a slow phone is not known. Saving a message never waits for it |
 
 ## Related
 

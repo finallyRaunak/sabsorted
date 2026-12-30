@@ -141,6 +141,8 @@ bash scripts/ci/check-no-lab.sh \
 python3 -m unittest discover -s scripts/lab/tests
 ```
 
+`scripts/lab/data.py` proves the data layer on such an emulator: it fills the store with made-up messages, kills the app, damages its files or changes the store as another app would, and then compares every row with the store. Build the `foss` debug APK first. `python3 scripts/lab/data.py --help` lists the proofs; the larger ones take up to 45 minutes.
+
 An "OK" from the emulator console does not prove that a message arrived. Some virtual devices drop raw messages silently, so check the event log or the message rows.
 
 ## Lint and code style
