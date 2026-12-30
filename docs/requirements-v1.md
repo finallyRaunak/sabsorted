@@ -87,21 +87,21 @@ In version 1, with their requirements still to be written before the screens the
   - A second failed try replaces this alert. If the message is saved later, the alert is removed once the message's own alert shows.
   - This last-copy alert shows its text even with app lock on, because hiding it could lose the message. It is posted even for a blocked sender, then without sound. The text is hidden on the lock screen and readable once the phone is unlocked. If the phone blocks the app's notifications, it cannot be shown. Nor can it, or a new code, if such alerts alone fill Android's limit for one app.
 - **RECV-7** If the app is closed or crashes **before** the message is saved, Android does not deliver it for saving again ([Android's receive code](https://android.googlesource.com/platform/frameworks/base/+/refs/heads/android17-release/services/core/java/com/android/server/am/BroadcastQueueImpl.java)). SabSorted is to save and alert it from a second announcement. On emulators with Android 8, 11 and 17, Android announced the message once more after the app's process was ended, and an experiment app saved it. Nothing of the product is built; for real phones, to be proven in Phase 2.
-  - Android skips an app that is crashing, and one whose "has stopped" box is still open, so messages could be lost after any crash (seen on emulators: a crash before the save lost the message on Android 8 and 11, and a message that came while the box was open was lost on Android 8 and late on Android 17). The app therefore catches its own errors before the save and keeps the message (`RECV-6`). For any other error it first lets a message in hand be saved, then ends itself without that box, and says so once the next time it is opened. If errors keep coming, it opens in a reduced state that still receives, saves and alerts, says that something keeps failing, and shows a plain list of the newest messages. **(Proposed)**
+  - Android skips an app that is crashing, and one whose "has stopped" box is still open, so messages could be lost after any crash (seen on emulators: a crash before the save lost the message on Android 8 and 11, and a message that came while the box was open was lost on Android 8 and late on Android 17). The app therefore catches its own errors before the save and keeps the message (`RECV-6`). For any other error it first lets a message in hand be saved, then ends itself without that box, and says so once the next time it is opened. If errors keep coming, it opens in a reduced state that still receives, saves and alerts, says that something keeps failing, and shows a plain list of the newest messages.
   - It can still be lost if the app dies both times, crashes in a way it cannot catch, or is force stopped, before the save; or if it comes while Android's box is open after a crash the app could not catch. SabSorted keeps that gap as short as it can: it saves the message first, before doing any other work that could go wrong.
   - In any doubt it is saved, so it can show twice. An identical message sent in the same second is taken for the same one.
 - **RECV-8** If the app dies **after saving but before the alert**, it notices the saved message the next time it runs. When that will be is not promised. If the app died in the moment between showing an alert and noting that it did, the same alert can show once more, even if it was cleared.
-  - An error of the app between the save and the alert is caught as well, or ends the app instead of crashing, so that Android's second announcement starts it again and the alert comes without delay (`RECV-7`). **(Proposed)**
-  - If the message arrived in the last 24 hours, it alerts once then. Older ones stay unread, without a sound. **(Proposed)** Messages another app saved do not alert where the phone reliably says who saved them; elsewhere, a recent one may alert once. **(Proposed)**
-  - More than five missed messages at once give one summary alert, but every message with a code gets its own, as far as Android's limit allows (`ALERT-7`). **(Proposed)**
+  - An error of the app between the save and the alert is caught as well, or ends the app instead of crashing, so that Android's second announcement starts it again and the alert comes without delay (`RECV-7`).
+  - If the message arrived in the last 24 hours, it alerts once then. Older ones stay unread, without a sound. Messages another app saved do not alert where the phone reliably says who saved them; elsewhere, a recent one may alert once. **(Proposed)**
+  - More than five missed messages at once give one summary alert, but every message with a code gets its own, as far as Android's limit allows (`ALERT-7`).
 - **RECV-9** If the app dies **after the alert but before sorting**, the message is sorted the next time the app runs, with no second alert, except for a code found only then (`ALERT-4`). If the app cannot tell that a recent unread code already sounded, it may sound once more.
 - **RECV-10** After a restart and before the first unlock, Android holds new messages and shows its own general "new message" notice ([Android's receive code](https://android.googlesource.com/platform/frameworks/opt/telephony/+/refs/heads/android17-release/src/java/com/android/internal/telephony/InboundSmsHandler.java)). SabSorted saves and alerts them after unlock.
 - **RECV-11** Numbers already blocked in the phone's own call or message app are dropped by Android before SabSorted sees them ([blocked numbers](https://developer.android.com/reference/android/provider/BlockedNumberContract)). The Blocked page says this. Some phone makers may keep their own block list. To be proven in Phase 2.
 - **RECV-12** A "flash" message and a message that asks to replace an earlier one are saved and alerted as ordinary new messages. Nothing is overwritten. **(Proposed)**
 - **RECV-13** A message with an empty body, or an old, foreign or odd sender name, is shown like any other and goes to `GENERAL` if nothing else fits.
-  - If no part of a message can be read, the app keeps it as it arrived, alerts "A message could not be read", lists it in All and tries again after an app update. **(Proposed)**
-  - If only some parts can be read, they are saved and shown with a note that a part is missing, and the message is also kept as it arrived. **(Proposed)**
-- **RECV-14** If the phone's clock was more than a day behind the network's time when a message arrived, the list and search show and order it by the network's time, and it still counts as recent for alerts. A wrong future time from the network then puts a message at the top, where it is seen, until a later message shows the phone's clock is right. An unread message that arrived or was sent in the last 24 hours counts as recent too. **(Proposed)**
+  - If no part of a message can be read, the app keeps it as it arrived, alerts "A message could not be read", lists it in All and tries again after an app update.
+  - If only some parts can be read, they are saved and shown with a note that a part is missing, and the message is also kept as it arrived.
+- **RECV-14** If the phone's clock was more than a day behind the network's time when a message arrived, the list and search show and order it by the network's time, and it still counts as recent for alerts. A wrong future time from the network then puts a message at the top, where it is seen, until a later message shows the phone's clock is right **(Proposed)**. An unread message that arrived or was sent in the last 24 hours counts as recent too **(Proposed)**.
 
 ## ALERT: notifications
 
@@ -119,8 +119,8 @@ In version 1, with their requirements still to be written before the screens the
 - **ALERT-6** Tapping an alert opens that exact message.
   - If the message has since been deleted, the chat opens.
 - **ALERT-7** Alerts from several chats are grouped, one entry for each chat.
-  - Android shows only so many alerts from one app. When there are many, ordinary message alerts give way to one summary first, then the oldest code; all stay unread. The codes showing are always the newest ones: codes received since the app's process started go by when they were received, all others by message time, so a code just received is the newest whatever the phone's clock says. **(Proposed)**
-- **ALERT-8** An alert offers "Mark read", and "Reply" when the sender can get replies. Android shows [at most three buttons](https://developer.android.com/develop/ui/views/notifications). The order is: "Copy" for the first code, "Copy" for the second, "Reply", "Mark read"; what does not fit is left out. So only an alert with two codes from someone who can get replies has no "Mark read". **(Proposed)** A reply from an alert follows the same send rules as `SEND`, using the SIM of that chat. It leaves the chat's draft as it was.
+  - Android shows only so many alerts from one app. When there are many, ordinary message alerts give way to one summary first, then the oldest code; all stay unread. The codes showing are always the newest ones: codes received since the app's process started go by when they were received, all others by message time, so a code just received is the newest whatever the phone's clock says.
+- **ALERT-8** An alert offers "Mark read", and "Reply" when the sender can get replies. Android shows [at most three buttons](https://developer.android.com/develop/ui/views/notifications). The order is: "Copy" for the first code, "Copy" for the second, "Reply", "Mark read"; what does not fit is left out. So only an alert with two codes from someone who can get replies has no "Mark read". A reply from an alert follows the same send rules as `SEND`, using the SIM of that chat. It leaves the chat's draft as it was.
   - On a two-SIM phone the Reply button names the SIM it will use (`SEND-10`). If no SIM is settled, Reply opens the chat.
   - If the reply cannot be sent, a "Not sent" alert appears and the text is kept in the chat.
 - **ALERT-9** By default the lock screen shows the sender but not the message or the code; the person unlocks to see it. **(Proposed)** "Hide content on the lock screen" can be turned off. The phone's own lock screen settings also apply. The last-copy alert of `RECV-6` is always hidden there.
@@ -195,7 +195,7 @@ In version 1, with their requirements still to be written before the screens the
   - If a draft cannot be saved, the app says so while the text is still on screen.
 - **SEND-5** "Undo before send" is off by default; choices are off, 3, 5 and 10 seconds. While it counts, the message says "Sending" with "Undo". Undo returns the text to the box; if something new has been typed there, the returned text goes first and the new text after it. There is no undo after that time.
   - Leaving the app, or the screen turning off, stops the count and nothing is sent. The text goes back in the box as a draft, as with Undo, and the list shows "Draft". So a message left behind too early waits there until the person taps Send again.
-  - A see-through window of another app over SabSorted is not leaving: the count goes on. **(Proposed)**
+  - A see-through window of another app over SabSorted is not leaving: the count goes on.
   - A reply from an alert or the call screen has no undo time and goes at once.
   - If the phone held the timer up by more than 30 seconds, the message shows "Not sent" and nothing goes.
   - If the app dies during the undo time, nothing was sent. The message shows "Not sent" and is never sent by itself.
@@ -474,15 +474,11 @@ These are targets, to be confirmed in Phase 2, mainly on a phone with 4 GB of me
 | `ROLE-3` | One notification when the role is lost |
 | `ROLE-5` | Who saved a message is trusted only where the phone says it reliably |
 | `RECV-5` | Low storage warning; an alert when Android refused a message because storage is full |
-| `RECV-7`, `RECV-8` | An error before the save or before the alert is caught; after any other error the app ends itself, with no crash box, and says so at the next opening; a reduced state after repeated errors |
-| `RECV-8` | Missed alerts: within 24 hours only; a summary above five, codes alone; what the other app saved stays silent only where the phone reliably says so |
+| `RECV-8` | What another app saved stays silent only where the phone reliably says who saved it |
 | `RECV-12` | Flash and replace messages saved as ordinary messages |
-| `RECV-13` | A message that cannot be read is kept as it arrived; readable parts are saved with a note |
-| `RECV-14` | A clock far behind: show and alert by the network's time, until a later message shows the clock is right |
+| `RECV-14` | The network's time is dropped once a later message shows the clock is right; what counts as recent |
 | `RECV-6` | A reserve of space for messages the phone cannot save |
 | `ALERT-4` | The channel is picked by a quick check, before sorting |
-| `ALERT-7` | At Android's limit, ordinary alerts give way first, then the oldest code; the codes showing are always the newest ones: codes received since the app's process started go by when they were received, all others by message time, so a code just received is the newest whatever the phone's clock says |
-| `ALERT-8` | Which buttons an alert drops when there are more than three |
 | `ALERT-9` | Content hidden on the lock screen |
 | `OTP-3` | Alert offers Copy for two codes at most |
 | `OTP-5` | No stated time: Copy in the list for 24 hours, then "Code" |
@@ -492,7 +488,6 @@ These are targets, to be confirmed in Phase 2, mainly on a phone with 4 GB of me
 | `INBOX-6` | Pinned in every tab where the chat shows, no limit |
 | `INBOX-8` | Swipe defaults and choices |
 | `CHAT-5` | Quick replies only fill the box |
-| `SEND-5` | A see-through window over the app is not leaving |
 | `SEND-10` | SIM rule for new and existing chats, and its setting |
 | `SEND-14` | Shared text added after an existing draft |
 | `SEND-15` | Two SIMs and the call's SIM unknown: nothing sent, the person chooses |
