@@ -6,7 +6,12 @@ import com.itoolverse.sabsorted.messaging.hand.End
 import com.itoolverse.sabsorted.messaging.hand.EndRecordFile
 import com.itoolverse.sabsorted.messaging.hand.ReducedState
 import com.itoolverse.sabsorted.messaging.hand.Step
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Rule
@@ -106,6 +111,28 @@ class MessagingStartTest {
         run(StartReason.ROLE_REGAINED)
         assertEquals(whole, done)
     }
+
+    @Test
+    fun aSecondStartWaitsForTheOneThatRuns() =
+        runTest {
+            val held = CompletableDeferred<Unit>()
+            val reduced = ReducedState(record, { NOW }, 7, { 1 }, { 1_000 })
+            val slow =
+                MessagingStart(reduced, {}) {
+                    done.add(it.word)
+                    if (it == StartStepName.SENDS) held.await()
+                }
+            launch { slow.run(StartReason.PROCESS) }
+            runCurrent()
+
+            launch { slow.run(StartReason.ROLE_REGAINED) }
+            runCurrent()
+            assertEquals(whole.take(6), done)
+
+            held.complete(Unit)
+            advanceUntilIdle()
+            assertEquals(whole + whole, done)
+        }
 
     @Test
     fun aStepThatFailsStopsNoOther() {

@@ -229,6 +229,17 @@ class MissedAlertsTest {
     }
 
     @Test
+    fun aLookUpOfSpamThatFailsStillAlerts() {
+        world.isSpamUnknown = true
+        val ref = world.sms()
+
+        world.missed()
+
+        assertEquals(listOf(tag(ref)), world.alerted)
+        assertFalse(world.inHand.holds(ref))
+    }
+
+    @Test
     fun withoutTheRoleNothingIsDone() {
         val ref = world.sms()
         world.ready = false

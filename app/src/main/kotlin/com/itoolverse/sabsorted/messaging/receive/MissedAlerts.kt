@@ -15,6 +15,7 @@ import com.itoolverse.sabsorted.messaging.hand.Hand
 import com.itoolverse.sabsorted.messaging.hand.InHand
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlin.coroutines.cancellation.CancellationException
 
 private const val SUMMARY_ABOVE = 5
 
@@ -120,7 +121,7 @@ class MissedAlerts(
 
     private suspend fun sortedAsSpam(missed: List<Missed>): Set<MessageRef> {
         val refs = missed.mapNotNull { (it.message.kept as? Kept.Row)?.ref }
-        return if (refs.isEmpty()) emptySet() else inSpam(refs)
+        return if (refs.isEmpty()) emptySet() else orNothing { inSpam(refs) }.orEmpty()
     }
 
     private fun alertOf(one: Missed) = alertsOf(one.message, one.judged, null, "").single()
@@ -152,6 +153,17 @@ class MissedAlerts(
         if (files.isListWhole()) showing.filterNot { it.fileId in ids }.forEach(alerts::remove)
     }
 }
+
+// With no answer the alert sounds: better that than none.
+@Suppress("TooGenericExceptionCaught", "SwallowedException") // What was thrown may quote a message.
+private suspend fun <T> orNothing(work: suspend () -> T): T? =
+    try {
+        work()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (failed: Exception) {
+        null
+    }
 
 private fun savedOf(row: UnseenRow): SavedMessage {
     val content =

@@ -52,6 +52,9 @@ internal class CheckWorld(
         }
     val phone = CheckedPhone(access, phoneState, OWN_PACKAGE, { now }, { elapsed }, { 1 })
 
+    /** The look-up of what is in Spam fails. */
+    var isSpamUnknown = false
+
     fun missed() =
         runBlocking {
             MissedAlerts(
@@ -59,7 +62,10 @@ internal class CheckWorld(
                 inHand,
                 phone,
                 { notices },
-                { refs -> refs.filter { it in spam }.toSet() },
+                { refs ->
+                    check(!isSpamUnknown) { "made-up failure" }
+                    refs.filter { it in spam }.toSet()
+                },
                 memory = memory,
                 unsavedWaitMs = 0,
             ).run()

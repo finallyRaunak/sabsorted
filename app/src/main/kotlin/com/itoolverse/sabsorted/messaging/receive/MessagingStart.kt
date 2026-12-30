@@ -5,6 +5,8 @@ package com.itoolverse.sabsorted.messaging.receive
 import com.itoolverse.sabsorted.data.model.MessageRef
 import com.itoolverse.sabsorted.messaging.hand.ReducedState
 import com.itoolverse.sabsorted.messaging.hand.Step
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -43,15 +45,18 @@ class MessagingStart(
     private val work: suspend (StartStepName) -> Unit,
 ) {
     private val begun = AtomicBoolean()
+    private val turn = Mutex()
 
     /** The whole start, once in a process. Later, what the reason asks for. */
     suspend fun run(reason: StartReason) {
-        val isFirst = begun.compareAndSet(false, true)
-        when {
-            // What was paused or left unsettled without the role goes on again.
-            isFirst || reason == StartReason.ROLE_REGAINED -> all()
+        turn.withLock {
+            val isFirst = begun.compareAndSet(false, true)
+            when {
+                // What was paused or left unsettled without the role goes on again.
+                isFirst || reason == StartReason.ROLE_REGAINED -> all()
 
-            reason == StartReason.TIME_SET -> steps(CHECKS)
+                reason == StartReason.TIME_SET -> steps(CHECKS)
+            }
         }
     }
 
@@ -61,7 +66,7 @@ class MessagingStart(
      */
     suspend fun received(ref: MessageRef?) {
         if (begun.compareAndSet(false, true)) {
-            all(ref)
+            turn.withLock { all(ref) }
             return
         }
         ref?.let { sorted(it) }

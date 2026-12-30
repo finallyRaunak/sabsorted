@@ -2,7 +2,9 @@ package com.itoolverse.sabsorted.data.sync
 
 import com.itoolverse.sabsorted.data.fake.storedSms
 import com.itoolverse.sabsorted.data.model.MessageBox
+import com.itoolverse.sabsorted.data.model.MessagePlace
 import com.itoolverse.sabsorted.messaging.receive.DerivedCodeRows
+import com.itoolverse.sabsorted.messaging.receive.DerivedSpam
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -79,6 +81,18 @@ class SortedRowsTest {
 
             assertEquals(listOf(4L), unalerted())
             assertEquals(listOf(1L, 4L), unalerted(above = 0))
+        }
+
+    @Test
+    fun `those sorted into spam are told apart`() =
+        runBlocking<Unit> {
+            val junk = code(1)
+            val other = code(2)
+            world.arrive(junk, other)
+            val row = world.rowOf(junk.ref)
+            world.derived.dao().updatePlacement(row.rowId, row.category, row.reason, MessagePlace.SPAM, "")
+
+            assertEquals(setOf(junk.ref), DerivedSpam(world.databases).among(listOf(junk.ref, other.ref)))
         }
 
     @Test
