@@ -18,6 +18,11 @@ private const val CDMA_CLASS_MASK = 0x03
 private const val CDMA_NO_ERROR = 0
 private const val CDMA_TEMPORARY = 2
 
+/**
+ * Our own, outside Android's codes: the SIM was not in the phone, so this part was never handed over.
+ */
+internal const val RESULT_SIM_GONE = -1000
+
 /** What is known of one part of one attempt. No [sentResult]: not answered. */
 data class PartResult(
     val sentResult: Int? = null,
@@ -27,16 +32,15 @@ data class PartResult(
     val isAccepted get() = sentResult == RESULT_ACCEPTED
 }
 
-/** A part once accepted stays accepted; of two failures the first is kept. */
+/** A part once accepted stays accepted; of two failures the first is kept, and Android's before our own. */
 internal fun PartResult.withSent(
     code: Int,
     error: Int?,
-): PartResult =
-    if (sentResult == null || (!isAccepted && code == RESULT_ACCEPTED)) {
-        copy(sentResult = code, sentError = error)
-    } else {
-        this
-    }
+): PartResult {
+    val hasNothingOfAndroid = sentResult == null || sentResult == RESULT_SIM_GONE
+    val isNews = hasNothingOfAndroid || (!isAccepted && code == RESULT_ACCEPTED)
+    return if (isNews) copy(sentResult = code, sentError = error) else this
+}
 
 /** A report of success stays, and a final result is not replaced by "still trying". */
 internal fun PartResult.withDelivery(result: DeliveryResult?): PartResult {
@@ -120,7 +124,7 @@ internal fun SendState.mayBecome(to: SendState): Boolean =
 
 enum class SendReason { NO_SIGNAL, FLIGHT_MODE, SIM_GONE, REFUSED, UNKNOWN }
 
-/** [code] is Android's result code, kept for a reason it does not tell. */
+/** [code] is the result code, Android's or [RESULT_SIM_GONE], kept for a reason it does not tell. */
 data class SendProblem(
     val reason: SendReason,
     val code: Int,
@@ -139,6 +143,7 @@ private const val RIL_NO_NETWORK_FOUND = 135
 
 private val REASONS =
     mapOf(
+        RESULT_SIM_GONE to SendReason.SIM_GONE,
         ERROR_RADIO_OFF to SendReason.FLIGHT_MODE,
         ERROR_NO_SERVICE to SendReason.NO_SIGNAL,
         RIL_NETWORK_NOT_READY to SendReason.NO_SIGNAL,

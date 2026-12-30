@@ -14,6 +14,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import java.util.concurrent.ConcurrentLinkedQueue
 
 private const val STEP = "send-results"
 
@@ -42,12 +43,21 @@ class ResultBook(
     private val records = SendRecords(databases)
     private val rows = StoreRows(store, records, messages)
 
+    /** One report of one part: ids and codes, nothing of the message. */
+    private class Report(
+        val address: ResultAddress,
+        val change: (PartResult) -> PartResult,
+    )
+
+    /** Reports that could not be written, for the next chance. They are lost with the process. */
+    private val unwritten = ConcurrentLinkedQueue<Report>()
+
     override suspend fun result(
         address: ResultAddress,
         code: Int,
         error: Int?,
     ) {
-        if (!address.isDelivery) take(address) { it.withSent(code, error) }
+        if (!address.isDelivery) take(Report(address) { it.withSent(code, error) })
     }
 
     override suspend fun delivery(
@@ -55,8 +65,12 @@ class ResultBook(
         status: Int,
     ) {
         val result = deliveryOf(status)
-        if (address.isDelivery && result != null) take(address) { it.withDelivery(result) }
+        if (address.isDelivery && result != null) take(Report(address) { it.withDelivery(result) })
     }
+
+    override fun handingOver() = wait.unlessThere(RESULT_WAIT_MS)
+
+    override suspend fun notHandedOver() = arrange()
 
     override suspend fun handedOver(sendId: Long) {
         records.send(sendId)?.let { send -> records.change { it.follow(send.operationId, clock()) } }
@@ -64,12 +78,13 @@ class ResultBook(
     }
 
     override suspend fun bringUpToDate(sendId: Long) {
-        records.change { settle(it, sendId) }?.let { writeBoxes(it) }
+        (writeUnwritten() + sendId).distinct().forEach { workOut(it) }
     }
 
     override suspend fun settle() =
         locked {
-            records.read { it.unsettledResults() }?.forEach { bringUpToDate(it) }
+            val written = writeUnwritten()
+            (written + records.read { it.unsettledResults() }.orEmpty()).distinct().forEach { workOut(it) }
             records.read { it.openSendOperations() }?.forEach { operation ->
                 records.change { it.follow(operation, clock()) }
                 if (records.read { it.operation(operation)?.errorCode } == BOX_PENDING) writeBoxes(operation)
@@ -77,36 +92,39 @@ class ResultBook(
             arrange()
         }
 
-    /*
-     * Stored before the wait for the send lock, so that nothing that holds it can cost the report. One write that
-     * failed is tried once more under the lock.
-     */
-    private suspend fun take(
-        address: ResultAddress,
-        change: (PartResult) -> PartResult,
-    ) = onIo {
-        val isStored = write(address, change)
-        lock.withLock {
-            if (!isStored) write(address, change)
-            bringUpToDate(address.send)
-            arrange()
+    // Stored before the wait for the send lock, so that nothing that holds it can cost the report.
+    private suspend fun take(report: Report) =
+        onIo {
+            if (!write(report)) unwritten.add(report)
+            lock.withLock {
+                // Also writes it, if it could not be written just now.
+                bringUpToDate(report.address.send)
+                arrange()
+            }
         }
-    }
 
     /** False when it could not be written; a part that is no longer there needs no writing. */
-    private suspend fun write(
-        address: ResultAddress,
-        change: (PartResult) -> PartResult,
-    ): Boolean =
+    private suspend fun write(report: Report): Boolean =
         records.change { dao ->
-            val row = dao.part(address.send, address.attempt, address.part)
+            val row = dao.part(report.address.send, report.address.attempt, report.address.part)
             if (row != null) {
                 val old = row.result()
-                val new = change(old)
+                val new = report.change(old)
                 if (new != old) dao.setPart(row.with(new))
             }
             true
         } == true
+
+    /** The sends of the reports that are written now. */
+    private suspend fun writeUnwritten(): List<Long> {
+        val written = unwritten.filter { write(it) }
+        unwritten.removeAll(written.toSet())
+        return written.map { it.address.send }
+    }
+
+    private suspend fun workOut(sendId: Long) {
+        records.change { settle(it, sendId) }?.let { writeBoxes(it) }
+    }
 
     /** The operation whose rows are to be moved, when the state of [sendId] changed. */
     private suspend fun settle(
@@ -125,8 +143,9 @@ class ResultBook(
         dao: SendDao,
         send: SendRow,
     ): Boolean {
-        val parts = dao.parts(send.id)
-        val attempts = parts.groupBy { it.attempt }.values.map { attempt -> attempt.map { it.result() } }
+        val attempts = dao.parts(send.id).attempts()
+        // With no part nothing was handed over: there is nothing to be in doubt about.
+        if (attempts.isEmpty()) return false
         val to = stateOf(attempts, isWaitOver = send.state != SendState.SENDING || leftToWait(send) == 0L)
         // A message is delivered only once it is sent.
         val isThroughSent = send.state == SendState.SENDING && to == SendState.DELIVERED
@@ -175,8 +194,6 @@ class ResultBook(
         withContext(io) { Step.running(STEP) { withContext(NonCancellable) { work() } } }
 
     private suspend fun locked(work: suspend () -> Unit) = onIo { lock.withLock { work() } }
-
-    private fun SendPartRow.result() = PartResult(sentResult, sentError, deliveryResult)
 
     private fun SendPartRow.with(result: PartResult) =
         SendPartRow(sendId, attempt, partIndex, result.sentResult, result.sentError, result.delivery)

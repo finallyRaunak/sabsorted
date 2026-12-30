@@ -42,6 +42,9 @@ internal class HandOver(
 
     fun isAble(subId: Int?) = access.isReady() && port.sims().any { it.subId == subId }
 
+    /** Only where the SIMs can be asked about: with no role an empty list says nothing. */
+    fun isSimGone(subId: Int?) = subId != null && access.isReady() && port.sims().none { it.subId == subId }
+
     /** [send] is in UNDO_WAIT, or in FAILED or UNKNOWN for another try. */
     suspend fun hand(
         send: SendRow,
@@ -75,6 +78,8 @@ internal class HandOver(
         // What an earlier try left in doubt stays in doubt.
         val notGone = if (send.state == SendState.UNKNOWN) SendState.UNKNOWN else SendState.FAILED
         val reports = orNull { choices().deliveryReports } == true
+        // Before Android is called, so that a death in between leaves a job to end the wait.
+        results.handingOver()
         if (!store.setBox(smsRef(ready.row), send.sms(), MessageBox.OUTBOX, ready.sim.subId)) {
             records.change { dao ->
                 dao.move(send.id, SendState.SENDING, notGone)
@@ -82,6 +87,7 @@ internal class HandOver(
                 dao.deleteParts(send.id, ready.attempt)
                 dao.follow(send.operationId)
             }
+            results.notHandedOver()
             return Handed.NO
         }
         val sent = ready.parts.indices.map { ResultAddress(send.id, ready.attempt, it, isDelivery = false) }
@@ -102,7 +108,8 @@ internal class HandOver(
     ): Boolean =
         records.change { dao ->
             // A success that was stored and not yet worked into the state: it went.
-            if (dao.parts(send.id).hasASentAttempt()) return@change null
+            val stored = stateOf(dao.parts(send.id).attempts(), isWaitOver = true)
+            if (stored == SendState.SENT || stored == SendState.DELIVERED) return@change null
             val changed =
                 dao.toSending(
                     id = send.id,
@@ -119,7 +126,4 @@ internal class HandOver(
             dao.insertParts(List(partCount) { SendPartRow(send.id, attempt, it) })
             true
         } == true
-
-    private fun List<SendPartRow>.hasASentAttempt() =
-        groupBy { it.attempt }.values.any { attempt -> attempt.all { it.sentResult == RESULT_ACCEPTED } }
 }

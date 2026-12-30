@@ -13,6 +13,15 @@ interface ResultRecorder {
         status: Int,
     )
 
+    /**
+     * Called under the send lock before Android is called, so that a wait is arranged even if the process ends
+     * there. Waits for nothing.
+     */
+    fun handingOver()
+
+    /** Called under the send lock when Android was not called after [handingOver]. */
+    suspend fun notHandedOver()
+
     /** Called under the send lock, which it must not take, after [sendId] was handed to Android. */
     suspend fun handedOver(sendId: Long)
 

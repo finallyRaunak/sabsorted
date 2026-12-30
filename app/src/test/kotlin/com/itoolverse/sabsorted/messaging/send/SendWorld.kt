@@ -23,6 +23,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import org.junit.rules.TemporaryFolder
 import java.io.Closeable
+import java.util.concurrent.Executor
 
 internal const val CHAT = "+910000000001"
 internal const val TEXT = "made-up text"
@@ -94,12 +95,19 @@ internal class SendWorld : Closeable {
                 delivered: List<ResultAddress>?,
             ) {
                 point()
+                atSend()
                 radio.send(address, parts, subId, sent, delivered)
                 point()
             }
         }
 
     val work = FakeUniqueWork()
+
+    /** Run as Android is about to be called. */
+    var atSend: () -> Unit = {}
+
+    /** Where the calls of WorkManager run. */
+    var waitRunsOn = Executor { it.run() }
     var book = newBook()
         private set
 
@@ -115,6 +123,10 @@ internal class SendWorld : Closeable {
                 address: ResultAddress,
                 status: Int,
             ) = book.delivery(address, status)
+
+            override fun handingOver() = book.handingOver()
+
+            override suspend fun notHandedOver() = book.notHandedOver()
 
             override suspend fun handedOver(sendId: Long) {
                 handedOverSeen += sendId
@@ -153,7 +165,7 @@ internal class SendWorld : Closeable {
             messages = SentRowsStore(store),
             bootCount = radio::bootCount,
             elapsedMs = radio::elapsedMs,
-            wait = ResultWait(work),
+            wait = ResultWait(work) { waitRunsOn.execute(it) },
             clock = { now },
             io = Dispatchers.Unconfined,
             lock = lock,

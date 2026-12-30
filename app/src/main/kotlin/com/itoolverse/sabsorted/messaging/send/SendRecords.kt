@@ -16,6 +16,7 @@ import com.itoolverse.sabsorted.data.user.OperationRow
 import com.itoolverse.sabsorted.data.user.OperationState
 import com.itoolverse.sabsorted.data.user.OperationType
 import com.itoolverse.sabsorted.data.user.SendDao
+import com.itoolverse.sabsorted.data.user.SendPartRow
 import com.itoolverse.sabsorted.data.user.SendRow
 import com.itoolverse.sabsorted.data.user.SendState
 import kotlin.random.Random
@@ -67,6 +68,12 @@ internal suspend fun SendDao.follow(
         }
     if (operation.state != state) setOperationState(operationId, state, at ?: operation.updatedAt)
 }
+
+/** The parts of one send, attempt by attempt, oldest first. [this] is in that order. */
+internal fun List<SendPartRow>.attempts(): List<List<PartResult>> =
+    groupBy { it.attempt }.values.map { attempt -> attempt.map { it.result() } }
+
+internal fun SendPartRow.result() = PartResult(sentResult, sentError, deliveryResult)
 
 /** A message about to be saved: one SMS to each of [recipients]. */
 internal class Outgoing(

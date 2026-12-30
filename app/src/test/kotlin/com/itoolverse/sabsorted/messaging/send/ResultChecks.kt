@@ -9,6 +9,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 
+private val NEVER_HANDED = listOf(SendState.FAILED, SendState.DRAFT, SendState.UNDO_WAIT)
+
 /** What is stored of every part, by send, attempt and part. */
 internal fun SendWorld.storedResults(): Map<Triple<Long, Int, Int>, Pair<Int?, DeliveryResult?>> =
     runBlocking {
@@ -31,13 +33,15 @@ internal fun SendWorld.assertKept(
     }
 }
 
-private fun SendWorld.stateFromStored(send: SendRow): SendState? {
+private fun SendWorld.stateFromStored(send: SendRow): SendState {
     val attempts =
         runBlocking { dao.parts(send.id) }
             .groupBy { it.attempt }
             .values
             .map { attempt -> attempt.map { PartResult(it.sentResult, it.sentError, it.deliveryResult) } }
-    return if (attempts.isEmpty()) null else stateOf(attempts, isWaitOver = send.state != SendState.SENDING)
+    // With no part nothing was handed over, so it is never in doubt.
+    if (attempts.isEmpty()) return send.state.takeIf { it in NEVER_HANDED } ?: SendState.FAILED
+    return stateOf(attempts, isWaitOver = send.state != SendState.SENDING)
 }
 
 /**
@@ -46,7 +50,7 @@ private fun SendWorld.stateFromStored(send: SendRow): SendState? {
  */
 internal fun SendWorld.assertStatesFollow(where: String) {
     sends().forEach { send ->
-        stateFromStored(send)?.let { assertEquals("$where: state", it, send.state) }
+        assertEquals("$where: state", stateFromStored(send), send.state)
         val box =
             when (send.state) {
                 SendState.SENT, SendState.DELIVERED -> MessageBox.SENT

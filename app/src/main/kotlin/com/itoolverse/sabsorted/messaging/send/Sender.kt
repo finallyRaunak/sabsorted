@@ -47,6 +47,7 @@ class Sender(
     private val undoing = Undo(records, rows, drafts)
     private val handOver = HandOver(records, store, port, access, results, choices, clock)
     private val batch = Batch(records, rows, handOver, undoing)
+    private val retrying = Retry(records, rows, handOver, results)
     private val recovery = SendRecovery(records, rows, store, messages)
     private val owner = UUID.randomUUID().toString()
 
@@ -103,7 +104,7 @@ class Sender(
         sendId: Long,
         subId: Int?,
         seenAttempt: Int,
-    ): Boolean = locked { tryAgain(sendId, subId, seenAttempt) }
+    ): Boolean = locked { retrying.run(sendId, subId, seenAttempt, waiting.keys) }
 
     /** True when the text is back in the box. */
     suspend fun undo(sendId: Long): Boolean =
@@ -294,27 +295,6 @@ class Sender(
         val isInTime = isSameBoot && late != null && late <= LATE_LIMIT_MS
         val sends = if (isInTime) records.read { it.sendsOf(operation) } else null
         if (sends == null) records.failWaiting(operation) else batch.handAll(sends)
-    }
-
-    private suspend fun tryAgain(
-        sendId: Long,
-        subId: Int?,
-        seenAttempt: Int,
-    ): Boolean {
-        results.bringUpToDate(sendId)
-        val send = triable(sendId)?.takeIf { it.attempt == seenAttempt } ?: return false
-        val sim = subId ?: send.simSubId
-        val isReady = handOver.isAble(sim) && rows.ensure(send)
-        return isReady && records.send(sendId)?.let { handOver.hand(it, sim) } == Handed.YES
-    }
-
-    private suspend fun triable(sendId: Long): SendRow? {
-        val send = records.send(sendId)
-        // Left waiting by a commit that failed.
-        if (send?.state == SendState.UNDO_WAIT && send.operationId !in waiting) {
-            records.move(sendId, SendState.UNDO_WAIT, SendState.FAILED)
-        }
-        return records.send(sendId)?.takeIf { it.state == SendState.FAILED || it.state == SendState.UNKNOWN }
     }
 
     private suspend fun startReply(reply: Reply): ReplyEnd {
