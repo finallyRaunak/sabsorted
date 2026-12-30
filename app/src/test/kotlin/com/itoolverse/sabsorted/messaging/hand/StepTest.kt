@@ -5,10 +5,13 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
 import org.junit.Test
 
 class StepTest {
     private fun thrownBy(work: () -> Unit): Throwable = runCatching(work).exceptionOrNull()!!
+
+    private fun fail(error: Throwable): Nothing = throw error
 
     @Test
     fun theResultOfAStepIsHandedBack() {
@@ -32,6 +35,29 @@ class StepTest {
     @Test
     fun anErrorOutsideEveryStepHasNoName() {
         assertEquals("", Step.of(IllegalStateException()))
+    }
+
+    @Test
+    fun anErrorThrownAgainTakesTheLaterStep() {
+        val reused = IllegalStateException()
+        thrownBy { Step.running("search") { fail(reused) } }
+
+        thrownBy { Step.running("backup") { fail(reused) } }
+        assertEquals("backup", Step.of(reused))
+
+        thrownBy { Step.running("import") { Step.running("sorting") { fail(reused) } } }
+        assertEquals("sorting", Step.of(reused))
+    }
+
+    @Test
+    fun notingTheStepNeverReplacesTheError() {
+        val awkward =
+            object : RuntimeException() {
+                override fun hashCode(): Int = error("made up")
+            }
+
+        assertSame(awkward, thrownBy { Step.running("search") { throw awkward } })
+        assertEquals("", Step.of(awkward))
     }
 
     @Test

@@ -9,6 +9,7 @@ import org.junit.rules.TemporaryFolder
 import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 
 class OwnEndTest {
@@ -17,7 +18,7 @@ class OwnEndTest {
 
     private val inHand = InHand()
     private val record by lazy { EndRecordFile(folder.root) }
-    private var ended = 0
+    private val ended = AtomicInteger()
     private val endedLatch = CountDownLatch(1)
 
     private fun ownEnd(
@@ -28,11 +29,12 @@ class OwnEndTest {
         record = into,
         clock = { AT_MS },
         end = {
-            ended++
+            ended.incrementAndGet()
             endedLatch.countDown()
         },
         appVersion = VERSION,
         elapsed = { ELAPSED_MS },
+        bootCount = { BOOT },
         waitMs = waitMs,
     )
 
@@ -55,7 +57,7 @@ class OwnEndTest {
             ownEnd().fail()
 
             assertEquals(0, others)
-            assertEquals(1, ended)
+            assertEquals(1, ended.get())
         } finally {
             Thread.setDefaultUncaughtExceptionHandler(before)
         }
@@ -73,6 +75,7 @@ class OwnEndTest {
         assertEquals("java.lang.IllegalStateException", end.kind)
         assertEquals("sorting", end.step)
         assertEquals(VERSION, end.appVersion)
+        assertEquals(BOOT, end.bootCount)
     }
 
     @Test
@@ -94,7 +97,7 @@ class OwnEndTest {
 
         ownEnd(waitMs = SHORT_MS).fail()
 
-        assertEquals(1, ended)
+        assertEquals(1, ended.get())
     }
 
     @Test
@@ -104,7 +107,7 @@ class OwnEndTest {
 
         ownEnd().fail()
 
-        assertEquals(1, ended)
+        assertEquals(1, ended.get())
         assertTrue(System.nanoTime() - started < TimeUnit.MILLISECONDS.toNanos(LONG_MS))
     }
 
@@ -115,14 +118,27 @@ class OwnEndTest {
         val first = thread { handler.fail() }
         while (first.state != Thread.State.TIMED_WAITING) Thread.yield()
 
-        handler.fail(OutOfMemoryError())
-        assertEquals(0, ended)
-        assertTrue(record.ends().isEmpty())
+        val second = thread { handler.fail(OutOfMemoryError()) }
+        second.join(SHORT_MS)
+        assertTrue(second.isAlive)
+        assertEquals(0, ended.get())
         hand.release()
         first.join()
+        second.join()
 
-        assertEquals(1, ended)
+        // Each handler ends the process itself: whichever gets there is enough.
+        assertEquals(2, ended.get())
         assertEquals("java.lang.IllegalStateException", record.ends().single().kind)
+    }
+
+    @Test
+    fun theProcessEndsEvenWhenNotingItBlocks() {
+        synchronized(EndRecordFile.lock) {
+            val failing = thread(isDaemon = true) { ownEnd(waitMs = SHORT_MS).fail() }
+
+            assertTrue(endedLatch.await(LONG_MS, TimeUnit.MILLISECONDS))
+            assertTrue(failing.isAlive)
+        }
     }
 
     @Test
@@ -131,7 +147,7 @@ class OwnEndTest {
 
         ownEnd(into = EndRecordFile(notAFolder)).fail()
 
-        assertEquals(1, ended)
+        assertEquals(1, ended.get())
     }
 
     @Test
@@ -154,6 +170,7 @@ class OwnEndTest {
         const val AT_MS = 1_000_000L
         const val ELAPSED_MS = 5_000L
         const val VERSION = 3L
+        const val BOOT = 9
         const val SHORT_MS = 50L
         const val LONG_MS = 4_000L
     }

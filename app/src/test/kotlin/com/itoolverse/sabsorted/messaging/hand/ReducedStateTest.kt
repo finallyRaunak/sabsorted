@@ -13,14 +13,17 @@ class ReducedStateTest {
 
     private val record by lazy { EndRecordFile(folder.root) }
     private var now = START_MS
+    private var boot = BOOT
+    private var elapsed = START_MS
 
     private fun add(
         atMs: Long,
         elapsedMs: Long = atMs,
         step: String = "",
-    ) = record.add(End(atMs, elapsedMs, "java.lang.Error", step, VERSION))
+        bootCount: Int = BOOT,
+    ) = record.add(End(atMs, elapsedMs, "java.lang.Error", step, VERSION, bootCount))
 
-    private fun start(version: Long = VERSION) = ReducedState(record, { now }, version)
+    private fun start(version: Long = VERSION) = ReducedState(record, { now }, version, { boot }, { elapsed })
 
     private fun twoEnds(apartMs: Long = MINUTE_MS) {
         add(START_MS - apartMs)
@@ -58,24 +61,69 @@ class ReducedStateTest {
     fun aClockThatMovedIsOutweighedByTimeSinceBoot() {
         add(START_MS - DAY_MS / 2, elapsedMs = 60_000)
         add(START_MS, elapsedMs = 120_000)
+        elapsed = 130_000
 
         assertTrue(start().isOn)
     }
 
     @Test
     fun timeSinceBootThatBeganAgainLeavesTheClockToSay() {
-        add(START_MS - MINUTE_MS, elapsedMs = 900_000)
+        add(START_MS - MINUTE_MS, elapsedMs = 900_000, bootCount = BOOT - 1)
         add(START_MS, elapsedMs = 30_000)
+        elapsed = 40_000
 
         assertTrue(start().isOn)
     }
 
     @Test
-    fun timeSinceBootThatBeganAgainIsNotComparedByItself() {
-        add(START_MS - 60 * MINUTE_MS, elapsedMs = 900_000)
-        add(START_MS, elapsedMs = 30_000)
+    fun endsDaysApartEachSoonAfterItsOwnBootDoNot() {
+        add(START_MS - 3 * DAY_MS, elapsedMs = 30_000, bootCount = BOOT - 1)
+        add(START_MS, elapsedMs = 60_000)
 
         assertFalse(start().isOn)
+    }
+
+    @Test
+    fun aDayOfRunningEndsItWhateverTheClockSays() {
+        twoEnds()
+        now = START_MS - 60 * MINUTE_MS
+
+        elapsed = START_MS + DAY_MS - 1
+        assertTrue(start().isOn)
+        elapsed = START_MS + DAY_MS
+        assertFalse(start().isOn)
+    }
+
+    @Test
+    fun aDayOfRunningSinceALaterBootEndsItToo() {
+        twoEnds()
+        boot = BOOT + 1
+
+        elapsed = DAY_MS - 1
+        assertTrue(start().isOn)
+        elapsed = DAY_MS
+        assertFalse(start().isOn)
+    }
+
+    @Test
+    fun aStepThatFailedADayApartIsKept() {
+        add(START_MS - DAY_MS - MINUTE_MS, elapsedMs = 0, step = "pictures", bootCount = BOOT - 1)
+        add(START_MS - MINUTE_MS)
+        add(START_MS, step = "pictures")
+
+        val state = start()
+
+        assertTrue(state.isOn)
+        assertFalse(state.leavesOut("pictures"))
+    }
+
+    @Test
+    fun aStepThatFailedTwiceWithinADayIsLeftOutThoughNotInTheSamePair() {
+        add(START_MS - DAY_MS / 2, step = "pictures")
+        add(START_MS - MINUTE_MS)
+        add(START_MS, step = "pictures")
+
+        assertTrue(start().leavesOut("pictures"))
     }
 
     @Test
@@ -161,7 +209,7 @@ class ReducedStateTest {
     fun aDamagedRecordFileMeansTheUsualState() {
         twoEnds()
         val file = folder.root.listFiles()!!.single()
-        file.writeText(file.readText() + "half a li")
+        file.writeText("half a li\n" + file.readText())
 
         val state = start()
 
@@ -172,6 +220,7 @@ class ReducedStateTest {
 
     private companion object {
         const val VERSION = 3L
+        const val BOOT = 9
         const val MINUTE_MS = 60_000L
         const val DAY_MS = 24 * 60 * MINUTE_MS
         const val START_MS = 100 * DAY_MS
