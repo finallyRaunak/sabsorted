@@ -14,6 +14,9 @@ private const val LONG_OCTETS = 8
 private const val BITS_PER_OCTET = 8
 private const val BITS_PER_UINTVAR = 7
 
+/** What a token of RFC 2616 is made of: visible ASCII but its separators. */
+private val TOKEN = ('!'..'~').toSet() - "()<>@,;:\\\"/[]?={}".toSet()
+
 /** The bytes cannot be read. It carries nothing, so that nothing of them can reach a log. */
 internal class Malformed : RuntimeException()
 
@@ -106,6 +109,19 @@ internal class WspInput(
         val from = at
         text()
         return WspInput(data, from, at)
+    }
+
+    /**
+     * Whether a whole header named in text stands here: a token, its NUL, and a text with its NUL. Reads nothing.
+     */
+    fun isAtTextHeader(): Boolean {
+        var stop = at
+        while (stop < end && (data[stop].toInt() and OCTET).toChar() in TOKEN) stop++
+        if (stop == at || stop >= end - 1 || data[stop] != 0.toByte()) return false
+        val value = stop + 1
+        // A first octet of 1 to 31 would be a length, not a text.
+        val isText = (data[value].toInt() and OCTET) !in 1..LENGTH_QUOTE
+        return isText && (value until end).any { data[it] == 0.toByte() }
     }
 
     /**

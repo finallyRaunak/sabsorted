@@ -94,14 +94,14 @@ private val PRINTABLE = FIRST_PRINTABLE..LAST_PRINTABLE
 private class Location {
     var value: String? = null
 
-    /** Text follows its end directly: a zero stands inside it, and what is after would be lost. */
+    /** Text that is no header follows its end: a zero stands inside it, and what is after would be lost. */
     var isCut = false
 
     fun read(input: WspInput) {
         val next = input.plainText()?.withoutStrayName() ?: return
         if (value == null || (!isFetchable(value) && isFetchable(next))) {
             value = next
-            isCut = !input.done && input.peek() in PRINTABLE
+            isCut = !input.done && input.peek() in PRINTABLE && !input.isAtTextHeader()
         }
     }
 

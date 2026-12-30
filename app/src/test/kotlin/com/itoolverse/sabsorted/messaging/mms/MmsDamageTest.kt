@@ -36,6 +36,8 @@ private val TAILS =
         "88058103",
         "00582D",
         "00582D5900",
+        "8D92582D",
+        "8D92582D5900",
     )
 
 /** The headers of the lab notice one at a time, so that something can stand between them. */

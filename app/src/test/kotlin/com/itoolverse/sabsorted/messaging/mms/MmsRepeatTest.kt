@@ -92,4 +92,40 @@ class MmsRepeatTest {
         assertEquals(MmsRead.Unreadable, readMms(hex(start + cut + VERSION)))
         assertEquals(MmsRead.Unreadable, readMms(hex(start + LOCATION + "20")))
     }
+
+    @Test
+    fun aHeaderNamedInTextIsReadOverAfterTheLocationAndBeforeIt() {
+        // "X-Mms-A" with "1", "X-B" with "two", and "X-C" with nothing.
+        val one = "582D4D6D732D41003100"
+        val two = "582D420074776F00"
+        val empty = "582D430000"
+        val end = NOTICE.size
+
+        listOf(one, two, empty, one + two, empty + one).forEach {
+            assertNotice("after $it", with(NOTICE, it, end))
+            assertNotice("after, then more $it", with(NOTICE, it, end) + VERSION)
+            assertNotice("before $it", with(NOTICE, it, end - 1))
+        }
+    }
+
+    @Test
+    fun whatIsNoWellFormedHeaderAfterTheLocationMeansItWasCut() {
+        val start = listOf(TYPE, ID, VERSION, FROM, LOCATION).joinToString("")
+        val tails =
+            listOf(
+                // A name with no end, one with no value, and a value with no end.
+                "582D",
+                "582D5900",
+                "582D590031",
+                // "a/b", "a:b", "a?b", "a=b", "a@b" and "a b", each before what would be a value.
+                "612F62003100",
+                "613A62003100",
+                "613F62003100",
+                "613D62003100",
+                "614062003100",
+                "612062003100",
+            )
+
+        tails.forEach { assertEquals(it, MmsRead.Unreadable, readMms(hex(start + it))) }
+    }
 }
