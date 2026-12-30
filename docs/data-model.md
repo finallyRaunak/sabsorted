@@ -200,6 +200,7 @@ The cost of two databases: the effective category and placement are copied into 
 | `rules_seq` | The `change_seq` of the newest word rule that sorting knew of, so that rows a newer one has not tried can be found |
 | `held_seq` | Sender rules up to this `change_seq` do not move the message to Spam: it was showing when it was sorted or placed again without an act of the person ([RULE-51](sorting-rules.md#12-rule-version)) |
 | `rule_version`, `sorted_at` | Which rules made this |
+| `content_prints` | Of a picture message, a digest of its participants, its subject and each part, so that one with a part that cannot be read now can still be told by all the others |
 
 Indexes: unique (`kind`, `provider_id`); (`placement`, `category`, `list_date_ms`); (`placement`, `chat_key`, `list_date_ms`); (`fingerprint`); (`sender_key`); (`placement`, `list_date_ms`); (`list_date_ms`); (`rule_version`, `list_date_ms`); (`chat_key`); (`rules_seq`).
 
@@ -217,9 +218,16 @@ Indexes: unique (`kind`, `provider_id`); (`placement`, `category`, `list_date_ms
 
 - whether a SIM of another country was in the phone when rows were last placed. It is marked pending while every row is being placed again, so that a death half way means they are all placed again;
 - how many times rows have been marked stale (to be sorted again), so that a write under way notices;
-- whether the search index still has to be cleaned of removed words.
+- whether the search index still has to be cleaned of removed words;
+- how many rows were written while contacts could not be read, so that their names are added later;
+- whether contacts access was withdrawn and the names are gone.
 
 **`known_contact`**: `sender_key` and name, the contacts as they were when last compared, to find those that changed.
+
+**Contacts that cannot be read, and access taken away.** The two are told apart by asking for the permission:
+
+- A read that fails while access is allowed changes nothing. Rows sorted meanwhile have no name; once contacts can be read, every contact's messages are sorted again, also when the address book is as it was.
+- When access is no longer allowed, `known_contact` is emptied and the names are cleared from the search index, in one transaction, and the index is cleaned of them (`DATA-25`). No message is read or sorted for this, so none changes its place, and it is also done while the SMS role is not held. When access returns, the names come back with the next comparison.
 
 ### `user.db`
 
@@ -677,8 +685,9 @@ The index makes search fast. It is a copy of message text, so it follows the mes
 
 | Topic | Rule |
 |-------|------|
-| Table | `search_index`, a Room full-text ([FTS4](https://www.sqlite.org/fts3.html)) table with columns `body`, `sender`, `extra`, one row per `message.row_id` |
-| Contents | Message text, the sender address and shown name, and in `extra` the extracted amounts, dates and payee |
+| Table | `search_index`, a Room full-text ([FTS4](https://www.sqlite.org/fts3.html)) table with columns `body`, `sender`, `extra`, `name`, one row per `message.row_id` |
+| Contents | Message text, the sender address or business name, in `extra` the extracted amounts, dates and payee, and in `name` the names of contacts, apart from the rest so that they can be removed alone |
+| What is found | What a list shows: never a binned message or a draft. A message with a part that cannot be read now is found only when all that can be read agrees with its row; otherwise it is left out and the answer is marked incomplete |
 | Scripts | English and Hindi. Text is prepared in our own code: Unicode normalised, lower-cased, punctuation (including the Devanagari full stop) and symbols (such as the rupee sign) turned into spaces, so `500` finds an amount written with the sign. The `simple` tokenizer then keeps Hindi vowel marks inside their word **(Proposed)** |
 | Digits | Devanagari digits are stored as 0 to 9. A grouped amount is indexed joined and without `.00`: `1,240.00` as `1240`, so `240` does not find it, and `100` does not find `100,200`. A masked account such as `XX1234` is stored also as `1234`. The search words are prepared the same way. A currency word beside a typed number is not asked for |
 | Phone numbers | Found in the forms people type: with spaces, hyphens or brackets, with or without the country code. A part of a number typed with `+91` does not find it written without |

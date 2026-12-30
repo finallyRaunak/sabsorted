@@ -186,8 +186,9 @@ class MessageSorting(
                 SearchRow(
                     0,
                     searchText(textOf(message)),
-                    searchText((shown + names.ifEmpty { listOfNotNull(brand) }).joinToString(" ")),
+                    searchText((shown + listOfNotNull(brand.takeIf { names.isEmpty() })).joinToString(" ")),
                     searchExtra(values, brand),
+                    searchText(names.joinToString(" ")),
                 )
             val namesMissed = !lookup.hasContacts && shown.isNotEmpty()
             SortedMessage(factsOf(message, prints, own, result, decisions), values, search, namesMissed)

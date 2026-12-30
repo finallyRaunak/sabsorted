@@ -243,6 +243,25 @@ abstract class DerivedDao {
     @Query("DELETE FROM sync_state WHERE `key` = 'CONTACTS_MISSED'")
     abstract suspend fun contactsFound()
 
+    /**
+     * Takes every contact's name out, with no message read or sorted. The index is due to be cleaned of them,
+     * and the change is counted as in [markStale], so that names read before are not used again. Done once.
+     */
+    @Transaction
+    open suspend fun forgetContacts() {
+        if (state(SyncKey.NAMES_FORGOTTEN) != null) return
+        if (clearNames() + deleteContacts() > 0) putState(SyncKey.INDEX_CLEANUP_DUE, true.toString())
+        putState(SyncKey.STALE_MARKS, (staleMarks() + 1).toString())
+        putState(SyncKey.NAMES_FORGOTTEN, true.toString())
+    }
+
+    /** Contacts can be read again. */
+    @Query("DELETE FROM sync_state WHERE `key` = 'NAMES_FORGOTTEN'")
+    abstract suspend fun namesAllowed()
+
+    @Query("UPDATE search_index SET name = '' WHERE name != ''")
+    protected abstract suspend fun clearNames(): Int
+
     @Query("SELECT * FROM known_contact ORDER BY sender_key, name")
     abstract suspend fun knownContacts(): List<KnownContactRow>
 
@@ -253,7 +272,7 @@ abstract class DerivedDao {
     }
 
     @Query("DELETE FROM known_contact")
-    protected abstract suspend fun deleteContacts()
+    protected abstract suspend fun deleteContacts(): Int
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     protected abstract suspend fun insertContacts(contacts: List<KnownContactRow>)

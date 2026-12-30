@@ -21,6 +21,9 @@ class Contact(
 interface ContactBook {
     /** Null when contacts cannot be read, which is not the same as having none. */
     suspend fun all(): List<Contact>?
+
+    /** False only when the person has not allowed it: a read that fails while it is allowed says nothing. */
+    fun isAllowed(): Boolean
 }
 
 interface NumberFormatter {

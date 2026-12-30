@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 1,
-    "identityHash": "8da76cdc95f0715eb3845acae11ecce8",
+    "identityHash": "bbec1783e320340a236733ede8ff9f8d",
     "entities": [
       {
         "tableName": "message",
@@ -371,7 +371,7 @@
       },
       {
         "tableName": "search_index",
-        "createSql": "CREATE VIRTUAL TABLE IF NOT EXISTS `${TABLE_NAME}` USING FTS4(`body` TEXT NOT NULL, `sender` TEXT NOT NULL, `extra` TEXT NOT NULL)",
+        "createSql": "CREATE VIRTUAL TABLE IF NOT EXISTS `${TABLE_NAME}` USING FTS4(`body` TEXT NOT NULL, `sender` TEXT NOT NULL, `extra` TEXT NOT NULL, `name` TEXT NOT NULL)",
         "fields": [
           {
             "fieldPath": "body",
@@ -388,6 +388,12 @@
           {
             "fieldPath": "extra",
             "columnName": "extra",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "name",
+            "columnName": "name",
             "affinity": "TEXT",
             "notNull": true
           }
@@ -463,7 +469,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '8da76cdc95f0715eb3845acae11ecce8')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'bbec1783e320340a236733ede8ff9f8d')"
     ]
   }
 }

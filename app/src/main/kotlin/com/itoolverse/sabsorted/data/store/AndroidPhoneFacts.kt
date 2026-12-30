@@ -57,6 +57,9 @@ class AndroidPhoneFacts(
             }
         }
 
+    // When even that cannot be asked, nothing is taken as withdrawn.
+    override fun isAllowed(): Boolean = orNull { granted(Manifest.permission.READ_CONTACTS) } != false
+
     override fun toE164(
         number: String,
         countryIso: String,

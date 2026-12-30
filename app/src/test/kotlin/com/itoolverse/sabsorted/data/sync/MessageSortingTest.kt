@@ -127,7 +127,7 @@ class MessageSortingTest {
 
             assertEquals("482915", code.values!!.single { it.name == ValueName.CODE }.textValue)
             assertTrue("CODE," in code.facts.tags)
-            assertTrue(named.search!!.sender.contains("made up name"))
+            assertTrue(named.search!!.name.contains("made up name"))
         }
 
     @Test

@@ -90,8 +90,19 @@ class DataStartup(
                 step(StartStep.REBUILD) { rebuild.run() == PassEnd.CLEAN }
                 step(StartStep.INDEX_CLEAN) { lock.withLock { cleaner.run() } }
                 importIfReplaced()
+            } else {
+                forgetWithdrawn()
             }
             return StartResult(failed, hadAccess, isImportDue)
+        }
+
+        // Names go with the access to them, also while nothing can be read from the store.
+        private suspend fun forgetWithdrawn() {
+            step(StartStep.CONTACTS) {
+                contacts.forgetIfWithdrawn()
+                true
+            }
+            step(StartStep.INDEX_CLEAN) { lock.withLock { cleaner.run() } }
         }
 
         // What is new in the store and in the contacts.

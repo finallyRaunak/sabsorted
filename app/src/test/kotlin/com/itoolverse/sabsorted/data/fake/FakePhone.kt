@@ -26,6 +26,9 @@ class FakePhone :
     /** Null when contacts cannot be read. */
     var contacts: List<Contact>? = emptyList()
 
+    /** False as after the permission was taken away. */
+    var contactsAllowed = true
+
     var contactReads = 0
 
     /** How many of the next reads of the contacts throw. */
@@ -52,8 +55,10 @@ class FakePhone :
         contactReads++
         onContactsRead()
         check(contactFailures-- <= 0) { "made-up failure" }
-        return contacts
+        return contacts.takeIf { contactsAllowed }
     }
+
+    override fun isAllowed() = contactsAllowed
 
     override fun toE164(
         number: String,

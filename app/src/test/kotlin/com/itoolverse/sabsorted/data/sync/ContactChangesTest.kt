@@ -4,6 +4,7 @@
 
 package com.itoolverse.sabsorted.data.sync
 
+import com.itoolverse.sabsorted.data.derived.KnownContactRow
 import com.itoolverse.sabsorted.data.fake.MADE_UP_TIME
 import com.itoolverse.sabsorted.data.fake.storedSms
 import com.itoolverse.sabsorted.data.identity.OwnNumbers
@@ -16,8 +17,10 @@ import com.itoolverse.sabsorted.parser.RULE_VERSION
 import com.itoolverse.sabsorted.parser.fixtures.phoneSender
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import java.io.File
 
 private fun ref(id: Long) = MessageRef(MessageKind.SMS, id)
 
@@ -149,5 +152,115 @@ class ContactChangesTest {
             world.startup.run()
 
             assertEquals(listOf(2L, 1L), named())
+        }
+
+    private val marked = listOf(Contact(phoneSender(1), "Qzxwvjk Marker"))
+
+    private suspend fun found(typed: String) =
+        StoredSearchRepository(world.databases, world.store, world.phone) { OwnNumbers() }
+            .search(typed, SearchFilter(), null, 10)
+            .messages
+            .map { it.handle.ref.id }
+
+    private suspend fun readInWithAName() {
+        world.phone.contacts = marked
+        world.contacts.run()
+        world.store.add(storedSms(id = 1, address = phoneSender(1)))
+        world.import.run()
+        assertEquals(listOf(1L), found("qzxwvjk"))
+    }
+
+    // The index may leave out the first letters of a word, and keeps it in lower case.
+    private fun holdsTheName() =
+        listOf(world.derivedFile, File(world.derivedFile.path + "-wal"))
+            .any { it.exists() && "wvjk" in it.readText(Charsets.ISO_8859_1).lowercase() }
+
+    private suspend fun start() {
+        world.restart()
+        world.startup.run()
+    }
+
+    private suspend fun sorting() = world.rows().map { listOf(it.placement, it.category, it.warnings, it.ruleVersion) }
+
+    @Test
+    fun `withdrawn access forgets the names and leaves the messages as they are`() =
+        runBlocking<Unit> {
+            readInWithAName()
+            assertTrue("on disk before", holdsTheName())
+            val before = sorting()
+            val sorted = world.sorted
+            world.phone.contactsAllowed = false
+
+            start()
+
+            assertEquals(emptyList<Long>(), found("qzxwvjk"))
+            assertEquals(emptyList<KnownContactRow>(), world.derived.dao().knownContacts())
+            assertEquals("in a byte of the file", false, holdsTheName())
+            assertEquals(listOf(1L), found("made"))
+            assertEquals(listOf(1L), found(phoneSender(1)))
+            // Nothing is sorted again for it, so nothing can move.
+            assertEquals(before to sorted, sorting() to world.sorted)
+            val marks = world.derived.dao().staleMarks()
+            start()
+            assertEquals(marks, world.derived.dao().staleMarks())
+        }
+
+    @Test
+    fun `contacts that fail to be read while access is there are not forgotten`() =
+        runBlocking<Unit> {
+            readInWithAName()
+            world.phone.contacts = null
+
+            start()
+
+            assertEquals(listOf(1L), found("qzxwvjk"))
+            assertEquals(
+                1,
+                world.derived
+                    .dao()
+                    .knownContacts()
+                    .size,
+            )
+        }
+
+    @Test
+    fun `access that returns brings the names back`() =
+        runBlocking<Unit> {
+            readInWithAName()
+            world.phone.contactsAllowed = false
+            start()
+            world.phone.contactsAllowed = true
+
+            start()
+
+            assertEquals(listOf(1L), found("qzxwvjk"))
+        }
+
+    @Test
+    fun `without the SMS role the names are forgotten all the same`() =
+        runBlocking<Unit> {
+            readInWithAName()
+            world.phone.contactsAllowed = false
+            world.phone.ready = false
+            world.store.ready = false
+
+            start()
+
+            assertEquals(emptyList<KnownContactRow>(), world.derived.dao().knownContacts())
+            assertEquals("in a byte of the file", false, holdsTheName())
+        }
+
+    @Test
+    fun `a message sorted with a name and written after it was forgotten is written without it`() =
+        runBlocking<Unit> {
+            readInWithAName()
+            world.beforeSort = {
+                world.phone.contactsAllowed = false
+                world.contacts.run()
+            }
+
+            world.arrive(storedSms(id = 2, address = phoneSender(1), dateMs = MADE_UP_TIME + 1_000))
+
+            assertEquals(emptyList<Long>(), found("qzxwvjk"))
         }
 }

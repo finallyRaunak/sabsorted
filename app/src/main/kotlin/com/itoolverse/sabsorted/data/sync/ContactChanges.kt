@@ -37,15 +37,27 @@ class ContactChanges(
 ) {
     /**
      * Compares the contacts with those kept, and marks anew whose names were missed. Contacts that cannot be
-     * read change nothing.
+     * read change nothing, unless access to them was withdrawn.
      */
     suspend fun run() {
         // What was compared with one derived.db is not saved in another.
         compare(SameDatabases(databases))
     }
 
+    /**
+     * When the person has taken contacts access away, the names kept are removed. It reads neither the store nor
+     * a message, so that it also works without the SMS role.
+     */
+    suspend fun forgetIfWithdrawn() {
+        if (book.isAllowed()) return
+        lock.withLock { databases.requireDerived { it.dao().forgetContacts() } }
+    }
+
     private suspend fun compare(files: DatabaseAccess) {
-        val saved = book.all() ?: return
+        val saved = book.all() ?: return forgetIfWithdrawn()
+        if (files.requireDerived { it.dao().state(SyncKey.NAMES_FORGOTTEN) } != null) {
+            lock.withLock { files.requireDerived { it.dao().namesAllowed() } }
+        }
         val keys = KeyMaker(formatter, ownNumbers())
         val now =
             saved.mapNotNullTo(mutableSetOf()) { contact ->

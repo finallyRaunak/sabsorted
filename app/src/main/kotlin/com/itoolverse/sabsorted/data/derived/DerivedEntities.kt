@@ -135,6 +135,8 @@ class SearchRow(
     val body: String,
     val sender: String,
     val extra: String,
+    /** The names of contacts, apart from the rest, so that they can be cleared without the message. */
+    val name: String = "",
 ) {
     override fun toString() = "SearchRow($rowId)"
 }
@@ -175,4 +177,7 @@ enum class SyncKey {
      * senders are marked to be sorted again.
      */
     CONTACTS_MISSED,
+
+    /** Contacts access was withdrawn: no name is kept, or written, until contacts are read again. */
+    NAMES_FORGOTTEN,
 }
