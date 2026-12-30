@@ -18,8 +18,13 @@ import kotlinx.coroutines.runBlocking
 import org.junit.rules.ExternalResource
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import java.lang.reflect.InvocationTargetException
+import java.lang.reflect.Proxy
 import java.nio.channels.FileChannel
 import java.nio.file.StandardOpenOption
+import java.util.concurrent.locks.ReentrantReadWriteLock
+import kotlin.concurrent.read
+import kotlin.concurrent.write
 
 /** Ends the pretended process: this step and every later one fail, so nothing more reaches the disk. */
 class Death : android.database.SQLException("Error code: 13, message: the process ends here")
@@ -85,18 +90,32 @@ class MortalDriver(
     private val held = mutableListOf<AutoCloseable>()
     private var isDropped = false
 
+    // Every call into SQLite holds the read side. A handle closed under a call that runs ends the whole test
+    // process, and Room looks for changes on a thread that nothing waits for.
+    private val calls = ReentrantReadWriteLock()
+
     /**
      * What the system does for a dead process: its handles on the files are dropped. Room is not asked to close,
      * as it would wait without end for a transaction whose end failed too.
      */
-    @Synchronized
-    fun drop() {
-        isDropped = true
-        held.asReversed().forEach { runCatching { it.close() } }
-        held.clear()
-    }
+    fun drop() =
+        calls.write {
+            isDropped = true
+            held.asReversed().forEach { runCatching { it.close() } }
+            held.clear()
+        }
 
-    private fun <T : AutoCloseable> hold(handle: T): T = handle.also { synchronized(this) { held += it } }
+    private fun <T : AutoCloseable> hold(handle: T): T = handle.also { synchronized(held) { held += it } }
+
+    /** [handle], with every call of it seen by [drop]. */
+    private inline fun <reified T : AutoCloseable> guarded(handle: T): T =
+        Proxy.newProxyInstance(T::class.java.classLoader, arrayOf(T::class.java)) { _, method, arguments ->
+            try {
+                calls.read { method.invoke(handle, *arguments.orEmpty()) }
+            } catch (e: InvocationTargetException) {
+                throw e.targetException
+            }
+        } as T
 
     // Room looks for changes on a thread that nothing waits for, and rolls back there after an end that failed.
     // It does not catch what that rollback throws, and a later test would be told of it. A dead process may
@@ -108,15 +127,14 @@ class MortalDriver(
     }
 
     override fun open(fileName: String): SQLiteConnection {
-        val connection = hold(inner.open(fileName))
+        val connection = guarded(hold(inner.open(fileName)))
         return object : SQLiteConnection by connection {
             // Room may be looking for changes on it still, and does not catch what this throws there.
-            override fun inTransaction(): Boolean =
-                synchronized(this@MortalDriver) { !isDropped && connection.inTransaction() }
+            override fun inTransaction(): Boolean = calls.read { !isDropped && connection.inTransaction() }
 
             override fun prepare(sql: String): SQLiteStatement {
                 step(sql)
-                val statement = hold(connection.prepare(sql))
+                val statement = guarded(calls.read { hold(connection.prepare(sql)) })
                 return object : SQLiteStatement by statement {
                     override fun step(): Boolean {
                         this@MortalDriver.step(sql)
