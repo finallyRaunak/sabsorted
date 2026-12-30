@@ -75,7 +75,7 @@ internal class HandOver(
         // What an earlier try left in doubt stays in doubt.
         val notGone = if (send.state == SendState.UNKNOWN) SendState.UNKNOWN else SendState.FAILED
         val reports = orNull { choices().deliveryReports } == true
-        if (!store.setBox(smsRef(ready.row), send.sms(), MessageBox.OUTBOX)) {
+        if (!store.setBox(smsRef(ready.row), send.sms(), MessageBox.OUTBOX, ready.sim.subId)) {
             records.change { dao ->
                 dao.move(send.id, SendState.SENDING, notGone)
                 // Never handed over, so these must not count as unanswered later.

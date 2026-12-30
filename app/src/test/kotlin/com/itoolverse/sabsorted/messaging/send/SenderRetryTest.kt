@@ -24,7 +24,8 @@ class SenderRetryTest {
 
     private fun reply(subId: Int? = 1) = runBlocking { sender.reply(Reply(CHAT, listOf(CHAT), TEXT, subId)) }
 
-    private fun retry(subId: Int? = null) = runBlocking { sender.retry(world.sends().single().id, subId) }
+    private fun retry(subId: Int? = null) =
+        runBlocking { world.sends().single().let { sender.retry(it.id, subId, it.attempt) } }
 
     /** A reply that ends as [SendState.FAILED]. */
     private fun failed() {
@@ -103,10 +104,84 @@ class SenderRetryTest {
         failed()
         val id = world.sends().single().id
 
-        val tries = runBlocking { List(2) { async(Dispatchers.Default) { sender.retry(id, null) } }.awaitAll() }
+        val tries = runBlocking { List(2) { async(Dispatchers.Default) { sender.retry(id, null, 1) } }.awaitAll() }
 
         assertEquals(1, tries.count { it })
         assertEquals(1, world.radio.handOvers.size)
+    }
+
+    @Test
+    fun aSecondTapThatSawTheSameAttemptSendsNothing() {
+        failed()
+        val id = world.sends().single().id
+        world.store.refused += StoreCall.SET_BOX
+        runBlocking { sender.retry(id, null, 1) }
+        world.store.refused.clear()
+
+        assertFalse(runBlocking { sender.retry(id, null, 1) })
+        assertEquals(0, world.radio.handOvers.size)
+    }
+
+    @Test
+    fun aTryThatCannotReadSendsNothing() {
+        failed()
+        world.failNextDatabaseCall()
+
+        assertFalse(runBlocking { sender.retry(1, null, 1) })
+        assertEquals(0, world.radio.handOvers.size)
+    }
+
+    @Test
+    fun aRowThatIsGoneIsWrittenAgainBeforeATry() {
+        failed()
+        world.store.rows.clear()
+
+        assertTrue(retry())
+
+        assertEquals(listOf(MessageBox.OUTBOX), world.boxes())
+        assertEquals(1, world.radio.handOvers.size)
+    }
+
+    @Test
+    fun aRowThatIsNowAnotherMessageIsLeftAlone() {
+        failed()
+        val id = world.store.rows.firstKey()
+        world.store.rows.clear()
+        world.store.put(OutgoingSms(CHAT, "another", 7, 1), MessageBox.SENT)
+
+        assertTrue(retry())
+
+        assertEquals(MessageBox.SENT, world.store.rows[id]?.box)
+        assertEquals(2, world.store.rows.size)
+        assertEquals(1, world.radio.handOvers.size)
+    }
+
+    @Test
+    fun anotherSimIsWrittenToTheRowAndTheSendStillClaimsIt() {
+        unknown()
+
+        assertTrue(retry(subId = 2))
+
+        val send = world.sends().single()
+        assertEquals(2, world.store.rows[send.providerId]?.subId)
+        assertTrue(retry().not())
+        assertEquals(1, world.store.rows.size)
+    }
+
+    @Test
+    fun withoutADatabaseEveryRecipientIsTried() {
+        world.databasesThere.userThere = false
+        var inserts = 0
+        world.store.beforeCall = {
+            if (it == StoreCall.INSERT) {
+                if (++inserts == 1) world.store.refused += it else world.store.refused -= it
+            }
+        }
+
+        val to = listOf(CHAT, "+910000000002", "+910000000003")
+        assertEquals(ReplyEnd.LOST, runBlocking { sender.reply(Reply(CHAT, to, TEXT, 1)) })
+
+        assertEquals(2, world.store.rows.size)
     }
 
     @Test

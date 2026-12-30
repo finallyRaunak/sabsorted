@@ -21,13 +21,19 @@ internal class Drafts(
 
     private val order = AtomicLong()
     private val taken = HashMap<String, Long>()
-    private val givenBack = HashMap<String, Back>()
+    private val givenBack = HashMap<String, MutableList<Back>>()
 
     fun mark(): Long = order.incrementAndGet()
 
-    /** The text of [chatKey] went into a send: what was read from the box before now is in it. */
-    fun taken(chatKey: String) {
-        taken[chatKey] = mark()
+    /**
+     * The text of [chatKey] went into a send that was tapped at [tapMark]: what was read from the box before the
+     * tap is in it, and so is everything given back until now.
+     */
+    fun taken(
+        chatKey: String,
+        tapMark: Long,
+    ) {
+        taken[chatKey] = maxOf(tapMark, taken[chatKey] ?: 0)
         givenBack.remove(chatKey)
     }
 
@@ -37,9 +43,10 @@ internal class Drafts(
         draft: DraftRow,
     ): Boolean {
         if (mark < (taken[draft.chatKey] ?: 0)) return false
-        // A box read before text was given back does not show it, and must not write over it.
-        val back = givenBack[draft.chatKey]?.takeIf { mark < it.mark }
-        val row = if (back == null) draft else draft.withBody(joined(back.text, draft.body))
+        // A box read before text was given back does not show it, and must not write over it. The draft holds what
+        // came back last at its top.
+        val missed = givenBack[draft.chatKey].orEmpty().filter { mark < it.mark }
+        val row = draft.withBody(missed.fold(draft.body) { newer, back -> joined(back.text, newer) })
         return records.change { dao ->
             if (row.body.isEmpty() && row.attachmentFiles == null) dao.deleteDraft(row.chatKey) else dao.putDraft(row)
         } != null
@@ -69,7 +76,7 @@ internal class Drafts(
         chatKey: String,
         text: String,
     ) {
-        givenBack[chatKey] = Back(mark(), text)
+        givenBack.getOrPut(chatKey) { mutableListOf() } += Back(mark(), text)
     }
 
     private fun joined(

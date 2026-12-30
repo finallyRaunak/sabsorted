@@ -22,7 +22,10 @@ sealed interface SendStart {
         val sendIds: List<Long>,
     ) : SendStart
 
-    /** The text is back in the box and the person is told: Android's store refused it, or it could not be saved. */
+    /**
+     * The text is back in the box and the person is told: Android's store refused it, it could not be saved, or
+     * the app was left before the undo time began.
+     */
     data object GivenBack : SendStart
 
     /** The box holds nothing to send, as after a second tap. */

@@ -1,6 +1,11 @@
 package com.itoolverse.sabsorted.messaging.send
 
+import androidx.sqlite.SQLiteConnection
+import androidx.sqlite.SQLiteDriver
 import androidx.sqlite.SQLiteException
+import androidx.sqlite.driver.bundled.BundledSQLiteDriver
+import androidx.sqlite.execSQL
+import com.itoolverse.sabsorted.data.db.GuardedDriver
 import com.itoolverse.sabsorted.data.db.openUser
 import com.itoolverse.sabsorted.data.fake.CrashingDriver
 import com.itoolverse.sabsorted.data.fake.OpenDatabases
@@ -14,6 +19,7 @@ import com.itoolverse.sabsorted.messaging.fake.FakeSmsPort
 import com.itoolverse.sabsorted.messaging.fake.SentRowsStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
 import org.junit.rules.TemporaryFolder
 import java.io.Closeable
 
@@ -24,14 +30,46 @@ internal const val UNDO_MS = 5_000L
 /** Ends the process. An Error, so that nothing of ours takes it for a failure to handle. */
 internal class Killed : Error("made-up death")
 
-/** One phone: user.db on a file, Android's store and radio, and the process that sends. */
+/**
+ * One database in memory that outlives the process: closing does nothing, so that the next process finds what
+ * was committed. A file, with a wait for the disk at each commit, is too slow for the runs here.
+ */
+private class MemoryDisk : SQLiteDriver {
+    private var connection: SQLiteConnection? = null
+
+    override fun open(fileName: String): SQLiteConnection {
+        val kept = connection ?: BundledSQLiteDriver().open(":memory:").also { connection = it }
+        // What a process that died had not committed is gone.
+        runCatching { kept.execSQL("ROLLBACK") }
+        return object : SQLiteConnection by kept {
+            override fun close() = Unit
+        }
+    }
+
+    fun close() {
+        connection?.close()
+    }
+}
+
+/** One phone: user.db, Android's store and radio, and the process that sends. */
 internal class SendWorld : Closeable {
+    // Only for the lock file that Room makes beside a database.
     private val folder = TemporaryFolder().apply { create() }
-    val driver = CrashingDriver()
+    private val disk = MemoryDisk()
+    val driver = CrashingDriver(GuardedDriver(disk))
     val store = FakeSendStore()
     val radio = FakeSmsPort()
     private var database: UserDatabase = open()
-    private val databases = OpenDatabases({ database }, { error("no derived data here") })
+    private val databases =
+        object : OpenDatabases({ database }, { error("no derived data here") }) {
+            override suspend fun <T> user(work: suspend (UserDatabase) -> T): T? =
+                if (failsDatabaseCall()) null else super.user(work)
+        }
+
+    /** True for a call of user.db that is to fail. */
+    var failsDatabaseCall: () -> Boolean = { false }
+    var choicesFail = false
+    val lock = Mutex()
 
     var undoMs = 0L
     var reports = false
@@ -99,10 +137,14 @@ internal class SendWorld : Closeable {
                     override fun isReady() = store.hasAccess
                 },
             results = results,
-            choices = { SendChoices(undoMs, reports) },
+            choices = {
+                check(!choicesFail) { "made up failure" }
+                SendChoices(undoMs, reports)
+            },
             timer = { delayMs, work -> timers += delayMs to work },
             clock = { now },
             io = Dispatchers.Unconfined,
+            lock = lock,
         )
 
     /** The process ends and another starts over the same files and phone. */
@@ -127,6 +169,11 @@ internal class SendWorld : Closeable {
     ) = DraftRow(chat, chat, text, updatedAt = now)
 
     fun draftText(chat: String = CHAT) = runBlocking { dao.draft(chat)?.body }
+
+    /** The next call of user.db fails. */
+    fun failNextDatabaseCall() {
+        failsDatabaseCall = { true.also { failsDatabaseCall = { false } } }
+    }
 
     fun sends(): List<SendRow> = runBlocking { dao.unsettled(SendState.entries, emptyList()) }
 
@@ -156,6 +203,7 @@ internal class SendWorld : Closeable {
 
     override fun close() {
         database.close()
+        disk.close()
         folder.delete()
     }
 }

@@ -1,5 +1,7 @@
 package com.itoolverse.sabsorted.messaging.send
 
+import com.itoolverse.sabsorted.data.model.isIncoming
+import com.itoolverse.sabsorted.data.store.MessageStore
 import com.itoolverse.sabsorted.data.store.OutgoingSms
 import com.itoolverse.sabsorted.data.store.SendStore
 import com.itoolverse.sabsorted.data.store.StoreAnswer
@@ -9,13 +11,15 @@ import com.itoolverse.sabsorted.data.user.SendRow
 internal class StoreRows(
     private val store: SendStore,
     private val records: SendRecords,
+    private val messages: MessageStore,
 ) {
     /** With no database nothing is sent, and a failed row keeps the text in the chat. */
     fun keep(message: Outgoing): ReplyEnd {
+        // Every one is tried: a text kept for one person is better than for none.
         val isKept =
-            message.recipients.all {
-                store.insertFailed(OutgoingSms(it, message.body, message.dateMs, message.subId)) > 0
-            }
+            message.recipients
+                .map { store.insertFailed(OutgoingSms(it, message.body, message.dateMs, message.subId)) > 0 }
+                .all { it }
         return if (isKept) ReplyEnd.KEPT else ReplyEnd.LOST
     }
 
@@ -25,9 +29,37 @@ internal class StoreRows(
         return id != null && record(send, id)
     }
 
-    /** As [add] for a send that may have its row already: it is looked for first, and inserted only if absent. */
+    /**
+     * As [add] for a send that may have its row already. The row it names must still hold its message; else it is
+     * looked for, and inserted only if absent.
+     */
     suspend fun ensure(send: SendRow): Boolean {
-        if (send.providerId != null) return true
+        val id = send.providerId
+        return when (if (id == null) false else holds(id, send)) {
+            true -> true
+            false -> findOrAdd(send)
+            null -> false
+        }
+    }
+
+    // Not asked of [SendStore.find], which goes by the SIM: a try that ended half way can leave the row on another.
+    private suspend fun holds(
+        id: Long,
+        send: SendRow,
+    ): Boolean? {
+        val read = messages.read(listOf(smsRef(id))) as? StoreAnswer.Rows ?: return null
+        return read.value.any { message ->
+            !message.box.isIncoming &&
+                message.dateMs == send.messageDateMs &&
+                message.body == send.body.orEmpty() &&
+                message.parties
+                    .firstOrNull()
+                    ?.address
+                    .orEmpty() == send.recipient
+        }
+    }
+
+    private suspend fun findOrAdd(send: SendRow): Boolean {
         val found = unclaimed(send)
         return when {
             found == null -> false
