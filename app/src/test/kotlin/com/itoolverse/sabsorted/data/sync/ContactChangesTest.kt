@@ -5,6 +5,7 @@
 package com.itoolverse.sabsorted.data.sync
 
 import com.itoolverse.sabsorted.data.derived.KnownContactRow
+import com.itoolverse.sabsorted.data.derived.SyncKey
 import com.itoolverse.sabsorted.data.fake.MADE_UP_TIME
 import com.itoolverse.sabsorted.data.fake.storedSms
 import com.itoolverse.sabsorted.data.identity.OwnNumbers
@@ -17,6 +18,7 @@ import com.itoolverse.sabsorted.parser.RULE_VERSION
 import com.itoolverse.sabsorted.parser.fixtures.phoneSender
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -166,6 +168,8 @@ class ContactChangesTest {
         world.phone.contacts = marked
         world.contacts.run()
         world.store.add(storedSms(id = 1, address = phoneSender(1)))
+        // Beside another, as an index of one row is emptied whole when that row changes.
+        world.store.add(storedSms(id = 2, address = phoneSender(2), body = "Plain words."))
         world.import.run()
         assertEquals(listOf(1L), found("qzxwvjk"))
     }
@@ -259,8 +263,35 @@ class ContactChangesTest {
                 world.contacts.run()
             }
 
-            world.arrive(storedSms(id = 2, address = phoneSender(1), dateMs = MADE_UP_TIME + 1_000))
+            world.arrive(storedSms(id = 3, address = phoneSender(1), dateMs = MADE_UP_TIME + 1_000))
 
             assertEquals(emptyList<Long>(), found("qzxwvjk"))
+        }
+
+    @Test
+    fun `access withdrawn while the app is open leaves the name in no byte, with no restart`() =
+        runBlocking<Unit> {
+            readInWithAName()
+            world.phone.contactsAllowed = false
+
+            world.sync.onAppOpened()
+
+            assertEquals("in a byte of the file", false, holdsTheName())
+            assertNull(world.derived.dao().state(SyncKey.INDEX_CLEANUP_DUE))
+        }
+
+    @Test
+    fun `a death between forgetting and cleaning is made good when the app is next opened`() =
+        runBlocking<Unit> {
+            readInWithAName()
+            world.phone.contactsAllowed = false
+            // As the process leaves it: forgotten, and the clean still due.
+            world.derived.dao().forgetContacts()
+            world.restart()
+            assertTrue("still on disk", holdsTheName())
+
+            world.sync.onAppOpened()
+
+            assertEquals("in a byte of the file", false, holdsTheName())
         }
 }

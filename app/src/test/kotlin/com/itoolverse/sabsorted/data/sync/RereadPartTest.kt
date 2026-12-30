@@ -289,4 +289,79 @@ class RereadPartTest {
             assertEquals(0, page.messages.size)
             assertEquals(false, page.complete)
         }
+
+    // [read] written and marked as a row that has a code and has alerted it, then [now] written under its id.
+    private suspend fun writtenOver(
+        read: StoredMessage,
+        now: StoredMessage,
+    ): Pair<Boolean, Boolean> {
+        world.store.add(read)
+        world.import.run()
+        change("UPDATE message SET code_protected = 1, code_alerted = 1")
+        world.store.replace(read.ref, now)
+        world.writer.write(listOf(now), Origin.NEW)
+        val row = world.rowOf(read.ref)
+        return row.codeProtected to row.codeAlerted
+    }
+
+    // As above, of a row that a later rule for its sender has left in the inbox (RULE-51).
+    private suspend fun placedOver(
+        read: StoredMessage,
+        now: StoredMessage,
+    ): MessagePlace {
+        lists.message(9, body = "Made-up offer.")
+        world.import.run()
+        lists.spam(1)
+        world.store.add(read)
+        world.writer.write(listOf(read), Origin.IMPORT)
+        change("UPDATE message SET placement = 'INBOX', held_seq = 1000 WHERE kind = 'MMS'")
+        world.store.replace(read.ref, now)
+        world.writer.write(listOf(now), Origin.NEW)
+        return world.rowOf(read.ref).placement
+    }
+
+    private suspend fun change(sql: String) =
+        world.derived.useWriterConnection { connection -> connection.usePrepared(sql) { it.step() } }
+
+    @Test
+    fun `another message with an unread part inherits nothing of the row at its id`() =
+        runBlocking<Unit> {
+            val read = pictureOf("made-up-hash", "made-up-other")
+            val others =
+                mapOf(
+                    "sender" to pictureOf(null, "made-up-other", sender = 2),
+                    "subject" to pictureOf(null, "made-up-other", subject = "Another subject"),
+                    "text" to pictureOf(null, "made-up-other", caption = "Another caption."),
+                    "picture" to pictureOf(null, "made-up-new"),
+                )
+            others.entries.forEachIndexed { index, (name, other) ->
+                if (index > 0) world.reset()
+
+                assertEquals(name, false to false, writtenOver(read, other))
+            }
+            world.reset()
+            assertEquals(MessagePlace.SPAM, placedOver(read, others.getValue("subject")))
+        }
+
+    @Test
+    fun `the message itself keeps what its row holds while a picture cannot be read`() =
+        runBlocking<Unit> {
+            val read = pictureOf("made-up-hash", "made-up-other")
+            val now = pictureOf(null, "made-up-other")
+
+            assertEquals(true to true, writtenOver(read, now))
+            world.reset()
+            assertEquals(MessagePlace.INBOX, placedOver(read, now))
+        }
+
+    @Test
+    fun `where nothing tells, the code stays protected, may be alerted again and is not moved`() =
+        runBlocking<Unit> {
+            val read = pictureOf("made-up-hash", subject = null, caption = null)
+            val now = pictureOf(null, subject = null, caption = null)
+
+            assertEquals(true to false, writtenOver(read, now))
+            world.reset()
+            assertEquals(MessagePlace.INBOX, placedOver(read, now))
+        }
 }

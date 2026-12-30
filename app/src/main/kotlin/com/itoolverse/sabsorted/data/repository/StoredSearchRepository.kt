@@ -11,10 +11,11 @@ import com.itoolverse.sabsorted.data.derived.DerivedDatabase
 import com.itoolverse.sabsorted.data.derived.HitFilter
 import com.itoolverse.sabsorted.data.derived.MessageRow
 import com.itoolverse.sabsorted.data.derived.SyncKey
+import com.itoolverse.sabsorted.data.identity.Likeness
 import com.itoolverse.sabsorted.data.identity.OwnNumbers
-import com.itoolverse.sabsorted.data.identity.isAllReadableOf
 import com.itoolverse.sabsorted.data.identity.isPartUnread
 import com.itoolverse.sabsorted.data.identity.isPrintOf
+import com.itoolverse.sabsorted.data.identity.likenessOf
 import com.itoolverse.sabsorted.data.identity.printsOf
 import com.itoolverse.sabsorted.data.model.MessageBox
 import com.itoolverse.sabsorted.data.model.MessageKind
@@ -88,7 +89,8 @@ private fun isOfRow(
     (
         message.dateMs == row.dateMs &&
             message.box.isIncoming == row.box.isIncoming &&
-            isAllReadableOf(row.contentPrints, message, own)
+            message.isPartUnread() &&
+            likenessOf(row.contentPrints, message, own) == Likeness.SAME
     )
 
 /**

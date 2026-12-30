@@ -17,15 +17,19 @@ import com.itoolverse.sabsorted.data.decisions.PAGE
 import com.itoolverse.sabsorted.data.decisions.WriterLock
 import com.itoolverse.sabsorted.data.decisions.snapshot
 import com.itoolverse.sabsorted.data.derived.DerivedDatabase
+import com.itoolverse.sabsorted.data.derived.MessageRow
 import com.itoolverse.sabsorted.data.derived.SyncKey
 import com.itoolverse.sabsorted.data.identity.KeyMaker
+import com.itoolverse.sabsorted.data.identity.Likeness
 import com.itoolverse.sabsorted.data.identity.OwnNumbers
 import com.itoolverse.sabsorted.data.identity.isLocalNumber
+import com.itoolverse.sabsorted.data.identity.isPartUnread
 import com.itoolverse.sabsorted.data.identity.isPrintOf
-import com.itoolverse.sabsorted.data.identity.mayBeUnread
+import com.itoolverse.sabsorted.data.identity.likenessOf
 import com.itoolverse.sabsorted.data.model.MessageBox
 import com.itoolverse.sabsorted.data.model.MessageRef
 import com.itoolverse.sabsorted.data.model.StoredMessage
+import com.itoolverse.sabsorted.data.model.isIncoming
 import com.itoolverse.sabsorted.data.store.MessageStore
 import com.itoolverse.sabsorted.data.store.NumberFormatter
 import com.itoolverse.sabsorted.data.store.PhoneClock
@@ -283,12 +287,24 @@ class MessageWriter(
                 // Only the note of exactly this message.
                 val note = notes[ref]?.takeIf { it.exactPrint == facts.exactPrint }
                 val country = note?.country ?: ofSim[message.subId]
-                val isOfOld =
-                    old[ref]?.let { isPrintOf(it.exactPrint, message, own) || message.mayBeUnread(it.dateMs) } == true
-                val source = RowSource(facts, old[ref], markedStale, note, country, isOfOld)
+                val likeness = old[ref]?.let { likenessTo(it, message, own) } ?: Likeness.OTHER
+                val source = RowSource(facts, old[ref], markedStale, note, country, likeness)
                 derived.dao().save(rowFor(message, source, keys, decisions), old[ref], one)
             }
             state.forEach { (key, value) -> derived.dao().putState(key, value) }
         }
     }
 }
+
+// Of a row and the message now at its id. Only one with an unread part is compared field by field.
+private fun likenessTo(
+    row: MessageRow,
+    message: StoredMessage,
+    own: OwnNumbers,
+): Likeness =
+    when {
+        isPrintOf(row.exactPrint, message, own) -> Likeness.SAME
+        !message.isPartUnread() -> Likeness.OTHER
+        message.dateMs != row.dateMs || message.box.isIncoming != row.box.isIncoming -> Likeness.OTHER
+        else -> likenessOf(row.contentPrints, message, own)
+    }

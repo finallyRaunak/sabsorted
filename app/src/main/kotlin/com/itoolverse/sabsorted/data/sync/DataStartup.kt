@@ -102,7 +102,6 @@ class DataStartup(
                 contacts.forgetIfWithdrawn()
                 true
             }
-            step(StartStep.INDEX_CLEAN) { lock.withLock { cleaner.run() } }
         }
 
         // What is new in the store and in the contacts.

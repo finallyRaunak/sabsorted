@@ -20,6 +20,7 @@ import com.itoolverse.sabsorted.data.model.MessageBox
 import com.itoolverse.sabsorted.data.model.PartyRole
 import com.itoolverse.sabsorted.data.model.StoredMessage
 import com.itoolverse.sabsorted.data.model.isIncoming
+import com.itoolverse.sabsorted.data.search.IndexCleaner
 import com.itoolverse.sabsorted.data.store.ContactBook
 import com.itoolverse.sabsorted.data.store.NumberFormatter
 import com.itoolverse.sabsorted.parser.Warning
@@ -35,6 +36,8 @@ class ContactChanges(
     private val formatter: NumberFormatter,
     private val ownNumbers: suspend () -> OwnNumbers,
 ) {
+    private val cleaner = IndexCleaner(databases)
+
     /**
      * Compares the contacts with those kept, and marks anew whose names were missed. Contacts that cannot be
      * read change nothing, unless access to them was withdrawn.
@@ -45,12 +48,16 @@ class ContactChanges(
     }
 
     /**
-     * When the person has taken contacts access away, the names kept are removed. It reads neither the store nor
-     * a message, so that it also works without the SMS role.
+     * When the person has taken contacts access away, the names kept are removed, and the index is cleaned of
+     * them at once (DATA-25). It reads neither the store nor a message, so that it also works without the SMS
+     * role. A clean that a death or a reader cut short is made at the next call.
      */
     suspend fun forgetIfWithdrawn() {
         if (book.isAllowed()) return
-        lock.withLock { databases.requireDerived { it.dao().forgetContacts() } }
+        lock.withLock {
+            databases.requireDerived { it.dao().forgetContacts() }
+            cleaner.run()
+        }
     }
 
     private suspend fun compare(files: DatabaseAccess) {

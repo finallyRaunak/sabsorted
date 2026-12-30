@@ -54,38 +54,55 @@ internal fun contentPrintsOf(
     return (listOf(parties, subject) + parts).joinToString(FIELD_MARK)
 }
 
-/**
- * Whether [message], some of whose parts cannot be read now, may be the one [stored] was made of: everything that
- * can be read agrees, and that is more than who it is with. False where nothing but that is left to compare.
- */
-internal fun isAllReadableOf(
+/** What can be told of a message with an unread part and the one a row was made of. */
+internal enum class Likeness {
+    /** All that can be read agrees, and that is more than who it is with. */
+    SAME,
+
+    /** Nothing contradicts, and nothing but who it is with could be compared. */
+    UNTOLD,
+
+    /** Something that can be read is not as it was. */
+    OTHER,
+}
+
+/** [stored] is what [contentPrintsOf] gave for the message of a row with the date and direction of [message]. */
+internal fun likenessOf(
     stored: String?,
     message: StoredMessage,
     ownNumbers: OwnNumbers,
-): Boolean {
-    if (stored == null || !message.isPartUnread()) return false
+): Likeness {
+    if (stored == null) return Likeness.UNTOLD
     val kept = stored.split(FIELD_MARK)
-    return ownNumbers.setsFor(message).any { own ->
-        val now = contentPrintsOf(message, own)?.split(FIELD_MARK)
-        now != null && now.size == kept.size && now[0] == kept[0] && now[1] == kept[1] && partsAgree(kept, now, message)
-    }
+    val found =
+        ownNumbers.setsFor(message).map { own ->
+            val now = contentPrintsOf(message, own)?.split(FIELD_MARK)
+            if (now == null) Likeness.OTHER else compared(kept, now, message)
+        }
+    // Made while other numbers were this phone's, it is of the message too: the best of them counts.
+    return found.minByOrNull { it.ordinal } ?: Likeness.OTHER
 }
 
-private fun partsAgree(
+private fun compared(
     kept: List<String>,
     now: List<String>,
     message: StoredMessage,
-): Boolean {
-    var compared = message.subject != null
-    val agree =
+): Likeness {
+    if (now.size != kept.size || now[0] != kept[0] || now[1] != kept[1]) return Likeness.OTHER
+    var isContent = message.subject != null
+    val isAgreed =
         kept.drop(2).zip(now.drop(2)).all { (old, new) ->
             val (oldType, oldContent) = old.split(PART_MARK)
             val (newType, newContent) = new.split(PART_MARK)
             val isKnownBoth = oldContent.isNotEmpty() && newContent.isNotEmpty()
-            compared = compared || isKnownBoth
+            isContent = isContent || isKnownBoth
             oldType == newType && (!isKnownBoth || oldContent == newContent)
         }
-    return agree && compared
+    return when {
+        !isAgreed -> Likeness.OTHER
+        isContent -> Likeness.SAME
+        else -> Likeness.UNTOLD
+    }
 }
 
 private fun digest(fields: Print.() -> Unit): String = Print().apply(fields).done()

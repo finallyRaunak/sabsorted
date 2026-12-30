@@ -12,6 +12,7 @@ import com.itoolverse.sabsorted.data.decisions.warningsText
 import com.itoolverse.sabsorted.data.decisions.wordRuleIds
 import com.itoolverse.sabsorted.data.derived.MessageRow
 import com.itoolverse.sabsorted.data.identity.KeyMaker
+import com.itoolverse.sabsorted.data.identity.Likeness
 import com.itoolverse.sabsorted.data.identity.PRINT_RECIPE
 import com.itoolverse.sabsorted.data.identity.SenderKey
 import com.itoolverse.sabsorted.data.identity.listDateOf
@@ -31,9 +32,19 @@ internal class RowSource(
     val markedStale: Boolean,
     val note: MessageDecisionRow?,
     val country: String?,
-    /** [old] is the row of this message, read with more or fewer of its parts: what it holds goes on. */
-    val isOfOld: Boolean = false,
-)
+    /** How [old] stands to a message of another print that has a part unread. */
+    val likeness: Likeness = Likeness.OTHER,
+) {
+    /**
+     * What [old] holds against hiding goes on: a protected code, what holds it back from sender and word rules,
+     * and its place in the list. Also where nothing tells, as none of these can silence or hide a message.
+     */
+    val isOfOld = likeness != Likeness.OTHER
+
+    /** An alert is taken as given only for surely this message: a second alert is better than none. */
+    val isAlerted
+        get() = old?.codeAlerted == true && (old.exactPrint == facts.exactPrint || likeness == Likeness.SAME)
+}
 
 internal fun rowFor(
     message: StoredMessage,
@@ -115,7 +126,7 @@ private fun unplaced(
         scamFinding = facts.scamFinding,
         // RULE-63: once protected as a code, always.
         codeProtected = facts.codeProtected || same?.codeProtected == true,
-        codeAlerted = same?.codeAlerted == true,
+        codeAlerted = source.isAlerted,
         wordRuleIds = wordRuleIds,
         rulesSeq = facts.rulesSeq,
         heldSeq = 0,
