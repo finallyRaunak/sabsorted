@@ -4,6 +4,7 @@ import androidx.room3.Dao
 import androidx.room3.Insert
 import androidx.room3.OnConflictStrategy
 import androidx.room3.Query
+import androidx.room3.Update
 
 /** Sends, their parts, drafts and the SIM of a chat. Every change of a state names the state it expects. */
 @Dao
@@ -102,4 +103,53 @@ interface SendDao {
 
     @Query("DELETE FROM draft WHERE chat_key = :chatKey")
     suspend fun deleteDraft(chatKey: String)
+
+    @Query("SELECT * FROM send_part WHERE send_id = :sendId AND attempt = :attempt AND part_index = :partIndex")
+    suspend fun part(
+        sendId: Long,
+        attempt: Int,
+        partIndex: Int,
+    ): SendPartRow?
+
+    @Update
+    suspend fun setPart(row: SendPartRow)
+
+    @Query("SELECT * FROM send WHERE state = 'SENDING'")
+    suspend fun sending(): List<SendRow>
+
+    /**
+     * The sends whose state may not yet say what was stored of them: those that wait or are in doubt, and those
+     * with a part that was accepted or delivered beside a state that does not say so.
+     */
+    @Query(
+        "SELECT id FROM send WHERE state IN ('SENDING', 'UNKNOWN') " +
+            "OR (state = 'FAILED' AND EXISTS (SELECT 1 FROM send_part WHERE send_id = send.id " +
+            "AND (sent_result = -1 OR delivery_result = 'DELIVERED'))) " +
+            "OR (state = 'SENT' AND EXISTS (SELECT 1 FROM send_part WHERE send_id = send.id " +
+            "AND delivery_result = 'DELIVERED'))",
+    )
+    suspend fun unsettledResults(): List<Long>
+
+    @Query("SELECT * FROM operation WHERE id = :id")
+    suspend fun operation(id: Long): OperationRow?
+
+    /** The sends' operations that are not over, or whose rows in Android's store are still to be moved. */
+    @Query(
+        "SELECT id FROM operation WHERE type = 'SEND' " +
+            "AND (state IN ('WAITING', 'RUNNING') OR error_code IS NOT NULL)",
+    )
+    suspend fun openSendOperations(): List<Long>
+
+    @Query("UPDATE operation SET state = :state, updated_at = :updatedAt WHERE id = :id")
+    suspend fun setOperationState(
+        id: Long,
+        state: OperationState,
+        updatedAt: Long,
+    )
+
+    @Query("UPDATE operation SET error_code = :errorCode WHERE id = :id")
+    suspend fun setOperationError(
+        id: Long,
+        errorCode: String?,
+    )
 }

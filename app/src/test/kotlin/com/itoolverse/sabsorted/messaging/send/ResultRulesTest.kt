@@ -53,7 +53,12 @@ class ResultRulesTest {
             Row("earlier accepted in part, later failed", listOf(listOf(ok, bad), listOf(bad, bad)), SendState.UNKNOWN),
             Row("earlier sent, later failed", listOf(listOf(ok), listOf(bad)), SendState.SENT),
             Row("earlier sent, later unanswered", listOf(listOf(ok), listOf(none)), SendState.SENT),
-            Row("earlier failed, later unanswered", listOf(listOf(bad), listOf(none)), SendState.SENDING, SendState.UNKNOWN),
+            Row(
+                "earlier failed, later unanswered",
+                listOf(listOf(bad), listOf(none)),
+                SendState.SENDING,
+                SendState.UNKNOWN,
+            ),
             Row("earlier delivered, later failed", listOf(listOf(got), listOf(bad)), SendState.DELIVERED),
         )
 

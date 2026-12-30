@@ -301,6 +301,7 @@ class Sender(
         subId: Int?,
         seenAttempt: Int,
     ): Boolean {
+        results.bringUpToDate(sendId)
         val send = triable(sendId)?.takeIf { it.attempt == seenAttempt } ?: return false
         val sim = subId ?: send.simSubId
         val isReady = handOver.isAble(sim) && rows.ensure(send)

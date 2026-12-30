@@ -42,8 +42,11 @@ internal class StoreRows(
         }
     }
 
-    // Not asked of [SendStore.find], which goes by the SIM: a try that ended half way can leave the row on another.
-    private suspend fun holds(
+    /**
+     * Whether the row [id] still holds the message of [send], or null when the store cannot be read. Not asked of
+     * [SendStore.find], which goes by the SIM: a try that ended half way can leave the row on another.
+     */
+    suspend fun holds(
         id: Long,
         send: SendRow,
     ): Boolean? {

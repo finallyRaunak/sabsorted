@@ -126,18 +126,28 @@ data class SendProblem(
     val code: Int,
 )
 
-// The result codes of SmsManager, by number: not all of them exist on every version.
+// The result codes of SmsManager, named here: the RIL ones came with API 30.
+private const val ERROR_RADIO_OFF = 2
+private const val ERROR_NO_SERVICE = 4
+private const val ERROR_SHORT_CODE_NOT_ALLOWED = 7
+private const val ERROR_SHORT_CODE_NEVER_ALLOWED = 8
+private const val UNEXPECTED_EVENT_STOP_SENDING = 28
+private const val RIL_NETWORK_NOT_READY = 116
+private const val RIL_SIM_ABSENT = 120
+private const val RIL_NO_SUBSCRIPTION = 134
+private const val RIL_NO_NETWORK_FOUND = 135
+
 private val REASONS =
     mapOf(
-        2 to SendReason.FLIGHT_MODE, // RESULT_ERROR_RADIO_OFF
-        4 to SendReason.NO_SIGNAL, // RESULT_ERROR_NO_SERVICE
-        116 to SendReason.NO_SIGNAL, // RESULT_RIL_NETWORK_NOT_READY
-        135 to SendReason.NO_SIGNAL, // RESULT_RIL_NO_NETWORK_FOUND
-        120 to SendReason.SIM_GONE, // RESULT_RIL_SIM_ABSENT
-        134 to SendReason.SIM_GONE, // RESULT_RIL_NO_SUBSCRIPTION
-        7 to SendReason.REFUSED, // RESULT_ERROR_SHORT_CODE_NOT_ALLOWED
-        8 to SendReason.REFUSED, // RESULT_ERROR_SHORT_CODE_NEVER_ALLOWED
-        28 to SendReason.REFUSED, // RESULT_UNEXPECTED_EVENT_STOP_SENDING
+        ERROR_RADIO_OFF to SendReason.FLIGHT_MODE,
+        ERROR_NO_SERVICE to SendReason.NO_SIGNAL,
+        RIL_NETWORK_NOT_READY to SendReason.NO_SIGNAL,
+        RIL_NO_NETWORK_FOUND to SendReason.NO_SIGNAL,
+        RIL_SIM_ABSENT to SendReason.SIM_GONE,
+        RIL_NO_SUBSCRIPTION to SendReason.SIM_GONE,
+        ERROR_SHORT_CODE_NOT_ALLOWED to SendReason.REFUSED,
+        ERROR_SHORT_CODE_NEVER_ALLOWED to SendReason.REFUSED,
+        UNEXPECTED_EVENT_STOP_SENDING to SendReason.REFUSED,
     )
 
 /** Why the latest attempt with a failed part failed. Null when no part did. */
