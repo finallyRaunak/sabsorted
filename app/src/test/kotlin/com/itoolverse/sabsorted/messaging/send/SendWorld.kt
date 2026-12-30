@@ -87,6 +87,11 @@ internal class SendWorld : Closeable {
 
     private val port =
         object : SmsPort by radio {
+            override fun parts(
+                text: String,
+                subId: Int,
+            ): List<String> = radio.parts(text, subId).also { atParts() }
+
             override fun send(
                 address: String,
                 parts: List<String>,
@@ -102,6 +107,9 @@ internal class SendWorld : Closeable {
         }
 
     val work = FakeUniqueWork()
+
+    /** Run once the text is divided: after every check of a send, before its commit. */
+    var atParts: () -> Unit = {}
 
     /** Run as Android is about to be called. */
     var atSend: () -> Unit = {}
@@ -134,6 +142,8 @@ internal class SendWorld : Closeable {
             }
 
             override suspend fun bringUpToDate(sendId: Long) = book.bringUpToDate(sendId)
+
+            override fun holdsSuccess(sendId: Long) = book.holdsSuccess(sendId)
 
             override suspend fun settle() {
                 isSettled = true

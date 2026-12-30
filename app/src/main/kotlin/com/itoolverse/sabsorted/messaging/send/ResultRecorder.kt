@@ -32,6 +32,12 @@ interface ResultRecorder {
      */
     suspend fun bringUpToDate(sendId: Long): Boolean
 
+    /**
+     * Whether a success of [sendId] is here that is not written yet. Asked as the last thing before another try is
+     * committed: one can arrive after [bringUpToDate].
+     */
+    fun holdsSuccess(sendId: Long): Boolean
+
     /** At each start and when the wait ends, without the send lock. Hands nothing over. */
     suspend fun settle()
 }
