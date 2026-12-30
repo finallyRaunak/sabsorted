@@ -96,7 +96,8 @@ class StoredMessageRepository(
         isSettled: (String, Long) -> Boolean = { _, _ -> false },
     ): Pager<T> {
         val overlay = StoreOverlay(sources, spec, isSettled)
-        return ListPager(ListWalk(overlay, databases, source, reading), overlay, spec, reading, take, finish)
+        val walk = ListWalk(overlay, source, SentLaterQueue(store), reading)
+        return ListPager(walk, overlay, spec, reading, take, finish)
     }
 
     private suspend fun withPins(newest: List<ShownMessage>): List<ShownChat> {

@@ -23,6 +23,7 @@ import com.itoolverse.sabsorted.data.model.MessageRef
 import com.itoolverse.sabsorted.data.model.MessageStub
 import com.itoolverse.sabsorted.data.model.StoredMessage
 import com.itoolverse.sabsorted.data.model.isIncoming
+import com.itoolverse.sabsorted.data.model.partyMarkOf
 import com.itoolverse.sabsorted.data.store.MessageStore
 import com.itoolverse.sabsorted.data.store.StoreAnswer
 import com.itoolverse.sabsorted.data.user.MessageDecisionRow
@@ -80,7 +81,12 @@ internal class PassWindows(
                 rows.filter { it.providerId <= upTo }.associateBy { it.providerId },
                 notes.filter { checkNotNull(it.providerId) <= upTo }.associateBy { checkNotNull(it.providerId) },
             )
-        return look(kind, window, reach, upTo)
+        val others = otherParties(window)
+        return if (others is StoreAnswer.Rows) {
+            look(kind, window, others.value, reach, upTo)
+        } else {
+            Looked(endOf(others), upTo)
+        }
     }
 
     private class Three(
@@ -92,6 +98,7 @@ internal class PassWindows(
     private suspend fun look(
         kind: MessageKind,
         window: Three,
+        moved: Set<MessageRef>,
         reach: ImportReach,
         upTo: Long,
     ): Looked {
@@ -111,10 +118,7 @@ internal class PassWindows(
                     doubted += stub.ref
                 }
 
-                // Another thread may be another message under the id and date, so it too is compared whole.
-                isThreadBehind(row, stub.threadId) ||
-                    row.placement != MessagePlace.INBOX ||
-                    window.notes[id]?.holdsDecision == true -> {
+                stub.ref in moved || isComparedWhole(row, stub, window.notes[id]) -> {
                     whole += stub.ref
                 }
 
@@ -135,6 +139,50 @@ internal class PassWindows(
         return Looked(PassEnd.CLEAN, upTo, Findings(doubted, arrived, again, threads))
     }
 
+    // Hidden rows and rows with a decision; and another thread may be another message under the id and date.
+    private fun isComparedWhole(
+        row: MessageRow,
+        stub: MessageStub,
+        note: MessageDecisionRow?,
+    ) = isThreadBehind(row, stub.threadId) || row.placement != MessagePlace.INBOX || note?.holdsDecision == true
+
+    // The messages from or to others than their rows say. Of a picture message that takes a query each, which
+    // there are few enough of; one whose addresses cannot be read is left as it is.
+    private suspend fun otherParties(window: Three): StoreAnswer<Set<MessageRef>> {
+        val pictures = mutableListOf<MessageRef>()
+        val moved = mutableSetOf<MessageRef>()
+        window.stubs.forEach { (id, stub) ->
+            val row = window.rows[id] ?: return@forEach
+            if (stub.ref.kind == MessageKind.MMS) {
+                pictures += stub.ref
+            } else if (isOfOthers(row, stub.partyMark)) {
+                moved += stub.ref
+            }
+        }
+        if (pictures.isEmpty()) return StoreAnswer.Rows(moved)
+        return when (val answer = store.readParties(pictures)) {
+            StoreAnswer.NoAccess -> {
+                StoreAnswer.NoAccess
+            }
+
+            StoreAnswer.Failed -> {
+                StoreAnswer.Failed
+            }
+
+            is StoreAnswer.Rows -> {
+                answer.value.forEach {
+                    if (isOfOthers(checkNotNull(window.rows[it.ref.id]), partyMarkOf(it.parties))) moved += it.ref
+                }
+                StoreAnswer.Rows(moved)
+            }
+        }
+    }
+
+    private fun isOfOthers(
+        row: MessageRow,
+        partyMark: Long?,
+    ) = partyMark != null && row.partyMark != null && row.partyMark != partyMark
+
     // A note that does not agree with its row. One of another recipe cannot be compared (DATA-9).
     private fun isStray(
         note: MessageDecisionRow?,
@@ -147,8 +195,16 @@ internal class PassWindows(
         threadId: Long?,
     ) = threadId != null && row.threadId != threadId
 
-    // Hidden rows, rows with a note and rows of another thread, by their whole content: another app can change
-    // it and leave the date. Gives the threads to take over.
+    // A row that is to be written again, though it is of the message.
+    private fun isBehind(
+        row: MessageRow,
+        note: MessageDecisionRow?,
+        message: StoredMessage,
+        own: OwnNumbers,
+    ) = !isExactPrintOf(row.exactPrint, message, own) || row.ruleCategory == null || isStray(note, row.exactPrint)
+
+    // Hidden rows, rows with a note and rows of another thread or other parties, by their whole content: another
+    // app can change it and leave the date. Gives the threads to take over.
     private suspend fun compare(
         messages: List<StoredMessage>,
         window: Three,
@@ -163,15 +219,17 @@ internal class PassWindows(
             val note = window.notes[message.ref.id]
             val isStateOld = row.box != message.box || row.isRead != message.isRead
             val isSame = isPrintOf(row.exactPrint, message, own)
-            val isOther = !isSame && !message.isPartUnread()
+            val isUnread = message.isPartUnread()
+            val isOther = !isSame && !isUnread
+            // Who it is from or to is read also when a part is not, and its keys follow.
+            val isMoved = isOfOthers(row, partyMarkOf(message.parties))
             val thread = message.threadId?.takeIf { isSame && isThreadBehind(row, it) }
             if (thread != null) threads[message.ref] = thread
             if (isStateOld || thread != null) doubted += message.ref
             if (isOther) {
                 arrived += message.ref
-            } else if (!message.isPartUnread()) {
-                val isBehind = !isExactPrintOf(row.exactPrint, message, own) || row.ruleCategory == null
-                if (isBehind || isStray(note, row.exactPrint)) again += message.ref
+            } else if (isMoved || (!isUnread && isBehind(row, note, message, own))) {
+                again += message.ref
             }
         }
         return threads

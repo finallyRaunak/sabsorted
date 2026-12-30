@@ -83,4 +83,11 @@ data class MessageStub(
     val isRead: Boolean,
     /** Null when the store gives none. */
     val threadId: Long? = null,
-)
+    /** [partyMarkOf] an SMS. Null where it is not told, as of a picture message, whose addresses are apart. */
+    val partyMark: Long? = null,
+    /** Null when the network gave none, and where it was not asked for. */
+    val dateSentMs: Long? = null,
+) {
+    // A mark can be tried against guessed numbers, so it is not shown.
+    override fun toString() = "MessageStub(${ref.kind}, ${ref.id})"
+}

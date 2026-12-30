@@ -124,17 +124,12 @@ class ChatOfActTest {
     private suspend fun everyStub(): List<MessageStub> =
         (world.store.newestStubs(StorePosition(), 500) as StoreAnswer.Rows).value.stubs
 
-    // As it was done before: every message without a row of its date is read whole.
-    private suspend fun before(
+    // Every message a reader shows, which is no draft, read whole whatever its row says.
+    private suspend fun readingAll(
         messages: SeenMessages,
         chatKey: String,
     ): List<String> {
-        val rows = world.rows().associateBy { MessageRef(it.kind, it.providerId) }
-        val candidates =
-            everyStub().filter { stub ->
-                val row = rows[stub.ref]
-                row == null || row.dateMs != stub.dateMs || row.chatKey == chatKey
-            }
+        val candidates = everyStub().filter { it.box != MessageBox.DRAFT }
         return all(messages, candidates.map { it.ref }).filter { it.chatKey == chatKey }.map { it.all() }.sorted()
     }
 
@@ -147,7 +142,7 @@ class ChatOfActTest {
     }
 
     @Test
-    fun aChatHoldsTheMessagesItDidBeforeWithFewerRead() =
+    fun aChatHoldsWhatReadingEveryMessageWouldFind() =
         runBlocking {
             repeat(WORLDS) { seed ->
                 val random = Random(seed)
@@ -168,7 +163,7 @@ class ChatOfActTest {
                 val failing = random.nextInt(5) == 0
                 val without = made.filter { random.nextInt(8) == 0 }.map { it.ref }.toSet()
                 keys.distinct().forEach { key ->
-                    val expected = before(messages, key)
+                    val expected = readingAll(messages, key)
                     world.store.withoutParties = without
                     world.store.onCall = { if (failing && it == "readParties") world.store.failNext = 1 }
 

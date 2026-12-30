@@ -188,6 +188,7 @@ The cost of two databases: the effective category and placement are copied into 
 | `fingerprint`, `exact_print` | As above |
 | `recipe` | The recipe version of the two |
 | `chat_key`, `sender_key`, `key_assumed` | Grouping |
+| `party_mark` | A 64-bit hash of the addresses and roles the keys were made from, to tell that the id holds others now |
 | `date_ms`, `box`, `is_read`, `sim_sub_id`, `thread_id` | Copied from Android's store. `thread_id` never groups anything |
 | `list_date_ms` | The time a person sees and every order they see: `date_ms`, or the sent time ([a message's time](#a-messages-time)) |
 | `sender_kind`, `message_type`, `sender_check`, `brand_id` | Sender match |
@@ -306,7 +307,7 @@ Other apps, and Android, can change messages while SabSorted is not running. The
 | Change | How it is found | What happens |
 |--------|-----------------|--------------|
 | New row | `_id` above the marker, per kind, or a row below it with no `message` entry | Insert into `message`, apply decisions, sort. `code_alerted` as in `DATA-16` |
-| Reused or changed row | A light pass over `_id`, `date`, box, read state and thread id, page by page | A row whose date differs, that changed between incoming and outgoing, or that became a draft is a different message: recalculate, re-sort, re-match notes. For rows that are hidden or carry a decision the pass also reads the content and compares `exact_print`, because another app can change a message without changing its date. A row with another thread than the store's, or with none where the store has one, is read and compared in the same way, as Android can give messages new thread ids: the same message gets the new thread id and nothing else changes |
+| Reused or changed row | A light pass over `_id`, `date`, box, read state, thread id and address, page by page, and the participants of picture messages | A row whose date differs, that changed between incoming and outgoing, or that became a draft is a different message: recalculate, re-sort, re-match notes. For rows that are hidden or carry a decision the pass also reads the content and compares `exact_print`, because another app can change a message without changing its date. A row with other parties than the store's is read and compared in the same way, and written again. A row with another thread than the store's, or with none where the store has one, is read and compared in the same way, as Android can give messages new thread ids: the same message gets the new thread id and nothing else changes |
 | Read or box changed | Same pass | Update the copy |
 | Row gone | Same pass | Delete its `message`, extracted values and index rows. Decisions stay, unlinked and marked unmatched |
 | Not yet sorted | A `message` row whose `category` is empty | Sort it |
@@ -315,18 +316,18 @@ A `message` row is used for a store row only if it fits it ([lists](#lists-data-
 
 The new-row marker alone is not enough, because a reused id can sit below it. The light pass runs after an outside change, when the app is opened and when the first import finishes **(Proposed)**. While an import has begun and is not finished, it takes only what the import will not come to.
 
-It does not notice when another app changes only the text, subject or address of an ordinary inbox message. The list still shows such a message, with the text of the store, but as not yet sorted, and search does not find it. One whose sending time alone was changed stays at its old place in the list.
+It does not notice when another app changes only the text or subject of an ordinary inbox message. The list still shows such a message, with the text of the store, but as not yet sorted, and search does not find it. One whose sending time alone was changed stays at its old place in the list.
 
 **`DATA-14`: absence proves nothing without the role.** Nothing is removed from any table if the role is not held, a query failed, or it returned no cursor. Without the role Android hides drafts, failed and waiting messages ([source](https://android.googlesource.com/platform/packages/providers/TelephonyProvider/+/refs/heads/android17-release/src/com/android/providers/telephony/ProviderUtil.java)), and Android 17 [delays one-time codes](https://developer.android.com/about/versions/17/behavior-changes-17) from most apps other than the default one for three hours.
 
 ### Lists (`DATA-43`)
 
 - **Android's store decides which messages there are.** Text is shown from the store only.
-- All in the inbox goes down the store by date, newest first, and shows its first page at once. Messages listed by their sent time ([a message's time](#a-messages-time)) are asked of `derived.db` besides.
-- Starred and the recycle bin go through the notes. One chat goes through its rows and the messages that have none.
+- All in the inbox goes down the store by date, newest first, and shows its first page at once. Messages listed by their sent time ([a message's time](#a-messages-time)) are asked of Android's store besides, and every other list asks it the same way, once each: so every list meets a chat's messages in one order, and a chat is never both in the inbox and in Archive, with or without rows.
+- Starred and the recycle bin go through the notes. One chat goes through its rows, the messages that have none and all picture messages.
 - While messages have no row, as during the first import, who each is from or to is read first, without its text, and only those that the list can show are read whole. What this read cannot tell is read whole too, so nothing is left out because of it. It is not kept for a later list. An act on a whole chat narrows the messages in the same way.
 - The other lists (Archive, Spam, Blocked and the category tabs) use one pass over the ids and dates of all messages, as Android's SMS table has [no index on date alone](https://android.googlesource.com/platform/packages/providers/TelephonyProvider/+/refs/heads/android17-release/src/com/android/providers/telephony/MmsSmsDatabaseHelper.java). The result is kept in memory only while changes to the store are watched, and is read again after one.
-- A message is shown with what its row says only when kind, id, date, box, thread (where both are known) and `exact_print` agree (`DATA-42`). Otherwise it shows as not yet sorted, with the notes of exactly that message. A list leaves a message out on the word of its row alone only when the thread is known and agrees too.
+- A message is shown with what its row says only when kind, id, date, box, thread (where both are known), parties (`party_mark`) and `exact_print` agree (`DATA-42`). Otherwise it shows as not yet sorted, with the notes of exactly that message. A list leaves a message out on the word of its row alone only when the thread is known and agrees too. The sender or recipient of an SMS is among the light columns. Who a picture message is from or to is asked for each one that a row would leave out, without its text, one query each. An act on a whole chat takes in the same messages as its reader.
 - **A list that cannot be worked out says so.** It is never shown as empty.
 
 ### Role lost and regained

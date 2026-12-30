@@ -20,6 +20,7 @@ import com.itoolverse.sabsorted.data.model.MessagePlace
 import com.itoolverse.sabsorted.data.model.MessageRef
 import com.itoolverse.sabsorted.data.model.StoredMessage
 import com.itoolverse.sabsorted.data.model.isIncoming
+import com.itoolverse.sabsorted.data.model.partyMarkOf
 import com.itoolverse.sabsorted.data.repository.MessageHandle
 import com.itoolverse.sabsorted.data.repository.StoredDecisionRepository
 import com.itoolverse.sabsorted.data.store.SimCards
@@ -163,6 +164,7 @@ class DecisionWorld : ExternalResource() {
             exactPrint = prints.exact,
             recipe = 1,
             chatKey = keys.chatKey(message, null),
+            partyMark = partyMarkOf(message.parties),
             senderKey = key?.value,
             keyAssumed = key?.assumed == true,
             dateMs = message.dateMs,

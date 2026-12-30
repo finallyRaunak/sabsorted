@@ -71,7 +71,8 @@ internal class Candidates(
     suspend fun all(): List<MessageStub> = heads.current()
 
     /**
-     * The chat's rows and every message that no row counts for; all messages when the index cannot say. A row
+     * The chat's rows and every message whose row does not say its chat by itself, picture messages among them;
+     * all messages when the index cannot say. A row
      * that went since the second was worked out leaves its message out until that change is announced.
      */
     suspend fun chat(chatKey: String): List<MessageStub> {
@@ -95,20 +96,14 @@ internal class Candidates(
                 MessageStub(MessageRef(it.kind, it.providerId), it.dateMs, MessageBox.UNKNOWN, isRead = false)
             }?.sortedWith(NEWEST_STUB)
 
-    // A row that is trusted to stand for its message: of its date and box, and of its thread, which is known.
+    // Without a row that says its chat by itself: these are candidates of every chat, and the list reads them.
     private suspend fun withoutRow(all: List<MessageStub>): BitSet? {
         val rows = keys { dao, after -> dao.rowKeys(after, KEY_PAGE) } ?: return null
         val byMessage = rows.associateBy { MessageRef(it.kind, it.providerId) }
         val without = BitSet(all.size)
         all.forEachIndexed { index, stub ->
             val row = byMessage[stub.ref]
-            val stands =
-                row != null &&
-                    row.dateMs == stub.dateMs &&
-                    row.box == stub.box &&
-                    row.threadId != null &&
-                    row.threadId == stub.threadId
-            without[index] = !stands
+            without[index] = row == null || !saysChat(stub, row.dateMs, row.box, row.threadId, row.partyMark)
         }
         return without
     }

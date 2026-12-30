@@ -19,6 +19,7 @@ import com.itoolverse.sabsorted.data.identity.listDateOf
 import com.itoolverse.sabsorted.data.model.MessagePlace
 import com.itoolverse.sabsorted.data.model.StoredMessage
 import com.itoolverse.sabsorted.data.model.isIncoming
+import com.itoolverse.sabsorted.data.model.partyMarkOf
 import com.itoolverse.sabsorted.data.user.MessageDecisionRow
 import com.itoolverse.sabsorted.parser.Category
 import com.itoolverse.sabsorted.parser.Reason
@@ -114,6 +115,7 @@ private fun unplaced(
         exactPrint = facts.exactPrint,
         recipe = PRINT_RECIPE,
         chatKey = chatKey,
+        partyMark = partyMarkOf(message.parties),
         senderKey = senderKey?.value,
         keyAssumed = senderKey?.assumed == true,
         dateMs = message.dateMs,
@@ -167,6 +169,7 @@ private fun MessageRow.placed(
     exactPrint,
     recipe,
     chatKey,
+    partyMark,
     senderKey,
     keyAssumed,
     dateMs,

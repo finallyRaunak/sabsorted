@@ -4,7 +4,7 @@
 
 package com.itoolverse.sabsorted.data.identity
 
-private const val LATE_MS = 24 * 60 * 60 * 1_000L
+internal const val LATE_MS = 24 * 60 * 60 * 1_000L
 
 /**
  * The time a message is listed at. The store's date, unless the sending date is more than 24 hours later,

@@ -83,6 +83,12 @@ interface MessageStore {
         limit: Int,
     ): StoreAnswer<StubPage>
 
+    /**
+     * The light columns of every message sent more than a day after the time the store dates it, which lists
+     * show by when it was sent. In no set order.
+     */
+    suspend fun sentLater(): StoreAnswer<List<MessageStub>>
+
     /** Every message of [kind] at exactly [dateMs], for counting equal ones. */
     suspend fun readAt(
         kind: MessageKind,

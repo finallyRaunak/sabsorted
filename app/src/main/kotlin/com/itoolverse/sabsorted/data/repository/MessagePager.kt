@@ -4,10 +4,12 @@
 
 package com.itoolverse.sabsorted.data.repository
 
-import com.itoolverse.sabsorted.data.db.DatabaseAccess
+import com.itoolverse.sabsorted.data.identity.listDateOf
 import com.itoolverse.sabsorted.data.model.MessageKind
 import com.itoolverse.sabsorted.data.model.MessageRef
 import com.itoolverse.sabsorted.data.model.MessageStub
+import com.itoolverse.sabsorted.data.store.MessageStore
+import com.itoolverse.sabsorted.data.store.StoreAnswer
 
 private const val MAX_LIMIT = 500
 
@@ -17,19 +19,67 @@ internal val LIST_ORDER: Comparator<ListEntry> =
         .thenByDescending { it.ref.id }
         .thenBy { it.ref.kind == MessageKind.MMS }
 
+/** A message whose sending time, not the time the store dates it, is what lists show. */
+private class SentLater(
+    val stub: MessageStub,
+    val listDateMs: Long,
+)
+
+/**
+ * The messages sent long after the time the store dates them, which a walk down the store would reach too late.
+ * The store is asked for them once, when the walk has more to read; they are given in the order of their lists.
+ */
+internal class SentLaterQueue(
+    private val store: MessageStore,
+) {
+    private var waiting: ArrayDeque<SentLater>? = null
+
+    /**
+     * Up to [limit] listed at [walkedTo] or after and not looked at yet, newest listed first, with whether more
+     * follow. They stay until [taken]. None when the store does not say, and it is asked again the next time:
+     * such a message then comes late in the list, never left out.
+     */
+    suspend fun next(
+        walkedTo: Long,
+        limit: Int,
+    ): Pair<List<MessageStub>, Boolean> {
+        val all = waiting ?: ask()?.also { waiting = it } ?: return emptyList<MessageStub>() to false
+        // One dated after [walkedTo] has been looked at.
+        all.removeAll { it.listDateMs >= walkedTo && it.stub.dateMs > walkedTo }
+        val due =
+            all
+                .asSequence()
+                .takeWhile { it.listDateMs >= walkedTo }
+                .take(limit + 1)
+                .map { it.stub }
+                .toList()
+        return due.take(limit) to (due.size > limit)
+    }
+
+    fun taken(count: Int) = repeat(count) { waiting?.removeFirst() }
+
+    private suspend fun ask(): ArrayDeque<SentLater>? {
+        val answer = store.sentLater() as? StoreAnswer.Rows ?: return null
+        val later = answer.value.map { SentLater(it, listDateOf(it.dateMs, it.dateSentMs)) }
+        // As the lists order, so that two of one time do not change places between two pages of these.
+        val order =
+            compareByDescending<SentLater> { it.listDateMs }
+                .thenByDescending { it.stub.ref.id }
+                .thenBy { it.stub.ref.kind == MessageKind.MMS }
+        return ArrayDeque(later.sortedWith(order))
+    }
+}
+
 /**
  * The messages of one list, one at a time, newest first. [source] is gone down only as far as the list is read,
- * and every message it gives is laid under the index and the decisions of then. The index is asked besides for
- * rows listed later than the store dates them, which would be reached too late. Only ids of the messages given
- * are held, so that none is given twice.
- *
- * A message with no row whose sending time lists it higher than its place in the store comes when its date is
- * reached: out of order, never left out.
+ * and every message it gives is laid under the index and the decisions of then. [sentLater] gives besides
+ * those listed later than the store dates them, which would be reached too late, so that every list meets a
+ * chat's messages in one order. Only ids of the messages given are held, so that none is given twice.
  */
 internal class ListWalk(
     private val overlay: StoreOverlay,
-    private val databases: DatabaseAccess,
     private val source: StubSource,
+    private val sentLater: SentLaterQueue,
     private val reading: ListReading,
 ) {
     private var isSourceRead = false
@@ -38,10 +88,8 @@ internal class ListWalk(
     private var walkedTo = Long.MAX_VALUE
     private var found = ArrayDeque<ListEntry>()
 
-    // The rows listed late, a page at a time, down to [walkedTo]. All are listed above the next one to read.
+    // Those sent later, a page at a time, down to [walkedTo]. All are listed above the next one to read.
     private var late = ArrayDeque<ListEntry>()
-    private var lateBelow = Long.MAX_VALUE
-    private var lateRow = Long.MAX_VALUE
     private var hasLate = false
 
     private val given = HashSet<MessageRef>()
@@ -70,8 +118,8 @@ internal class ListWalk(
 
     private fun takeNewest(): ListEntry? {
         val walked = found.firstOrNull()
-        val listedLate = late.firstOrNull()
-        val isLateNewer = listedLate != null && (walked == null || LIST_ORDER.compare(listedLate, walked) < 0)
+        val later = late.firstOrNull()
+        val isLateNewer = later != null && (walked == null || LIST_ORDER.compare(later, walked) < 0)
         return if (isLateNewer) late.removeFirst() else found.removeFirstOrNull()
     }
 
@@ -88,23 +136,13 @@ internal class ListWalk(
         batches++
     }
 
-    // Rows listed at [walkedTo] or after whose message is dated too early to have been looked at.
     private suspend fun readLate() {
-        val rows =
-            readable {
-                databases.derived { it.lists().listedLate(walkedTo, lateBelow, lateRow, reading.pageSize) }
-            }.orEmpty()
-        val stubs =
-            rows.filter { it.dateMs <= walkedTo }.map {
-                val ref = MessageRef(it.kind, it.providerId)
-                MessageStub(ref, it.dateMs, it.box, it.isRead, it.threadId)
-            }
-        // One whose row turns out to be of another message is met at its own place.
-        val entries = overlay.entries(stubs, readAll = true).filter { it.listDateMs >= walkedTo }
+        val (stubs, more) = sentLater.next(walkedTo, reading.pageSize)
+        // One whose row turns out to list it lower is met at its own place.
+        val entries = overlay.entries(stubs).filter { it.listDateMs >= walkedTo }
         late = ArrayDeque(entries.sortedWith(LIST_ORDER))
-        hasLate = rows.size == reading.pageSize
-        lateBelow = if (hasLate) rows.last().listDateMs else walkedTo
-        lateRow = if (hasLate) rows.last().rowId else Long.MIN_VALUE
+        sentLater.taken(stubs.size)
+        hasLate = more
     }
 }
 

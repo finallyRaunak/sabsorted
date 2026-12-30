@@ -17,6 +17,7 @@ import com.itoolverse.sabsorted.data.model.MessageRef
 import com.itoolverse.sabsorted.data.model.Party
 import com.itoolverse.sabsorted.data.model.PartyRole
 import com.itoolverse.sabsorted.data.model.StoredMessage
+import com.itoolverse.sabsorted.data.sync.ImportEnd
 import com.itoolverse.sabsorted.data.sync.SyncWorld
 import com.itoolverse.sabsorted.data.user.MessageDecisionRow
 import com.itoolverse.sabsorted.parser.fixtures.phoneSender
@@ -289,6 +290,46 @@ class ListMissingRowsTest {
             store.onCall = { if (it == "read") world.reuse(3, sender = 9) }
 
             assertEquals(listOf(23L, 22L, 21L, 20L, 19L, 3L, 2L), list(MessagePlace.INBOX).first)
+        }
+
+    private suspend fun listedIn(
+        place: MessagePlace,
+        limit: Int,
+    ) = world.chats(place, limit = limit)
+
+    // One archived, 499 of another chat, and one more of the first chat that arrived long before them.
+    private suspend fun archivedChatWithAMessageSentLater(sentMs: Long): List<List<Long>> {
+        sync.phone.now = MADE_UP_TIME + 200_000_000L
+        world.index(world.message(1, 1))
+        world.archive(1)
+        (2L..500L).forEach { world.message(it, 2) }
+        world.message(501, 1, dateMs = MADE_UP_TIME - 172_800_000L, dateSentMs = sentMs)
+
+        suspend fun lists() =
+            listOf(1, 100).flatMap { limit ->
+                listOf(MessagePlace.INBOX, MessagePlace.ARCHIVE).map { listedIn(it, limit) }
+            }
+        val before = lists()
+        assertEquals(ImportEnd.FINISHED, sync.import.run())
+        assertEquals("after the import", before, lists())
+        return before
+    }
+
+    @Test
+    fun aMessageWithoutARowListedByItsSendingTimeBringsItsChatOutOfArchive() =
+        runBlocking {
+            val lists = archivedChatWithAMessageSentLater(sentMs = MADE_UP_TIME + 40_000_000L)
+
+            val inbox = listOf(501L, 500L)
+            assertEquals(listOf(inbox, emptyList(), inbox, emptyList()), lists)
+        }
+
+    @Test
+    fun aMessageWithoutARowSentBeforeTheArchivedOneLeavesItsChatInArchive() =
+        runBlocking {
+            val lists = archivedChatWithAMessageSentLater(sentMs = MADE_UP_TIME - 1_000L)
+
+            assertEquals(listOf(listOf(500L), listOf(1L), listOf(500L), listOf(1L)), lists)
         }
 
     // Lists of one repository while the store's changes are watched, with [change] made and not yet announced.

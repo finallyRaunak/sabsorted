@@ -50,6 +50,8 @@ class MessageRow(
     @ColumnInfo(name = "exact_print") val exactPrint: String,
     val recipe: Int,
     @ColumnInfo(name = "chat_key") val chatKey: String,
+    /** Of the parties the keys were made from, to tell that the id holds others now. Null when not recorded. */
+    @ColumnInfo(name = "party_mark") val partyMark: Long?,
     /** Of a received message only. Null for one without a sender. */
     @ColumnInfo(name = "sender_key") val senderKey: String?,
     @ColumnInfo(name = "key_assumed") val keyAssumed: Boolean,

@@ -45,6 +45,7 @@ class PlacerTest {
         exactPrint = "exact",
         recipe = 1,
         chatKey = "chat",
+        partyMark = null,
         senderKey = senderKey,
         keyAssumed = keyAssumed,
         dateMs = dateMs,
