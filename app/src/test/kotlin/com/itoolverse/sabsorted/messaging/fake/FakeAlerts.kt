@@ -1,0 +1,202 @@
+// Android's notifications and the rest of what the poster stands on, made up. Time moves only when waited for.
+
+package com.itoolverse.sabsorted.messaging.fake
+
+import com.itoolverse.sabsorted.messaging.alert.AlertBuilder
+import com.itoolverse.sabsorted.messaging.alert.AlertClock
+import com.itoolverse.sabsorted.messaging.alert.AlertKey
+import com.itoolverse.sabsorted.messaging.alert.Posting
+import com.itoolverse.sabsorted.messaging.alert.SeenMarks
+import com.itoolverse.sabsorted.messaging.alert.Shown
+import com.itoolverse.sabsorted.messaging.alert.ShownAlerts
+import com.itoolverse.sabsorted.messaging.alert.SummaryFile
+import com.itoolverse.sabsorted.messaging.alert.SummaryState
+import java.util.concurrent.Executor
+
+/** Counts what changes the phone. Once [dieAt] of those are done the process is gone: nothing more takes. */
+class FakeLife {
+    var dieAt = Int.MAX_VALUE
+    var effects = 0
+
+    fun effect() {
+        if (effects >= dieAt) error("made-up death")
+        effects++
+    }
+}
+
+class FakeAlertClock : AlertClock {
+    private var time = 1_000L
+    var onPause: () -> Unit = {}
+
+    override fun now() = time
+
+    override fun pause(ms: Long) {
+        time += ms
+        onPause()
+    }
+}
+
+/** Runs what was handed to it when told to. */
+class ManualExecutor : Executor {
+    private val queue = ArrayDeque<Runnable>()
+
+    override fun execute(command: Runnable) {
+        queue.add(command)
+    }
+
+    fun runAll() {
+        while (queue.isNotEmpty()) queue.removeFirst().run()
+    }
+}
+
+/** A notification as the fake builds it: its channel and nothing else. */
+class FakeNotification(
+    val channel: String,
+)
+
+class FakeAlertBuilder : AlertBuilder<FakeNotification> {
+    override fun channelOf(posting: Posting): String =
+        when (posting) {
+            is Posting.Summary -> "summary"
+            is Posting.Problem -> "problems"
+            else -> if (posting.isCode) "codes" else "other"
+        }
+
+    override fun build(posting: Posting) = FakeNotification(channelOf(posting))
+}
+
+/**
+ * Android as the app's source reading found it: a new notification over [limit] is dropped without a word,
+ * cancelling a group's header takes the group with it, and one can be listed late.
+ */
+class FakeShownAlerts(
+    private val clock: FakeAlertClock,
+    private val life: FakeLife = FakeLife(),
+    var limit: Int = 50,
+    private val builder: AlertBuilder<FakeNotification> = FakeAlertBuilder(),
+) : ShownAlerts {
+    private class Entry(
+        val posting: Posting?,
+        val shown: Shown,
+        val listedAt: Long,
+    )
+
+    private val entries = LinkedHashMap<String, Entry>()
+
+    /** How long after its post a new notification with this tag is listed. */
+    var delay: (String) -> Long = { 0 }
+
+    /** Channels the person switched off. */
+    val off = mutableSetOf<String>()
+
+    /** Changes to a showing notification are shed, as Android does with quick ones. */
+    var shedUpdates = 0
+
+    var failsToPost = false
+    var failsToList = false
+
+    /** Every post, and the tags that made a noise. */
+    val posts = mutableListOf<Posting>()
+    val sounds = mutableListOf<String>()
+
+    /** Tags in the order they were taken down, also by Android. */
+    val cancels = mutableListOf<String>()
+    var onCancel: (String) -> Unit = {}
+
+    override fun allowed(posting: Posting) = builder.channelOf(posting) !in off
+
+    override fun post(posting: Posting) {
+        check(!failsToPost) { "made-up failure" }
+        life.effect()
+        posts.add(posting)
+        val old = entries[posting.tag]
+        if (old != null && shedUpdates > 0) {
+            shedUpdates--
+            return
+        }
+        if (old == null && entries.size >= limit) return
+        if (posting.sound && (old == null || posting.again)) sounds.add(posting.tag)
+        val listedAt = old?.listedAt ?: (clock.now() + delay(posting.tag))
+        val shown = Shown(posting.tag, posting.group, clock.now(), posting.isCode, posting.listDateMs, posting.stamp)
+        entries[posting.tag] = Entry(posting, shown, listedAt)
+    }
+
+    override fun cancel(tag: String) {
+        onCancel(tag)
+        life.effect()
+        val gone = entries.remove(tag) ?: return
+        cancels.add(tag)
+        if (gone.posting is Posting.Header) {
+            val children = entries.filterValues { it.shown.group == gone.shown.group }.keys.toList()
+            children.forEach { entries.remove(it) }
+            cancels.addAll(children)
+        }
+    }
+
+    override fun list(): List<Shown> {
+        check(!failsToList) { "made-up failure" }
+        return entries.values.filter { it.listedAt <= clock.now() }.map { it.shown }
+    }
+
+    /** A header Android adds by itself. [tag] is null as the app's reading gives it for one of another id. */
+    fun addAndroidHeader(tag: String? = null) {
+        val shown = Shown(tag, "made-up-android-group", clock.now(), false, 0, 0)
+        entries["android-header-$tag"] = Entry(null, shown, clock.now())
+    }
+
+    /** The person swipes it away. */
+    fun dismiss(tag: String) {
+        entries.remove(tag)
+    }
+
+    /** After a restart of the phone. */
+    fun clear() = entries.clear()
+
+    val tags get() = list().mapNotNull { it.tag }.toSet()
+
+    fun posting(tag: String): Posting? = entries[tag]?.posting
+
+    /** What the listed summary says, null without one. */
+    val summaryCount get() = (posting("SUMMARY") as Posting.Summary?)?.count?.takeIf { "SUMMARY" in tags }
+
+    val size get() = entries.size
+}
+
+class FakeSeenMarks(
+    private val life: FakeLife = FakeLife(),
+) : SeenMarks {
+    private val seen = mutableSetOf<String>()
+
+    /** Tags whose writes fail. */
+    var fails: (String) -> Boolean = { false }
+    var onSet: (String, Boolean) -> Unit = { _, _ -> }
+    var writes = 0
+
+    override fun set(
+        key: AlertKey,
+        seen: Boolean,
+    ): Boolean {
+        if (fails(key.tag)) return false
+        onSet(key.tag, seen)
+        life.effect()
+        writes++
+        if (seen) this.seen.add(key.tag) else this.seen.remove(key.tag)
+        return true
+    }
+
+    fun isSeen(key: AlertKey) = key.tag in seen
+}
+
+class FakeSummaryFile(
+    private val life: FakeLife = FakeLife(),
+) : SummaryFile {
+    private var state = SummaryState()
+
+    override fun read() = state
+
+    override fun write(state: SummaryState): Boolean {
+        life.effect()
+        this.state = state
+        return true
+    }
+}
