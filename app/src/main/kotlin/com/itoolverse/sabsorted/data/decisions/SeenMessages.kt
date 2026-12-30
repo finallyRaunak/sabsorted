@@ -20,8 +20,6 @@ import com.itoolverse.sabsorted.data.model.MessageRef
 import com.itoolverse.sabsorted.data.model.MessageStub
 import com.itoolverse.sabsorted.data.model.PartyRole
 import com.itoolverse.sabsorted.data.model.StoredMessage
-import com.itoolverse.sabsorted.data.store.mimeType
-import com.itoolverse.sabsorted.data.store.TEXT_TYPE
 import com.itoolverse.sabsorted.data.model.StoredPart
 import com.itoolverse.sabsorted.data.model.isIncoming
 import com.itoolverse.sabsorted.data.model.partyMarkOf
@@ -32,6 +30,8 @@ import com.itoolverse.sabsorted.data.store.MessageStore
 import com.itoolverse.sabsorted.data.store.NumberFormatter
 import com.itoolverse.sabsorted.data.store.PhoneClock
 import com.itoolverse.sabsorted.data.store.StoreAnswer
+import com.itoolverse.sabsorted.data.store.TEXT_TYPE
+import com.itoolverse.sabsorted.data.store.mimeType
 import com.itoolverse.sabsorted.data.sync.Countries
 import com.itoolverse.sabsorted.data.sync.quickCheckFindsCode
 import com.itoolverse.sabsorted.data.user.MessageDecisionRow

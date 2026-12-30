@@ -64,7 +64,13 @@ class RowNoLongerFitsTest {
             .repository()
             .chats(MessagePlace.INBOX)
             .all(50)
-            .map { chat -> world.repository().chat(chat.chatKey).all(50).size }
+            .map { chat ->
+                world
+                    .repository()
+                    .chat(chat.chatKey)
+                    .all(50)
+                    .size
+            }
 
     @Test
     fun aChatShownForAMessageWithAPartUnreadOpensToIt() =
@@ -97,7 +103,12 @@ class RowNoLongerFitsTest {
     fun anActOnThatChatTakesInWhatItShows() =
         runBlocking {
             hiddenThenUnread()
-            val chat = world.repository().chats(MessagePlace.INBOX).all(50).single()
+            val chat =
+                world
+                    .repository()
+                    .chats(MessagePlace.INBOX)
+                    .all(50)
+                    .single()
 
             assertEquals(DecisionOutcome.DONE, person.setArchived(chat.chatKey, true).outcome)
 

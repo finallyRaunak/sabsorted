@@ -5,16 +5,16 @@
 package com.itoolverse.sabsorted.data.decisions
 
 import app.cash.turbine.test
-import com.itoolverse.sabsorted.data.model.MessageKind
-import com.itoolverse.sabsorted.data.model.StoredPart
-import com.itoolverse.sabsorted.data.model.PartyRole
-import com.itoolverse.sabsorted.data.model.Party
 import com.itoolverse.sabsorted.data.fake.copy
 import com.itoolverse.sabsorted.data.fake.storedMms
 import com.itoolverse.sabsorted.data.fake.storedSms
 import com.itoolverse.sabsorted.data.model.MessageBox
+import com.itoolverse.sabsorted.data.model.MessageKind
 import com.itoolverse.sabsorted.data.model.MessagePlace
 import com.itoolverse.sabsorted.data.model.MessageRef
+import com.itoolverse.sabsorted.data.model.Party
+import com.itoolverse.sabsorted.data.model.PartyRole
+import com.itoolverse.sabsorted.data.model.StoredPart
 import com.itoolverse.sabsorted.data.repository.DecisionOutcome
 import com.itoolverse.sabsorted.data.repository.SpamRule
 import com.itoolverse.sabsorted.data.user.SenderList
