@@ -13,6 +13,7 @@ import com.itoolverse.sabsorted.data.decisions.PAGE
 import com.itoolverse.sabsorted.data.derived.MessageRow
 import com.itoolverse.sabsorted.data.identity.OwnNumbers
 import com.itoolverse.sabsorted.data.identity.PRINT_RECIPE
+import com.itoolverse.sabsorted.data.identity.hasUnreadPart
 import com.itoolverse.sabsorted.data.identity.isExactPrintOf
 import com.itoolverse.sabsorted.data.identity.isPartUnread
 import com.itoolverse.sabsorted.data.identity.isPrintOf
@@ -58,6 +59,50 @@ private fun isStray(
     note: MessageDecisionRow?,
     print: String,
 ) = note != null && note.recipe == PRINT_RECIPE && note.exactPrint != print
+
+// A thread the store does not tell leaves the one the row has.
+private fun isThreadBehind(
+    row: MessageRow,
+    threadId: Long?,
+) = threadId != null && row.threadId != threadId
+
+private fun isHiddenOrNoted(
+    row: MessageRow,
+    note: MessageDecisionRow?,
+) = row.placement != MessagePlace.INBOX || note?.holdsDecision == true
+
+// Hidden rows and rows with a decision; another thread may be another message under the id and date; and a row
+// made while a part was unread is to be written again once more of it can be read.
+private fun isComparedWhole(
+    row: MessageRow,
+    stub: MessageStub,
+    note: MessageDecisionRow?,
+) = isThreadBehind(row, stub.threadId) || isHiddenOrNoted(row, note) || hasUnreadPart(row.contentPrints)
+
+// A row that is to be written again, though it is of the message.
+private fun isBehind(
+    row: MessageRow,
+    note: MessageDecisionRow?,
+    message: StoredMessage,
+    own: OwnNumbers,
+) = !isExactPrintOf(row.exactPrint, message, own) || row.ruleCategory == null || isStray(note, row.exactPrint)
+
+// Behind what can be read now. Of a message with an unread part only a row made while a part was unread is.
+private fun isDue(
+    row: MessageRow,
+    note: MessageDecisionRow?,
+    message: StoredMessage,
+    own: OwnNumbers,
+) = if (message.isPartUnread()) hasMore(row, message, own) else isBehind(row, note, message, own)
+
+// More of it can be read than the row was made of, or it was never sorted.
+private fun hasMore(
+    row: MessageRow,
+    message: StoredMessage,
+    own: OwnNumbers,
+) = hasUnreadPart(row.contentPrints) &&
+    isPrintOf(row.exactPrint, message, own) &&
+    (!isExactPrintOf(row.exactPrint, message, own) || row.ruleCategory == null)
 
 /** Walks the store, the rows and the notes of one kind side by side, by id. */
 internal class PassWindows(
@@ -192,13 +237,6 @@ internal class PassWindows(
         return Looked(PassEnd.CLEAN, upTo, Findings(doubted, arrived, again, threads))
     }
 
-    // Hidden rows and rows with a decision; and another thread may be another message under the id and date.
-    private fun isComparedWhole(
-        row: MessageRow,
-        stub: MessageStub,
-        note: MessageDecisionRow?,
-    ) = isThreadBehind(row, stub.threadId) || row.placement != MessagePlace.INBOX || note?.holdsDecision == true
-
     // The messages from or to others than their rows say. Of a picture message that takes a query each, so only
     // those that [isAsked] names; one whose addresses cannot be read is left as it is.
     private suspend fun otherParties(window: Three): StoreAnswer<Set<MessageRef>> {
@@ -231,20 +269,6 @@ internal class PassWindows(
         }
     }
 
-    // A thread the store does not tell leaves the one the row has.
-    private fun isThreadBehind(
-        row: MessageRow,
-        threadId: Long?,
-    ) = threadId != null && row.threadId != threadId
-
-    // A row that is to be written again, though it is of the message.
-    private fun isBehind(
-        row: MessageRow,
-        note: MessageDecisionRow?,
-        message: StoredMessage,
-        own: OwnNumbers,
-    ) = !isExactPrintOf(row.exactPrint, message, own) || row.ruleCategory == null || isStray(note, row.exactPrint)
-
     // Hidden rows, rows with a note and rows of another thread or other parties, by their whole content: another
     // app can change it and leave the date. Gives the threads to take over.
     private suspend fun compare(
@@ -270,7 +294,7 @@ internal class PassWindows(
             if (isStateOld || thread != null) doubted += message.ref
             if (isOther) {
                 arrived += message.ref
-            } else if (isMoved || (!isUnread && isBehind(row, note, message, own))) {
+            } else if (isMoved || isDue(row, note, message, own)) {
                 again += message.ref
             }
         }

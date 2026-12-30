@@ -341,7 +341,8 @@ class LightPassTest {
                 assertEquals("unread part $unread", true, "\n" in chatKeyOf(4))
                 world.store.messagesRead = 0
                 assertEquals(PassEnd.CLEAN, world.pass.run())
-                assertEquals("read again, unread part $unread", 0, world.store.messagesRead)
+                // A row made while a part was unread is read by every pass, to take the part once it can be read.
+                assertEquals("read again, unread part $unread", if (unread) 1 else 0, world.store.messagesRead)
             }
         }
 }

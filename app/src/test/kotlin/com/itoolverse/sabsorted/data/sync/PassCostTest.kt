@@ -7,6 +7,7 @@
 package com.itoolverse.sabsorted.data.sync
 
 import com.itoolverse.sabsorted.data.fake.MADE_UP_TIME
+import com.itoolverse.sabsorted.data.fake.filePart
 import com.itoolverse.sabsorted.data.fake.storedMms
 import com.itoolverse.sabsorted.data.fake.storedSms
 import com.itoolverse.sabsorted.data.model.MessageBox
@@ -88,6 +89,33 @@ class PassCostTest {
 
             // The one of yesterday and the two dated ahead.
             assertEquals(3, world.store.partiesRead)
+        }
+
+    @Test
+    fun `only a row made while a part was unread is read whole, and once it can be read no more`() =
+        runBlocking<Unit> {
+            fun picture(
+                id: Long,
+                hash: String?,
+            ) = storedMms(
+                id = id,
+                dateMs = MADE_UP_TIME + id * 1_000,
+                parts = listOf(filePart(0, hash, byteLength = if (hash == null) 0 else 100)),
+            )
+            imported(3)
+            (1..20L).forEach { world.arrive(picture(it, hash = "made-up-hash".takeIf { _ -> it != 7L })) }
+            world.phone.now = MADE_UP_TIME + 30L * 24 * 60 * 60 * 1_000
+            world.pass.run()
+            world.store.messagesRead = 0
+
+            assertEquals(PassEnd.CLEAN, world.pass.run())
+            assertEquals(1, world.store.messagesRead)
+
+            world.store.replace(picture(7, null).ref, picture(7, "made-up-hash"))
+            world.pass.run()
+            world.store.messagesRead = 0
+            assertEquals(PassEnd.CLEAN, world.pass.run())
+            assertEquals(0, world.store.messagesRead)
         }
 
     @Test

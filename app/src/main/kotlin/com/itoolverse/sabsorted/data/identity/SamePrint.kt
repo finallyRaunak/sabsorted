@@ -45,6 +45,9 @@ internal fun isExactPrintOf(
 /** Whether a part of it could not be read. */
 internal fun StoredMessage.isPartUnread(): Boolean = parts.any { it.text == null && it.sha256 == null }
 
+/** A text of the message that may hold anything, a code too. */
+internal val StoredPart.isUnreadText get() = mimeType(this) == TEXT_TYPE && text == null && sha256 == null
+
 /** A message with an unread part and this date may be the one that was read in full: nothing tells. */
 internal fun StoredMessage.mayBeUnread(dateMs: Long): Boolean = this.dateMs == dateMs && isPartUnread()
 

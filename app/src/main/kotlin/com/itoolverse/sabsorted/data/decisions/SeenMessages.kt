@@ -13,6 +13,7 @@ import com.itoolverse.sabsorted.data.identity.OwnNumbers
 import com.itoolverse.sabsorted.data.identity.isExactPrintOf
 import com.itoolverse.sabsorted.data.identity.isPartUnread
 import com.itoolverse.sabsorted.data.identity.isPrintOf
+import com.itoolverse.sabsorted.data.identity.isUnreadText
 import com.itoolverse.sabsorted.data.identity.printsOf
 import com.itoolverse.sabsorted.data.model.MessageBox
 import com.itoolverse.sabsorted.data.model.MessageKind
@@ -20,7 +21,6 @@ import com.itoolverse.sabsorted.data.model.MessageRef
 import com.itoolverse.sabsorted.data.model.MessageStub
 import com.itoolverse.sabsorted.data.model.PartyRole
 import com.itoolverse.sabsorted.data.model.StoredMessage
-import com.itoolverse.sabsorted.data.model.StoredPart
 import com.itoolverse.sabsorted.data.model.isIncoming
 import com.itoolverse.sabsorted.data.model.partyMarkOf
 import com.itoolverse.sabsorted.data.repository.MessageHandle
@@ -30,8 +30,6 @@ import com.itoolverse.sabsorted.data.store.MessageStore
 import com.itoolverse.sabsorted.data.store.NumberFormatter
 import com.itoolverse.sabsorted.data.store.PhoneClock
 import com.itoolverse.sabsorted.data.store.StoreAnswer
-import com.itoolverse.sabsorted.data.store.TEXT_TYPE
-import com.itoolverse.sabsorted.data.store.mimeType
 import com.itoolverse.sabsorted.data.sync.Countries
 import com.itoolverse.sabsorted.data.sync.quickCheckFindsCode
 import com.itoolverse.sabsorted.data.user.MessageDecisionRow
@@ -242,8 +240,6 @@ internal class SeenMessages(
         val isRead = row?.ruleCategory != null && isExactPrintOf(row.exactPrint, message, own)
         return !isRead && quickCheckFindsCode(message, clock.zone())
     }
-
-    private val StoredPart.isUnreadText get() = text == null && mimeType(contentType) == TEXT_TYPE
 
     // A decision must not be lost to a damaged derived.db, so without rows the store alone is gone by.
     @Suppress("TooGenericExceptionCaught", "SwallowedException")

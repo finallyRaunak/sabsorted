@@ -7,6 +7,7 @@
 package com.itoolverse.sabsorted.data.decisions
 
 import com.itoolverse.sabsorted.data.derived.MessageRow
+import com.itoolverse.sabsorted.data.identity.hasUnreadText
 import com.itoolverse.sabsorted.data.model.isIncoming
 import com.itoolverse.sabsorted.data.user.MessageDecisionRow
 import com.itoolverse.sabsorted.data.user.SenderList
@@ -25,7 +26,8 @@ internal fun spamStep(
     if (row.codeProtected || row.ruleCategory == null) return null
     val notSpamAt = note?.notSpamAt
     val markedAt = note?.markedSpamAt
-    val rules = rulesOn(row, decisions)
+    // Nor does a rule move one whose text cannot be read, as that may hold one. A mark on the message stays.
+    val rules = if (hasUnreadText(row.contentPrints)) emptyList() else rulesOn(row, decisions)
 
     fun stands(at: Long) = notSpamAt == null || at > notSpamAt
     val standing = rules.filter { stands(it.createdAt) }

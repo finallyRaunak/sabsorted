@@ -9,6 +9,7 @@ package com.itoolverse.sabsorted.data.identity
 
 import com.itoolverse.sabsorted.data.model.MessageKind
 import com.itoolverse.sabsorted.data.model.StoredMessage
+import com.itoolverse.sabsorted.data.model.StoredPart
 
 // None of these is a character of a digest.
 private const val FIELD_MARK = ","
@@ -54,10 +55,22 @@ internal fun contentPrintsOf(
                         text(part.sha256)
                     }
                 }
-            digest { text(part.contentType) } + PART_MARK + content
+            typeDigest(mimeType(part)) + PART_MARK + content
         }
     return (listOf(parties, subject) + parts).joinToString(FIELD_MARK)
 }
+
+private fun typeDigest(mimeType: String) = digest { text(mimeType) }
+
+private val UNREAD_TEXT_PART = typeDigest(TEXT_TYPE) + PART_MARK
+
+private fun partsOf(contentPrints: String?) = contentPrints?.split(FIELD_MARK)?.drop(2).orEmpty()
+
+/** Whether a part could not be read of the message that [contentPrints] was made of. */
+internal fun hasUnreadPart(contentPrints: String?) = partsOf(contentPrints).any { it.endsWith(PART_MARK) }
+
+/** [StoredPart.isUnreadText], as [contentPrints] tells it. */
+internal fun hasUnreadText(contentPrints: String?) = UNREAD_TEXT_PART in partsOf(contentPrints)
 
 /** What can be told of a message with an unread part and the one a row was made of. */
 internal enum class Likeness {

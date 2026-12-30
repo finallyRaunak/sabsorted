@@ -22,7 +22,7 @@ const val PRINT_RECIPE = 1
 private const val MILLIS = 1_000L
 private const val SHORTENED_DIGITS = 10
 private const val NUMBER_MARKS = " +-()"
-private const val TEXT_TYPE = "text/plain"
+internal const val TEXT_TYPE = "text/plain"
 internal const val LAYOUT_TYPE = "application/smil"
 
 // The index is unique, and the rest keeps the prints steady if a reader ever gives one twice.
