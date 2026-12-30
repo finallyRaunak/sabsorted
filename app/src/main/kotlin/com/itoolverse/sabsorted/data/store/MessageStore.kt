@@ -4,10 +4,12 @@
 
 package com.itoolverse.sabsorted.data.store
 
+import com.itoolverse.sabsorted.data.identity.OwnNumbers
 import com.itoolverse.sabsorted.data.model.MessageKind
 import com.itoolverse.sabsorted.data.model.MessageRef
 import com.itoolverse.sabsorted.data.model.MessageStub
 import com.itoolverse.sabsorted.data.model.StoredMessage
+import com.itoolverse.sabsorted.data.repository.MessageHandle
 import kotlinx.coroutines.flow.Flow
 
 /** Absence proves nothing unless the answer is [Rows] (DATA-14). */
@@ -119,10 +121,14 @@ interface MessageStore {
      */
     fun insertIncoming(sms: NewSms): Long
 
-    /** How many rows changed. */
+    /**
+     * Marks those of [messages] that are still the ones shown, told by their exact prints: Android can give an id
+     * to another message. One that changed is left as it is. How many rows changed.
+     */
     suspend fun setRead(
-        refs: Collection<MessageRef>,
+        messages: Collection<MessageHandle>,
         read: Boolean,
+        ownNumbers: OwnNumbers,
     ): StoreAnswer<Int>
 
     /** Emits after any app changed the store, while collected. */

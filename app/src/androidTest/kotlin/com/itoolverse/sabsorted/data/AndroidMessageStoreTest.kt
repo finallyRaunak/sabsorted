@@ -10,11 +10,14 @@ import android.provider.Telephony
 import androidx.core.net.toUri
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.itoolverse.sabsorted.data.identity.OwnNumbers
+import com.itoolverse.sabsorted.data.identity.printsOf
 import com.itoolverse.sabsorted.data.model.MessageBox
 import com.itoolverse.sabsorted.data.model.MessageKind
 import com.itoolverse.sabsorted.data.model.MessageRef
 import com.itoolverse.sabsorted.data.model.PartyRole
 import com.itoolverse.sabsorted.data.model.StoredMessage
+import com.itoolverse.sabsorted.data.repository.MessageHandle
 import com.itoolverse.sabsorted.data.store.AndroidMessageStore
 import com.itoolverse.sabsorted.data.store.AndroidPhoneFacts
 import com.itoolverse.sabsorted.data.store.NewSms
@@ -369,8 +372,9 @@ class AndroidMessageStoreTest {
             assertEquals(date - 1, saved.dateSentMs)
             assertTrue(store.count().rows() > before)
             assertTrue(store.highestIds().rows().sms >= id)
-            assertEquals(1, store.setRead(listOf(ref), true).rows())
-            assertEquals(0, store.setRead(listOf(ref), true).rows())
+            val shown = listOf(handleOf(saved))
+            assertEquals(1, store.setRead(shown, true, OwnNumbers()).rows())
+            assertEquals(0, store.setRead(shown, true, OwnNumbers()).rows())
             assertTrue(
                 store
                     .read(listOf(ref))
@@ -378,6 +382,38 @@ class AndroidMessageStoreTest {
                     .single()
                     .isRead,
             )
+        }
+
+    @Test
+    fun aMessageThatTookTheIdJustBeforeTheUpdateIsNotMarkedRead() =
+        runBlocking<Unit> {
+            val date = BASE_MS + 10_000 * SECOND
+            val id = sms(date)
+            val picture = mms(date)
+            val refs = listOf(MessageRef(MessageKind.SMS, id), MessageRef(MessageKind.MMS, picture))
+            val shown = store.read(refs).rows().map { handleOf(it) }
+            // Stands for another message in the row: first other text at the same date, then another date.
+            val others =
+                listOf<() -> Unit>(
+                    { change(Telephony.Sms.CONTENT_URI, id, "body", "Made-up other.") },
+                    {
+                        change(Telephony.Sms.CONTENT_URI, id, "date", date + SECOND)
+                        change(Telephony.Mms.CONTENT_URI, picture, "date", date / SECOND + 1)
+                        madeSms += id to date + SECOND
+                        madeMms += picture to date / SECOND + 1
+                    },
+                )
+
+            others.forEachIndexed { index, swap ->
+                val swapping = AndroidMessageStore(context, AndroidPhoneFacts(context), beforeMarking = swap)
+                val asked = if (index == 0) shown.take(1) else shown
+                // Made as shown again for the second round, apart from what that round changes.
+                change(Telephony.Sms.CONTENT_URI, id, "body", "Made-up test message.")
+
+                assertEquals("swap $index", 0, swapping.setRead(asked, false, OwnNumbers()).rows())
+
+                assertTrue("swap $index", store.read(refs).rows().all { it.isRead })
+            }
         }
 
     @Test
@@ -421,6 +457,21 @@ class AndroidMessageStoreTest {
             assertTrue(store.writtenTo() === StoreAnswer.NoAccess)
             assertEquals(0L, store.insertIncoming(NewSms(phoneSender(1), "Made-up.", BASE_MS, null, null)))
         }
+
+    private fun handleOf(message: StoredMessage) = MessageHandle(message.ref, printsOf(message, OwnNumbers()).exact)
+
+    private fun change(
+        uri: Uri,
+        id: Long,
+        column: String,
+        value: Any,
+    ) {
+        val values =
+            ContentValues().apply {
+                if (value is Long) put(column, value) else put(column, value.toString())
+            }
+        assertEquals("not changed", 1, resolver.update(uri, values, "_id=$id", null))
+    }
 
     private fun <T> StoreAnswer<T>.rows(): T {
         assertTrue("the store gave no rows", this is StoreAnswer.Rows)

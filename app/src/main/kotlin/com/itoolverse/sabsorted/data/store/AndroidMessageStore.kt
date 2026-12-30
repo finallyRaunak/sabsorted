@@ -11,11 +11,14 @@ import android.net.Uri
 import android.provider.Telephony
 import androidx.core.net.toUri
 import com.itoolverse.sabsorted.data.identity.OWN_ADDRESS_TOKEN
+import com.itoolverse.sabsorted.data.identity.OwnNumbers
+import com.itoolverse.sabsorted.data.identity.isPrintOf
 import com.itoolverse.sabsorted.data.model.MessageKind
 import com.itoolverse.sabsorted.data.model.MessageRef
 import com.itoolverse.sabsorted.data.model.MessageStub
 import com.itoolverse.sabsorted.data.model.PartyRole
 import com.itoolverse.sabsorted.data.model.StoredMessage
+import com.itoolverse.sabsorted.data.repository.MessageHandle
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -24,6 +27,7 @@ import kotlin.coroutines.cancellation.CancellationException
 
 /** No page and no list of ids is longer. */
 private const val MAX_PAGE = 500
+private const val MILLIS_IN_SECOND = 1_000
 
 // Sent, outbox, failed and, for an SMS, queued. Not drafts, which were never sent.
 private const val SMS_WRITTEN = "type IN (2,4,5,6)"
@@ -42,6 +46,8 @@ class AndroidMessageStore(
     context: Context,
     private val access: SmsAccess,
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
+    /** Runs between reading what is to be marked and marking it, for a test to change the store there. */
+    private val beforeMarking: () -> Unit = {},
 ) : MessageStore {
     private val resolver = context.applicationContext.contentResolver
 
@@ -192,19 +198,58 @@ class AndroidMessageStore(
     }
 
     override suspend fun setRead(
-        refs: Collection<MessageRef>,
+        messages: Collection<MessageHandle>,
         read: Boolean,
+        ownNumbers: OwnNumbers,
     ): StoreAnswer<Int> =
         answer {
-            val values = ContentValues().apply { put("read", if (read) 1 else 0) }
-            val differing = if (read) "(read IS NULL OR read!=1)" else "read=1"
-            byKindAndIds(refs).sumOf { (kind, ids) ->
-                val uri = if (kind == MessageKind.SMS) SMS_URI else MMS_URI
-                val named = idSelection(ids)
-                val selection = if (kind == MessageKind.SMS) named else mmsWhere(named)
-                resolver.update(uri, values, "$selection AND $differing", null)
+            val prints = messages.groupBy({ it.ref }, { it.exactPrint })
+            byKindAndIds(prints.keys).sumOf { (kind, ids) ->
+                val shown =
+                    messages(kind, idSelection(ids), ids).filter { message ->
+                        message.isRead != read &&
+                            prints[message.ref].orEmpty().any { isPrintOf(it, message, ownNumbers) }
+                    }
+                beforeMarking()
+                shown.sumOf { markRead(it, read) }
             }
         }
+
+    // What was read a moment ago stands in the condition of the update, so that a message that has taken the id
+    // since is not touched.
+    private fun markRead(
+        message: StoredMessage,
+        read: Boolean,
+    ): Int {
+        val values = ContentValues().apply { put("read", if (read) 1 else 0) }
+        val differing = if (read) "(read IS NULL OR read!=1)" else "read=1"
+        val arguments = mutableListOf<String>()
+
+        fun holds(
+            column: String,
+            value: String,
+        ) = if (value.isEmpty()) {
+            "($column IS NULL OR $column='')"
+        } else {
+            arguments += value
+            "$column=?"
+        }
+        val id = "_id=${message.ref.id}"
+        val (uri, selection) =
+            if (message.ref.kind == MessageKind.SMS) {
+                val address =
+                    message.parties
+                        .firstOrNull()
+                        ?.address
+                        .orEmpty()
+                val content = "${holds("address", address)} AND ${holds("body", message.body)}"
+                SMS_URI to "$id AND date=${message.dateMs} AND $content"
+            } else {
+                // The table of picture messages counts in seconds.
+                MMS_URI to mmsWhere("$id AND date=${message.dateMs / MILLIS_IN_SECOND}")
+            }
+        return resolver.update(uri, values, "$selection AND $differing", arguments.toTypedArray())
+    }
 
     override fun changes(): Flow<Unit> =
         changeSignals { onChange ->

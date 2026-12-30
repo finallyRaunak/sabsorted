@@ -4,6 +4,8 @@
 
 package com.itoolverse.sabsorted.data.fake
 
+import com.itoolverse.sabsorted.data.identity.OwnNumbers
+import com.itoolverse.sabsorted.data.identity.isPrintOf
 import com.itoolverse.sabsorted.data.model.MessageBox
 import com.itoolverse.sabsorted.data.model.MessageKind
 import com.itoolverse.sabsorted.data.model.MessageRef
@@ -11,6 +13,7 @@ import com.itoolverse.sabsorted.data.model.MessageStub
 import com.itoolverse.sabsorted.data.model.PartyRole
 import com.itoolverse.sabsorted.data.model.StoredMessage
 import com.itoolverse.sabsorted.data.model.isIncoming
+import com.itoolverse.sabsorted.data.repository.MessageHandle
 import com.itoolverse.sabsorted.data.store.HighestIds
 import com.itoolverse.sabsorted.data.store.MessageStore
 import com.itoolverse.sabsorted.data.store.NewSms
@@ -39,6 +42,9 @@ class FakeMessageStore : MessageStore {
 
     /** Called with the method's name before it answers, to change the store or to end the caller there. */
     var onCall: (String) -> Unit = {}
+
+    /** Runs between reading what is to be marked read and marking it. */
+    var beforeMarking: () -> Unit = {}
 
     var maxPageAsked = 0
         private set
@@ -198,14 +204,31 @@ class FakeMessageStore : MessageStore {
     }
 
     override suspend fun setRead(
-        refs: Collection<MessageRef>,
+        messages: Collection<MessageHandle>,
         read: Boolean,
+        ownNumbers: OwnNumbers,
     ): StoreAnswer<Int> =
         answer("setRead") {
-            val differing = refs.distinct().mapNotNull(messages::get).filter { it.isRead != read }
-            differing.forEach { put(it.ref, it.copy(isRead = read)) }
-            differing.size
+            val shown =
+                messages.mapNotNull { handle ->
+                    this.messages[handle.ref]?.takeIf {
+                        it.isRead != read && isPrintOf(handle.exactPrint, it, ownNumbers)
+                    }
+                }
+            beforeMarking()
+            // As the real store: only where the row still holds what was just read.
+            val still = shown.distinctBy { it.ref }.filter { this.messages[it.ref]?.holdsWhat(it) == true }
+            still.forEach { put(it.ref, checkNotNull(this.messages[it.ref]).copy(isRead = read)) }
+            still.size
         }
+
+    // The columns of the store that stand in the condition of the update.
+    private fun StoredMessage.holdsWhat(seen: StoredMessage) =
+        dateMs == seen.dateMs &&
+            (
+                ref.kind == MessageKind.MMS ||
+                    (body == seen.body && parties.map { it.address } == seen.parties.map { it.address })
+            )
 
     override fun changes(): Flow<Unit> {
         onCall("changes")

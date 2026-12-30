@@ -10,6 +10,7 @@ import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
 import com.itoolverse.sabsorted.data.derived.SyncKey
 import com.itoolverse.sabsorted.data.fake.storedSms
+import com.itoolverse.sabsorted.data.identity.OwnNumbers
 import com.itoolverse.sabsorted.data.model.MessageKind
 import com.itoolverse.sabsorted.data.model.MessagePlace
 import com.itoolverse.sabsorted.data.model.MessageRef
@@ -157,7 +158,7 @@ class RewriteTest {
         runBlocking<Unit> {
             val unread = storedSms()
             world.arrive(unread)
-            world.store.setRead(listOf(FIRST), true)
+            world.store.setRead(listOf(world.handle(unread)), true, OwnNumbers())
             world.derived.dao().updateState(world.rowOf(FIRST).rowId, unread.box, true)
 
             world.writer.write(listOf(unread), Origin.IMPORT)

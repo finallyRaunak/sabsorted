@@ -4,9 +4,13 @@
 
 package com.itoolverse.sabsorted.data.fake
 
+import com.itoolverse.sabsorted.data.identity.OwnNumbers
+import com.itoolverse.sabsorted.data.identity.printsOf
 import com.itoolverse.sabsorted.data.model.MessageBox
 import com.itoolverse.sabsorted.data.model.MessageKind
 import com.itoolverse.sabsorted.data.model.MessageRef
+import com.itoolverse.sabsorted.data.model.StoredMessage
+import com.itoolverse.sabsorted.data.repository.MessageHandle
 import com.itoolverse.sabsorted.data.store.NewSms
 import com.itoolverse.sabsorted.data.store.StoreAnswer
 import com.itoolverse.sabsorted.data.store.StorePosition
@@ -27,6 +31,8 @@ class FakeMessageStoreTest {
     private val store = FakeMessageStore()
 
     private fun <T> StoreAnswer<T>.rows(): T = (this as StoreAnswer.Rows<T>).value
+
+    private fun handleOf(message: StoredMessage) = MessageHandle(message.ref, printsOf(message, OwnNumbers()).exact)
 
     @Test
     fun pagesRunNewestFirstOverBothKindsAndNeverRepeat() =
@@ -140,7 +146,9 @@ class FakeMessageStoreTest {
                     .isRead,
             )
 
-            assertEquals(1, store.setRead(listOf(ref), true).rows())
+            val handle = handleOf(store.read(listOf(ref)).rows().single())
+            assertEquals(1, store.setRead(listOf(handle), true, OwnNumbers()).rows())
+            assertEquals(0, store.setRead(listOf(handle), true, OwnNumbers()).rows())
 
             assertTrue(
                 store
@@ -149,6 +157,44 @@ class FakeMessageStoreTest {
                     .single()
                     .isRead,
             )
+        }
+
+    @Test
+    fun anotherMessageUnderTheSameIdIsNotMarkedRead() =
+        runTest {
+            val shown = listOf(storedSms(id = 1), storedSms(id = 2))
+            shown.forEach(store::add)
+            // Another message has the second id by now, of the same date.
+            store.replace(shown[1].ref, storedSms(id = 2, body = "Another made-up message."))
+
+            assertEquals(1, store.setRead(shown.map(::handleOf), true, OwnNumbers()).rows())
+
+            assertEquals(listOf(true, false), store.read(shown.map { it.ref }).rows().map { it.isRead })
+        }
+
+    @Test
+    fun aMessageThatTookTheIdJustBeforeTheUpdateIsNotMarkedRead() =
+        runTest {
+            val shown = storedSms(id = 1)
+            store.add(shown)
+            listOf(
+                storedSms(id = 1, dateMs = MADE_UP_TIME + 1),
+                storedSms(id = 1, body = "Another made-up message."),
+                storedSms(id = 1, address = phoneSender(2)),
+            ).forEach { other ->
+                store.replace(shown.ref, shown)
+                store.beforeMarking = { store.replace(shown.ref, other) }
+
+                assertEquals(0, store.setRead(listOf(handleOf(shown)), true, OwnNumbers()).rows())
+
+                assertFalse(
+                    store
+                        .read(listOf(shown.ref))
+                        .rows()
+                        .single()
+                        .isRead,
+                )
+            }
         }
 
     @Test

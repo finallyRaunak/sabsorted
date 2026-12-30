@@ -7,6 +7,7 @@ package com.itoolverse.sabsorted.data.repository
 import com.itoolverse.sabsorted.data.db.KeeperWorld
 import com.itoolverse.sabsorted.data.fake.MADE_UP_TIME
 import com.itoolverse.sabsorted.data.fake.storedMms
+import com.itoolverse.sabsorted.data.identity.OwnNumbers
 import com.itoolverse.sabsorted.data.model.MessageKind
 import com.itoolverse.sabsorted.data.model.MessagePlace
 import com.itoolverse.sabsorted.data.model.Party
@@ -119,13 +120,13 @@ class ListedActsTest {
     @Test
     fun markingReadAndUnreadChangesThatMessageAloneAndTheListsFollow() =
         runBlocking {
-            world.message(1)
+            val first = world.message(1)
             world.message(2)
             world.message(3, sender = 2)
             world.importAll()
 
             for (read in listOf(true, false)) {
-                val answer = world.store.setRead(listOf(world.ref(1)), read)
+                val answer = world.store.setRead(listOf(world.handle(first)), read, OwnNumbers())
 
                 assertEquals(1, (answer as StoreAnswer.Rows).value)
                 assertEquals(
