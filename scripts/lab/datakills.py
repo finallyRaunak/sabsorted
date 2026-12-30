@@ -28,7 +28,7 @@ MOST_ACTS = 300
 
 def kill_after(bench, command, delay):
     """Starts the command and kills the process after `delay` seconds, in one shell. True when it was there."""
-    bench.run_as("rm -f %s/before.json %s/now.json" % (FOLDER, FOLDER))
+    bench.ask_app("rm -f %s/before.json %s/now.json" % (FOLDER, FOLDER))
     script = (
         "am start -n {p}/.lab.LabActivity >/dev/null 2>&1; "
         "am broadcast -f 32 -n {p}/.lab.LabCommandReceiver --es cmd {c} >/dev/null; "

@@ -43,7 +43,8 @@ class Bench(OnDevice):
         return self.device.shell(command, timeout=timeout)
 
     def ask(self, command, timeout=120):
-        """A read, tried again when the connection failed. Never for what starts or changes something."""
+        """A read, or a removal of an old answer, tried again when the connection failed. Never for what starts
+        or changes something else."""
         for attempt in range(TRIES):
             try:
                 return self.shell(command, timeout)
@@ -95,7 +96,7 @@ class Bench(OnDevice):
         """Starts a command. Its answer is read with `answer`."""
         for attempt in range(TRIES):
             try:
-                self.run_as("rm -f %s/%s.json" % (FOLDER, command))
+                self.ask_app("rm -f %s/%s.json" % (FOLDER, command))
                 return self.device.command(command, **args)
             except labkit.LabError as error:
                 if command not in READS or LOST not in str(error) or attempt == TRIES - 1:
