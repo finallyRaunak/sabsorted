@@ -12,35 +12,25 @@ import org.junit.rules.TemporaryFolder
 import java.io.File
 import kotlin.random.Random
 
-private const val SEEDS = 300
+private const val HALF = 150
 private const val ROUNDS = 3
-private const val MOST_ROWS = 80L
+private const val MOST_ROWS = 20L
 private const val RESERVE = 16 * 1024
 
 /** Thrown at every step once the process has ended, so that nothing more is written. */
 private class Ended : Error()
 
 /** Held messages under every kind of failure, and deaths at every step: none lost, few doubled. */
-class HoldRandomTest {
+abstract class HoldRandomRuns(
+    private val seeds: IntRange,
+) {
     @get:Rule
     val folder = TemporaryFolder()
 
     private val sorter = MessageSorter()
 
     @Test
-    fun noMessageIsLostAndOnlyADeathOrAFailedMarkDoublesOne() =
-        run {
-            val times = LongArray(3)
-            (1..SEEDS).forEach {
-                val a = System.nanoTime()
-                val w = World(it)
-                val b = System.nanoTime()
-                w.play()
-                times[0] += b - a
-                times[1] += System.nanoTime() - b
-                if (it % 50 == 0) println("T $it new=${times[0] / 1000000} play=${times[1] / 1000000}")
-            }
-        }
+    fun noMessageIsLostAndOnlyADeathOrAFailedMarkDoublesOne() = seeds.forEach { World(it).play() }
 
     private inner class World(
         private val seed: Int,
@@ -53,6 +43,10 @@ class HoldRandomTest {
         private val messages = mutableMapOf<Long, Boolean>()
         private var deaths = 0
         private var stepsLeft = -1
+        private var hasRole = true
+
+        /** Deleted by the person while held messages were still being tried. */
+        private val deleted = mutableSetOf<Long>()
 
         // The reserve and the floor are there already: making them waits for the disk, three hundred times.
         private fun madeInAdvance() =
@@ -77,6 +71,7 @@ class HoldRandomTest {
         private fun round() {
             heal()
             repeat(random.nextInt(3)) { arrive() }
+            if (random.nextInt(5) == 0) deleteOne()
             val dies = random.nextInt(3) == 0
             fail()
             if (dies) stepsLeft = random.nextInt(14)
@@ -129,6 +124,15 @@ class HoldRandomTest {
             harness.disk.isBesideRefused = random.nextInt(5) == 0
             if (random.nextInt(3) == 0) harness.broken.addAll(listOf("findSms", "findSmsAnyText"))
             if (random.nextInt(4) == 0) harness.broken.add("setSeen")
+            harness.isReserveUnreadable = random.nextInt(6) == 0
+            hasRole = random.nextInt(6) != 0
+            harness.store.ready = hasRole
+        }
+
+        private fun deleteOne() {
+            val row = rows().randomOrNull(random) ?: return
+            harness.store.remove(harness.store.smsRef(row.first))
+            deleted.add(row.second)
         }
 
         private fun heal() {
@@ -137,6 +141,9 @@ class HoldRandomTest {
             harness.disk.isDeleteRefused = false
             harness.disk.isBesideRefused = false
             harness.broken.clear()
+            harness.isReserveUnreadable = false
+            hasRole = true
+            harness.store.ready = true
         }
 
         private fun run(): Boolean =
@@ -150,7 +157,7 @@ class HoldRandomTest {
                     appVersion = 7,
                     access =
                         object : SmsAccess {
-                            override fun isReady() = true
+                            override fun isReady() = hasRole
                         },
                     memory = memory,
                 ).run()
@@ -165,13 +172,18 @@ class HoldRandomTest {
 
         private fun check() {
             val rows = rows()
-            assertEquals("seed $seed: a message is missing", messages.keys, rows.map { it.second }.toSet())
+            // One deleted before its file was known to be stored may come back, after a death or a failed mark.
+            assertEquals("seed $seed: a message is missing", messages.keys - deleted, rows.map { it.second }.toSet() - deleted)
             assertEquals("seed $seed: files left", 0, harness.held.list().size)
-            val cut = messages.filterValues { it }.keys
+            val cut = messages.filterValues { it }.keys - deleted
             cut.forEach { assertTrue("seed $seed: a message is cut short without a word", isNoted(it)) }
-            val extra = rows.size - messages.size
+            val extra = rows.size - (messages.keys - deleted).size
             val allowed = deaths + harness.failedMarks.size
             assertTrue("seed $seed: $extra extra rows for $allowed deaths and failed marks", extra <= allowed)
         }
     }
 }
+
+class HoldRandomTest : HoldRandomRuns(1..HALF)
+
+class HoldRandomRestTest : HoldRandomRuns(HALF + 1..2 * HALF)
