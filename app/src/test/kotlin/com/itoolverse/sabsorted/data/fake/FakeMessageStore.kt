@@ -138,6 +138,14 @@ class FakeMessageStore : MessageStore {
     ): StoreAnswer<List<StoredMessage>> =
         answer("readAt") { messages.values.filter { it.ref.kind == kind && it.dateMs == dateMs } }
 
+    override suspend fun readInSecond(
+        kind: MessageKind,
+        secondMs: Long,
+    ): StoreAnswer<List<StoredMessage>> =
+        answer("readInSecond") {
+            messages.values.filter { it.ref.kind == kind && it.dateMs in secondMs..secondMs + 999 }
+        }
+
     override suspend fun stubs(
         kind: MessageKind,
         afterId: Long,

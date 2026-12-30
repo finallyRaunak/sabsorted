@@ -120,6 +120,12 @@ class PageMergeTest {
         assertNull(atSelection(MessageKind.MMS, 5_001))
     }
 
+    @Test
+    fun oneSecondIsAskedForInTheUnitOfItsKind() {
+        assertEquals("$SMS_DATE>=5000 AND $SMS_DATE<=5999", secondSelection(MessageKind.SMS, 5_000))
+        assertEquals("$MMS_DATE=5", secondSelection(MessageKind.MMS, 5_000))
+    }
+
     private fun everyPage(
         all: List<Head>,
         limit: Int,

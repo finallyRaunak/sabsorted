@@ -104,6 +104,11 @@ class AndroidMessageStore(
             if (selection == null) emptyList() else messages(kind, selection)
         }
 
+    override suspend fun readInSecond(
+        kind: MessageKind,
+        secondMs: Long,
+    ): StoreAnswer<List<StoredMessage>> = answer { messages(kind, secondSelection(kind, secondMs)) }
+
     override suspend fun stubs(
         kind: MessageKind,
         afterId: Long,

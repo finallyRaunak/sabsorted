@@ -87,6 +87,12 @@ interface MessageStore {
         dateMs: Long,
     ): StoreAnswer<List<StoredMessage>>
 
+    /** Every message of [kind] in the second that starts at [secondMs], for telling compatible ones. */
+    suspend fun readInSecond(
+        kind: MessageKind,
+        secondMs: Long,
+    ): StoreAnswer<List<StoredMessage>>
+
     /** By id, starting after [afterId]: Long.MIN_VALUE for all of them. An empty list means the end. */
     suspend fun stubs(
         kind: MessageKind,
