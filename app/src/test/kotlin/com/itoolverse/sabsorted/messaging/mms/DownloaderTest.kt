@@ -60,6 +60,19 @@ class DownloaderTest {
     }
 
     @Test
+    fun aFileWrittenAfterTheMessageWasStoredIsRemovedAtTheNextRun() {
+        fetched()
+        val first = world.port.fetches.single()
+        world.answer(textMessage("Hello"))
+        world.files.write(first.file, textMessage("Hello"))
+
+        world.recover()
+
+        assertEquals(emptyList<String>(), world.fileNames().filter { it.startsWith("f") })
+        assertTrue(first.file in world.port.released)
+    }
+
+    @Test
     fun theFileNamesAndAddressesSayNothingOfTheMessage() {
         fetched()
 

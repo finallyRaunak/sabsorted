@@ -5,24 +5,16 @@ package com.itoolverse.sabsorted.messaging.mms
 
 import com.itoolverse.sabsorted.data.identity.OwnNumbers
 import com.itoolverse.sabsorted.data.store.FetchedContent
-import com.itoolverse.sabsorted.data.store.FetchedPart
 import com.itoolverse.sabsorted.data.store.WaitingNotice
-import com.itoolverse.sabsorted.messaging.mms.pdu.MmsPart
 import com.itoolverse.sabsorted.messaging.mms.pdu.MmsRead
 import com.itoolverse.sabsorted.messaging.mms.pdu.readMms
-import java.util.Locale
 
 /** Far above what a network carries. */
 private const val MAX_FILE_BYTES = 8L * 1024 * 1024
 private const val MAX_RECIPIENTS = 100
 
-/** A longer text is written as a file, as a row that large could not be read back. */
-private const val MAX_TEXT_BYTES = 512 * 1024
-
 /** "Permanent failure, message not found". */
 private const val STATUS_NOT_FOUND = 0xE2
-
-private val TEXT_TYPES = setOf("text/plain", "text/html", "application/smil")
 
 internal sealed interface FetchedFile {
     /** A message that can be written. */
@@ -101,24 +93,11 @@ internal fun contentOf(
         sender = sender,
         to = read.to,
         cc = read.cc,
-        subject = read.subject,
+        subject = fitSubject(read.subject),
         dateSeconds = notice?.dateSeconds ?: read.dateSeconds ?: nowSeconds,
         sentAtSeconds = read.dateSeconds,
         subId = subId,
-        parts = read.parts.map(::fetchedPart),
+        parts = fetchedParts(read.parts),
         chat = chat.filterNot { it != sender && own.isOwn(it) }.toSet(),
-    )
-}
-
-private fun fetchedPart(part: MmsPart): FetchedPart {
-    val type = part.contentType.lowercase(Locale.ROOT)
-    val isText = type in TEXT_TYPES && part.data.size <= MAX_TEXT_BYTES
-    return FetchedPart(
-        contentType = type,
-        data = part.data,
-        text = if (isText) part.text else null,
-        name = part.name,
-        contentId = part.contentId,
-        contentLocation = part.contentLocation,
     )
 }

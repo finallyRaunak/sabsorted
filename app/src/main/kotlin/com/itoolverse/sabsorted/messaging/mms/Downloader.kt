@@ -6,6 +6,7 @@ import com.itoolverse.sabsorted.data.user.AckState
 import com.itoolverse.sabsorted.data.user.DownloadState
 import kotlinx.coroutines.sync.withLock
 import java.util.UUID
+import kotlin.coroutines.cancellation.CancellationException
 
 /** What Android said of a fetch or of an answer. [httpStatus] is 0 when it told none. */
 data class MmsResult(
@@ -46,7 +47,7 @@ class Downloader(
                 .notices()
                 ?.firstOrNull { it.id == notice.id }
                 ?.let { operationFor(it) }
-            records.ofNotice(notice.id)?.download?.let { steps.advance(it, byPerson) }
+            records.ofNotice(notice.id)?.download?.let { step(it.id, byPerson) }
         }
     }
 
@@ -108,10 +109,50 @@ class Downloader(
 
     private suspend fun pass() {
         if (!parts.access.isReady()) return
-        steps.store.notices()?.forEach { operationFor(it) }
-        records.all().orEmpty().filterNot { it.isOver }.forEach { download ->
-            // Read anew, as an earlier step may have changed it.
-            records.ofOperation(download.id)?.download?.let { steps.advance(it, byPerson = false) }
+        steps.store.notices()?.forEach { alone { operationFor(it) } }
+        records
+            .all()
+            .orEmpty()
+            .filterNot { it.isOver }
+            .forEach { step(it.id, byPerson = false) }
+        // Only where user.db answers: without it no file is known to be left over.
+        alone {
+            records.all()?.let { all -> steps.store.sweep(all.filter { it.state != DownloadState.MMS_READY }) }
+        }
+    }
+
+    /** Goes on with one download, read anew as an earlier step may have changed it. */
+    private suspend fun step(
+        id: Long,
+        byPerson: Boolean,
+    ) {
+        alone { records.ofOperation(id)?.download?.let { steps.advance(it, byPerson) } }
+        alone { postpone(id) }
+    }
+
+    /**
+     * One that is still due at once after its step could not go on: a delete that has not finished, a store that
+     * gives no answer, a file that cannot be written. It waits a growing delay, or the job would run each minute.
+     */
+    private suspend fun postpone(id: Long) {
+        val download = records.ofOperation(id)?.download ?: return
+        val now = parts.clock()
+        val due = dueOf(download)
+        val isStuck = due != null && due.atMs <= now && !download.isOver
+        if (!isStuck || !parts.access.isReady()) return
+        val after = download.change(operation = { copy(updatedAt = now, nextTryAt = now + nextDelayMs(this)) })
+        records.save(download, after)
+    }
+
+    /** What one download throws stops no other and not the plan. An Error is let through. */
+    @Suppress("TooGenericExceptionCaught", "SwallowedException") // It may quote a message.
+    private suspend fun alone(work: suspend () -> Unit) {
+        try {
+            work()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // It is tried again with the next run.
         }
     }
 
@@ -122,7 +163,12 @@ class Downloader(
         parts.lock.withLock {
             schedule.isInJob = isInJob
             try {
-                work().also { plan() }
+                try {
+                    work()
+                } finally {
+                    // Also when an Error is on its way out.
+                    plan()
+                }
             } finally {
                 schedule.isInJob = false
             }
@@ -135,7 +181,14 @@ class Downloader(
         }
         // Where user.db does not answer, the job there is stays.
         val all = records.all() ?: return
-        schedule.plan(all.filterNot { it.isOver }.mapNotNull { dueOf(it) })
+        schedule.plan(all.filterNot { it.isOver }.mapNotNull { dueOrSoon(it) })
+    }
+
+    // One whose time cannot be told is looked at again soon.
+    private suspend fun dueOrSoon(download: Download): Due? {
+        var due: Due? = Due(parts.clock() + delayMs(1), needsNetwork = false)
+        alone { due = dueOf(download) }
+        return due
     }
 
     private suspend fun dueOf(download: Download): Due? {
@@ -147,7 +200,8 @@ class Downloader(
             }
 
             DownloadState.MMS_DOWNLOADING -> {
-                Due(now + LOST_AFTER_MS - steps.runningMs(download), needsNetwork = false)
+                val lostAt = now + LOST_AFTER_MS - steps.runningMs(download)
+                Due(maxOf(lostAt, next ?: lostAt), needsNetwork = false)
             }
 
             DownloadState.MMS_UNSAVED -> {

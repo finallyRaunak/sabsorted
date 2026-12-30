@@ -18,6 +18,8 @@ class FakeMmsPort : MmsPort {
     val released = mutableListOf<String>()
     var roaming = false
     var throws = false
+    var roamingThrowsFor: Int? = null
+    var fetchError: Error? = null
     var onSend: () -> Unit = {}
     var boot = 3
     var elapsed = 10_000L
@@ -28,6 +30,7 @@ class FakeMmsPort : MmsPort {
         subId: Int?,
         address: MmsAddress,
     ) {
+        fetchError?.let { throw it }
         check(!throws) { "made-up failure" }
         fetches += MmsCall(location, file, subId, address)
     }
@@ -47,7 +50,10 @@ class FakeMmsPort : MmsPort {
         released += file
     }
 
-    override fun isRoaming(subId: Int?) = roaming
+    override fun isRoaming(subId: Int?): Boolean {
+        check(subId == null || subId != roamingThrowsFor) { "made-up failure" }
+        return roaming
+    }
 
     override fun bootCount() = boot
 

@@ -46,6 +46,8 @@ internal object NoNumbers : NumberFormatter {
 internal class NotedWork : UniqueWork {
     var request: OneTimeWorkRequest? = null
     var name: String? = null
+    val policies = mutableListOf<ExistingWorkPolicy>()
+    var cancels = 0
 
     override fun enqueue(
         name: String,
@@ -53,10 +55,12 @@ internal class NotedWork : UniqueWork {
         request: OneTimeWorkRequest,
     ) {
         this.name = name
+        policies += policy
         this.request = request
     }
 
     override fun cancel(name: String) {
+        cancels++
         request = null
     }
 
@@ -112,7 +116,7 @@ internal fun DownloadWorld.watched(inner: MmsFiles) =
         override fun write(
             name: String,
             bytes: ByteArray,
-        ) = around { inner.write(name, bytes) }
+        ) = around { !name.startsWith(refusedFiles) && inner.write(name, bytes) }
 
         override fun delete(name: String) = around { inner.delete(name) }
     }

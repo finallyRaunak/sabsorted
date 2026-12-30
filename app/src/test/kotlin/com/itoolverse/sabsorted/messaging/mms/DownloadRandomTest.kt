@@ -4,6 +4,8 @@ import com.itoolverse.sabsorted.data.model.MessageBox
 import com.itoolverse.sabsorted.data.model.MessageKind
 import com.itoolverse.sabsorted.data.model.MessageRef
 import com.itoolverse.sabsorted.data.model.StoredMessage
+import com.itoolverse.sabsorted.data.store.Notice
+import com.itoolverse.sabsorted.data.store.StoreAnswer
 import com.itoolverse.sabsorted.messaging.fake.MmsCall
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -12,7 +14,8 @@ import kotlin.random.Random
 
 private const val SEEDS = 100
 private const val STEPS = 12
-private const val ACTS = 16
+private const val ACTS = 17
+private const val REPEAT_ONE_IN = 200
 
 /**
  * Late, doubled and missing results, refused writes, deaths, a lost role, expiry and "Delete forever". 300 seeds,
@@ -47,11 +50,17 @@ private class SeededRun(
 ) {
     /** By transaction id: how many of it must be visible, null while it must be exactly one in the end. */
     private val deleted = mutableMapOf<String, Int>()
+    private val cameAtDelete = mutableMapOf<String, Int>()
     private val made = mutableListOf<String>()
+
+    /** How many notices of each id came in: that many must be there in the end. */
+    private val came = mutableMapOf<String, Int>()
 
     fun run() {
         add()
         if (random.nextBoolean()) add()
+        // The network sends a notice again, at any place of the work: also just after its delete.
+        world.meanwhile = { if (random.nextInt(REPEAT_ONE_IN) == 0) repeatNotice(made.random(random)) }
         repeat(STEPS) {
             if (random.nextInt(5) == 0) world.dieAt = world.points + random.nextInt(1, 120)
             try {
@@ -62,13 +71,35 @@ private class SeededRun(
             world.dieAt = Int.MAX_VALUE
             check()
         }
+        world.meanwhile = {}
         settle()
     }
 
     private fun add() {
         val id = "T${made.size + 1}"
         made += id
+        arrive(id)
+    }
+
+    private fun arrive(id: String) {
+        came.merge(id, 1, Int::plus)
         world.notice(id, "$PLACE/$id", expiresAtMs = world.now + 90 * MINUTE, isSeen = random.nextBoolean())
+    }
+
+    // As receiving does: one that is still waiting is not saved again.
+    private fun repeatNotice(id: String) {
+        val wasReady = world.phone.ready
+        world.phone.ready = true
+        val notice = Notice(id, "$PLACE/$id", LAB_SENDER, null, 1, null, 100)
+        val waiting = (world.pictures.findNotice(notice) as? StoreAnswer.Rows)?.value
+        if (waiting?.isEmpty() == true) {
+            world.meanwhile.also { again ->
+                world.meanwhile = {}
+                arrive(id)
+                world.meanwhile = again
+            }
+        }
+        world.phone.ready = wasReady
     }
 
     private fun idOf(call: MmsCall) = call.location.substringAfterLast('/')
@@ -110,7 +141,19 @@ private class SeededRun(
 
             14 -> if (random.nextInt(3) == 0) deleteForever()
 
+            15 -> calls.randomOrNull(random)?.let { world.files.write(it.file, unreported(idOf(it))) }
+
             else -> if (made.size < 3) add()
+        }
+    }
+
+    // A file that Android wrote and told nothing of: cut, of one part, or nothing readable.
+    private fun unreported(id: String): ByteArray {
+        val whole = textMessage(body(id))
+        return when (random.nextInt(3)) {
+            0 -> whole.copyOf(random.nextInt(1, whole.size))
+            1 -> singlePartMessage(body(id))
+            else -> byteArrayOf(1, 2, 3)
         }
     }
 
@@ -150,6 +193,7 @@ private class SeededRun(
         if (world.end(ref)) {
             world.android.remove(MessageKind.MMS, ref.id)
             deleted[id] = visibleIds().count { it == id }
+            cameAtDelete[id] = came.getValue(id)
         }
     }
 
@@ -182,8 +226,8 @@ private class SeededRun(
         val ids = visibleIds()
         made.forEach { id ->
             val count = ids.count { it == id }
-            val wanted = deleted[id] ?: 1
-            assertTrue("$id: $count of $wanted", if (id in deleted) count <= wanted else count == 1)
+            val wanted = deleted[id]?.plus(came.getValue(id) - cameAtDelete.getValue(id)) ?: came.getValue(id)
+            assertTrue("$id: $count of $wanted", if (id in deleted) count <= wanted else count == wanted)
         }
         assertEquals("notices left", emptyList<String>(), world.notices().map(::idOf) - deleted.keys)
         assertEquals("drafts", 0, world.drafts().size)

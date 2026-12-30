@@ -31,25 +31,10 @@ class DownloadAlertTest {
     /** A notice with its alert showing, then asked for. */
     private fun shownNotice(): MessageRef {
         val notice = world.notice()
-        world.alerts.post(noticeAlert(notice)) {}
+        world.alerts.post(noticeAlert(notice, dateMs)) {}
         world.fetch(notice)
         return notice
     }
-
-    private fun noticeAlert(ref: MessageRef) =
-        NewAlert(
-            key = keyOf(ref),
-            chatKey = null,
-            sender = LAB_SENDER,
-            body = null,
-            codes = null,
-            channel = AlertChannel.OTHER,
-            way = AlertWay.SOUND,
-            listDateMs = dateMs,
-            receivedElapsedMs = null,
-            subId = 1,
-            content = AlertContent.PICTURE_WAITING,
-        )
 
     private fun newRef() =
         MessageRef(
@@ -192,3 +177,20 @@ class DownloadAlertTest {
         )
     }
 }
+
+internal fun noticeAlert(
+    ref: MessageRef,
+    atMs: Long,
+) = NewAlert(
+    key = AlertKey.Row(ref, atMs),
+    chatKey = null,
+    sender = LAB_SENDER,
+    body = null,
+    codes = null,
+    channel = AlertChannel.OTHER,
+    way = AlertWay.SOUND,
+    listDateMs = atMs,
+    receivedElapsedMs = null,
+    subId = 1,
+    content = AlertContent.PICTURE_WAITING,
+)

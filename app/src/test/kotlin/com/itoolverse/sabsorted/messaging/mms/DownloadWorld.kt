@@ -65,6 +65,12 @@ internal class DownloadWorld : Closeable {
     var now = START_MS
     var choices: DownloadChoices? = DownloadChoices(isAutomatic = true, isAllowedRoaming = false)
     var deleting = emptySet<Long>()
+
+    /** Files whose name starts with this cannot be written; no name starts with a space. */
+    var refusedFiles = " "
+
+    /** What goes on beside the process at any of its places. */
+    var meanwhile: () -> Unit = {}
     val stored = mutableListOf<MessageRef>()
 
     /** Counts the places where the process can end; it ends at [dieAt]. */
@@ -129,6 +135,7 @@ internal class DownloadWorld : Closeable {
 
     fun point() {
         if (++points == dieAt) throw Killed()
+        meanwhile()
     }
 
     fun <T> around(call: () -> T): T {
@@ -172,14 +179,16 @@ internal class DownloadWorld : Closeable {
     }
 
     /** A notice as receiving saves it, alerted unless [isSeen] is false. */
+    @Suppress("LongParameterList") // What a test may want to differ.
     fun notice(
         transactionId: String = "T1",
         location: String = PLACE,
         expiresAtMs: Long? = START_MS + 24 * 60 * MINUTE,
         isSeen: Boolean = true,
         atMs: Long = now,
+        subId: Int = 1,
     ): MessageRef {
-        val notice = Notice(transactionId, location, LAB_SENDER, null, 1, expiresAtMs?.div(1_000), 100)
+        val notice = Notice(transactionId, location, LAB_SENDER, null, subId, expiresAtMs?.div(1_000), 100)
         val ref = MessageRef(MessageKind.MMS, pictures.insertNotice(notice, atMs))
         if (isSeen) pictures.setSeen(ref, atMs / 1_000 * 1_000, true)
         return ref
@@ -191,6 +200,9 @@ internal class DownloadWorld : Closeable {
     ) = runBlocking { downloader.fetch(notice, byPerson) }
 
     fun recover() = runBlocking { downloader.recover() }
+
+    /** A run of the job. */
+    fun job() = runBlocking { downloader.due() }
 
     /** Android writes [bytes] for [call] and says what came of it; null bytes for no file. */
     fun answer(

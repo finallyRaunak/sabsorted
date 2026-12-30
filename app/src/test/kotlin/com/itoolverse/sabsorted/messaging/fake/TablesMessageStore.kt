@@ -18,13 +18,21 @@ internal class TablesMessageStore(
     private val tables: FakeFetchedTables,
     private val phone: MadePhone,
 ) : MessageStore by FakeMessageStore() {
+    var failsRead = false
+    var failsReadAt = false
+
     override suspend fun read(refs: Collection<MessageRef>): StoreAnswer<List<StoredMessage>> =
-        answer(refs.filter { it.kind == MessageKind.MMS }.flatMap { whole("_id=${it.id}") })
+        if (failsRead) {
+            StoreAnswer.Failed
+        } else {
+            answer(refs.filter { it.kind == MessageKind.MMS }.flatMap { whole("_id=${it.id}") })
+        }
 
     override suspend fun readAt(
         kind: MessageKind,
         dateMs: Long,
-    ): StoreAnswer<List<StoredMessage>> = answer(whole("date=${dateMs / 1_000}"))
+    ): StoreAnswer<List<StoredMessage>> =
+        if (failsReadAt) StoreAnswer.Failed else answer(whole("date=${dateMs / 1_000}"))
 
     private fun answer(messages: List<StoredMessage>): StoreAnswer<List<StoredMessage>> =
         if (phone.ready) StoreAnswer.Rows(messages) else StoreAnswer.NoAccess

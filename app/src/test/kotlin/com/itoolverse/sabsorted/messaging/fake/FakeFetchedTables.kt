@@ -7,7 +7,10 @@ import com.itoolverse.sabsorted.data.store.Row
 import com.itoolverse.sabsorted.data.store.SmsAccess
 import com.itoolverse.sabsorted.data.store.rows
 import java.io.ByteArrayInputStream
+import java.io.File
 import java.io.InputStream
+
+private const val MAX_FILE_NAME_BYTES = 255
 
 /** The provider of picture messages over the tables of [android], as far as the writing of one asks it. */
 internal class FakeFetchedTables(
@@ -18,12 +21,14 @@ internal class FakeFetchedTables(
     var refusedParts = 0
     var refusesUpdates = false
     var refusesDeletes = false
+    var failsQueriesByTransaction = false
 
     override fun messages(
         columns: Array<String>,
         selection: String,
         arguments: List<String>,
     ): List<Row> {
+        check(!failsQueriesByTransaction || "tr_id=?" !in selection) { "made-up failure" }
         val where = bound(selection)
         return android.query("SELECT ${columns.joinToString()} FROM pdu WHERE $where ORDER BY _id", arguments)
     }
@@ -56,6 +61,7 @@ internal class FakeFetchedTables(
         values: Map<String, Any>,
     ): Long = if (android.refuses) 0 else android.add("addr", values + ("msg_id" to mmsId))
 
+    @Suppress("ReturnCount") // One for each way of refusing.
     override fun insertPart(
         mmsId: Long,
         values: Map<String, Any>,
@@ -64,13 +70,23 @@ internal class FakeFetchedTables(
             refusedParts--
             return 0
         }
+        if (hasFile(values["ct"] as String)) {
+            val last = File(values["cl"] as String? ?: "").name
+            val file = "PART_1800000000000" + if (last.isEmpty()) "" else "_$last"
+            if (file.toByteArray().size > MAX_FILE_NAME_BYTES || '\u0000' in file) return 0
+        }
         return android.add("part", values + ("mid" to mmsId))
     }
 
     override fun writePart(
         partId: Long,
         data: ByteArray,
-    ): Boolean = android.change("UPDATE part SET data=? WHERE _id=$partId", listOf(data)) == 1
+    ): Boolean {
+        val type = android.query("SELECT ct FROM part WHERE _id=$partId").single().text("ct")!!
+        return hasFile(type) && android.change("UPDATE part SET data=? WHERE _id=$partId", listOf(data)) == 1
+    }
+
+    private fun hasFile(type: String) = type != "text/plain" && type != "application/smil"
 
     override fun openPart(partId: Long): InputStream? =
         ByteArrayInputStream(android.bytes("SELECT data FROM part WHERE _id=$partId") ?: ByteArray(0))

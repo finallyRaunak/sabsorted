@@ -18,7 +18,7 @@ private val SCHEMA =
         "CREATE TABLE sms (_id INTEGER PRIMARY KEY, address TEXT, body TEXT, date INTEGER, " +
             "date_sent INTEGER DEFAULT 0, sub_id INTEGER DEFAULT -1, type INTEGER, read INTEGER DEFAULT 0, " +
             "seen INTEGER DEFAULT 0, creator TEXT)",
-        "CREATE TABLE pdu (_id INTEGER PRIMARY KEY, date INTEGER, date_sent INTEGER DEFAULT 0, " +
+        "CREATE TABLE pdu (_id INTEGER PRIMARY KEY AUTOINCREMENT, date INTEGER, date_sent INTEGER DEFAULT 0, " +
             "sub_id INTEGER DEFAULT -1, msg_box INTEGER, m_type INTEGER, read INTEGER DEFAULT 0, " +
             "seen INTEGER DEFAULT 0, creator TEXT, tr_id TEXT, ct_l TEXT, exp INTEGER, m_size INTEGER, " +
             "sub TEXT, sub_cs INTEGER, v INTEGER, thread_id INTEGER, ct_t TEXT)",

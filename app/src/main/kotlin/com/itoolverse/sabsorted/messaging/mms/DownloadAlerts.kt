@@ -89,6 +89,7 @@ internal class DownloadAlerts(
      * not sounded, or nothing was ever said of the notice. A notice alert that was dismissed stays dismissed.
      * True when a code has now sounded.
      */
+    @Suppress("CyclomaticComplexMethod") // One rule for each way the notice can have been told.
     suspend fun stored(
         download: Download,
         notice: WaitingNotice?,
@@ -100,7 +101,11 @@ internal class DownloadAlerts(
         val isShowing = old != null && alerts.isShowing(old)
         val judged = judged(ref, told)
         val isCode = notice != null && needsSound(judged, notice, download)
-        if (!isCode && !isShowing && !isUnseen) return false
+        val newKey = AlertKey.Row(ref, told.dateMs)
+        val hasSounded = isCode && wasTold(newKey, notice, isUnseen)
+        // Or nothing is to be said: the notice's alert was dismissed.
+        val isDismissed = !isCode && !isShowing && !isUnseen
+        if (hasSounded || isDismissed) return hasSounded
         val way =
             when {
                 judged.way == AlertWay.HOLD_BACK -> AlertWay.HOLD_BACK
@@ -108,10 +113,18 @@ internal class DownloadAlerts(
                 isShowing || notice?.isSeen == true -> AlertWay.SILENT
                 else -> judged.way
             }
-        val alert = alertOf(AlertKey.Row(ref, told.dateMs), told, judged, way)
+        val alert = alertOf(newKey, told, judged, way)
         val end = confirmed { if (old == null) alerts.post(alert, it) else alerts.replace(old, alert, it) }
         return isCode && isShown(end)
     }
+
+    // It sounded and the process ended before that was written: the message's alert is up, or it is marked seen
+    // though the notice never was.
+    private fun wasTold(
+        key: AlertKey,
+        notice: WaitingNotice?,
+        isUnseen: Boolean,
+    ) = alerts.isShowing(key) || (!isUnseen && notice?.isSeen == false)
 
     private fun isShown(end: AlertEnd?) = end == AlertEnd.SHOWING || end == AlertEnd.COUNTED
 

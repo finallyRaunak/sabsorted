@@ -1,0 +1,160 @@
+package com.itoolverse.sabsorted.messaging.mms
+
+import androidx.work.ExistingWorkPolicy
+import com.itoolverse.sabsorted.data.user.DownloadState
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertThrows
+import org.junit.Test
+import java.util.concurrent.TimeUnit
+
+private const val SECOND_PLACE = "http://mmsc.invalid/2"
+
+/** What one run of the job plans, and what a download that cannot go on costs. */
+class DownloadJobTest {
+    private val world = DownloadWorld()
+
+    @After
+    fun close() = world.close()
+
+    private fun minutes(of: Int) {
+        world.now += of * MINUTE
+        world.port.elapsed += of * MINUTE
+    }
+
+    private fun twoNotices() {
+        world.notice("T1")
+        world.notice("T2", location = SECOND_PLACE)
+    }
+
+    private fun planned(run: () -> Unit): List<ExistingWorkPolicy> {
+        world.work.policies.clear()
+        run()
+        return world.work.policies.toList()
+    }
+
+    @Test
+    fun aRunWithTwoNoticesPlansOnce() {
+        twoNotices()
+
+        assertEquals(listOf(ExistingWorkPolicy.APPEND_OR_REPLACE), planned { world.job() })
+        assertEquals(2, world.port.fetches.size)
+    }
+
+    @Test
+    fun aRunThatFindsLostResultsPlansOnce() {
+        twoNotices()
+        world.job()
+        minutes(11)
+
+        assertEquals(listOf(ExistingWorkPolicy.APPEND_OR_REPLACE), planned { world.job() })
+        assertEquals(4, world.port.fetches.size)
+    }
+
+    @Test
+    fun aJobThatDiesAnywhereHasNeitherCancelledNorReplacedItself() {
+        var point = 0
+        do {
+            point++
+            val isDead =
+                DownloadWorld().use {
+                    it.notice("T1")
+                    it.notice("T2", location = SECOND_PLACE)
+                    it.dieAt = it.points + point
+                    val dead = runCatching { it.job() }.isFailure
+                    assertEquals("at $point", 0, it.work.cancels)
+                    assertEquals("at $point", emptyList<Any>(), it.work.policies - ExistingWorkPolicy.APPEND_OR_REPLACE)
+                    it.restart()
+                    it.job()
+                    assertNotNull("nothing planned after a death at $point", it.work.request)
+                    dead
+                }
+        } while (isDead)
+    }
+
+    @Test
+    fun aDownloadThatFailsStopsNeitherTheOthersNorThePlan() {
+        world.notice("T1", subId = 2)
+        world.notice("T2", location = SECOND_PLACE)
+        world.port.roamingThrowsFor = 2
+
+        world.job()
+
+        assertEquals(listOf(SECOND_PLACE), world.port.fetches.map { it.location })
+        assertNotNull(world.work.request)
+    }
+
+    @Test
+    fun anErrorGoesOnAfterThePlan() {
+        twoNotices()
+        world.port.fetchError = AssertionError("made up")
+
+        assertThrows(AssertionError::class.java) { world.recover() }
+
+        assertNotNull(world.work.request)
+    }
+
+    private fun assertDelaysGrow(from: Int = 0) {
+        listOf(1L, 5L, 15L, 60L, 360L).drop(from).take(4).forEach { delay ->
+            world.job()
+            assertEquals(TimeUnit.MINUTES.toMillis(delay), world.work.delayMs)
+            minutes(delay.toInt())
+        }
+    }
+
+    @Test
+    fun anUnfinishedDeleteIsNotAskedAboutEachMinute() {
+        val notice = world.notice()
+        world.fetch(notice)
+        world.deleting = setOf(notice.id)
+        minutes(11)
+
+        assertDelaysGrow()
+    }
+
+    @Test
+    fun aStoreThatGivesNoAnswerIsNotAskedEachMinute() {
+        world.fetch(world.notice())
+        world.tables.refusedMessages = 1
+        world.answer(textMessage("Hello"))
+        world.tables.failsQueriesByTransaction = true
+        minutes(1)
+
+        // The refused write has had its first wait.
+        assertDelaysGrow(from = 1)
+        assertEquals(DownloadState.MMS_UNSAVED, world.row().state)
+    }
+
+    @Test
+    fun aDraftThatCannotBeRemovedIsNotTriedEachMinute() {
+        val notice = world.notice()
+        world.fetch(notice)
+        world.tables.refusedParts = 1
+        world.tables.refusesDeletes = true
+        world.answer(textMessage("Hello"))
+        world.tables.delete("m_type=130", emptyList())
+        world.tables.refusesDeletes = false
+        world.tables.delete("_id=${notice.id}", emptyList())
+        world.tables.refusesDeletes = true
+        world.files.delete(
+            world.port.fetches
+                .single()
+                .file,
+        )
+        minutes(1)
+
+        // The refused write has had its first wait.
+        assertDelaysGrow(from = 1)
+    }
+
+    @Test
+    fun anAnswerThatCannotBeWrittenIsNotTriedEachMinute() {
+        world.refusedFiles = "a"
+        world.fetch(world.notice(expiresAtMs = null))
+        world.answer(textMessage("Hello"))
+        minutes(1)
+
+        assertDelaysGrow()
+    }
+}

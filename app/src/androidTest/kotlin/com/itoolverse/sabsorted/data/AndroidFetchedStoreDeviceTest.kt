@@ -16,6 +16,8 @@ import com.itoolverse.sabsorted.data.store.StoreAnswer
 import com.itoolverse.sabsorted.data.store.WrittenRow
 import com.itoolverse.sabsorted.data.store.subjectOf
 import com.itoolverse.sabsorted.lab.SmsRoleRule
+import com.itoolverse.sabsorted.messaging.mms.fetchedParts
+import com.itoolverse.sabsorted.messaging.mms.pdu.MmsPart
 import com.itoolverse.sabsorted.parser.fixtures.phoneSender
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -114,6 +116,40 @@ class AndroidFetchedStoreDeviceTest {
             assertEquals(listOf("image/jpeg", "text/plain"), parts.map { it[0]!! }.sorted())
             assertEquals(TEXT, parts.single { it[0] == "text/plain" }[1])
         }
+    }
+
+    @Test
+    fun namesAndTextsFromTheNetworkThatAndroidWouldRefuseAreTaken() {
+        val long = "क".repeat(100) + ".jpg"
+        val text = "é".repeat(300_000)
+        val parts =
+            fetchedParts(
+                listOf(
+                    MmsPart("image/jpeg", PICTURE, null, long, null, long),
+                    MmsPart("image/jpeg", PICTURE, null, "a/b.jpg", null, null),
+                    MmsPart("text/plain", text.toByteArray(), 106, "note.txt", null, null),
+                ),
+            )
+        val content =
+            FetchedContent(
+                sender = phoneSender(2),
+                to = listOf(phoneSender(3)),
+                cc = emptyList(),
+                subject = null,
+                dateSeconds = BASE_SECONDS + 30,
+                sentAtSeconds = null,
+                subId = sim,
+                parts = parts,
+                chat = setOf(phoneSender(2)),
+            )
+        val id = draft(content, "w-names")
+
+        assertTrue("parts refused", store.fill(id, content))
+        assertTrue("not read back whole", store.isWhole(id, content))
+        val stored = read("content://mms/$id/part", arrayOf("ct", "cl"))
+        assertEquals(4, stored.size)
+        assertTrue(stored.any { it[1] == "b.jpg" })
+        assertTrue(stored.any { it[0] == "application/octet-stream" && it[1] == "full-text-2.txt" })
     }
 
     @Test

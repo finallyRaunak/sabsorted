@@ -68,6 +68,29 @@ internal fun retrievedMessage(
             }
         }.toByteArray()
 
+/** As [retrievedMessage], each part with a content location too. */
+internal fun namedMessage(vararg parts: Triple<String, String, ByteArray>): ByteArray =
+    ByteArrayOutputStream()
+        .apply {
+            headers(LAB_SENDER, listOf("+915550000009"), status = null)
+            octets(0x84, 0xA3)
+            uintvar(parts.size)
+            parts.forEach { (type, location, data) ->
+                val head =
+                    ByteArrayOutputStream()
+                        .apply {
+                            string(type)
+                            // Content-Location.
+                            octets(0x8E)
+                            string(location)
+                        }.toByteArray()
+                uintvar(head.size)
+                uintvar(data.size)
+                write(head)
+                write(data)
+            }
+        }.toByteArray()
+
 internal fun textMessage(text: String) = retrievedMessage(PLAIN to text.toByteArray())
 
 /** A body that is one part with no length of its own, so that it cannot show that it was cut. */

@@ -15,7 +15,9 @@ import java.util.UUID
 private const val MILLIS_IN_SECOND = 1_000L
 private const val ERROR_STORE = "store"
 
-internal fun fetchFiles(operationId: Long) = "f$operationId-"
+private const val FETCH_PREFIX = "f"
+
+internal fun fetchFiles(operationId: Long) = "$FETCH_PREFIX$operationId-"
 
 @Suppress("TooManyFunctions", "ReturnCount") // One for each step; each stops where nothing is known or written.
 internal class StoreSteps(
@@ -87,25 +89,25 @@ internal class StoreSteps(
         var current = records.save(download, download.change(row = { copy(writeId = writeId) })) ?: return
         val nowSeconds = parts.clock() / MILLIS_IN_SECOND
         val content = contentOf(read, notice, download.row.simSubId, nowSeconds, parts.ownNumbers())
+        val body = content.parts.filter { it.contentType == "text/plain" }.joinToString("") { it.text.orEmpty() }
+        val told =
+            Told(
+                content.sender,
+                body.ifEmpty { content.subject.orEmpty() }.ifEmpty { null },
+                content.subId,
+                notice?.dateMs ?: (content.dateSeconds * MILLIS_IN_SECOND),
+                content.sentAtSeconds?.times(MILLIS_IN_SECOND),
+            )
         val id =
             writer.write(content, writeId, notice?.isSeen == true) { draft ->
                 records.save(current, current.change(row = { copy(newProviderId = draft) }))?.let { current = it }
             }
         if (id != null) {
-            finish(current, notice, id)
+            finish(current, notice, id, told)
             return
         }
         var unsaved = later(current) ?: return
         if (notice == null) return
-        val body = content.parts.filter { it.contentType == "text/plain" }.joinToString("") { it.text.orEmpty() }
-        val told =
-            Told(
-                content.sender,
-                body.ifEmpty { content.subject },
-                content.subId,
-                notice.dateMs,
-                content.sentAtSeconds?.times(MILLIS_IN_SECOND),
-            )
         if (alerts.unsaved(unsaved, notice, told)) {
             records.save(unsaved, unsaved.change(row = { copy(codeAlerted = true) }))?.let { unsaved = it }
         }
@@ -130,30 +132,32 @@ internal class StoreSteps(
         return records.save(download, after)
     }
 
-    /** Step 6, for the complete message at [newId]. */
+    /**
+     * Step 6, for the complete message at [newId]. A code does not wait: the alert is seen to even where the
+     * message cannot be read, from what was [written], or its notes cannot move. Only the notice's delete waits.
+     */
     private suspend fun finish(
         download: Download,
         notice: WaitingNotice?,
         newId: Long,
+        written: Told? = null,
     ) {
         val ref = MessageRef(MessageKind.MMS, newId)
         var current =
             records.save(download, download.change(row = { copy(newProviderId = newId) })) ?: return
         val message = (parts.messages.read(listOf(ref)) as? StoreAnswer.Rows)?.value?.singleOrNull()
-        if (message == null || (notice != null && !parts.moveNotes(notice.id, notice.dateMs, message))) {
+        val isMoved = message != null && (notice == null || parts.moveNotes(notice.id, notice.dateMs, message))
+        val told =
+            message?.let {
+                val body = it.body.ifEmpty { it.subject.orEmpty() }.ifEmpty { null }
+                Told(it.sender, body, it.subId, it.dateMs, it.dateSentMs)
+            } ?: written
+        if (told != null && alerts.stored(current, notice, ref, told)) {
+            records.save(current, current.change(row = { copy(codeAlerted = true) }))?.let { current = it }
+        }
+        if (!isMoved) {
             later(current)
             return
-        }
-        val told =
-            Told(
-                message.sender,
-                message.body.ifEmpty { message.subject.orEmpty() }.ifEmpty { null },
-                message.subId,
-                message.dateMs,
-                message.dateSentMs,
-            )
-        if (alerts.stored(current, notice, ref, told)) {
-            records.save(current, current.change(row = { copy(codeAlerted = true) }))?.let { current = it }
         }
         if (notice != null && !parts.store.deleteNotice(notice)) {
             later(current)
@@ -181,8 +185,20 @@ internal class StoreSteps(
         acknowledge.due(saved)
     }
 
+    // Every attempt's grant is taken back, written or not.
     private fun removeFiles(download: Download) {
-        parts.files.named(fetchFiles(download.id)).forEach {
+        val prefix = fetchFiles(download.id)
+        val asked = (1..download.operation.attempts).map { prefix + it }
+        (asked + parts.files.named(prefix)).distinct().forEach {
+            parts.port.release(it)
+            parts.files.delete(it)
+        }
+    }
+
+    /** Removes files that no download waits for: Android may write one late and tell nothing of it. */
+    fun sweep(open: Collection<Download>) {
+        val prefixes = open.map { fetchFiles(it.id) }
+        parts.files.named(FETCH_PREFIX).filterNot { name -> prefixes.any(name::startsWith) }.forEach {
             parts.port.release(it)
             parts.files.delete(it)
         }

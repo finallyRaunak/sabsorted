@@ -132,8 +132,9 @@ internal class DownloadSteps(
             failed(saved, ERROR_ADDRESS, retries = false)
             return
         }
-        // The job that finds a lost result is there before Android is asked.
-        schedule.plan(listOf(Due(parts.clock() + LOST_AFTER_MS, needsNetwork = false)))
+        // The job that finds a lost result is there before Android is asked. Inside the job it is the run itself,
+        // which WorkManager starts again if it dies, and which plans once at its end.
+        if (!schedule.isInJob) schedule.plan(listOf(Due(parts.clock() + LOST_AFTER_MS, needsNetwork = false)))
         val address = MmsAddress(saved.id, attempt)
         if (!asked { parts.port.fetch(location, name, saved.row.simSubId, address) }) {
             failed(saved, ERROR_FETCH, retries = true)
