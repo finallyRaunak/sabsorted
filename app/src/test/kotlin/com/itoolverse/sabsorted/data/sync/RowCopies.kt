@@ -32,6 +32,7 @@ private fun MessageRow.copy(
     exactPrint,
     recipe,
     chatKey,
+    partyMark,
     senderKey,
     keyAssumed,
     dateMs,

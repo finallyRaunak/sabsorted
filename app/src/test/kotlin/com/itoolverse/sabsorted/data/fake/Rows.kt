@@ -32,6 +32,7 @@ fun messageRow(
     threadId: Long? = null,
     ruleCategory: Category? = Category.GENERAL,
     keyAssumed: Boolean = false,
+    partyMark: Long? = null,
 ) = MessageRow(
     rowId = rowId,
     kind = kind,
@@ -40,6 +41,7 @@ fun messageRow(
     exactPrint = exactPrint,
     recipe = 1,
     chatKey = chatKey,
+    partyMark = partyMark,
     senderKey = senderKey,
     keyAssumed = keyAssumed,
     dateMs = dateMs,

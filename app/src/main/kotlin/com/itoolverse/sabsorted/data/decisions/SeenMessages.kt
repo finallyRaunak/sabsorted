@@ -13,6 +13,7 @@ import com.itoolverse.sabsorted.data.identity.OwnNumbers
 import com.itoolverse.sabsorted.data.identity.isExactPrintOf
 import com.itoolverse.sabsorted.data.identity.isPrintOf
 import com.itoolverse.sabsorted.data.identity.printsOf
+import com.itoolverse.sabsorted.data.model.MessageBox
 import com.itoolverse.sabsorted.data.model.MessageKind
 import com.itoolverse.sabsorted.data.model.MessageRef
 import com.itoolverse.sabsorted.data.model.MessageStub
@@ -20,6 +21,8 @@ import com.itoolverse.sabsorted.data.model.PartyRole
 import com.itoolverse.sabsorted.data.model.StoredMessage
 import com.itoolverse.sabsorted.data.model.isIncoming
 import com.itoolverse.sabsorted.data.repository.MessageHandle
+import com.itoolverse.sabsorted.data.repository.countsFor
+import com.itoolverse.sabsorted.data.repository.saysChat
 import com.itoolverse.sabsorted.data.store.MessageStore
 import com.itoolverse.sabsorted.data.store.NumberFormatter
 import com.itoolverse.sabsorted.data.store.PhoneClock
@@ -87,8 +90,9 @@ internal class SeenMessages(
     }
 
     /**
-     * Every message of the chat, also one that has no row yet. All are gone through by id, the light columns
-     * only, and one is read whole when its row says it is of the chat, or has no row of its date and may be.
+     * Every message of the chat, as its reader has them, also one that has no row yet; no draft, which it does
+     * not show. All are gone through by id, the light columns only, and one is read whole when its row names the
+     * chat, or does not say the chat by itself and the message may be of it.
      */
     suspend fun chat(chatKey: String): List<Seen>? {
         val seen = mutableListOf<Seen>()
@@ -107,12 +111,17 @@ internal class SeenMessages(
         stubs: List<MessageStub>,
         chatKey: String,
     ): List<Seen>? {
-        if (stubs.isEmpty()) return emptyList()
-        val rows = rowsOf(stubs.map { it.ref })
-        // A row of another date is of an earlier message with the same id.
-        val (rowed, bare) = stubs.partition { rows[it.ref]?.dateMs == it.dateMs }
-        val inRows = rowed.map { it.ref }.filter { rows[it]?.chatKey == chatKey }
-        val candidates = mayBe.of(bare.map { it.ref }, chatKey)?.let { inRows + it }
+        val shown = stubs.filter { it.box != MessageBox.DRAFT }
+        if (shown.isEmpty()) return emptyList()
+        val rows = rowsOf(shown.map { it.ref })
+        val (named, others) = shown.partition { rows[it.ref]?.chatKey == chatKey }
+        // The same check as the reader's, so that an act takes in what it shows.
+        val untold =
+            others.filterNot { stub ->
+                val row = rows[stub.ref]
+                row != null && saysChat(stub, row.dateMs, row.box, row.threadId, row.partyMark)
+            }
+        val candidates = mayBe.of(untold.map { it.ref }, chatKey)?.let { named.map { stub -> stub.ref } + it }
         val messages = candidates?.let { if (it.isEmpty()) emptyList() else store.read(it).rows() }
         return messages?.let { describe(it) }?.filter { it.chatKey == chatKey }
     }
@@ -192,7 +201,11 @@ internal class SeenMessages(
                 fingerprint = note?.fingerprint ?: prints.fingerprint,
                 dateMs = message.dateMs,
                 incoming = incoming,
-                chatKey = row?.chatKey ?: keys.chatKey(message, country),
+                chatKey =
+                    row
+                        ?.takeIf { it.countsFor(message.dateMs, message.box, message.threadId, null) }
+                        ?.chatKey
+                        ?: keys.chatKey(message, country),
                 senderKey = senderKey,
                 peerKey = if (incoming) senderKey else keys.senderKey(recipient, country)?.value,
                 country = simCountry,

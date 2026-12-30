@@ -46,7 +46,7 @@ internal class ChatPager(
     private fun isUnderThisPlace(entry: ListEntry): Boolean {
         if (place !in SHOWING) return true
         val known = sides[entry.chatKey]
-        // A later one can still come, from a message listed by its sending time.
+        // Messages come newest first; should one still come late, the newer of the two decides.
         val side =
             if (known == null || entry.listDateMs > known.listDateMs) {
                 Side(entry.place, entry.listDateMs).also { sides[entry.chatKey] = it }

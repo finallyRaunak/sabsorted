@@ -14,10 +14,11 @@ import com.itoolverse.sabsorted.data.model.Party
 import com.itoolverse.sabsorted.data.model.PartyRole
 import com.itoolverse.sabsorted.data.model.StoredMessage
 import com.itoolverse.sabsorted.data.model.isIncoming
+import com.itoolverse.sabsorted.data.model.partyMarkOf
 
-internal val SMS_STUB_COLUMNS = arrayOf("_id", "date", "type", "read", "thread_id")
+internal val SMS_STUB_COLUMNS = arrayOf("_id", "date", "type", "read", "thread_id", "address", "date_sent")
 
-internal val SMS_PARTY_COLUMNS = SMS_STUB_COLUMNS + arrayOf("address", "date_sent", "sub_id")
+internal val SMS_PARTY_COLUMNS = SMS_STUB_COLUMNS + "sub_id"
 
 internal val SMS_COLUMNS = SMS_PARTY_COLUMNS + "body"
 
@@ -39,14 +40,28 @@ private fun smsBox(type: Long?) =
         else -> MessageBox.UNKNOWN
     }
 
-internal fun smsStub(row: Row) =
-    MessageStub(
+private fun partiesOf(
+    row: Row,
+    box: MessageBox,
+): List<Party> {
+    val role = if (box.isIncoming) PartyRole.FROM else PartyRole.TO
+    return listOfNotNull(row.text("address")?.let { Party(role, it) })
+}
+
+private fun Row.dateSent() = number("date_sent")?.takeIf { it > 0 }
+
+internal fun smsStub(row: Row): MessageStub {
+    val box = smsBox(row.number("type"))
+    return MessageStub(
         MessageRef(MessageKind.SMS, row.id),
         row.number("date") ?: 0,
-        smsBox(row.number("type")),
+        box,
         row.isRead,
         row.number("thread_id"),
+        partyMarkOf(partiesOf(row, box)),
+        row.dateSent(),
     )
+}
 
 internal fun smsMessage(row: Row) = smsMessageOf(row, row.text("body").orEmpty())
 
@@ -58,14 +73,13 @@ private fun smsMessageOf(
     body: String,
 ): StoredMessage {
     val stub = smsStub(row)
-    val role = if (stub.box.isIncoming) PartyRole.FROM else PartyRole.TO
     return StoredMessage(
         ref = stub.ref,
         box = stub.box,
-        parties = listOfNotNull(row.text("address")?.let { Party(role, it) }),
+        parties = partiesOf(row, stub.box),
         body = body,
         dateMs = stub.dateMs,
-        dateSentMs = row.number("date_sent")?.takeIf { it > 0 },
+        dateSentMs = stub.dateSentMs,
         isRead = stub.isRead,
         subId = row.subId,
         threadId = stub.threadId,

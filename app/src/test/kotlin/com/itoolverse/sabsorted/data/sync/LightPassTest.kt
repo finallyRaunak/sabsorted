@@ -11,12 +11,17 @@ import com.itoolverse.sabsorted.data.fake.MADE_UP_TIME
 import com.itoolverse.sabsorted.data.fake.filePart
 import com.itoolverse.sabsorted.data.fake.storedMms
 import com.itoolverse.sabsorted.data.fake.storedSms
+import com.itoolverse.sabsorted.data.fake.textPart
 import com.itoolverse.sabsorted.data.model.MessageBox
 import com.itoolverse.sabsorted.data.model.MessageKind
 import com.itoolverse.sabsorted.data.model.MessagePlace
 import com.itoolverse.sabsorted.data.model.MessageRef
+import com.itoolverse.sabsorted.data.model.Party
+import com.itoolverse.sabsorted.data.model.PartyRole
+import com.itoolverse.sabsorted.parser.fixtures.phoneSender
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Rule
@@ -290,5 +295,53 @@ class LightPassTest {
             assertEquals(PassEnd.CLEAN, world.pass.run())
 
             assertEquals(listOf(1L), ids())
+        }
+
+    private fun picture(
+        vararg addresses: String,
+        unread: Boolean = false,
+    ) = storedMms(
+        id = 4,
+        parties =
+            addresses.mapIndexed { at, address ->
+                Party(if (at == 0) PartyRole.FROM else PartyRole.TO, address)
+            },
+        parts = listOfNotNull(textPart(0, "A made-up caption."), filePart(1, null).takeIf { unread }),
+    )
+
+    private suspend fun chatKeyOf(id: Long) = world.rows().single { it.providerId == id }.chatKey
+
+    @Test
+    fun `another sender of an ordinary message is written under its chat`() =
+        runBlocking<Unit> {
+            imported(1)
+            val before = chatKeyOf(1)
+            val old = sms(1)
+            world.store.replace(old.ref, storedSms(1, phoneSender(9), old.body, old.dateMs))
+
+            assertEquals(PassEnd.CLEAN, world.pass.run())
+
+            assertNotEquals(before, chatKeyOf(1))
+        }
+
+    @Test
+    fun `other participants of a picture message are written, also with a part that cannot be read`() =
+        runBlocking<Unit> {
+            listOf(false, true).forEach { unread ->
+                world.reset()
+                world.store.add(picture(phoneSender(1), unread = unread))
+                world.import.run()
+                world.store.replace(
+                    picture(phoneSender(1)).ref,
+                    picture(phoneSender(1), phoneSender(2), unread = unread),
+                )
+
+                assertEquals(PassEnd.CLEAN, world.pass.run())
+
+                assertEquals("unread part $unread", true, "\n" in chatKeyOf(4))
+                world.store.messagesRead = 0
+                assertEquals(PassEnd.CLEAN, world.pass.run())
+                assertEquals("read again, unread part $unread", 0, world.store.messagesRead)
+            }
         }
 }

@@ -22,9 +22,9 @@ private const val NOTIFICATION = 130L
 /** Messages only: a send request, a notice and a retrieved message. Other rows are reports about them. */
 internal const val MMS_MESSAGES = "m_type IN (128,130,132)"
 
-internal val MMS_STUB_COLUMNS = arrayOf("_id", "date", "msg_box", "read", "thread_id")
+internal val MMS_STUB_COLUMNS = arrayOf("_id", "date", "msg_box", "read", "thread_id", "date_sent")
 
-internal val MMS_PARTY_COLUMNS = MMS_STUB_COLUMNS + arrayOf("date_sent", "sub_id")
+internal val MMS_PARTY_COLUMNS = MMS_STUB_COLUMNS + "sub_id"
 
 internal val MMS_COLUMNS = MMS_PARTY_COLUMNS + arrayOf("m_type", "sub", "sub_cs", "tr_id", "ct_l", "m_size")
 
@@ -52,6 +52,7 @@ internal fun mmsStub(row: Row) =
         mmsBox(row.number("msg_box")),
         row.isRead,
         row.number("thread_id"),
+        dateSentMs = row.number("date_sent")?.takeIf { it > 0 }?.let(::millisOf),
     )
 
 /** As [mmsMessage] without what the text, subject and parts would take. */
@@ -85,7 +86,7 @@ private fun mmsOf(
         parties = parties,
         body = parts.filter { mimeType(it.contentType) == TEXT_TYPE }.joinToString("") { it.text.orEmpty() },
         dateMs = stub.dateMs,
-        dateSentMs = row.number("date_sent")?.takeIf { it > 0 }?.let(::millisOf),
+        dateSentMs = stub.dateSentMs,
         isRead = stub.isRead,
         subId = row.subId,
         threadId = stub.threadId,

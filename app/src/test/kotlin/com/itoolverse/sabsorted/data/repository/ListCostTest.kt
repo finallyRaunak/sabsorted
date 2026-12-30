@@ -21,6 +21,7 @@ import com.itoolverse.sabsorted.data.model.MessagePlace
 import com.itoolverse.sabsorted.data.model.MessageRef
 import com.itoolverse.sabsorted.data.model.MessageStub
 import com.itoolverse.sabsorted.data.model.StoredMessage
+import com.itoolverse.sabsorted.data.model.partyMarkOf
 import com.itoolverse.sabsorted.data.store.HighestIds
 import com.itoolverse.sabsorted.data.store.MessageStore
 import com.itoolverse.sabsorted.data.store.StoreAnswer
@@ -56,7 +57,14 @@ private class CountingStore(
     var messagesRead = 0
 
     private fun stubOf(message: StoredMessage) =
-        MessageStub(message.ref, message.dateMs, message.box, message.isRead, message.threadId)
+        MessageStub(
+            message.ref,
+            message.dateMs,
+            message.box,
+            message.isRead,
+            message.threadId,
+            partyMarkOf(message.parties),
+        )
 
     override suspend fun stubs(
         kind: MessageKind,

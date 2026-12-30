@@ -14,6 +14,7 @@ import com.itoolverse.sabsorted.data.store.StoreAnswer
 
 private const val HEAD_PAGE = 500
 private const val NO_THREAD = Long.MIN_VALUE
+private const val NO_MARK = Long.MIN_VALUE
 
 /** Newest first as the store pages: by date, then id, then SMS first. */
 internal val NEWEST_STUB: Comparator<MessageStub> =
@@ -21,7 +22,7 @@ internal val NEWEST_STUB: Comparator<MessageStub> =
         .thenByDescending { it.ref.id }
         .thenBy { it.ref.kind }
 
-/** Kind, id, date, box and thread of every message, newest first, in as little memory as they take. */
+/** Kind, id, date, box, thread and party mark of every message, newest first, in as little memory as they take. */
 internal class Heads(
     sorted: List<MessageStub>,
 ) : AbstractList<MessageStub>() {
@@ -35,6 +36,7 @@ internal class Heads(
     private val dates = LongArray(sorted.size) { sorted[it].dateMs }
     private val boxes = ByteArray(sorted.size) { sorted[it].box.ordinal.toByte() }
     private val threads = LongArray(sorted.size) { sorted[it].threadId ?: NO_THREAD }
+    private val marks = LongArray(sorted.size) { sorted[it].partyMark ?: NO_MARK }
 
     override val size: Int get() = ids.size
 
@@ -43,7 +45,7 @@ internal class Heads(
 
     override fun hashCode() = System.identityHashCode(this)
 
-    /** Read state is not held. */
+    /** Read state and sending time are not held. */
     override fun get(index: Int) =
         MessageStub(
             MessageRef(MessageKind.entries[kinds[index].toInt()], ids[index]),
@@ -51,6 +53,7 @@ internal class Heads(
             MessageBox.entries[boxes[index].toInt()],
             isRead = false,
             threadId = threads[index].takeIf { it != NO_THREAD },
+            partyMark = marks[index].takeIf { it != NO_MARK },
         )
 }
 

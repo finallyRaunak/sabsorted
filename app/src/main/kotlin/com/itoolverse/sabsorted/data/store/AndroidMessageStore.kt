@@ -10,6 +10,7 @@ import android.database.ContentObserver
 import android.net.Uri
 import android.provider.Telephony
 import androidx.core.net.toUri
+import com.itoolverse.sabsorted.data.identity.LATE_MS
 import com.itoolverse.sabsorted.data.identity.OWN_ADDRESS_TOKEN
 import com.itoolverse.sabsorted.data.model.MessageKind
 import com.itoolverse.sabsorted.data.model.MessageRef
@@ -37,6 +38,8 @@ private class Head<T>(
 )
 
 /** [MessageStore] over Android's telephony provider. */
+private const val LATE_SECONDS = LATE_MS / 1_000
+
 @Suppress("TooManyFunctions") // One for each thing asked of the store.
 class AndroidMessageStore(
     context: Context,
@@ -94,6 +97,15 @@ class AndroidMessageStore(
             }
         return mergePage(smsHeads, mmsHeads, after, size) { it.at }
     }
+
+    // The store picks them out, so that only these few come through the cursor.
+    override suspend fun sentLater(): StoreAnswer<List<MessageStub>> =
+        answer {
+            val sms = "date_sent>date+$LATE_MS"
+            val mms = mmsWhere("date_sent>date+$LATE_SECONDS")
+            resolver.rows(SMS_URI, SMS_STUB_COLUMNS, sms, null, read = ::smsStub) +
+                resolver.rows(MMS_URI, MMS_STUB_COLUMNS, mms, null, read = ::mmsStub)
+        }
 
     override suspend fun readAt(
         kind: MessageKind,

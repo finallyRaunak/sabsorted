@@ -4,6 +4,7 @@
 
 package com.itoolverse.sabsorted.data.fake
 
+import com.itoolverse.sabsorted.data.identity.listDateOf
 import com.itoolverse.sabsorted.data.model.MessageBox
 import com.itoolverse.sabsorted.data.model.MessageKind
 import com.itoolverse.sabsorted.data.model.MessageRef
@@ -11,6 +12,7 @@ import com.itoolverse.sabsorted.data.model.MessageStub
 import com.itoolverse.sabsorted.data.model.PartyRole
 import com.itoolverse.sabsorted.data.model.StoredMessage
 import com.itoolverse.sabsorted.data.model.isIncoming
+import com.itoolverse.sabsorted.data.model.partyMarkOf
 import com.itoolverse.sabsorted.data.store.HighestIds
 import com.itoolverse.sabsorted.data.store.MessageStore
 import com.itoolverse.sabsorted.data.store.NewSms
@@ -132,6 +134,11 @@ class FakeMessageStore : MessageStore {
             }
         }
 
+    override suspend fun sentLater(): StoreAnswer<List<MessageStub>> =
+        answer("sentLater") {
+            messages.values.filter { listDateOf(it.dateMs, it.dateSentMs) != it.dateMs }.map(::stubOf)
+        }
+
     override suspend fun readAt(
         kind: MessageKind,
         dateMs: Long,
@@ -216,7 +223,15 @@ class FakeMessageStore : MessageStore {
         with(message) { StoredMessage(ref, box, parties, "", dateMs, dateSentMs, isRead, subId, threadId) }
 
     private fun stubOf(message: StoredMessage) =
-        MessageStub(message.ref, message.dateMs, message.box, message.isRead, message.threadId)
+        MessageStub(
+            message.ref,
+            message.dateMs,
+            message.box,
+            message.isRead,
+            message.threadId,
+            partyMarkOf(message.parties).takeIf { message.ref.kind == MessageKind.SMS },
+            message.dateSentMs,
+        )
 
     private fun <T> answer(
         method: String,

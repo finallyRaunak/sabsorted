@@ -18,10 +18,12 @@ import com.itoolverse.sabsorted.data.identity.isExactPrintOf
 import com.itoolverse.sabsorted.data.identity.isPrintOf
 import com.itoolverse.sabsorted.data.identity.printsOf
 import com.itoolverse.sabsorted.data.model.MessageBox
+import com.itoolverse.sabsorted.data.model.MessageKind
 import com.itoolverse.sabsorted.data.model.MessagePlace
 import com.itoolverse.sabsorted.data.model.MessageRef
 import com.itoolverse.sabsorted.data.model.MessageStub
 import com.itoolverse.sabsorted.data.model.StoredMessage
+import com.itoolverse.sabsorted.data.model.partyMarkOf
 import com.itoolverse.sabsorted.data.store.MessageStore
 import com.itoolverse.sabsorted.data.store.NumberFormatter
 import com.itoolverse.sabsorted.data.store.SimCards
@@ -71,12 +73,15 @@ private class Rules(
     val decisions: DecisionSnapshot?,
 )
 
-// A row stands for the message of its date and box, and of its thread where both are known.
-private fun MessageRow.countsFor(
+internal fun MessageRow.countsFor(
     dateMs: Long,
     box: MessageBox,
     threadId: Long?,
-) = this.dateMs == dateMs && this.box == box && (this.threadId == null || threadId == null || this.threadId == threadId)
+    partyMark: Long?,
+) = isOfSame(dateMs, box, threadId, partyMark, this.dateMs, this.box, this.threadId, this.partyMark)
+
+private fun MessageRow.countsFor(message: StoredMessage) =
+    countsFor(message.dateMs, message.box, message.threadId, partyMarkOf(message.parties))
 
 /** What the two databases say about some messages. Each part is empty when its database cannot be read. */
 private class Known(
@@ -100,7 +105,7 @@ private class Known(
 
 /**
  * Lays what the databases hold over the messages of the store, for one pager. Text comes from the store alone.
- * A row counts for the message of its kind, id, date, box, thread and exact print; any other message is shown
+ * A row counts for the message of its kind, id, date, box, thread, parties and exact print; any other message is shown
  * as not sorted, with the notes of exactly that message. Where a message is listed is worked out from the
  * decisions of now. The rules are read once for each page asked for, the notes with each batch of messages.
  */
@@ -147,14 +152,8 @@ internal class StoreOverlay(
         rules = Rules(decisions)
     }
 
-    /**
-     * What these messages of the store are to the list, in no set order. With [readAll] none is settled by its
-     * row alone, as when the dates of [all] are those of rows.
-     */
-    suspend fun entries(
-        all: List<MessageStub>,
-        readAll: Boolean = false,
-    ): List<ListEntry> {
+    /** What these messages of the store are to the list, in no set order. */
+    suspend fun entries(all: List<MessageStub>): List<ListEntry> {
         // A draft is in no list, so it says nothing about its chat either.
         val stubs = all.filter { it.box != MessageBox.DRAFT }
         if (stubs.isEmpty()) return emptyList()
@@ -164,11 +163,18 @@ internal class StoreOverlay(
         val bare = mutableListOf<MessageStub>()
         // These are told by their notes, whatever their parties.
         val isByNote = spec.starred || (spec.isBin && known.rules.decisions != null)
+        val rows =
+            stubs.associate { stub ->
+                stub.ref to
+                    known.rows[stub.ref]?.takeIf {
+                        it.countsFor(stub.dateMs, stub.box, stub.threadId, stub.partyMark)
+                    }
+            }
+        val moved = if (isByNote) emptySet() else otherParties(stubs, rows, known)
         stubs.forEach { stub ->
-            val row = known.rows[stub.ref]?.takeIf { it.countsFor(stub.dateMs, stub.box, stub.threadId) }
+            val row = rows[stub.ref]?.takeUnless { stub.ref in moved }
             val effect = row?.let(known::effect)
-            val need = needOf(stub, row, effect, known)
-            when (if (readAll && need == Need.SIDE) Need.READ else need) {
+            when (needOf(stub, row, effect, known)) {
                 Need.READ -> {
                     if (row == null && !isByNote) bare += stub else wanted += stub.ref
                 }
@@ -185,6 +191,25 @@ internal class StoreOverlay(
             }
         }
         return sides + read(wanted, bare, known)
+    }
+
+    // A row would leave these picture messages out, or settle their chat, by parties that the light columns
+    // cannot check. Those from or to others now are taken as without a row. A message that is read whole anyway
+    // is checked there.
+    private suspend fun otherParties(
+        stubs: List<MessageStub>,
+        rows: Map<MessageRef, MessageRow?>,
+        known: Known,
+    ): Set<MessageRef> {
+        val unread =
+            stubs.mapNotNull { stub ->
+                val row = rows[stub.ref]?.takeIf { it.kind == MessageKind.MMS && it.partyMark != null }
+                row?.takeIf { needOf(stub, it, known.effect(it), known) != Need.READ }?.let { stub.ref to it }
+            }
+        if (unread.isEmpty()) return emptySet()
+        val answer = sources.store.readParties(unread.map { it.first }) as? StoreAnswer.Rows
+        val marks = answer?.value.orEmpty().associate { it.ref to partyMarkOf(it.parties) }
+        return unread.filter { (ref, row) -> marks[ref] != row.partyMark }.mapTo(mutableSetOf()) { it.first }
     }
 
     private fun needOf(
@@ -236,9 +261,7 @@ internal class StoreOverlay(
     ): ShownMessage {
         val prints = printsOf(message, own)
         val indexed =
-            known.rows[message.ref]?.takeIf {
-                it.countsFor(message.dateMs, message.box, message.threadId) && isPrintOf(it.exactPrint, message, own)
-            }
+            known.rows[message.ref]?.takeIf { it.countsFor(message) && isPrintOf(it.exactPrint, message, own) }
         val note = known.notes[message.ref]?.takeIf { isPrintOf(it.exactPrint, message, own) }
         val row =
             indexed ?: run {

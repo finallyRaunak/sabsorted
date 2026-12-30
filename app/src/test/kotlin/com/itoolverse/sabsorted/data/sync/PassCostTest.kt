@@ -63,6 +63,19 @@ class PassCostTest {
         }
 
     @Test
+    fun `picture messages of the parties their rows were made from are not read whole`() =
+        runBlocking<Unit> {
+            (1..3L).forEach { world.store.add(storedMms(id = it, dateMs = MADE_UP_TIME + it * 1_000)) }
+            world.import.run()
+            world.store.messagesRead = 0
+            world.store.partiesRead = 0
+
+            assertEquals(PassEnd.CLEAN, world.pass.run())
+
+            assertEquals(0 to 3, world.store.messagesRead to world.store.partiesRead)
+        }
+
+    @Test
     fun `a part of the walk that fails does not stop the rest`() =
         runBlocking<Unit> {
             imported(2)

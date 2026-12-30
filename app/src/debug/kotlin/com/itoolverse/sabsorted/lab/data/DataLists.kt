@@ -18,6 +18,7 @@ import com.itoolverse.sabsorted.data.repository.ListWalk
 import com.itoolverse.sabsorted.data.repository.Listed
 import com.itoolverse.sabsorted.data.repository.MessageRepository
 import com.itoolverse.sabsorted.data.repository.Pager
+import com.itoolverse.sabsorted.data.repository.SentLaterQueue
 import com.itoolverse.sabsorted.data.repository.ShownChat
 import com.itoolverse.sabsorted.data.repository.StoreOverlay
 import com.itoolverse.sabsorted.parser.Category
@@ -169,7 +170,7 @@ internal class AppLists(
                 }
             }
         val overlay = StoreOverlay(sources, spec)
-        val walk = ListWalk(overlay, sources.databases, source, ListReading())
+        val walk = ListWalk(overlay, source, SentLaterQueue(sources.store), ListReading())
         val found = mutableListOf<ListEntry>()
         overlay.begin()
         while (true) {
