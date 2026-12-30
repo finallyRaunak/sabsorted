@@ -37,6 +37,7 @@ class SortedFacts(
     val ruleVersion: Int,
     val sortedAt: Long?,
     val tags: String,
+    val contentPrints: String? = null,
 ) {
     override fun toString() = "SortedFacts(content hidden)"
 
@@ -63,18 +64,20 @@ class SortedFacts(
             row.ruleVersion,
             row.sortedAt,
             row.tags,
+            row.contentPrints,
         )
     }
 }
 
 /**
  * [values] and [search] are null for a message that was not sorted again: what is stored for it stays. Their
- * row numbers are 0 until the row is written.
+ * row numbers are 0 until the row is written. [namesMissed]: contacts could not be read for its names.
  */
 class SortedMessage(
     val facts: SortedFacts,
     val values: List<ExtractedValueRow>?,
     val search: SearchRow?,
+    val namesMissed: Boolean = false,
 ) {
     override fun toString() = "SortedMessage(content hidden)"
 }

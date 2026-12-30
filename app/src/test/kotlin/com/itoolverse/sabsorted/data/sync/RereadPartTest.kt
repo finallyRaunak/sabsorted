@@ -20,6 +20,7 @@ import com.itoolverse.sabsorted.data.model.StoredMessage
 import com.itoolverse.sabsorted.data.repository.DecisionOutcome
 import com.itoolverse.sabsorted.data.repository.ListWorld
 import com.itoolverse.sabsorted.data.repository.SearchFilter
+import com.itoolverse.sabsorted.data.repository.SearchPage
 import com.itoolverse.sabsorted.data.repository.StoredSearchRepository
 import com.itoolverse.sabsorted.data.user.MessageDecisionRow
 import com.itoolverse.sabsorted.parser.Category
@@ -207,5 +208,85 @@ class RereadPartTest {
                 val cannotTell = index == 0
                 if (!cannotTell) assertNull("other $index", world.noteById(note.id).providerId)
             }
+        }
+
+    private suspend fun searched(typed: String) = search.search(typed, SearchFilter(), null, 10)
+
+    @Suppress("LongParameterList") // One for each thing that can differ.
+    private fun pictureOf(
+        first: String?,
+        second: String? = null,
+        sender: Int = 1,
+        subject: String? = "Made-up subject",
+        caption: String? = "Made-up caption.",
+    ) = storedMms(
+        id = 1,
+        parties = listOf(Party(PartyRole.FROM, phoneSender(sender))),
+        subject = subject,
+        parts =
+            listOfNotNull(
+                caption?.let { textPart(0, it) },
+                filePart(1, first, byteLength = if (first == null) 0 else 100),
+                second?.let { filePart(2, it) },
+            ),
+    )
+
+    // [read] in the index, then [now] under its id, which the pass does not look into.
+    private suspend fun replacedBy(
+        read: StoredMessage,
+        now: StoredMessage,
+        typed: String,
+    ): SearchPage {
+        world.store.add(read)
+        world.import.run()
+        world.store.replace(read.ref, now)
+        world.pass.run()
+        return searched(typed)
+    }
+
+    @Test
+    fun `another message with an unread part is never found as the one in the index`() =
+        runBlocking<Unit> {
+            val read = pictureOf("made-up-hash", "made-up-other")
+            val others =
+                mapOf(
+                    "sender" to pictureOf(null, "made-up-other", sender = 2),
+                    "subject" to pictureOf(null, "made-up-other", subject = "Another subject"),
+                    "text" to pictureOf(null, "made-up-other", caption = "Another caption."),
+                    "picture" to pictureOf(null, "made-up-new"),
+                    "fewer parts" to pictureOf(null),
+                )
+            others.entries.forEachIndexed { index, (name, other) ->
+                if (index > 0) world.reset()
+
+                val page = replacedBy(read, other, "subject")
+
+                assertEquals(name, 0, page.messages.size)
+                assertEquals(name, false, page.complete)
+            }
+        }
+
+    @Test
+    fun `the message itself is found while one of its pictures cannot be read`() =
+        runBlocking<Unit> {
+            val read = pictureOf("made-up-hash", "made-up-other")
+            val now = pictureOf(null, "made-up-other")
+
+            val page = replacedBy(read, now, "subject")
+
+            assertEquals(listOf(world.exactOf(now)), page.messages.map { it.handle.exactPrint })
+            assertEquals(true, page.complete)
+        }
+
+    @Test
+    fun `a message with nothing left to compare is left out and the search says so`() =
+        runBlocking<Unit> {
+            val read = pictureOf("made-up-hash", subject = null, caption = null)
+            val now = pictureOf(null, subject = null, caption = null)
+
+            val page = replacedBy(read, now, phoneSender(1))
+
+            assertEquals(0, page.messages.size)
+            assertEquals(false, page.complete)
         }
 }

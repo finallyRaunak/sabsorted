@@ -22,6 +22,8 @@ class SenderLookup(
     /** The written-to numbers were read before this lookup was made, and may miss the latest. */
     val writtenKept: Boolean = false,
 ) {
+    val hasContacts get() = contacts != null
+
     // A contact's number is read with the message's country, so there is one map for each.
     private val names = mutableMapOf<String?, Map<String, String>>()
 

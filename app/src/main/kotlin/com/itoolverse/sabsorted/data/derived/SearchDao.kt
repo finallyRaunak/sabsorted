@@ -8,6 +8,7 @@ import androidx.room3.Dao
 import androidx.room3.Query
 import androidx.room3.RawQuery
 import androidx.room3.RoomRawQuery
+import com.itoolverse.sabsorted.data.model.MessageBox
 import com.itoolverse.sabsorted.data.model.MessagePlace
 import com.itoolverse.sabsorted.parser.Category
 
@@ -39,14 +40,20 @@ class HitFilter(
 @Dao
 abstract class SearchDao {
     /**
-     * Rows outside the recycle bin, newest first. They are read in the order of the list, each looked up in the
-     * set of row numbers the index gives, so that nothing is sorted and the reading stops at [limit].
+     * Rows outside the recycle bin, and not drafts, which no list shows. Newest first. They are read in the order
+     * of the list, each looked up in the set of row numbers the index gives, so that nothing is sorted and the
+     * reading stops at [limit].
      */
     suspend fun hits(
         filter: HitFilter,
         limit: Int,
     ): List<MessageRow> {
-        val where = mutableListOf("m.placement != '${MessagePlace.BIN.name}'", "(m.list_date_ms, m.row_id) < (?, ?)")
+        val where =
+            mutableListOf(
+                "m.placement != '${MessagePlace.BIN.name}'",
+                "m.box != '${MessageBox.DRAFT.name}'",
+                "(m.list_date_ms, m.row_id) < (?, ?)",
+            )
         val values = mutableListOf<Any>(filter.afterDateMs, filter.afterRow)
         filter.category?.let {
             where += "m.category = ?"

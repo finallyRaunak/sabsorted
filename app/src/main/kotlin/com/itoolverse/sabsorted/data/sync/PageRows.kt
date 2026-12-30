@@ -35,6 +35,8 @@ internal suspend fun DerivedDao.save(
             updateRow(row)
             old.rowId
         }
+    // With the row, so that a death between leaves neither.
+    if (sorted.namesMissed) countContactsMissed()
     val values = sorted.values
     val search = sorted.search
     if (values == null || search == null) return

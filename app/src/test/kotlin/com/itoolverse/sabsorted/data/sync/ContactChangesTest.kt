@@ -4,9 +4,13 @@
 
 package com.itoolverse.sabsorted.data.sync
 
+import com.itoolverse.sabsorted.data.fake.MADE_UP_TIME
 import com.itoolverse.sabsorted.data.fake.storedSms
+import com.itoolverse.sabsorted.data.identity.OwnNumbers
 import com.itoolverse.sabsorted.data.model.MessageKind
 import com.itoolverse.sabsorted.data.model.MessageRef
+import com.itoolverse.sabsorted.data.repository.SearchFilter
+import com.itoolverse.sabsorted.data.repository.StoredSearchRepository
 import com.itoolverse.sabsorted.data.store.Contact
 import com.itoolverse.sabsorted.parser.RULE_VERSION
 import com.itoolverse.sabsorted.parser.fixtures.phoneSender
@@ -79,5 +83,71 @@ class ContactChangesTest {
                     .knownContacts()
                     .size,
             )
+        }
+
+    private suspend fun named() =
+        StoredSearchRepository(world.databases, world.store, world.phone) { OwnNumbers() }
+            .search("Made-up Person", SearchFilter(), null, 10)
+            .messages
+            .map { it.handle.ref.id }
+
+    // One message read in with its contact's name, one that arrives while contacts cannot be read.
+    private suspend fun arrivedWithoutContacts() {
+        world.phone.contacts = saved
+        world.contacts.run()
+        world.store.add(storedSms(id = 1, address = phoneSender(1)))
+        world.import.run()
+        world.phone.contacts = null
+        world.restart()
+        world.store.add(storedSms(id = 2, address = phoneSender(1), dateMs = MADE_UP_TIME + 1_000))
+        world.startup.run()
+    }
+
+    @Test
+    fun `a name missed while contacts could not be read is found once they can, though nothing changed`() =
+        runBlocking<Unit> {
+            arrivedWithoutContacts()
+            assertEquals(listOf(1L), named())
+
+            world.phone.contacts = saved
+            world.restart()
+            world.startup.run()
+
+            assertEquals(listOf(2L, 1L), named())
+            // Done once: a later start finds nothing to sort again.
+            val marks = world.derived.dao().staleMarks()
+            val sorted = world.sorted
+            world.restart()
+            world.startup.run()
+            assertEquals(marks to sorted, world.derived.dao().staleMarks() to world.sorted)
+        }
+
+    @Test
+    fun `while contacts stay unreadable nothing is sorted again`() =
+        runBlocking<Unit> {
+            arrivedWithoutContacts()
+            val marks = world.derived.dao().staleMarks()
+            val sorted = world.sorted
+
+            repeat(2) {
+                world.restart()
+                world.startup.run()
+            }
+
+            assertEquals(marks to sorted, world.derived.dao().staleMarks() to world.sorted)
+        }
+
+    @Test
+    fun `a death after the rows are marked still ends with the name`() =
+        runBlocking<Unit> {
+            arrivedWithoutContacts()
+            world.phone.contacts = saved
+            // Marked and not yet sorted again.
+            world.contacts.run()
+            world.restart()
+
+            world.startup.run()
+
+            assertEquals(listOf(2L, 1L), named())
         }
 }

@@ -234,6 +234,15 @@ abstract class DerivedDao {
         value: String,
     )
 
+    @Query(
+        "INSERT OR REPLACE INTO sync_state (`key`, value) SELECT 'CONTACTS_MISSED', " +
+            "1 + IFNULL((SELECT value FROM sync_state WHERE `key` = 'CONTACTS_MISSED'), 0)",
+    )
+    abstract suspend fun countContactsMissed()
+
+    @Query("DELETE FROM sync_state WHERE `key` = 'CONTACTS_MISSED'")
+    abstract suspend fun contactsFound()
+
     @Query("SELECT * FROM known_contact ORDER BY sender_key, name")
     abstract suspend fun knownContacts(): List<KnownContactRow>
 

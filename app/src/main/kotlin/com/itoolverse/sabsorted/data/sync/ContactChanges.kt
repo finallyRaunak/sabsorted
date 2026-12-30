@@ -12,6 +12,7 @@ import com.itoolverse.sabsorted.data.decisions.PAGE
 import com.itoolverse.sabsorted.data.decisions.WriterLock
 import com.itoolverse.sabsorted.data.decisions.warningsFrom
 import com.itoolverse.sabsorted.data.derived.KnownContactRow
+import com.itoolverse.sabsorted.data.derived.SyncKey
 import com.itoolverse.sabsorted.data.identity.KeyMaker
 import com.itoolverse.sabsorted.data.identity.OwnNumbers
 import com.itoolverse.sabsorted.data.identity.lastTen
@@ -34,7 +35,10 @@ class ContactChanges(
     private val formatter: NumberFormatter,
     private val ownNumbers: suspend () -> OwnNumbers,
 ) {
-    /** Compares the contacts with those kept. Contacts that cannot be read change nothing. */
+    /**
+     * Compares the contacts with those kept, and marks anew whose names were missed. Contacts that cannot be
+     * read change nothing.
+     */
     suspend fun run() {
         // What was compared with one derived.db is not saved in another.
         compare(SameDatabases(databases))
@@ -49,8 +53,26 @@ class ContactChanges(
             }
         val kept = files.requireDerived { it.dao().knownContacts() }
         val known = kept.mapTo(mutableSetOf()) { it.senderKey to it.name }
+        // Rows were written while contacts could not be read: every contact's name may be missing from some.
+        val missed = files.requireDerived { it.dao().state(SyncKey.CONTACTS_MISSED) }
         val changed = ((now - known) + (known - now)).mapTo(mutableSetOf()) { it.first }
-        if (changed.isEmpty()) return
+        if (missed != null) now.forEach { changed += it.first }
+        if (changed.isEmpty() && missed == null) return
+        if (changed.isNotEmpty()) markStale(files, changed)
+        // Kept last, so that after a death the change is found again.
+        lock.withLock {
+            files.requireDerived { derived ->
+                derived.dao().replaceContacts(now.map { KnownContactRow(it.first, it.second) })
+                // Not when more rows were written without names meanwhile.
+                if (derived.dao().state(SyncKey.CONTACTS_MISSED) == missed) derived.dao().contactsFound()
+            }
+        }
+    }
+
+    private suspend fun markStale(
+        files: DatabaseAccess,
+        changed: Set<String>,
+    ) {
         val senders = sendersLike(files, changed).chunked(PAGE)
         // Messages the person sent, and groups, have no sender key, and their words hold the name too.
         val chats = chatsWith(files, changed).chunked(PAGE)
@@ -59,12 +81,6 @@ class ContactChanges(
             lock.withLock {
                 val ofSenders = senders.getOrElse(page) { emptyList() }
                 files.requireDerived { it.dao().markStale(ofSenders, chats.getOrElse(page) { emptyList() }) }
-            }
-        }
-        // Kept last, so that after a death the change is found again.
-        lock.withLock {
-            files.requireDerived { derived ->
-                derived.dao().replaceContacts(now.map { KnownContactRow(it.first, it.second) })
             }
         }
     }

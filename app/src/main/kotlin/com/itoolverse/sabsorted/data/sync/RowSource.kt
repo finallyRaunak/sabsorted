@@ -126,6 +126,7 @@ private fun unplaced(
         reason = facts.ruleReason,
         placement = MessagePlace.INBOX,
         warnings = "",
+        contentPrints = facts.contentPrints,
     )
 }
 
@@ -177,4 +178,5 @@ private fun MessageRow.placed(
     reason,
     placement,
     warnings,
+    contentPrints,
 )

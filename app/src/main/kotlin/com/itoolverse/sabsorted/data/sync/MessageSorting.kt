@@ -11,6 +11,7 @@ import com.itoolverse.sabsorted.data.derived.MessageRow
 import com.itoolverse.sabsorted.data.derived.SearchRow
 import com.itoolverse.sabsorted.data.identity.OwnNumbers
 import com.itoolverse.sabsorted.data.identity.Prints
+import com.itoolverse.sabsorted.data.identity.contentPrintsOf
 import com.itoolverse.sabsorted.data.identity.isExactPrintOf
 import com.itoolverse.sabsorted.data.identity.printsOf
 import com.itoolverse.sabsorted.data.model.MessageBox
@@ -160,7 +161,7 @@ class MessageSorting(
         own: OwnNumbers,
         decisions: DecisionSnapshot,
     ): SortedMessage =
-        guarded({ failed(message, prints, decisions) }) {
+        guarded({ failed(message, prints, own, decisions) }) {
             val result =
                 if (message.box.isIncoming) {
                     val incoming =
@@ -188,12 +189,14 @@ class MessageSorting(
                     searchText((shown + names.ifEmpty { listOfNotNull(brand) }).joinToString(" ")),
                     searchExtra(values, brand),
                 )
-            SortedMessage(factsOf(message, prints, result, decisions), values, search)
+            val namesMissed = !lookup.hasContacts && shown.isNotEmpty()
+            SortedMessage(factsOf(message, prints, own, result, decisions), values, search, namesMissed)
         }
 
     private fun factsOf(
         message: StoredMessage,
         prints: Prints,
+        own: OwnNumbers,
         result: SortResult?,
         decisions: DecisionSnapshot,
     ) = SortedFacts(
@@ -214,6 +217,7 @@ class MessageSorting(
         ruleVersion = RULE_VERSION,
         sortedAt = clock.nowMs(),
         tags = result?.tags.orEmpty().joinToString("") { "${it.name}," },
+        contentPrints = contentPrintsOf(message, own),
     )
 
     // Shown in General (RULE-54). Whether money moved is not known, so no word rule acts on it, and whether it
@@ -221,6 +225,7 @@ class MessageSorting(
     private fun failed(
         message: StoredMessage,
         prints: Prints,
+        own: OwnNumbers,
         decisions: DecisionSnapshot,
     ): SortedMessage {
         val protected =
@@ -248,6 +253,7 @@ class MessageSorting(
                 RULE_VERSION,
                 clock.nowMs(),
                 "",
+                contentPrintsOf(message, own),
             )
         val body = guarded({ "" }) { searchText(textOf(message)) }
         val sender = guarded({ "" }) { searchText(message.sender.orEmpty()) }

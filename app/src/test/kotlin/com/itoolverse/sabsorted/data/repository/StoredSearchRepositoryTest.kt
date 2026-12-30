@@ -20,6 +20,7 @@ import com.itoolverse.sabsorted.data.fake.storedSms
 import com.itoolverse.sabsorted.data.fake.textPart
 import com.itoolverse.sabsorted.data.identity.OwnNumbers
 import com.itoolverse.sabsorted.data.identity.printsOf
+import com.itoolverse.sabsorted.data.model.MessageBox
 import com.itoolverse.sabsorted.data.model.MessageKind
 import com.itoolverse.sabsorted.data.model.MessagePlace
 import com.itoolverse.sabsorted.data.model.MessageRef
@@ -215,6 +216,38 @@ class StoredSearchRepositoryTest {
                 listOf(4L to MessagePlace.ARCHIVE, 3L to MessagePlace.BLOCKED, 2L to MessagePlace.SPAM),
                 search("demo").messages.map { it.handle.ref.id to it.place },
             )
+        }
+
+    @Test
+    fun aDraftIsNotFoundWhetherItsRowOrOnlyTheStoreSaysSo() =
+        runBlocking {
+            val draft = storedSms(id = 1, body = "demo word", box = MessageBox.DRAFT)
+            add(1, "demo word", message = draft)
+            // Its row is of the message as it was; the store holds a draft under the id by now.
+            add(2, "demo word")
+            store.replace(
+                MessageRef(MessageKind.SMS, 2),
+                storedSms(id = 2, body = "demo word", dateMs = at("2026-05-10") + 2, box = MessageBox.DRAFT),
+            )
+            add(3, "demo word", message = storedSms(id = 3, body = "demo word", box = MessageBox.OUTBOX))
+
+            assertEquals(listOf(3L), found("demo"))
+        }
+
+    @Test
+    fun draftsBetweenTheHitsNeitherShortenAPageNorEndTheSearch() =
+        runBlocking {
+            (1L..9L).forEach { id ->
+                val box = if (id % 3 == 0L) MessageBox.INBOX else MessageBox.DRAFT
+                add(id, "demo word", message = storedSms(id = id, body = "demo word", box = box))
+            }
+
+            val first = search("demo", limit = 2)
+
+            assertEquals(listOf(9L, 6L), first.messages.map { it.handle.ref.id })
+            val second = search("demo", after = first.next, limit = 2)
+            assertEquals(listOf(3L), second.messages.map { it.handle.ref.id })
+            assertNull(second.next)
         }
 
     @Test

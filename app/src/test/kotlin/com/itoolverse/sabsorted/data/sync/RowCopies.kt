@@ -60,4 +60,5 @@ private fun MessageRow.copy(
     reason,
     placement,
     warnings,
+    contentPrints,
 )

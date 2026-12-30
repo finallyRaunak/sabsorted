@@ -62,7 +62,7 @@ private fun StoredMessage.withPartsUnread(): Sequence<StoredMessage> {
     return choices.map { unread -> withParts(parts.map { if (it.index in unread) it.unread() else it }) }
 }
 
-private val StoredPart.isLayout get() = mimeType(this) == LAYOUT_TYPE
+internal val StoredPart.isLayout get() = mimeType(this) == LAYOUT_TYPE
 
 // As the store gives a part whose bytes it could not read.
 private fun StoredPart.unread() = StoredPart(index, contentType, null, 0, null)

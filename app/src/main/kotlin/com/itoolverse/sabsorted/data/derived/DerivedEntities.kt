@@ -86,6 +86,8 @@ class MessageRow(
     val reason: Reason?,
     val placement: MessagePlace,
     val warnings: String,
+    /** Of a picture message, a digest of each of its fields and parts. */
+    @ColumnInfo(name = "content_prints") val contentPrints: String? = null,
 ) {
     override fun toString() = "MessageRow($kind, $providerId)"
 }
@@ -167,4 +169,10 @@ enum class SyncKey {
 
     /** How many times rows have been made stale. */
     STALE_MARKS,
+
+    /**
+     * How many rows were written without the names of contacts, as these could not be read. Gone once their
+     * senders are marked to be sorted again.
+     */
+    CONTACTS_MISSED,
 }

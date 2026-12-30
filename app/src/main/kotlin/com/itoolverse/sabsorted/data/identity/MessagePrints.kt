@@ -26,7 +26,7 @@ private const val TEXT_TYPE = "text/plain"
 internal const val LAYOUT_TYPE = "application/smil"
 
 // The index is unique, and the rest keeps the prints steady if a reader ever gives one twice.
-private val PART_ORDER =
+internal val PART_ORDER =
     compareBy<StoredPart>({ it.index }, { it.contentType }, { it.sha256 }, { it.text }, { it.byteLength })
 
 /** A print can be tried against guessed content, so it is not shown either. */
@@ -114,7 +114,7 @@ private fun fingerprintAddresses(message: StoredMessage): List<String> {
 
 // This phone is left out of a picture message, because tools write its number in different ways.
 // The From of a received one is kept whatever it is: it is the sender.
-private fun exactParties(
+internal fun exactParties(
     message: StoredMessage,
     ownNumbers: OwnNumbers,
 ) = if (message.ref.kind == MessageKind.SMS) {
@@ -157,7 +157,7 @@ internal fun mimeType(part: StoredPart) =
         .lowercase(Locale.ROOT)
 
 // SHA-256 over fields that each carry their length in front; a missing field has the length -1.
-private class Print {
+internal class Print {
     private val digest = MessageDigest.getInstance("SHA-256")
 
     fun text(value: String?) {

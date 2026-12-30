@@ -12,12 +12,15 @@ import com.itoolverse.sabsorted.data.derived.HitFilter
 import com.itoolverse.sabsorted.data.derived.MessageRow
 import com.itoolverse.sabsorted.data.derived.SyncKey
 import com.itoolverse.sabsorted.data.identity.OwnNumbers
+import com.itoolverse.sabsorted.data.identity.isAllReadableOf
+import com.itoolverse.sabsorted.data.identity.isPartUnread
 import com.itoolverse.sabsorted.data.identity.isPrintOf
-import com.itoolverse.sabsorted.data.identity.mayBeUnread
 import com.itoolverse.sabsorted.data.identity.printsOf
+import com.itoolverse.sabsorted.data.model.MessageBox
 import com.itoolverse.sabsorted.data.model.MessageKind
 import com.itoolverse.sabsorted.data.model.MessageRef
 import com.itoolverse.sabsorted.data.model.StoredMessage
+import com.itoolverse.sabsorted.data.model.isIncoming
 import com.itoolverse.sabsorted.data.search.SearchQuery
 import com.itoolverse.sabsorted.data.search.parseQuery
 import com.itoolverse.sabsorted.data.search.timesOf
@@ -75,9 +78,22 @@ private suspend fun holdsAll(
         dao.count() >= stored.count
 }
 
+// A part that cannot be read now does not take a message out of what is found, but all that can be read
+// has to agree: nothing of a row is shown with another message.
+private fun isOfRow(
+    message: StoredMessage,
+    row: MessageRow,
+    own: OwnNumbers,
+) = isPrintOf(row.exactPrint, message, own) ||
+    (
+        message.dateMs == row.dateMs &&
+            message.box.isIncoming == row.box.isIncoming &&
+            isAllReadableOf(row.contentPrints, message, own)
+    )
+
 /**
  * The index says which messages; their text comes from Android's store. A hit whose message is gone, is another
- * one now or has been binned is left out, and the page is filled further.
+ * one now, is a draft or has been binned is left out, and the page is filled further.
  */
 class StoredSearchRepository(
     private val databases: DatabaseAccess,
@@ -129,11 +145,12 @@ class StoredSearchRepository(
                 break
             }
             val shown = shown(hits, own)
+            if (shown.isUntold) isComplete = false
             var taken = 0
             while (taken < hits.size && found.size < wanted) {
                 val row = hits[taken++]
                 position = SearchPosition(row.listDateMs, row.rowId)
-                shown[row.rowId]?.let(found::add)
+                shown.byRow[row.rowId]?.let(found::add)
             }
             mayBeMore = wanted > 0 && (taken < hits.size || hits.size == wanted)
         } while (mayBeMore && found.size < wanted)
@@ -173,12 +190,19 @@ class StoredSearchRepository(
         ids: List<Long>,
     ): List<MessageDecisionRow> = databases.user { it.dao().notesAt(kind, ids) }.orEmpty()
 
-    /** By row number, those of [rows] that can be shown. */
+    /** By row number, the hits that can be shown; [isUntold] when one may be there that could not be told. */
+    private class Shown(
+        val byRow: Map<Long, ShownMessage>,
+        val isUntold: Boolean,
+    ) {
+        override fun toString() = "Shown(content hidden)"
+    }
+
     private suspend fun shown(
         rows: List<MessageRow>,
         own: OwnNumbers,
-    ): Map<Long, ShownMessage> {
-        if (rows.isEmpty()) return emptyMap()
+    ): Shown {
+        if (rows.isEmpty()) return Shown(emptyMap(), false)
         val answer = store.read(rows.map { MessageRef(it.kind, it.providerId) })
         val messages = (answer as? StoreAnswer.Rows ?: throw ListUnavailable()).value.associateBy { it.ref }
         val noted =
@@ -186,22 +210,30 @@ class StoredSearchRepository(
                 .groupBy({ it.kind }, { it.providerId })
                 .flatMap { (kind, ids) -> notes(kind, ids) }
                 .associateBy { MessageRef(it.kind, checkNotNull(it.providerId)) }
-        return rows
-            .mapNotNull { row ->
-                val ref = MessageRef(row.kind, row.providerId)
-                // A part that cannot be read now does not take a message out of what is found.
-                val message =
-                    messages[ref]?.takeIf { isPrintOf(row.exactPrint, it, own) || it.mayBeUnread(row.dateMs) }
-                val note = noted[ref]?.takeIf { message != null && isPrintOf(it.exactPrint, message, own) }
-                if (message == null || note?.binAt != null) {
-                    null
-                } else {
-                    // An act checks the print against what the store holds.
-                    val print =
-                        row.exactPrint.takeIf { isPrintOf(it, message, own) } ?: printsOf(message, own).exact
-                    row.rowId to shownMessage(row, message, print, isStarred = note?.starredAt != null)
-                }
-            }.toMap()
+        var isUntold = false
+        val byRow =
+            rows
+                .mapNotNull { row ->
+                    val ref = MessageRef(row.kind, row.providerId)
+                    val stored = messages[ref]?.takeIf { it.box != MessageBox.DRAFT }
+                    val message = stored?.takeIf { isOfRow(it, row, own) }
+                    // With a part unread it may still be a message the index has nothing true of.
+                    if (message == null && stored?.isPartUnread() == true) isUntold = true
+                    val note =
+                        noted[ref]?.takeIf {
+                            message != null &&
+                                (it.exactPrint == row.exactPrint || isPrintOf(it.exactPrint, message, own))
+                        }
+                    if (message == null || note?.binAt != null) {
+                        null
+                    } else {
+                        // An act checks the print against what the store holds.
+                        val print =
+                            row.exactPrint.takeIf { isPrintOf(it, message, own) } ?: printsOf(message, own).exact
+                        row.rowId to shownMessage(row, message, print, isStarred = note?.starredAt != null)
+                    }
+                }.toMap()
+        return Shown(byRow, isUntold)
     }
 
     private fun shownMessage(
