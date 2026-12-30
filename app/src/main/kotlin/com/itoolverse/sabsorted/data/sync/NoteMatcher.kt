@@ -167,7 +167,11 @@ internal class NoteMatcher(
             val links = mutableListOf<NotePlan.Link>()
             val follows = mutableListOf<NotePlan.Follow>()
             // The person's latest act first, so that it is what a message takes when several notes fit it.
-            val newestFirst = compareByDescending<MessageDecisionRow> { it.decidedSeq ?: 0 }.thenBy { it.id }
+            // A compatible match leaves two notes of one act: then the one that still has something to carry.
+            val newestFirst =
+                compareByDescending<MessageDecisionRow> { it.decidedSeq ?: 0 }
+                    .thenByDescending { it.mayLetSomethingFollow() }
+                    .thenBy { it.id }
             (loose + unlink).distinctBy { it.id }.sortedWith(newestFirst).forEach { note ->
                 val equal = at(note.kind, note.dateMs).filter { it.isOf(note) }
                 // Counted whether or not the note is linked: after one of them goes, the other may be any.

@@ -108,6 +108,45 @@ class NoteMatcherTest {
         }
 
     @Test
+    fun `a newer note with nothing to carry still takes its turn, so a star taken off does not come back`() =
+        runBlocking<Unit> {
+            world.addNote(sms(3), providerId = null) { it.copy(starredAt = 1, decidedSeq = 1) }
+            world.addNote(sms(3), providerId = null) { it.copy(decidedSeq = 2) }
+            val rounded = sms(7, dateMs = AT - AT % 1_000)
+
+            write(rounded)
+
+            assertNull(world.noteAt(rounded.ref)?.starredAt)
+        }
+
+    @Test
+    fun `of the two notes a compatible match leaves, the one that carries takes the next turn`() =
+        runBlocking<Unit> {
+            world.addNote(sms(3), providerId = null) { it.copy(binAt = 5, identicalCount = 1, decidedSeq = 2) }
+            world.addNote(sms(3), providerId = null) { it.copy(starredAt = 1, decidedSeq = 2) }
+            val rounded = sms(7, dateMs = AT - AT % 1_000)
+
+            write(rounded)
+
+            assertEquals(1L, world.noteAt(rounded.ref)?.starredAt)
+        }
+
+    @Test
+    fun `a newer note that fits compatibly comes before an older bin entry that fits exactly`() =
+        runBlocking<Unit> {
+            val binned =
+                world.addNote(sms(9), providerId = null) { it.copy(binAt = 5, identicalCount = 1, decidedSeq = 1) }
+            val rounded = sms(8, dateMs = AT - AT % 1_000)
+            world.addNote(rounded, providerId = null) { it.copy(keptAt = 6, decidedSeq = 2) }
+
+            write(sms(4))
+
+            assertNull(world.noteById(binned).providerId)
+            assertEquals(6L, world.noteAt(sms(4).ref)?.keptAt)
+            assertEquals(MessagePlace.INBOX, world.rows().single().placement)
+        }
+
+    @Test
     fun `a bin entry stays unmatched when one of the equal messages it counted is missing`() =
         runBlocking<Unit> {
             val id = world.addNote(sms(9), providerId = null) { it.copy(binAt = 5, identicalCount = 2) }
