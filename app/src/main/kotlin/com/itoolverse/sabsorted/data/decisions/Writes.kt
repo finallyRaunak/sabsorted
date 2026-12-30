@@ -36,9 +36,10 @@ internal suspend fun <V> Change.onNote(
     if (after != before) {
         val made = if (note == null) newNote(seen, nowMs) else null
         val id = note?.id ?: checkNotNull(made).id
-        set(NoteSlot(id, field, nowMs), after)
-        // After the field, so that Undo gives the message back before it looks at anything else.
-        made?.replaced?.let { did(StandInSlot(id, it, seq, nowMs), before = false, written = true) }
+        val slot = NoteSlot(id, field, nowMs)
+        // Before the field, so that Undo takes the field back first and then finds the new note empty.
+        made?.replaced?.let { did(StandInSlot(id, it, slot.key, nowMs), before = false, written = true) }
+        set(slot, after)
     } else if (note != null) {
         kept += NoteSlot(note.id, field, nowMs).key
     }

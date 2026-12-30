@@ -203,7 +203,10 @@ class DecisionWriter(
             isOfThisFile = generationId == act.generationId
             if (!isOfThisFile) return@commit
             act.steps.asReversed().forEach { group ->
-                val untouched = group.all { lastSet[keyOf(generationId, it.slot.key)] == act.seq && it.holds(dao) }
+                val untouched =
+                    group.all { step ->
+                        step.slot.keys.all { lastSet[keyOf(generationId, it)] == act.seq } && step.holds(dao)
+                    }
                 if (untouched) {
                     group.forEach { step ->
                         step.revert(this, step.binnedAgain?.let(equalNow::get))

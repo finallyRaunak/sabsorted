@@ -109,16 +109,19 @@ internal class NoteSlot<V>(
 }
 
 /**
- * Whether the note [newId], made by the act numbered [seq], still stands where [old] was, with nothing done to
- * it since. Writing false puts [old] back at its message, with what hid it, as if it had never left.
+ * Whether the note [newId], made by an act in the place of [old], records nothing the person chose while [old]
+ * still waits. Writing false gives [old] back what hid its message, and its message too while the new note is
+ * still there. An [old] that sync has linked meanwhile may be at a copy, and is left as it is.
  */
 internal class StandInSlot(
     private val newId: Long,
     private val old: MessageDecisionRow,
-    private val seq: Long,
+    /** Of what the act set on the new note: once the person has set that again, nothing is given back. */
+    actKey: String,
     private val nowMs: Long,
 ) : Slot<Boolean> {
     override val key = "stand-in:$newId"
+    override val keys = listOf(key, actKey)
 
     private suspend fun note(
         dao: UserDao,
@@ -127,7 +130,11 @@ internal class StandInSlot(
 
     override suspend fun read(dao: UserDao): Boolean {
         val new = note(dao, newId)
-        return new.changeSeq == seq && new.providerId == old.providerId && note(dao, old.id).providerId == null
+        val chosen =
+            with(new) {
+                listOf(starredAt, archivedAt, binAt, correctedCategory, notSpamAt, markedSpamAt, keptAt)
+            }
+        return chosen.all { it == null } && note(dao, old.id).providerId == null
     }
 
     override suspend fun write(
@@ -136,12 +143,22 @@ internal class StandInSlot(
         seq: Long,
     ) {
         check(!value) { "only Undo writes this" }
-        // The new one first: two notes cannot name one message.
-        dao.updateNote(note(dao, newId).copy(providerId = null, unmatchedSince = nowMs, changeSeq = seq))
+        val new = note(dao, newId)
+        val back = note(dao, old.id)
+        val isThere = new.providerId == old.providerId
+        // The new one first: two notes cannot name one message. Taken back, it has no place among the acts.
         dao.updateNote(
-            note(dao, old.id).copy(
-                providerId = old.providerId,
-                unmatchedSince = old.unmatchedSince,
+            new.copy(
+                providerId = new.providerId.takeUnless { isThere },
+                unmatchedSince = if (isThere) nowMs else new.unmatchedSince,
+                decidedSeq = null,
+                changeSeq = seq,
+            ),
+        )
+        dao.updateNote(
+            back.copy(
+                providerId = old.providerId.takeIf { isThere },
+                unmatchedSince = if (isThere) old.unmatchedSince else back.unmatchedSince,
                 binAt = old.binAt,
                 identicalCount = old.identicalCount,
                 archivedAt = old.archivedAt,

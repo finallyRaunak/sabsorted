@@ -17,6 +17,7 @@ import com.itoolverse.sabsorted.data.repository.DecisionOutcome
 import com.itoolverse.sabsorted.data.repository.ListWorld
 import com.itoolverse.sabsorted.data.repository.SearchFilter
 import com.itoolverse.sabsorted.data.repository.StoredSearchRepository
+import com.itoolverse.sabsorted.data.repository.Undo
 import com.itoolverse.sabsorted.parser.Category
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -214,6 +215,95 @@ class WaitingNoteTest {
 
             assertEquals(Category.MONEY, world.noteAt(READ.ref)?.correctedCategory)
             assertNull(world.noteAt(READ.ref)?.starredAt)
+            assertEquals(emptyList<Long>(), lists.chats(MessagePlace.BIN))
+        }
+
+    // Binned, a part unread, then starred: gives back what takes the star off again.
+    private suspend fun starredWhileUnread(): Undo {
+        unreadAfter(Act.BIN)
+        val starred = world.decisions.setStarred(world.handle(UNREAD), true)
+        world.catchUp.run()
+        return checkNotNull(starred.undo)
+    }
+
+    private suspend fun undo(undo: Undo) {
+        world.decisions.undo(undo)
+        world.catchUp.run()
+    }
+
+    private suspend fun assertBinned(id: Long) {
+        assertEquals(listOf(id), lists.chats(MessagePlace.BIN))
+        assertEquals(emptyList<Long>(), lists.starred())
+    }
+
+    @Test
+    fun `Undo after the part was read again brings the older bin entry back, also for a later id`() =
+        runBlocking<Unit> {
+            val starred = starredWhileUnread()
+            world.store.replace(READ.ref, READ)
+            world.pass.run()
+
+            undo(starred)
+
+            assertBinned(1)
+            world.store.remove(READ.ref)
+            world.pass.run()
+            world.store.add(picture("made-up-hash", id = 2))
+            world.sync.onStoreChanged()
+            assertBinned(2)
+        }
+
+    @Test
+    fun `Undo after a second act was made and undone brings the older bin entry back`() =
+        runBlocking<Unit> {
+            val starred = starredWhileUnread()
+            val moved = world.decisions.moveTo(world.handle(UNREAD), Category.MONEY, alsoFuture = false)
+            undo(checkNotNull(moved.undo))
+
+            undo(starred)
+
+            world.store.replace(READ.ref, READ)
+            world.pass.run()
+            assertBinned(1)
+        }
+
+    @Test
+    fun `Undo after the message left its id gives the older bin entry back to the note that waits`() =
+        runBlocking<Unit> {
+            val starred = starredWhileUnread()
+            world.store.remove(READ.ref)
+            world.pass.run()
+
+            undo(starred)
+
+            world.store.add(picture("made-up-hash", id = 2))
+            world.sync.onStoreChanged()
+            assertBinned(2)
+        }
+
+    @Test
+    fun `Undo gives nothing back once the older note is at another message`() =
+        runBlocking<Unit> {
+            val starred = starredWhileUnread()
+            world.store.add(picture("made-up-hash", id = 2))
+            world.sync.onStoreChanged()
+
+            undo(starred)
+
+            assertEquals(emptyList<Long>(), lists.chats(MessagePlace.BIN))
+            assertEquals(emptyList<Long>(), lists.starred())
+        }
+
+    @Test
+    fun `Undo of an act the person has since taken back gives nothing back`() =
+        runBlocking<Unit> {
+            val starred = starredWhileUnread()
+            world.decisions.setStarred(world.handle(UNREAD), false)
+
+            undo(starred)
+
+            world.store.replace(READ.ref, READ)
+            world.pass.run()
             assertEquals(emptyList<Long>(), lists.chats(MessagePlace.BIN))
         }
 

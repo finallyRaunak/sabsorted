@@ -13,6 +13,9 @@ import com.itoolverse.sabsorted.data.user.UserDao
 internal interface Slot<V> {
     val key: String
 
+    /** Undo leaves this slot alone once a later act has set any of these. */
+    val keys: List<String> get() = listOf(key)
+
     suspend fun read(dao: UserDao): V
 
     suspend fun write(
