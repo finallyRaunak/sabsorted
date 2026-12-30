@@ -18,10 +18,12 @@ private val SCHEMA =
         "CREATE TABLE sms (_id INTEGER PRIMARY KEY, address TEXT, body TEXT, date INTEGER, " +
             "date_sent INTEGER DEFAULT 0, sub_id INTEGER DEFAULT -1, type INTEGER, read INTEGER DEFAULT 0, " +
             "seen INTEGER DEFAULT 0, creator TEXT)",
-        "CREATE TABLE pdu (_id INTEGER PRIMARY KEY, date INTEGER, date_sent INTEGER DEFAULT 0, " +
+        "CREATE TABLE pdu (_id INTEGER PRIMARY KEY AUTOINCREMENT, date INTEGER, date_sent INTEGER DEFAULT 0, " +
             "sub_id INTEGER DEFAULT -1, msg_box INTEGER, m_type INTEGER, read INTEGER DEFAULT 0, " +
             "seen INTEGER DEFAULT 0, creator TEXT, tr_id TEXT, ct_l TEXT, exp INTEGER, m_size INTEGER, " +
-            "sub TEXT, sub_cs INTEGER, v INTEGER, thread_id INTEGER)",
+            "sub TEXT, sub_cs INTEGER, v INTEGER, thread_id INTEGER, ct_t TEXT)",
+        "CREATE TABLE part (_id INTEGER PRIMARY KEY, mid INTEGER, seq INTEGER, ct TEXT, cid TEXT, cl TEXT, " +
+            "name TEXT, chset INTEGER, text TEXT, data BLOB)",
         "CREATE TABLE addr (_id INTEGER PRIMARY KEY, msg_id INTEGER, address TEXT, type INTEGER, charset INTEGER)",
     )
 
@@ -158,7 +160,7 @@ class FakeReceiveTables {
 
     private fun tableOf(kind: MessageKind) = if (kind == MessageKind.SMS) "sms" else "pdu"
 
-    private fun add(
+    internal fun add(
         table: String,
         values: Map<String, Any?>,
     ): Long {
@@ -176,11 +178,12 @@ class FakeReceiveTables {
         value: Any?,
     ) = when (value) {
         null -> bindNull(index)
+        is ByteArray -> bindBlob(index, value)
         is Number -> bindLong(index, value.toLong())
         else -> bindText(index, value.toString())
     }
 
-    private fun source(
+    internal fun source(
         table: String,
         always: String?,
     ) = RowSource { columns, selection, order ->
@@ -192,8 +195,27 @@ class FakeReceiveTables {
         Listed(query(sql))
     }
 
-    private fun query(sql: String): List<Row> =
+    /** A statement that changes rows, with the arguments of its marks. How many rows changed. */
+    internal fun change(
+        sql: String,
+        arguments: List<Any?> = emptyList(),
+    ): Int {
         connection.prepare(sql).use { statement ->
+            arguments.forEachIndexed { index, value -> statement.bind(index + 1, value) }
+            statement.step()
+        }
+        return query("SELECT changes() AS n").single().number("n")!!.toInt()
+    }
+
+    internal fun bytes(sql: String): ByteArray? =
+        connection.prepare(sql).use { if (it.step() && !it.isNull(0)) it.getBlob(0) else null }
+
+    internal fun query(
+        sql: String,
+        arguments: List<Any?> = emptyList(),
+    ): List<Row> =
+        connection.prepare(sql).use { statement ->
+            arguments.forEachIndexed { index, value -> statement.bind(index + 1, value) }
             buildList {
                 while (statement.step()) {
                     val values =

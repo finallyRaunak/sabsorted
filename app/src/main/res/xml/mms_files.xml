@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The one folder Android's MMS service is given files of: fetched messages and the answers to the server. -->
+<paths xmlns:android="http://schemas.android.com/apk/res/android">
+    <files-path name="mms" path="mms/" />
+</paths>

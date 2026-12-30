@@ -16,6 +16,10 @@ private const val MESSAGE_TYPE = "8C84"
 private const val TO = "972B3931353535303030303030332F545950453D504C4D4E00"
 private val MESSAGE = listOf(MESSAGE_TYPE, ID, VERSION, FROM, TO)
 private const val BODY = "84A3010102834869"
+private const val ID_OF_ANOTHER = "98543200"
+
+// Relative, 259200 seconds.
+private const val EXPIRY = "8805810303F480"
 
 /** [headers] with [extra] after the first [at] of them. */
 private fun with(
@@ -90,7 +94,7 @@ class MmsRepeatTest {
 
         assertEquals(MmsRead.Unreadable, readMms(hex(start + cut)))
         assertEquals(MmsRead.Unreadable, readMms(hex(start + cut + VERSION)))
-        assertEquals(MmsRead.Unreadable, readMms(hex(start + LOCATION + "20")))
+        assertEquals(MmsRead.Unreadable, readMms(hex(start + LOCATION + "2041")))
     }
 
     @Test
@@ -127,5 +131,25 @@ class MmsRepeatTest {
             )
 
         tails.forEach { assertEquals(it, MmsRead.Unreadable, readMms(hex(start + it))) }
+    }
+
+    @Test
+    fun aStrayNameOfAHeldHeaderDoesNotSwallowTheNextHeader() {
+        // The names of the id, the sender and the location on their own, just before the location or after it.
+        listOf("98", "89", "83").forEach { stray ->
+            val sender = listOf(TYPE, ID, VERSION, FROM, stray, ID_OF_ANOTHER, LOCATION).joinToString("")
+            val location = listOf(TYPE, ID, VERSION, FROM, LOCATION, stray, VERSION).joinToString("")
+            val before = listOf(TYPE, ID, FROM, LOCATION, stray, EXPIRY).joinToString("")
+
+            assertNotice("$stray before another header", sender)
+            assertNotice("$stray after the location", location)
+            val read = readMms(hex(before)) as? MmsRead.Notification
+            assertEquals("$stray before the expiry", 259_200L, read?.expiry?.atSeconds(0))
+        }
+    }
+
+    @Test
+    fun spacesAloneAfterTheLocationAreNoise() {
+        listOf("20", "202020").forEach { assertNotice(it, NOTICE.joinToString("") + it) }
     }
 }

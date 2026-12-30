@@ -45,15 +45,33 @@ internal class Fields {
         input: WspInput,
     ): Boolean {
         when (header) {
-            Header.MESSAGE_TYPE -> input.octet()
-            Header.TRANSACTION_ID -> transactionId = input.plainText().let { transactionId ?: it }
-            Header.FROM -> sender = input.optional { from() }.let { sender ?: it }
-            Header.SUBJECT -> subject = input.optionalString { encodedString() } ?: subject
-            else -> return false
+            Header.MESSAGE_TYPE -> {
+                input.octet()
+            }
+
+            Header.TRANSACTION_ID -> {
+                if (input.hasRepeat(transactionId)) transactionId = input.plainText().let { transactionId ?: it }
+            }
+
+            Header.FROM -> {
+                if (input.hasRepeat(sender)) sender = input.optional { from() }.let { sender ?: it }
+            }
+
+            Header.SUBJECT -> {
+                subject = input.optionalString { encodedString() } ?: subject
+            }
+
+            else -> {
+                return false
+            }
         }
         return true
     }
 }
+
+// Once a value is held, a second name of its header may be a stray octet: what begins like the next header
+// is left for it, and only what may be a value is read.
+private fun WspInput.hasRepeat(held: String?) = held == null || (!done && peek() < FIRST_HEADER)
 
 // A text to its NUL, whatever it starts with. Kept one byte to a character, as Android keeps them, so that it
 // goes back as it came.
@@ -86,6 +104,7 @@ private fun WspInput.expiry(): Expiry? {
     return if (isKnown) Expiry(seconds, kind == EXPIRY_RELATIVE) else null
 }
 
+private const val FIRST_HEADER = 0x80
 private const val FIRST_PRINTABLE = 0x20
 private const val LAST_PRINTABLE = 0x7E
 private val PRINTABLE = FIRST_PRINTABLE..LAST_PRINTABLE
@@ -98,10 +117,12 @@ private class Location {
     var isCut = false
 
     fun read(input: WspInput) {
+        if (!input.hasRepeat(value)) return
         val next = input.plainText()?.withoutStrayName() ?: return
         if (value == null || (!isFetchable(value) && isFetchable(next))) {
             value = next
-            isCut = !input.done && input.peek() in PRINTABLE && !input.isAtTextHeader()
+            isCut =
+                !input.done && input.peek() in PRINTABLE && !input.isAtTextHeader() && !input.isOnlySpaces()
         }
     }
 
