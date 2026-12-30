@@ -37,13 +37,7 @@ class StoredHeldFiles(
 
     override fun list(): List<HeldFile> =
         runCatching {
-            val inFiles =
-                folder.listFiles { file -> file.name.endsWith(HELD) }.orEmpty().mapNotNull { file ->
-                    runCatching {
-                        val contents = readHeldText(file)
-                        held(file.name.removeSuffix(HELD), contents.flags, contents.record)
-                    }.getOrNull()
-                }
+            val inFiles = heldPaths().orEmpty().mapNotNull { runCatching { read(it) }.getOrNull() }
             val inReserve =
                 reserve.entries().mapNotNull { runCatching { held(it.id, it.flags, it.payload) }.getOrNull() }
             // One in both places is listed once, with what the file says.
@@ -51,7 +45,20 @@ class StoredHeldFiles(
         }.getOrDefault(emptyList())
 
     override fun isListWhole(): Boolean =
-        runCatching { reserve.isReadable() && (!folder.exists() || folder.listFiles() != null) }.getOrDefault(false)
+        runCatching {
+            val paths = heldPaths()
+            // One that has gone since it was listed holds nothing.
+            reserve.isReadable() &&
+                (paths != null || !folder.exists()) &&
+                paths.orEmpty().all { file -> runCatching { read(file) }.isSuccess || !file.exists() }
+        }.getOrDefault(false)
+
+    private fun heldPaths() = folder.listFiles { file -> file.name.endsWith(HELD) }
+
+    private fun read(file: File): HeldFile {
+        val contents = readHeldText(file)
+        return held(file.name.removeSuffix(HELD), contents.flags, contents.record)
+    }
 
     override fun markStored(id: String): Boolean = mark(id, STORED, true)
 

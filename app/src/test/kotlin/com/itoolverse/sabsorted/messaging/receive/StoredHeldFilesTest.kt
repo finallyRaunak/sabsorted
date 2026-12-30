@@ -41,6 +41,26 @@ class StoredHeldFilesTest {
     private fun bodies() = held().list().map { (it.message as HeldMessage.Sms).sms.body }
 
     @Test
+    fun aFileThatCannotBeReadMakesTheListNotWhole() {
+        held().hold(message("kept"))
+        assertTrue(held().isListWhole())
+
+        // A folder in the place of a file throws when it is read.
+        File(folder.root, "incoming_hold/broken.held").mkdirs()
+
+        assertEquals(listOf("kept"), bodies())
+        assertFalse(held().isListWhole())
+    }
+
+    @Test
+    fun aDamagedFileMakesTheListNotWhole() {
+        held().hold(message("kept"))
+        File(folder.root, "incoming_hold/torn.held").writeText("12\nhalf")
+
+        assertFalse(held().isListWhole())
+    }
+
+    @Test
     fun everyKindComesBackAsItWas() {
         val halfPair = "a\uD83D"
         held().hold(HeldMessage.Sms(NewSms(null, halfPair, NOW, NOW - 5, 2)))
