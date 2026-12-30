@@ -10,6 +10,7 @@ import com.itoolverse.sabsorted.data.fake.MADE_UP_TIME
 import com.itoolverse.sabsorted.data.fake.storedMms
 import com.itoolverse.sabsorted.data.fake.storedSms
 import com.itoolverse.sabsorted.data.fake.textPart
+import com.itoolverse.sabsorted.data.identity.OwnNumbers
 import com.itoolverse.sabsorted.data.model.MessageKind
 import com.itoolverse.sabsorted.data.model.MessagePlace
 import com.itoolverse.sabsorted.data.model.MessageRef
@@ -141,6 +142,21 @@ class ChangedPartiesTest {
         }
 
     private fun isGroupKey(key: String) = "\n" in key
+
+    @Test
+    fun searchShowsNoChatARecentPictureMessageIsNoLongerIn() =
+        runBlocking {
+            imported(picture(FROM_FIRST))
+            sync.store.replace(MessageRef(MessageKind.MMS, 1), picture(Party(PartyRole.FROM, phoneSender(2))))
+
+            val search = StoredSearchRepository(sync.databases, sync.store, sync.phone, { OwnNumbers() })
+            val before = search.search("caption", SearchFilter(), null, 10).messages
+            assertEquals(PassEnd.CLEAN, sync.sync.onStoreChanged())
+            val after = search.search("caption", SearchFilter(), null, 10).messages
+
+            assertEquals(emptyList<String>(), before.map { it.chatKey }.filter { it == world.key(1) })
+            assertEquals(listOf(world.key(2)), after.map { it.chatKey })
+        }
 
     @Test
     fun archivingTakesInAMessageWhoseIdWasGivenToAnotherOfThisChat() =
