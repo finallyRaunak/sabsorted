@@ -58,6 +58,12 @@ interface ReceiveStore {
         sinceMs: Long,
     ): StoreAnswer<List<FoundRow>>
 
+    /** As [findSms], whatever the text. */
+    fun findSmsAnyText(
+        sms: NewSms,
+        sinceMs: Long,
+    ): StoreAnswer<List<FoundRow>>
+
     /**
      * Whether another inbox row than [ref] has the same sender, text and sent time and is `seen`. False when in
      * doubt, when the message has no sent time and when the store cannot be asked.

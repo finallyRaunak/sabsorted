@@ -32,7 +32,7 @@ class Deliveries(
 
     private val secret = SecretKeySpec(ByteArray(KEY_BYTES).also { SecureRandom().nextBytes(it) }, HASH)
 
-    // The one added to longest ago goes first.
+    // In the order of use: the one added to or asked for longest ago goes first.
     private val seen =
         object : LinkedHashMap<String, Seen>(FIRST_SIZE, LOAD, true) {
             override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Seen>) = size > most

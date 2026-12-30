@@ -19,7 +19,10 @@ internal class Judged(
     val channel: AlertChannel = AlertChannel.OTHER,
     val codes: CodeResult? = null,
     val chatKey: String? = null,
-)
+) {
+    /** Without a sound; what is held back stays held back. */
+    fun quietened() = if (way == AlertWay.SOUND) Judged(AlertWay.SILENT, channel, codes, chatKey) else this
+}
 
 /** [copyId] tells apart the last copies of different messages. */
 internal fun alertsOf(

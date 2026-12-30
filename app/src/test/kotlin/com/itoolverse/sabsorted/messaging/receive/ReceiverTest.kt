@@ -395,7 +395,8 @@ class ReceiverTest {
         small.disk.isFull = true
 
         val first = small.receiver.deliver(sms("a".repeat(1_500)), small.inHand.take())
-        val second = small.receiver.deliver(sms("a".repeat(1_500)), small.inHand.take(), first.lastCopy)
+        val again = small.receiver.read(sms("a".repeat(1_500)))
+        val second = small.receiver.keep(again, small.inHand.take(), first.lastCopy)
 
         assertEquals(Kept.Nowhere, first.kept)
         assertEquals(2, first.lastCopy.size)
@@ -432,6 +433,39 @@ class ReceiverTest {
             harness.alerts.posted
                 .single()
                 .way,
+        )
+    }
+
+    @Test
+    fun rawPartsAreACopyOnlyWhenTheirTextWasKept() {
+        harness.store.refuses = true
+        harness.deliver(delivery("$SENDER|half ", "bad"))
+
+        assertTrue(
+            harness.held
+                .list()
+                .mapNotNull { it.message as? HeldMessage.RawSms }
+                .single()
+                .isCopy,
+        )
+    }
+
+    @Test
+    fun rawPartsAreNoCopyWhenTheyAreAllThatCouldBeKept() {
+        // The reserve has room for the parts and not for the text, which is twice their size.
+        val small = ReceivingHarness(folder.newFolder("small"), reserveSize = 4 * 1_024)
+        small.store.refuses = true
+        small.disk.isFull = true
+
+        small.deliver(delivery("$SENDER|" + "a".repeat(3_000), "bad"))
+
+        assertFalse(
+            (
+                small.held
+                    .list()
+                    .single()
+                    .message as HeldMessage.RawSms
+            ).isCopy,
         )
     }
 }

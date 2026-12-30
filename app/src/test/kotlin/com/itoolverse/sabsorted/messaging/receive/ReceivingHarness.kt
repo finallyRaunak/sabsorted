@@ -47,6 +47,13 @@ private object NoNumbers : NumberFormatter {
 /** A disk that takes no new file, or does not confirm a folder. */
 internal class FullDisk : SafeFiles() {
     var isFull = false
+
+    /** What is beside a row cannot be written, everything else can. */
+    var isBesideRefused = false
+    var isDeleteRefused = false
+
+    /** No wait for the disk, for a test that writes thousands of files. */
+    var isFast = false
     var isFolderUnconfirmed = false
 
     /** This one folder alone is not confirmed. */
@@ -54,15 +61,20 @@ internal class FullDisk : SafeFiles() {
 
     override fun sync(path: File) {
         if (isFolderUnconfirmed || path.absoluteFile == unconfirmed?.absoluteFile) throw IOException("folder")
-        super.sync(path)
+        if (!isFast) super.sync(path)
     }
 
     override fun write(
         file: File,
         text: String,
     ) {
-        if (isFull) throw IOException("full")
-        super.write(file, text)
+        if (isFull || (isBesideRefused && ".beside" in file.name)) throw IOException("full")
+        if (isFast) file.writeText(text) else super.write(file, text)
+    }
+
+    override fun delete(file: File) {
+        if (isDeleteRefused && file.name.endsWith(".held")) throw IOException("delete")
+        super.delete(file)
     }
 }
 
@@ -72,14 +84,26 @@ internal class ReceivingHarness(
     reserveSize: Int = 256 * 1024,
     val store: FakeReceiveStore = FakeReceiveStore(),
     private val checks: BoundedCheck = BoundedCheck(),
+    private val sorter: MessageSorter = MessageSorter(),
 ) : ReceiveParts {
     val broken = mutableSetOf<String>()
     val events = mutableListOf<String>()
 
     /** Called before a step goes on, on the thread that takes it. */
     var onStep: (String) -> Unit = {}
+
+    /** Called once what is held has been listed. */
+    var afterList: () -> Unit = {}
+
+    /** Marks as tried and as in the store that could not be written, each file's once. */
+    val failedMarks = mutableSetOf<String>()
+    var isReserveUnreadable = false
     val disk = FullDisk()
-    val reserve = ReserveFile(File(folder, "reserve"), reserveSize).also { it.prepare() }
+    val reserve =
+        ReserveFile(File(folder, "reserve"), reserveSize) {
+            if (isReserveUnreadable) throw IOException("read")
+            it.readBytes()
+        }.also { it.prepare() }
     val held = StoredHeldFiles(File(folder, "incoming_hold"), reserve, appVersion = 7, files = disk)
     val floor = FileAlertFloor(File(folder, "floor"), clock = { NOW })
     val state = FakeAlertStateFile()
@@ -87,7 +111,6 @@ internal class ReceivingHarness(
     val inHand = InHand()
     var clock = NOW
     val followed = mutableListOf<MessageRef?>()
-    private val sorter = MessageSorter()
 
     private fun note(step: String) {
         events.add(step)
@@ -115,6 +138,32 @@ internal class ReceivingHarness(
             ): Boolean {
                 note("markAlerted")
                 return held.markAlerted(id, alerted)
+            }
+
+            override fun list(): List<HeldFile> = held.list().also { afterList() }
+
+            override fun markTried(id: String): Boolean {
+                note("markTried")
+                return held.markTried(id).also { if (!it) failedMarks.add("tried $id") }
+            }
+
+            override fun markStored(id: String): Boolean {
+                note("markStored")
+                return held.markStored(id).also { if (!it) failedMarks.add("stored $id") }
+            }
+
+            override fun keepBeside(
+                ref: MessageRef,
+                dateMs: Long,
+                raw: HeldMessage,
+            ): Boolean {
+                note("keepBeside")
+                return held.keepBeside(ref, dateMs, raw)
+            }
+
+            override fun delete(id: String): Boolean {
+                note("delete")
+                return held.delete(id)
             }
         }
 

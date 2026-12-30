@@ -13,6 +13,7 @@ private const val BESIDE = ".beside"
 private const val TEMPORARY = ".tmp"
 private const val TRIED = 1
 private const val ALERTED = 2
+private const val STORED = 4
 
 /**
  * [folder] holds message text and is to stay out of every backup. A file is one line of checksum and one of
@@ -48,6 +49,11 @@ class StoredHeldFiles(
             // One in both places is listed once, with what the file says.
             (inFiles + inReserve).distinctBy { it.id }.sortedBy { it.message.arrivedAtMs }
         }.getOrDefault(emptyList())
+
+    override fun isListWhole(): Boolean =
+        runCatching { reserve.isReadable() && (!folder.exists() || folder.listFiles() != null) }.getOrDefault(false)
+
+    override fun markStored(id: String): Boolean = mark(id, STORED, true)
 
     override fun markTried(id: String): Boolean = mark(id, TRIED, true)
 
@@ -107,7 +113,14 @@ class StoredHeldFiles(
         bytes: ByteArray,
     ): HeldFile {
         val record = HeldRecord.decode(bytes)
-        return HeldFile(id, record.message, flags and TRIED != 0, flags and ALERTED != 0, record.appVersion)
+        return HeldFile(
+            id,
+            record.message,
+            isTried = flags and TRIED != 0,
+            isAlerted = flags and ALERTED != 0,
+            appVersion = record.appVersion,
+            isStored = flags and STORED != 0,
+        )
     }
 
     /**

@@ -16,12 +16,16 @@ sealed interface HeldMessage {
         override val arrivedAtMs get() = sms.arrivedAtMs
     }
 
-    /** No part could be read. */
+    /**
+     * The parts as they came, of a message that could not be read, or could not be read whole. [isCopy]: what
+     * could be read was saved or held on its own, so these are never put in the store as a message.
+     */
     class RawSms(
         val pdus: List<ByteArray>,
         val format: String?,
         val subId: Int?,
         override val arrivedAtMs: Long,
+        val isCopy: Boolean = false,
     ) : HeldMessage
 
     /** The notice of a picture message, as it came. */
@@ -40,6 +44,8 @@ class HeldFile(
     val isTried: Boolean,
     val isAlerted: Boolean,
     val appVersion: Long,
+    /** Android's store has taken it: it is never inserted again. */
+    val isStored: Boolean = false,
 )
 
 /** Messages kept in files until Android's store takes them (DATA-19). Nothing here throws. */
@@ -49,7 +55,12 @@ interface HeldFiles {
 
     fun list(): List<HeldFile>
 
+    /** False when what is held may be more than [list] gives: a place that holds some cannot be read. */
+    fun isListWhole(): Boolean
+
     fun markTried(id: String): Boolean
+
+    fun markStored(id: String): Boolean
 
     fun markAlerted(
         id: String,

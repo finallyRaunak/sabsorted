@@ -58,4 +58,7 @@ fun IncomingSms.join(
 }
 
 /** The delivery as it came, to be kept until it can be read. */
-fun IncomingSms.asRaw(arrivedAtMs: Long): HeldMessage = HeldMessage.RawSms(pdus, format, subId, arrivedAtMs)
+fun IncomingSms.asRaw(
+    arrivedAtMs: Long,
+    isCopy: Boolean = false,
+): HeldMessage = HeldMessage.RawSms(pdus, format, subId, arrivedAtMs, isCopy)

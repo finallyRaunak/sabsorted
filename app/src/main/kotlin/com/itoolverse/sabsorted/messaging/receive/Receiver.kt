@@ -57,6 +57,7 @@ internal class Arrived(
  * Runs on the thread of the broadcast and returns once the alert is posted. It takes no lock of the app's workers
  * and opens no database. Every step catches its own failure, and the message goes on.
  */
+@Suppress("TooManyFunctions") // The steps of one message, and what the others who receive call.
 class Receiver(
     private val parts: ReceiveParts,
     private val reader: PduReader,
@@ -69,11 +70,10 @@ class Receiver(
     fun deliver(
         raw: IncomingSms,
         hand: Hand,
-        replaces: List<AlertKey.LastCopy> = emptyList(),
     ): Delivered {
         val arrived = read(raw)
         val key = receiving { memory.deliveries.keyOf(raw, arrived.joined?.sms) }
-        val delivered = keep(arrived, hand, replaces)
+        val delivered = keep(arrived, hand, emptyList())
         if (key != null) {
             receiving {
                 if (delivered.kept == Kept.Nowhere) {
@@ -112,20 +112,26 @@ class Receiver(
     /**
      * Posts the alert of a message that was saved, held or given up, then starts what follows. Releases [hand]
      * once the alert is settled, or at once when none could be posted. Gives the keys of a last copy.
+     * [replaces]: alerts of this message that go once its own shows. [isHeard]: the person was alerted of it
+     * before, so it makes no sound. [isJustReceived]: false for one that was held for later.
      */
     fun alert(
         saved: SavedMessage,
         hand: Hand,
-        replaces: List<AlertKey.LastCopy> = emptyList(),
+        replaces: List<AlertKey> = emptyList(),
+        isHeard: Boolean = false,
+        isJustReceived: Boolean = true,
     ): List<AlertKey.LastCopy> {
         var isHandedOver = false
         var lastCopy = emptyList<AlertKey.LastCopy>()
         try {
             // Before the alert, so that a death before it is found by the check for missed alerts.
             if (saved.kept != Kept.Nowhere) receiving { parts.alertFloor().lowerTo(saved.arrivedAtMs) }
-            val judged = judge(saved, parts, checks)
-            val copyId = replaces.firstOrNull()?.id ?: UUID.randomUUID().toString()
-            val alerts = receiving { alertsOf(saved, judged, receiving { elapsed() }, copyId) }
+            val judged = judge(saved, parts, checks).let { if (isHeard) it.quietened() else it }
+            val earlier = replaces.firstNotNullOfOrNull { it as? AlertKey.LastCopy }
+            val copyId = earlier?.id ?: UUID.randomUUID().toString()
+            val received = if (isJustReceived) receiving { elapsed() } else null
+            val alerts = receiving { alertsOf(saved, judged, received, copyId) }
             lastCopy = alerts.orEmpty().mapNotNull { it.key as? AlertKey.LastCopy }
             isHandedOver = alerts != null && post(alerts, hand, replaces)
         } finally {
@@ -158,17 +164,25 @@ class Receiver(
         if (id > 0) {
             val ref = MessageRef(MessageKind.SMS, id)
             receiving { hand.savedAs(ref) }
-            incomplete?.let {
-                val raw = it.asRaw(sms.arrivedAtMs)
-                val isBeside = receiving { parts.heldFiles().keepBeside(ref, sms.arrivedAtMs, raw) } == true
-                if (!isBeside) holdAsAlerted(raw)
-            }
+            incomplete?.let { keepMissing(ref, sms.arrivedAtMs, it) }
             return Kept.Row(ref)
         }
         val fileId = receiving { parts.heldFiles().hold(HeldMessage.Sms(sms)) }
-        // With no row to keep them beside, the parts are held on their own.
-        incomplete?.let { holdAsAlerted(it.asRaw(sms.arrivedAtMs)) }
+        // With no row to keep them beside, the parts are held on their own. They are all there is of the
+        // message when its text could not be held.
+        incomplete?.let { holdAsAlerted(it.asRaw(sms.arrivedAtMs, isCopy = fileId != null)) }
         return fileId?.let(Kept::InFile) ?: Kept.Nowhere
+    }
+
+    /** Keeps the delivery beside the row that lacks a part of it, and on its own when that fails. */
+    internal fun keepMissing(
+        ref: MessageRef,
+        dateMs: Long,
+        delivery: IncomingSms,
+    ) {
+        val raw = delivery.asRaw(dateMs, isCopy = true)
+        val isBeside = receiving { parts.heldFiles().keepBeside(ref, dateMs, raw) } == true
+        if (!isBeside) holdAsAlerted(raw)
     }
 
     // What could be read is alerted already, so the raw parts of the same message get no alert of their own.
@@ -193,7 +207,7 @@ class Receiver(
     private fun post(
         alerts: List<NewAlert>,
         hand: Hand,
-        replaces: List<AlertKey.LastCopy>,
+        replaces: List<AlertKey>,
     ): Boolean {
         val open = AtomicInteger(alerts.size)
         val taken =
@@ -226,7 +240,7 @@ class Receiver(
 // Only once the message's own alert is there, or is held back on purpose (DATA-19). The poster takes the
 // first piece itself when the new alert shows.
 private fun ReceiveParts.removeReplaced(
-    old: List<AlertKey.LastCopy>,
+    old: List<AlertKey>,
     end: AlertEnd,
 ) {
     val gone =
