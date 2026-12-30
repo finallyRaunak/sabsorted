@@ -1,0 +1,71 @@
+package com.itoolverse.sabsorted.messaging.receive
+
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.os.SystemClock
+import android.provider.Telephony
+import android.telephony.SmsMessage
+import android.telephony.SubscriptionManager
+import com.itoolverse.sabsorted.messaging.hand.InHand
+import dagger.hilt.android.EntryPointAccessors
+
+private const val PDUS = "pdus"
+private const val FORMAT = "format"
+private const val OLD_SUBSCRIPTION = "subscription"
+private const val NO_SUBSCRIPTION = -1
+
+/**
+ * All that may be asked for before a received message is safe and alerted. None of it opens a database. It is
+ * made a Hilt entry point together with what provides these.
+ */
+interface ReceiveEntryPoint : ReceiveParts {
+    fun inHand(): InHand
+}
+
+/** Asked for only once the alert is posted. A Hilt entry point as above. */
+interface AfterReceiveEntryPoint {
+    fun afterReceive(): AfterReceive
+}
+
+/** An SMS delivered to the SMS app. All the work is in [Receiver], on this thread. */
+class SmsDeliverReceiver : BroadcastReceiver() {
+    override fun onReceive(
+        context: Context,
+        intent: Intent,
+    ) {
+        val app = context.applicationContext
+        val entry = EntryPointAccessors.fromApplication(app, ReceiveEntryPoint::class.java)
+        val hand = entry.inHand().take()
+        if (intent.action != Telephony.Sms.Intents.SMS_DELIVER_ACTION) {
+            hand.release()
+            return
+        }
+        val after = { EntryPointAccessors.fromApplication(app, AfterReceiveEntryPoint::class.java).afterReceive() }
+        Receiver(entry, AndroidPduReader, after, SystemClock::elapsedRealtime).deliver(incomingSms(intent), hand)
+    }
+}
+
+// Never throws: what cannot be read is left out, and the receiver then says that a message could not be read.
+internal fun incomingSms(intent: Intent): IncomingSms {
+    // Android offers no other way to read an array of parts on every version.
+    @Suppress("DEPRECATION")
+    val pdus = runCatching { intent.extras?.get(PDUS) as? Array<*> }.getOrNull()
+    val subId =
+        runCatching {
+            val old = intent.getIntExtra(OLD_SUBSCRIPTION, NO_SUBSCRIPTION)
+            intent.getIntExtra(SubscriptionManager.EXTRA_SUBSCRIPTION_INDEX, old)
+        }.getOrDefault(NO_SUBSCRIPTION)
+    return IncomingSms(
+        pdus = pdus?.filterIsInstance<ByteArray>().orEmpty(),
+        format = runCatching { intent.getStringExtra(FORMAT) }.getOrNull(),
+        subId = subId.takeIf { it != NO_SUBSCRIPTION },
+    )
+}
+
+internal val AndroidPduReader =
+    PduReader { pdu, format ->
+        SmsMessage.createFromPdu(pdu, format)?.let { message ->
+            message.displayMessageBody?.let { SmsPart(message.displayOriginatingAddress, it, message.timestampMillis) }
+        }
+    }
