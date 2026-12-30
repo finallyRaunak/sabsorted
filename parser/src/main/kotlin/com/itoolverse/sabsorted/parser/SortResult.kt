@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // What the sorter says about a message (RULE-2). No class here is a data class: a generated
 // toString would put what was read from a message into logs.
 

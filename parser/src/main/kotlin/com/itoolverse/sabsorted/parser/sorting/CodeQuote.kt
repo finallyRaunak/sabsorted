@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // The words that the reason of a code quotes: how it was found is the code finder's own business.
 
 package com.itoolverse.sabsorted.parser.sorting

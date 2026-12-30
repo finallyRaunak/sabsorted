@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // Judges one message against its labels. Every count is taken with the number that could have gone
 // wrong, so that "n of m" never counts its two halves by different rules.
 

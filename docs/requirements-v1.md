@@ -2,7 +2,7 @@
 
 Status: draft. Fixed only after the device tests of Phase 2.
 
-This page says what a person sees and can do in version 1, and what happens when something goes wrong. Nothing here is built yet. See the [roadmap](roadmap.md) for when each part arrives.
+This page says what a person sees and can do in version 1, and what happens when something goes wrong. None of it can be used yet; some of what lies underneath is built ([architecture](architecture.md#what-exists-now)). See the [roadmap](roadmap.md) for when each part arrives.
 
 - How data is stored, and how the app recovers from a crash: [data model](data-model.md).
 - How a message is put in a category, and when a warning is shown: [sorting rules](sorting-rules.md).
@@ -22,7 +22,7 @@ Three rules come before everything else, in this order:
 
 Reminders, scheduled messages, an accounts or transactions view, daily summaries, money totals, a fraud help screen, a backup viewer, choosing which chats to restore, custom categories and sorting rules, widgets, translation, reporting spam to anyone, budgets and manual expense entry, iOS.
 
-Also not in version 1 **(Proposed)**: choosing an app icon, a true black theme, starring whole chats, deleting a code right after it is used, searching settings, choosing the opening tab, choosing list layout or grouping, a "Today" filter switch, a separate language page in the first run, and a 12 or 24 hour setting.
+In version 1, with their requirements still to be written before the screens they belong to: choosing an app icon, a true black theme, starring whole chats, deleting a code right after it is used, searching settings, choosing the opening tab, choosing list layout and grouping, a "Today" filter, a separate language page in the first run, and a 12 or 24 hour setting.
 
 ## How to read this page
 
@@ -42,6 +42,7 @@ Also not in version 1 **(Proposed)**: choosing an app icon, a true black theme, 
   - If Android will not let a copy installed outside an app store become the SMS app, the screen explains how to allow it. Seen on an Android 17 emulator: a copy installed from a downloaded file was refused, with "App was denied access to be default SMS app" and a link that explains how to allow it. Phone makers' versions: to be proven in Phase 2.
 - **FIRST-5** Contacts access is asked separately and is optional. Android may already give it with the SMS role ([Android's role list](https://android.googlesource.com/platform/packages/modules/Permission/+/refs/heads/android17-release/PermissionController/res/xml/roles.xml)), and then no second question is shown. It did so on emulators with Android 8, 11 and 17; phone makers' versions are to be proven in Phase 2.
   - If contacts access is refused or turned off, the app works fully: numbers show instead of names, and a new message is written by typing the number.
+  - When contacts access is turned off, the app forgets the contact names it had kept, and search no longer finds messages by them.
 - **FIRST-6** Newer Android versions can turn notifications off ([notification permission](https://developer.android.com/develop/ui/views/notifications/notification-permission)). The app asks only if they are not already allowed.
   - If notifications are refused or later turned off, messages still arrive and are sorted. A banner says "Alerts are off, so you will not hear about new messages or codes" and opens the phone's settings.
 - **FIRST-7** With no SIM, setup still works and old messages are sorted.
@@ -147,10 +148,10 @@ Also not in version 1 **(Proposed)**: choosing an app icon, a true black theme, 
 ## INBOX: list, tabs and selecting
 
 - **INBOX-1** All is always the first tab and shows every category. The other tabs are People, Money, Orders, Offers and OTPs. Messages in `GENERAL` show only in All. Government notices are among them and have no tab of their own.
-- **INBOX-2** The bottom bar holds All, the first three visible categories, and More. The other categories sit in More. **(Proposed)** More also holds Starred, Archive, Spam, Blocked, Recycle bin and Settings.
+- **INBOX-2** The bottom bar holds All, the first three visible categories, and More. The other categories sit in More. More also holds Starred, Archive, Spam, Blocked, Recycle bin and Settings.
 - **INBOX-3** Each row is one chat: sender, newest message of that tab, time, unread mark, and at most one tag. A warning wins over a tag. On a phone with two SIMs the SIM is marked where it matters.
 - **INBOX-4** Money also shows refunds, which belong to Orders. Counts use each message's one category, so they add up.
-- **INBOX-5** The app opens on All. **(Proposed)**
+- **INBOX-5** The app opens on All, unless the person chose another tab.
 - **INBOX-6** "Pin" keeps a chat at the top of All and of each tab where it shows, with no limit on how many. **(Proposed)**
   - A new message in a pinned chat does not unpin it.
 - **INBOX-7** Holding a row starts selecting. The person can select many chats and mark read or unread, archive, pin, mute, delete or block them (for a group, see `SENDER-8`). In a chat, messages can be selected to copy, forward or star.
@@ -406,14 +407,14 @@ The file format is in the [data model](data-model.md).
   - If the file is broken or too large to be safe, the app says so and does not crash. Any messages already added stay, and the count is shown.
 - **BACKUP-19** "Back up every week" is a switch, on once a passphrase is set. When off, "Back up now" still works.
 - **BACKUP-20** After the first sorting is done, the inbox shows one card, once, offering to set up the weekly backup. Closing it is final; Settings still shows that backup is off. **(Proposed)**
-- **BACKUP-21** If a new backup holds less than half as many messages as the one before, the app removes no old backup and asks, on the Backup page and in one alert: keep the old backups, or go on as usual. Until the person answers, the old backups are kept, and new ones replace only each other, so there are never more than four. **(Proposed)**
+- **BACKUP-21** If a new backup holds less than half as many messages as the one before, the app removes no old backup and asks, on the Backup page and in one alert: keep the old backups, or go on as usual. Until the person answers, the old backups are kept, and new ones replace only each other, so there are never more than four.
 
 ## LOCK: app lock
 
 - **LOCK-1** App lock is off by default. When on, it asks for fingerprint or face, with the phone's PIN, pattern or password as fallback ([Android's limits on older versions](https://developer.android.com/identity/sign-in/biometric-auth)).
   - If the phone has no screen lock, app lock cannot be turned on and the app says why.
   - If no fingerprint is set up or it fails, the phone's PIN works.
-  - If the screen lock is later removed, app lock turns off and the app says so. **(Proposed)**
+  - If the screen lock is later removed, app lock turns off. The app opens as usual and says nothing about it. So too when the file with the app lock setting was damaged: app lock is then on, as it may have been, but not on a phone without a screen lock.
 - **LOCK-2** It locks again after a chosen time away: at once, 1 minute (default) or 5 minutes. **(Proposed)**
 - **LOCK-3** With app lock on, the recent apps view shows no message content. To be proven in Phase 2 on older Android.
 - **LOCK-4** With app lock on, alerts hide the text and the code, and "Reply" opens the app, which asks to unlock first. If "Copy button in alerts" (`OTP-11`) is on, "Copy" is still offered and always asks to unlock first, whatever `OTP-8` says. **(Proposed)**
@@ -435,9 +436,9 @@ The file format is in the [data model](data-model.md).
 ## SET: settings, language, help and feedback
 
 - **SET-1** Settings shows whether SabSorted is the SMS app, then groups: Inbox (OTPs, categories, swipe actions), Look and language, Alerts and sending, Privacy and safety, Backup, About.
-- **SET-2** Theme is light, dark or same as phone (default). Colour is Blue (default), Mint, Iris, Rose or Amber. **(Proposed)**
+- **SET-2** Theme is light, dark or same as phone (default). Colour is Blue (default), Mint, Iris, Rose or Amber.
 - **SET-3** Language is English, Hindi or same as phone (default). "SabSorted" stays in English. **(Proposed)**
-- **SET-4** Time shows in the phone's 12 or 24 hour style. **(Proposed)**
+- **SET-4** Time shows in the phone's 12 or 24 hour style, unless the person chose one.
 - **SET-5** Every screen works in light and dark, in both languages, with large text and a screen reader. Nothing is shown by colour alone, and motion stops when the phone's animations are off.
 - **SET-6** "Country for each SIM" tells the app how to read numbers without a country code. It defaults to the SIM's own country, or India if unknown. **(Proposed)**
 - **SET-7** "Help and feedback" lets the person write feedback and send it with an app of their choice. It never attaches messages, numbers or codes. It may add the app and Android version, shown before sending.
@@ -468,7 +469,6 @@ These are targets, to be confirmed in Phase 2, mainly on a phone with 4 GB of me
 
 | Id | Proposed |
 |---|---|
-| Not in version 1 | The second list of things left out |
 | `FIRST-2` | Start in the phone's language, else English |
 | `FIRST-14` | Offer restore right after the SMS app step |
 | `ROLE-3` | One notification when the role is lost |
@@ -489,8 +489,6 @@ These are targets, to be confirmed in Phase 2, mainly on a phone with 4 GB of me
 | `OTP-7` | Old codes deleted after 24 hours; unread and starred kept |
 | `OTP-8` | Copy while locked off |
 | `OTP-10` | A clear code word protects a message even when no code can be read |
-| `INBOX-2` | First three categories in the bottom bar, rest in More |
-| `INBOX-5` | Open on All |
 | `INBOX-6` | Pinned in every tab where the chat shows, no limit |
 | `INBOX-8` | Swipe defaults and choices |
 | `CHAT-5` | Quick replies only fill the box |
@@ -524,13 +522,9 @@ These are targets, to be confirmed in Phase 2, mainly on a phone with 4 GB of me
 | `BACKUP-12` | Backup and restore wait without the SMS role |
 | `BACKUP-14` | Restored bin entries start their days again; what counts as the same message; only complete messages from a damaged file |
 | `BACKUP-20` | One card after first sorting offers weekly backup |
-| `BACKUP-21` | Ask before old backups are removed after a sharp drop in messages |
-| `LOCK-1` | App lock turns off if the screen lock is removed |
 | `LOCK-2` | Lock after 1 minute away |
 | `LOCK-4` | Locked alerts show no text; reply opens the app; Copy asks to unlock |
 | `LOCK-7` | Block screenshots and hide amounts, both off |
-| `SET-2` | Five colour choices in version 1 |
 | `SET-3` | Language choices and default |
-| `SET-4` | Follow the phone's time style |
 | `SET-6` | Country from the SIM, else India |
 | `SET-9` | Rupee sign and Indian grouping, no setting |

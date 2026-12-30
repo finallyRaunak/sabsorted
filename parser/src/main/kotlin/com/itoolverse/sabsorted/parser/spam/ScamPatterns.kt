@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // The scam patterns of RULE-40, one function for each row of its table, with the words of that row.
 
 package com.itoolverse.sabsorted.parser.spam

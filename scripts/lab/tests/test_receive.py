@@ -1,7 +1,4 @@
 #!/usr/bin/env python3
-# SabSorted: SMS Organizer
-# Copyright (C) 2026 The SabSorted authors
-# SPDX-License-Identifier: GPL-3.0-or-later
 """Tests for receive.py. A stand-in phone answers for adb, so no device is needed."""
 
 import re

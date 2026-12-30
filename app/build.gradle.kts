@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 import com.google.firebase.crashlytics.buildtools.gradle.CrashlyticsExtension
 
 plugins {
@@ -130,9 +126,36 @@ detekt {
 tasks.withType<Test>().configureEach {
     val manifests = listOf("main", "play", "debug").map { "src/$it/AndroidManifest.xml" }
     inputs
-        .files(manifests, "src/main/res/xml")
+        .files(manifests, "src/main/res/xml", "schemas")
         .withPropertyName("sourcesReadByTests")
         .withPathSensitivity(PathSensitivity.RELATIVE)
+}
+
+// The databases run on the same SQLite in unit tests as on a phone. The Android library holds no
+// build of it for a computer, so that comes out of the library's desktop version.
+val hostSqlite by configurations.creating { isTransitive = false }
+
+val unpackHostSqlite by tasks.registering(Sync::class) {
+    from({ zipTree(hostSqlite.singleFile) }) { include("natives/**") }
+    into(layout.buildDirectory.dir("host-sqlite"))
+}
+
+val hostSqliteFile: String =
+    run {
+        val os = System.getProperty("os.name").lowercase()
+        val arch = if (System.getProperty("os.arch") in setOf("aarch64", "arm64")) "arm64" else "x64"
+        when {
+            "mac" in os -> "osx_$arch/libsqliteJni.dylib"
+            "windows" in os -> "windows_$arch/sqliteJni.dll"
+            else -> "linux_$arch/libsqliteJni.so"
+        }
+    }
+
+tasks.withType<Test>().configureEach {
+    dependsOn(unpackHostSqlite)
+    val natives = layout.buildDirectory.dir("host-sqlite/natives")
+    systemProperty("androidx.sqlite.driver.bundled.path", natives.get().asFile.path)
+    systemProperty("androidx.sqlite.driver.bundled.name", hostSqliteFile)
 }
 
 // Both plugins add tasks to every variant. Without these, foss would get Firebase resources.
@@ -208,8 +231,6 @@ dependencies {
     debugImplementation(libs.androidx.navigation3.ui)
     debugImplementation(libs.androidx.lifecycle.viewmodel.navigation3)
     debugImplementation(libs.androidx.hilt.lifecycle.viewmodel.compose)
-    debugImplementation(libs.androidx.work.runtime)
-    debugImplementation(libs.androidx.sqlite.bundled)
     debugImplementation(libs.tink.android)
     debugImplementation(libs.bouncycastle)
     debugImplementation(libs.serialization.core)
@@ -222,9 +243,14 @@ dependencies {
     ksp(libs.hilt.compiler)
 
     implementation(libs.room3.runtime)
+    implementation(libs.androidx.sqlite.bundled)
+    implementation(libs.androidx.datastore.preferences)
+    implementation(libs.androidx.work.runtime)
     ksp(libs.room3.compiler)
     kspAndroidTest(libs.room3.compiler)
 
+    hostSqlite(libs.androidx.sqlite.bundled.jvm)
+    kspTest(libs.room3.compiler)
     testImplementation(testFixtures(project(":parser")))
     testImplementation(libs.junit4)
     testImplementation(libs.turbine)

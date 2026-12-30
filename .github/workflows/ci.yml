@@ -29,8 +29,6 @@ jobs:
           persist-credentials: false
       - name: Check that no private file is tracked
         run: bash scripts/ci/guard.sh
-      - name: Check the licence headers
-        run: bash scripts/ci/check-licence-headers.sh
       - name: Check the source rules
         run: python3 scripts/ci/check-source-rules.py
       - name: Test the CI scripts

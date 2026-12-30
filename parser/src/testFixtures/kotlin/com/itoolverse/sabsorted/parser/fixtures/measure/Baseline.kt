@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // What an earlier run of the same set counted, that later runs must not exceed (RULE-56, RULE-57).
 
 package com.itoolverse.sabsorted.parser.fixtures.measure

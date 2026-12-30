@@ -1,10 +1,7 @@
-# SabSorted: SMS Organizer
-# Copyright (C) 2026 The SabSorted authors
-# SPDX-License-Identifier: GPL-3.0-or-later
-#
 # Brands: one per line, tab-separated.
 # Columns: id <tab> name <tab> other names separated by | (may be left out)
-# A ! before a name: it is also an ordinary word or everyday talk, so it is never looked for in message text.
+# A ! before a name: it is never looked for in message text, because it is also an ordinary word or everyday
+# talk, or because it is not looked for yet.
 sbi	State Bank of India	SBI|SBI Card|SBI Mutual Fund|SBI Life|एसबीआई|एसबीआई कार्ड|भारतीय स्टेट बैंक
 hdfc	HDFC Bank	HDFC|एचडीएफसी|एचडीएफसी बैंक
 icici	ICICI Bank	ICICI|आईसीआईसीआई|आईसीआईसीआई बैंक
@@ -40,3 +37,51 @@ bses_yamuna	BSES Yamuna	BYPL
 msedcl	MSEDCL	Mahavitaran
 kseb	KSEB	KSEBL
 wbsedcl	WBSEDCL
+# Brands listed for their sender codes. Their names are not looked for in message text yet.
+redbus	!redBus
+indigo	!IndiGo
+pantaloons	!Pantaloons
+max_fashion	!Max Fashion
+kalyan_jewellers	!Kalyan Jewellers
+indian_railways	!Indian Railways
+cesc	!CESC
+bigbasket	!BigBasket
+rapido	!Rapido
+federal_bank	!Federal Bank
+cred	!CRED
+myntra	!Myntra
+meesho	!Meesho
+swiggy	!Swiggy
+blinkit	!Blinkit
+delhivery	!Delhivery
+blue_dart	!Blue Dart
+india_post_payments_bank	!India Post Payments Bank
+adani_electricity_mumbai	!Adani Electricity Mumbai
+ajmer_vidyut_vitran_nigam	!Ajmer Vidyut Vitran Nigam
+assam_power_distribution	!Assam Power Distribution
+apepdcl	!APEPDCL
+jodhpur_vidyut_vitran_nigam	!Jodhpur Vidyut Vitran Nigam
+noida_power	!Noida Power
+north_bihar_power	!North Bihar Power
+telangana_northern_power	!Telangana Northern Power
+telangana_southern_power	!Telangana Southern Power
+tangedco	!TANGEDCO
+tata_power_delhi	!Tata Power Delhi
+tata_power	!Tata Power
+torrent_power	!Torrent Power
+up_power_corporation	!UP Power Corporation
+uttarakhand_power_corporation	!Uttarakhand Power Corporation
+adani_gas	!Adani Total Gas
+bhagyanagar_gas	!Bhagyanagar Gas
+bharat_petroleum	!Bharat Petroleum
+gujarat_gas	!Gujarat Gas
+hp_gas	!HP Gas
+indane	!Indane
+indian_oil_adani_gas	!IndianOil-Adani Gas
+indraprastha_gas	!Indraprastha Gas
+mahanagar_gas	!Mahanagar Gas
+au_small_finance_bank	!AU Small Finance Bank
+american_express	!American Express
+ola	!Ola
+lenskart	!Lenskart
+zerodha	!Zerodha

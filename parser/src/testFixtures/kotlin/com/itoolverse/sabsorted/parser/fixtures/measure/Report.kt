@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // The report a person reads. Plain words, aligned columns, counts and ids only.
 
 package com.itoolverse.sabsorted.parser.fixtures.measure

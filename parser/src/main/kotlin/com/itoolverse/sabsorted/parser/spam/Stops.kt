@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // What keeps any pattern from matching: talk that no scam or bulk seller writes (RULE-40).
 // Missing a scam is better than hiding a message from someone the person knows.
 @file:Suppress("MatchingDeclarationName") // Named for what the file decides, not for its list type.

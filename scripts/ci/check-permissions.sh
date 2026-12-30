@@ -1,8 +1,4 @@
 #!/usr/bin/env bash
-# SabSorted: SMS Organizer
-# Copyright (C) 2026 The SabSorted authors
-# SPDX-License-Identifier: GPL-3.0-or-later
-#
 # Usage: check-permissions.sh <apk or merged manifest .xml> <allow-list> [<extra allow-list>...]
 # Fails unless the permissions the APK or manifest asks for are exactly those in the allow-lists
 # taken together (one per line, # starts a comment). An APK is read with aapt2 from ANDROID_HOME,

@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // Random combinations of the person's decisions and rules, earlier results and time-outs, over messages
 // that match the patterns. A failure prints the seed and the number of the case, never a text.
 

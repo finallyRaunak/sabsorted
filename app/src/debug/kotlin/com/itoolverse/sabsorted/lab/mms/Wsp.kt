@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // The value encodings of WAP-230-WSP, section 8.4, which OMA-TS-MMS_ENC builds on. Written from
 // those documents; the content type numbers are the ones Android's PduContentTypes lists.
 

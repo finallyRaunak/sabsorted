@@ -1,0 +1,110 @@
+package com.itoolverse.sabsorted.data.settings
+
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.preferencesOf
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.Flow
+import java.io.File
+
+/** The phone state file could not be read. */
+class PhoneStateUnavailable : Exception("phone state unavailable")
+
+interface PhoneStateRepository {
+    /** The state now and after each change. Throws [PhoneStateUnavailable] when it cannot be read. */
+    val state: Flow<PhoneState>
+
+    /** False when nothing could be saved. */
+    suspend fun update(change: (PhoneState) -> PhoneState): Boolean
+}
+
+/** Typed searches are one string, so that their order is kept. No typed text holds this character. */
+private const val SEARCH_SEPARATOR = "\u0000"
+private const val SIM_SEPARATOR = "="
+
+/** No number holds this character. */
+private const val NUMBER_SEPARATOR = "\u0000"
+private const val PURGE_SUSPENDED = "purge_suspended"
+private const val PHONE_STATE_WAS_RESET = "phone_state_was_reset"
+private const val APP_LOCK = "app_lock"
+
+private val PHONE_STATE_FIELDS: List<PreferenceField<PhoneState, *>> =
+    listOf(
+        bySimField("sim_countries", { simCountries }, { copy(simCountries = it) }),
+        bySimField("own_numbers", { ownNumbers }, { copy(ownNumbers = it) }),
+        stringSetField(
+            "earlier_own_numbers",
+            { earlierOwnNumbers },
+            { copy(earlierOwnNumbers = it) },
+            { stored -> stored.map { it.split(NUMBER_SEPARATOR).toSet() }.toSet() },
+            { sets, _ -> sets.map { it.sorted().joinToString(NUMBER_SEPARATOR) }.toSet() },
+        ),
+        booleanField("own_numbers_unfinished", { ownNumbersUnfinished }, { copy(ownNumbersUnfinished = it) }),
+        stringField(
+            "recent_searches",
+            { recentSearches },
+            { copy(recentSearches = it) },
+            { stored -> stored.split(SEARCH_SEPARATOR).filter { it.isNotEmpty() } },
+            { it.joinToString(SEARCH_SEPARATOR) },
+        ),
+        optionalEnumField("confirmed_bin_limit", { confirmedBinLimit }, { copy(confirmedBinLimit = it) }),
+        booleanField(PURGE_SUSPENDED, { purgeSuspended }, { copy(purgeSuspended = it) }),
+        booleanField("settings_were_reset", { settingsWereReset }, { copy(settingsWereReset = it) }),
+        booleanField(PHONE_STATE_WAS_RESET, { phoneStateWasReset }, { copy(phoneStateWasReset = it) }),
+        optionalLongField("user_data_set_aside_at", { userDataSetAsideAt }, { copy(userDataSetAsideAt = it) }),
+        optionalLongField("last_seen_ms", { lastSeenMs }, { copy(lastSeenMs = it) }),
+        booleanField(APP_LOCK, { appLock }, { copy(appLock = it) }),
+        enumField("usage_consent", { usageConsent }, { copy(usageConsent = it) }),
+    )
+
+private fun afterDamage() =
+    preferencesOf(
+        booleanPreferencesKey(PURGE_SUSPENDED) to true,
+        booleanPreferencesKey(PHONE_STATE_WAS_RESET) to true,
+        booleanPreferencesKey(APP_LOCK) to true,
+    )
+
+/** One text for each SIM id. */
+private fun bySimField(
+    name: String,
+    get: PhoneState.() -> Map<Int, String>,
+    put: PhoneState.(Map<Int, String>) -> PhoneState,
+) = stringSetField(
+    name,
+    get,
+    put,
+    { stored -> stored.mapNotNull(::bySim).toMap() },
+    { values, _ -> values.map { (sim, value) -> "$sim$SIM_SEPARATOR$value" }.toSet() },
+)
+
+private fun bySim(stored: String): Pair<Int, String>? {
+    val sim = stored.substringBefore(SIM_SEPARATOR).toIntOrNull()
+    val value = stored.substringAfter(SIM_SEPARATOR, "")
+    return if (sim == null || value.isEmpty()) null else sim to value
+}
+
+/**
+ * A damaged [file] is kept in [damagedFolder]. What follows it says so, has no confirmed bin limit and no
+ * consent, and automatic removal waits (DATA-40). The app lock is on, because it may have been.
+ */
+class PhoneStateStore(
+    file: File,
+    damagedFolder: File,
+    scope: CoroutineScope = CoroutineScope(Dispatchers.IO + SupervisorJob()),
+) : PhoneStateRepository {
+    private val preferences =
+        PreferencesFile(
+            file,
+            scope,
+            PhoneState(),
+            PHONE_STATE_FIELDS,
+            ::PhoneStateUnavailable,
+            DamagedFolder(damagedFolder),
+            ::afterDamage,
+        )
+
+    override val state: Flow<PhoneState> = preferences.values
+
+    override suspend fun update(change: (PhoneState) -> PhoneState) = preferences.update(change)
+}

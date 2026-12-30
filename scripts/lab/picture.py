@@ -1,7 +1,4 @@
 #!/usr/bin/env python3
-# SabSorted: SMS Organizer
-# Copyright (C) 2026 The SabSorted authors
-# SPDX-License-Identifier: GPL-3.0-or-later
 """Picture message experiments B6 to B8, on a test emulator only.
 
     picture.py --serial emulator-5554 --report results.md [--runs 3] B6 B7 B8

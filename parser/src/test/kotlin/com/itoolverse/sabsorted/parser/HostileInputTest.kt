@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // Very long, broken and odd input (RULE-52 to 54). A failure names a case or a number, never a text.
 
 package com.itoolverse.sabsorted.parser

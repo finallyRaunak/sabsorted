@@ -143,5 +143,4 @@ Words like "today" go stale, so a tag is worked out when it is shown and never s
 
 ## Not settled
 
-- The Categories page is drawn so that the first three categories sit in the bottom bar and the rest in More. To be confirmed.
 - Hindi wording needs a check by a native reader.

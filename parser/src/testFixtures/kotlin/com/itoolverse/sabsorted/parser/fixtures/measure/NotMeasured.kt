@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // What a report cannot speak for, worked out from the labels of the set itself.
 
 package com.itoolverse.sabsorted.parser.fixtures.measure

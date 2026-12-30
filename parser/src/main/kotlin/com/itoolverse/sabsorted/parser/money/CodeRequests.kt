@@ -1,9 +1,6 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 package com.itoolverse.sabsorted.parser.money
 
+import com.itoolverse.sabsorted.parser.otp.CodeWord
 import com.itoolverse.sabsorted.parser.otp.CodeWords
 import com.itoolverse.sabsorted.parser.text.Match
 import com.itoolverse.sabsorted.parser.text.MessageText
@@ -47,33 +44,36 @@ private val FINISHED =
 internal class CodeRequests(
     private val text: MessageText,
 ) {
-    private val codeWords = CodeWords(text).unwarned
+    private val asides = CodeAsides(text, ASKS)
+
+    // Code words that may stand for a code somebody is asked for.
+    private val codeWords = CodeWords(text).unwarned.filterNot(asides::isAdvice)
 
     // Where the first code word of each sentence ends.
-    private val firstCodeEnds =
-        codeWords
-            .groupBy { text.words[it.match.first].sentence }
-            .mapValues { (_, words) -> words.minOf { it.match.last } }
+    private val firstCodeEnds = firstEnds(codeWords)
 
     // Sentences that ask for a payment to be approved.
     private val asking by lazy {
         ASKS
             .all(text)
             .filter { codeWords.isNotEmpty() && text.words.getOrNull(it.last + 1)?.text !in HAPPENED }
-            .map { text.words[it.first].sentence }
+            .map { sentenceAt(it.first) }
             .toSet()
     }
 
     // Sentences with a code that pays `using` or `via` a card, and do not say that it went through.
     private val byCard by lazy {
         val cards = sentencesOf { it in CARD_WORDS }
-        firstCodeEnds.keys intersect cards intersect sentencesOf { it in WITH_A_CARD } subtract
-            sentencesOf { it in FINISHED }
+        val codes = firstEnds(codeWords.filterNot(asides::isFromTheCardUse)).keys
+        codes intersect cards intersect sentencesOf { it in WITH_A_CARD } subtract sentencesOf { it in FINISHED }
     }
+
+    // `445566 is your OTP. Purchase of Rs 500 at KARTLY.`
+    private val pending by lazy { statedCodePayments(text) }
 
     /** The sentences in which a payment is only asked for, so that no date there is the day of one. */
     val sentences: Set<Int> by lazy {
-        asking + byCard +
+        asking + byCard + pending +
             text.words.indices
                 .filter { isTied(Match(it, it)) }
                 .map { text.words[it].sentence }
@@ -84,7 +84,8 @@ internal class CodeRequests(
         val here = text.words[word.first]
         val after = text.words.getOrNull(word.last + 1)?.text
         val open = here.text in NOT_PAST && after !in HAPPENED
-        return isTied(word) || (open && (here.sentence in asking || here.sentence in byCard))
+        val unfinished = here.sentence in asking || here.sentence in byCard
+        return isTied(word) || (open && (unfinished || here.sentence in pending))
     }
 
     // `OTP for purchase of`: the code word stands first, and `for`, `to` or `of` ties the payment to it.
@@ -93,6 +94,13 @@ internal class CodeRequests(
         if (code == null || text.words[word.first].text !in PAYMENT_NOUNS) return false
         return (maxOf(code + 1, word.first - TIE_REACH) until word.first).any { text.words[it].text in TIES }
     }
+
+    private fun firstEnds(words: List<CodeWord>): Map<Int, Int> =
+        words.groupBy(::sentenceOf).mapValues { (_, own) -> own.minOf { it.match.last } }
+
+    private fun sentenceOf(word: CodeWord): Int = sentenceAt(word.match.first)
+
+    private fun sentenceAt(index: Int): Int = text.words[index].sentence
 
     private fun sentencesOf(test: (String) -> Boolean): Set<Int> =
         text.words

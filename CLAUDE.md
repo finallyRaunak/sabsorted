@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 **SabSorted: SMS Organizer** — a free, open-source (GPL-3.0-or-later) Android app that becomes the default SMS app and sorts messages on the phone: OTPs, bank alerts, bills, offers, spam. India first, English and Hindi. No login, no ads, no server. Package `com.itoolverse.sabsorted`.
 
-**State of the repo: foundation and parser.** The Gradle project, CI and the sorting library in `:parser` exist. `:app` does not use it yet: there is no product SMS or database code, only a debug-only Lab of experiments. See `docs/roadmap.md`.
+**State of the repo: foundation, parser and data layer.** The Gradle project, CI, the sorting library in `:parser` and the data layer in `:app` (`data/`, wired in `di/`) exist: both databases, reading Android's store, import, sync, decisions, search. No product screens, receiving, sending or backup yet; the debug-only Lab holds experiments and checks. See `docs/roadmap.md`.
 
 ## Start here
 
@@ -59,7 +59,7 @@ Locally, run the tests for the code you touched: the tests you wrote plus the ex
 - Logic and ViewModel tests are plain JVM with fake repositories. Robolectric is for screenshot tests only. `:parser` has no Android code.
 - A unit test class that takes more than 10 seconds is a defect: fix it or move it to the slow tier.
 
-The test class names above are examples; some are not written yet. Lint for touched modules: `./gradlew :<module>:ktlintCheck :<module>:detekt`.
+The test class names above are examples; some are not written yet. Lint for touched modules: `./gradlew :<module>:ktlintCheck :<module>:detekt`. Before a push also `./gradlew :app:lintFossDebug`, which CI runs too.
 
 ## CI and branches
 
@@ -83,4 +83,4 @@ The test class names above are examples; some are not written yet. Lint for touc
 - Store timestamps in UTC; work out "today" from the phone's time zone.
 - Every screen must work in light and dark, English and Hindi, and large text. Hindi runs taller and longer.
 - **Always use the latest stable version** of every library, plugin and tool. Look it up live on Google Maven, Maven Central or the Gradle Plugin Portal when you add it, never from memory. Pin the exact number: libraries and plugins in `gradle/libs.versions.toml`, Gradle in its wrapper, the JDK and GitHub Actions (by commit SHA) in the workflows and `.github/actions/setup-build`. No `+` or `latest.release`, no alpha, beta or RC unless no stable release exists. If two latest versions do not work together, use the newest set that does and say so.
-- New source files carry the GPL-3.0-or-later header. Brand logos are excluded from the GPL (see `THIRD_PARTY_NOTICES.md`). A logo is added only with its source and terms recorded; initials are the fallback and must always work.
+- Source files carry no licence or copyright comment; `LICENSE` and the README cover the whole repository. Brand logos are excluded from the GPL (see `THIRD_PARTY_NOTICES.md`). A logo is added only with its source and terms recorded; initials are the fallback and must always work.

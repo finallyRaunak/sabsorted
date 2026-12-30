@@ -1,7 +1,4 @@
 #!/usr/bin/env python3
-# SabSorted: SMS Organizer
-# Copyright (C) 2026 The SabSorted authors
-# SPDX-License-Identifier: GPL-3.0-or-later
 """Fails unless at least one test ran, judged from JUnit XML results. A skipped test did not run.
 
 Usage: check-tests-ran.py <results directory>

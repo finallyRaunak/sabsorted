@@ -1,10 +1,6 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 package com.itoolverse.sabsorted.lab
 
-enum class LabArea { RECEIVE, SEND, MMS, BACKUP, STORAGE, SPEED, NAV, ROLE, PROBE }
+enum class LabArea { RECEIVE, SEND, MMS, BACKUP, STORAGE, SPEED, NAV, ROLE, PROBE, DATA }
 
 /** What happened. An experiment may add its own, at the end. */
 enum class LabStep {

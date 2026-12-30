@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // Random messages made from the words the parser looks for, with digits, marks and broken characters.
 // A failure prints the seed and the number of the message, never its text.
 

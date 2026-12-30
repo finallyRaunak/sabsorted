@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 package com.itoolverse.sabsorted.lab
 
 import android.content.BroadcastReceiver
@@ -9,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import com.itoolverse.sabsorted.lab.backup.backupCommands
+import com.itoolverse.sabsorted.lab.data.dataCommands
 import com.itoolverse.sabsorted.lab.mms.mmsCommands
 import com.itoolverse.sabsorted.lab.nav.navCommands
 import com.itoolverse.sabsorted.lab.receive.receiveCommands
@@ -31,7 +28,7 @@ interface LabCommand {
 val labCommands: List<LabCommand>
     get() =
         componentCommands + receiveCommands + sendCommands + mmsCommands + backupCommands + storageCommands +
-            navCommands
+            navCommands + dataCommands
 
 private const val DONE = 0L
 private const val UNKNOWN_COMMAND = 1L

@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // Reads the shape of a sender name (RULE-10 to 13). It says nothing about who sent the message.
 @file:Suppress("MatchingDeclarationName") // Named for the reading; the class is only what it returns.
 

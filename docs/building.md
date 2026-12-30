@@ -75,6 +75,27 @@ adb uninstall com.itoolverse.sabsorted
 
 Otherwise Gradle can report success although the install failed and no test ran.
 
+**Database code** is tested on the computer with real SQLite, no device needed. The build unpacks the SQLite library for macOS, Windows or Linux into `app/build/host-sqlite`.
+
+**Device tests** of the data layer are in `app/src/androidTest/.../data/`. Some make SabSorted the SMS app for the length of one test and grant its permissions. They do this on an emulator only and are skipped on a real phone. Run one class at a time, as above, on an emulator whose messages you do not need to keep.
+
+## Permissions
+
+Each variant's permissions are listed in `config/permissions/`, and CI fails when a built app differs.
+
+| File | Permissions |
+|------|-------------|
+| `foss.txt` | Read SMS, contacts and phone state; wake lock, network state, start at boot and foreground service (the last four come from WorkManager); one private permission of the app's own. No internet permission |
+| `play.txt` | The same, and internet and the install referrer, for Firebase |
+| `foss-debug-extra.txt` | Added by the Lab to `foss` debug builds: receive and send SMS and MMS, read phone numbers, notifications, internet, and storage up to Android 9 |
+
+## Database schemas
+
+The schema of each database is written to `app/schemas/` when the app is built, and is committed. A released schema is never changed in place:
+
+- A change to `user.db` raises `USER_VERSION` and adds a migration to `userMigrations` in `db/Databases.kt` that keeps every row. There is no destructive fallback.
+- A change to `derived.db` raises `DERIVED_VERSION`. It may be migrated, or deleted and built again from Android's store.
+
 For made-up messages in tests, use the `madeUpSms { }` builder from `parser/src/testFixtures`.
 
 The same folder holds a labelled set of made-up messages to write sorting rules against. A second set in `parser/src/heldOut` is kept back to measure them: read [its rules](../parser/src/heldOut/kotlin/com/itoolverse/sabsorted/parser/heldout/README.md) before opening it. Its tests run on their own:
@@ -120,6 +141,8 @@ bash scripts/ci/check-no-lab.sh \
 python3 -m unittest discover -s scripts/lab/tests
 ```
 
+`scripts/lab/data.py` proves the data layer on such an emulator: it fills the store with made-up messages, kills the app, damages its files or changes the store as another app would, and then compares every row with the store. Build the `foss` debug APK first. `python3 scripts/lab/data.py --help` lists the proofs; the larger ones take up to 45 minutes.
+
 An "OK" from the emulator console does not prove that a message arrived. Some virtual devices drop raw messages silently, so check the event log or the message rows.
 
 ## Lint and code style
@@ -132,9 +155,7 @@ python3 scripts/ci/check-source-rules.py
 
 `./gradlew ktlintFormat` fixes most style problems. Settings are in `.editorconfig`, `config/detekt/detekt.yml` and `config/lint/lint.xml`.
 
-New `.kt`, `.kts`, `.sh` and `.py` files need the licence header. Copy it from any existing file. Check with `bash scripts/ci/check-licence-headers.sh`.
-
-`check-source-rules.py` and `check-licence-headers.sh` read tracked files only, so `git add` new files before running them.
+`check-source-rules.py` reads tracked files only, so `git add` new files before running it.
 
 ## CI
 
@@ -142,7 +163,7 @@ New `.kt`, `.kts`, `.sh` and `.py` files need the licence header. Copy it from a
 
 | Job | What it does |
 |-----|--------------|
-| `guard` | Checks that no private file is tracked, checks licence headers and source rules (`check-source-rules.py`), and tests the CI scripts. |
+| `guard` | Checks that no private file is tracked, checks source rules (`check-source-rules.py`), and tests the CI scripts. |
 | `changes` | Works out which areas changed (`scripts/ci/changed-areas.sh`), so other jobs can be skipped. |
 | `parser` | Parser tests. |
 | `app-unit` | App unit tests. |

@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // When the words of a message may mark it as a possible scam (RULE-40).
 
 package com.itoolverse.sabsorted.parser.spam

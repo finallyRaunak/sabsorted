@@ -1,7 +1,4 @@
 #!/usr/bin/env python3
-# SabSorted: SMS Organizer
-# Copyright (C) 2026 The SabSorted authors
-# SPDX-License-Identifier: GPL-3.0-or-later
 """Sending experiments B1 to B5 and B9, on a test emulator only.
 
     send.py --serial emulator-5554 --report results.md [--runs 5] B1 B2 B3 B4 B5 B9

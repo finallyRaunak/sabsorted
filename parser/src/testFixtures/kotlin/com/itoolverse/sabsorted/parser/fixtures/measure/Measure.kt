@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // The two runs over a set (RULE-56): through full sorting and the quick check, as the app calls them.
 
 package com.itoolverse.sabsorted.parser.fixtures.measure

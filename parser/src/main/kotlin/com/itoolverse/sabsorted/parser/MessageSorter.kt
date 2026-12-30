@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // Joins the finders into one result, in the order of RULE-15.
 
 package com.itoolverse.sabsorted.parser

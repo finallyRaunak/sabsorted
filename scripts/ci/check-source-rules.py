@@ -1,7 +1,4 @@
 #!/usr/bin/env python3
-# SabSorted: SMS Organizer
-# Copyright (C) 2026 The SabSorted authors
-# SPDX-License-Identifier: GPL-3.0-or-later
 """Source rules the other linters cannot enforce, for every shipped source file.
 
 Usage: check-source-rules.py [repository root]

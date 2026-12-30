@@ -1,6 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
 @file:Suppress("MatchingDeclarationName", "ktlint:standard:filename") // Named for the finding.
 
 package com.itoolverse.sabsorted.parser.money

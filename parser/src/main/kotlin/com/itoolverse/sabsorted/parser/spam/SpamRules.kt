@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // The person's own spam rules (RULE-44).
 @file:Suppress("MatchingDeclarationName") // Named for the matching; the class is only what it asks for.
 

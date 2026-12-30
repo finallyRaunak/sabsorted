@@ -9,3 +9,12 @@ android.permission.INTERNET
 android.permission.ACCESS_NETWORK_STATE
 android.permission.WAKE_LOCK
 com.google.android.finsky.permission.BIND_GET_INSTALL_REFERRER_SERVICE
+
+# Reading the messages on the phone, who is a contact, and the country of each SIM.
+android.permission.READ_SMS
+android.permission.READ_CONTACTS
+android.permission.READ_PHONE_STATE
+
+# Added by WorkManager, which goes on with the first import.
+android.permission.RECEIVE_BOOT_COMPLETED
+android.permission.FOREGROUND_SERVICE

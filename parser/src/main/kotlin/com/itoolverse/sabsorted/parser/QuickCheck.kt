@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // The check for a code that runs before full sorting, so that no alert waits for it (RULE-17, ALERT-4).
 
 package com.itoolverse.sabsorted.parser

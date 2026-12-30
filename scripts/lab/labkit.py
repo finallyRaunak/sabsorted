@@ -1,7 +1,4 @@
 #!/usr/bin/env python3
-# SabSorted: SMS Organizer
-# Copyright (C) 2026 The SabSorted authors
-# SPDX-License-Identifier: GPL-3.0-or-later
 """Drives the debug-only Lab of the app on a test emulator.
 
 Only an emulator whose AVD name starts with "SabLab_" is accepted. Nothing returned here holds

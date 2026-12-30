@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // Header names and message types of OMA-TS-MMS_ENC, with their top bit set as they are written.
 
 package com.itoolverse.sabsorted.lab.mms

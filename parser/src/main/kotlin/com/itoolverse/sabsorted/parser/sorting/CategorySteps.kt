@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // Steps 8 to 24 of RULE-15, in their order. The first that matches wins.
 @file:Suppress("MatchingDeclarationName") // Named for the steps; the class is only what they return.
 

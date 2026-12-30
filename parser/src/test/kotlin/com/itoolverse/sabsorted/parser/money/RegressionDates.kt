@@ -1,7 +1,3 @@
-// SabSorted: SMS Organizer
-// Copyright (C) 2026 The SabSorted authors
-// SPDX-License-Identifier: GPL-3.0-or-later
-
 // Ordinary wordings whose dates or limit were read wrongly at some time. The messages are made up,
 // and arrive on 12 December 2026.
 

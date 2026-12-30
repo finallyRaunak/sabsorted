@@ -2,3 +2,14 @@
 
 # Declared by AndroidX for receivers that other apps cannot reach.
 com.itoolverse.sabsorted.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION
+
+# Reading the messages on the phone, who is a contact, and the country of each SIM.
+android.permission.READ_SMS
+android.permission.READ_CONTACTS
+android.permission.READ_PHONE_STATE
+
+# Added by WorkManager, which goes on with the first import.
+android.permission.WAKE_LOCK
+android.permission.ACCESS_NETWORK_STATE
+android.permission.RECEIVE_BOOT_COMPLETED
+android.permission.FOREGROUND_SERVICE
