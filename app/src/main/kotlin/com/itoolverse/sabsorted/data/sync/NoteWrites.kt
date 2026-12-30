@@ -67,16 +67,21 @@ internal class NoteWrites(
 
     // Each message that fits notes compatibly goes to the first of them, the one acted on last, also when that
     // one has nothing to carry there: an older note must not bring back what was taken off since. With each, the
-    // number of that act.
+    // number of that act. A note that only hides claims nothing: it cannot follow, and would only keep an older
+    // note's star or "not spam" from the message.
     private suspend fun claims(plan: NotePlan): Map<NotePlan.Follow, Long> =
-        plan.follows.distinctBy { it.to }.associateWith { note(it.noteId).decidedSeq ?: 0 }
+        plan.follows
+            .map { it to note(it.noteId) }
+            .filterNot { (_, note) -> note.onlyHides() }
+            .distinctBy { (follow, _) -> follow.to }
+            .associate { (follow, note) -> follow to (note.decidedSeq ?: 0L) }
 
     // Whether a note acted on later than [note] has claimed the message, which comes before an exact match.
     private fun isClaimed(
         claims: Map<NotePlan.Follow, Long>,
         note: MessageDecisionRow,
         id: Long,
-    ) = claims.any { (follow, seq) -> follow.to == MessageRef(note.kind, id) && seq > (note.decidedSeq ?: 0) }
+    ) = claims.any { (follow, seq) -> follow.to == MessageRef(note.kind, id) && seq > (note.decidedSeq ?: 0L) }
 
     // One note to one message: the lowest id that no other decision holds.
     private suspend fun link(
@@ -208,6 +213,9 @@ internal class NoteWrites(
         wrote = true
     }
 }
+
+private fun MessageDecisionRow.onlyHides() =
+    !mayLetSomethingFollow() && listOf(binAt, archivedAt, markedSpamAt).any { it != null }
 
 internal fun MessageDecisionRow.mayLetSomethingFollow() =
     listOf(starredAt, correctedCategory, country, notSpamAt, keptAt).any { it != null }

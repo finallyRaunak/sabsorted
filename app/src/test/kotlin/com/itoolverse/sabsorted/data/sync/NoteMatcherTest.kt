@@ -7,6 +7,7 @@ package com.itoolverse.sabsorted.data.sync
 import com.itoolverse.sabsorted.data.fake.storedSms
 import com.itoolverse.sabsorted.data.model.MessagePlace
 import com.itoolverse.sabsorted.data.model.StoredMessage
+import com.itoolverse.sabsorted.data.user.MessageDecisionRow
 import com.itoolverse.sabsorted.parser.Category
 import com.itoolverse.sabsorted.parser.fixtures.foreignSender
 import com.itoolverse.sabsorted.parser.fixtures.phoneSender
@@ -128,6 +129,27 @@ class NoteMatcherTest {
             write(rounded)
 
             assertNull(world.noteAt(rounded.ref)?.starredAt)
+        }
+
+    @Test
+    fun `a newer note that only hides and only fits compatibly claims nothing`() =
+        runBlocking<Unit> {
+            val rounded = sms(8, dateMs = AT - AT % 1_000)
+            val hiding =
+                listOf<(MessageDecisionRow) -> MessageDecisionRow>(
+                    { it.copy(binAt = 5, identicalCount = 1) },
+                    { it.copy(archivedAt = 5) },
+                    { it.copy(markedSpamAt = 5) },
+                )
+            hiding.forEach { hide ->
+                world.reset()
+                val starred = world.addNote(sms(9), providerId = null) { it.copy(starredAt = 1, decidedSeq = 1) }
+                world.addNote(rounded, providerId = null) { hide(it).copy(decidedSeq = 2) }
+
+                write(sms(4))
+
+                assertEquals(4L, world.noteById(starred).providerId)
+            }
         }
 
     @Test
