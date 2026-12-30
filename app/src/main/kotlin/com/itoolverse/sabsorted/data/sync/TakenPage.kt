@@ -47,6 +47,7 @@ internal class Taken(
     val index: IndexAtStart,
     decisions: DecisionSnapshot,
     val sims: CountryOfSim,
+    val rereads: Rereads,
 ) {
     val wordRulesSeq = decisions.wordRulesSeq
     val generationId = decisions.generationId

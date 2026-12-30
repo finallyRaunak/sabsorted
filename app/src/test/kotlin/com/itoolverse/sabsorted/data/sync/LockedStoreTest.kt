@@ -46,11 +46,11 @@ class LockedStoreTest {
     }
 
     @Test
-    fun `500 notes with renumbered ids are matched with at most the page's own check under the lock`() =
+    fun `500 notes with renumbered ids are matched without a query under the lock`() =
         runBlocking<Unit> {
             val notes = restored { COUNT + 1 - it }
 
-            assertTrue("store calls under the lock: $locked", locked <= 1)
+            assertEquals(0, locked)
             assertEachOnItsMessage(notes)
         }
 
@@ -59,7 +59,7 @@ class LockedStoreTest {
         runBlocking<Unit> {
             val notes = restored { COUNT + it }
 
-            assertTrue("store calls under the lock: $locked", locked <= 1)
+            assertEquals(0, locked)
             assertEachOnItsMessage(notes)
         }
 

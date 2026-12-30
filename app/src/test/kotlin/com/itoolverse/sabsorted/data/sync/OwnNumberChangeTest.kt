@@ -258,6 +258,20 @@ class OwnNumberChangeTest {
         }
 
     @Test
+    fun `no picture message is read under the lock`() =
+        runBlocking<Unit> {
+            val group = filled()
+            var locked = 0
+            world.store.onCall = { if (it == "read" && world.lock.isHeld) locked++ }
+            world.reported = OWN_NUMBERS
+
+            assertEquals(PassEnd.CLEAN, world.ownNumbers.run())
+
+            assertEquals(0, locked)
+            group.assertFollowed("read before the lock")
+        }
+
+    @Test
     fun `a received message and an act get in between two pages`() =
         runBlocking<Unit> {
             repeat(PICTURES) {
