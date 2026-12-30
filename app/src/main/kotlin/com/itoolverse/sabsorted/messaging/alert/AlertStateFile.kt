@@ -7,7 +7,8 @@ interface AlertStateFile {
 
     /**
      * Writes what [change] makes of the state now. When it gives null the file stays as it is. One lock for the
-     * process. False when the file could not be written; it then holds what it held.
+     * process. False when the file could not be written, or is there, cannot be read and was not written; it then
+     * holds what it held.
      */
     fun update(change: (AlertState?) -> AlertState?): Boolean
 

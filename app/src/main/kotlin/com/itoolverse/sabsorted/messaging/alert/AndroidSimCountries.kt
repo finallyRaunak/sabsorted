@@ -13,7 +13,7 @@ class AndroidSimCountries(
     private val context: Context,
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : ToldCountries {
-    override suspend fun ofSims(): Map<Int, String>? =
+    override suspend fun ofSims(): Map<Int, String?>? =
         withContext(dispatcher) {
             runCatching {
                 val allowed =
@@ -23,8 +23,7 @@ class AndroidSimCountries(
                 context
                     .getSystemService(SubscriptionManager::class.java)
                     ?.activeSubscriptionInfoList
-                    ?.mapNotNull { sim -> countryCodeOf(sim.countryIso)?.let { sim.subscriptionId to it } }
-                    ?.toMap()
+                    ?.associate { it.subscriptionId to countryCodeOf(it.countryIso) }
             }.getOrNull()
         }
 }

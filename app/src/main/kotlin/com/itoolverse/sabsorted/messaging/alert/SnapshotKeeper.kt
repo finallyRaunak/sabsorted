@@ -4,8 +4,12 @@ package com.itoolverse.sabsorted.messaging.alert
 
 import androidx.room3.withReadTransaction
 import com.itoolverse.sabsorted.data.db.DatabaseAccess
+import com.itoolverse.sabsorted.data.settings.AppSettings
+import com.itoolverse.sabsorted.data.settings.PhoneState
 import com.itoolverse.sabsorted.data.settings.PhoneStateRepository
 import com.itoolverse.sabsorted.data.settings.SettingsRepository
+import com.itoolverse.sabsorted.data.store.anyAbroadOf
+import com.itoolverse.sabsorted.data.store.countryCodeOf
 import com.itoolverse.sabsorted.data.user.SenderList
 import com.itoolverse.sabsorted.data.user.SpamRuleType
 import com.itoolverse.sabsorted.data.user.UserDatabase
@@ -16,9 +20,12 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.cancellation.CancellationException
 
-/** What the SIMs in the phone say of their country, by subscription id. Null when they cannot be asked. */
+/**
+ * What each SIM in the phone says of its country, by subscription id, null for one that names none. Null as a
+ * whole when the SIMs cannot be asked.
+ */
 fun interface ToldCountries {
-    suspend fun ofSims(): Map<Int, String>?
+    suspend fun ofSims(): Map<Int, String?>?
 }
 
 /** The only one that rewrites the snapshot. One of it in the process. */
@@ -32,20 +39,22 @@ class SnapshotKeeper(
     // A rebuild in the middle of a change would put back what the change has just lifted.
     private val lock = Mutex()
 
-    /** Rewrites the file, at a start. False when it stays as it was, as when a part cannot be read. */
+    /** Rewrites the file, at a start. False when it stays as it was, as when the decisions cannot be read. */
     suspend fun refresh(): Boolean = lock.withLock { rebuild() }
 
     /**
      * Saves a decision or setting with [write], which says whether it was saved, and brings the file up to it.
-     * After a failed write the file is put back from what is saved. [write] must not call this again.
+     * After a failed write the file is put back from what is saved. [write] must not call this again. It is not
+     * called, and false returned, when a louder change cannot be kept from a quieter file.
      */
     suspend fun around(
         change: AlertChange,
         write: suspend () -> Boolean,
     ): Boolean =
         lock.withLock {
+            val early = change.early
             // A file that cannot take the louder state goes, as without one everything alerts.
-            change.early?.let { early -> if (!file.update { it?.let(early) }) file.delete() }
+            if (early != null && !file.update { it?.let(early) } && !file.delete()) return@withLock false
             try {
                 write()
             } finally {
@@ -53,36 +62,57 @@ class SnapshotKeeper(
             }
         }
 
+    private suspend fun rebuild(): Boolean {
+        val saved = readable { databases.user { it.alertLists() } } ?: return false
+        // Without the settings the lists are still brought up to date.
+        val chosen = readable { settings.settings.first() }
+        val phone = readable { phoneState.state.first() }
+        val told = readable { sims.ofSims() }
+        return file.update { before -> saved.with(before, chosen, phone, told) }
+    }
+
     // No failure is passed on: it could quote what was being read, or take the place of the write's own.
     @Suppress("TooGenericExceptionCaught", "SwallowedException")
-    private suspend fun rebuild(): Boolean =
+    private suspend fun <T> readable(read: suspend () -> T): T? =
         try {
-            val saved = databases.user { it.alertLists() }
-            if (saved == null) {
-                false
-            } else {
-                val chosen = settings.settings.first()
-                val phone = phoneState.state.first()
-                val told = sims.ofSims()
-                file.update { before ->
-                    saved.copy(
-                        simCountries = (told ?: before?.simCountries.orEmpty()) + phone.simCountries,
-                        privacy =
-                            AlertPrivacy(
-                                appLock = phone.appLock,
-                                hideOnLockScreen = chosen.hideOnLockScreen,
-                                copyCodesAutomatically = chosen.copyCodesAutomatically,
-                                copyCodesWhileLocked = chosen.copyCodesWhileLocked,
-                                copyButtonInAlerts = chosen.copyButtonInAlerts,
-                            ),
-                    )
-                }
-            }
+            read()
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (unreadable: Exception) {
-            false
+            null
         }
+
+    // What could not be read stays as it was, and without a file is what hides most.
+    private fun AlertState.with(
+        before: AlertState?,
+        chosen: AppSettings?,
+        phone: PhoneState?,
+        told: Map<Int, String?>?,
+    ): AlertState {
+        val set = phone?.simCountries.orEmpty()
+        val named = told.orEmpty().mapNotNull { (sim, iso) -> countryCodeOf(iso)?.let { sim to it } }.toMap()
+        val countries = before?.simCountries.orEmpty() + named + set
+        // As the lists judge it, by the SIMs that are in; a country the person set for one counts as well.
+        val abroad =
+            if (told == null) {
+                before?.anyAbroad == true || anyAbroadOf(set.values.toList()) == true
+            } else {
+                anyAbroadOf(told.values + told.keys.map { countries[it] }) == true
+            }
+        val known = before.privacy()
+        return copy(
+            simCountries = countries,
+            anyAbroad = abroad,
+            privacy =
+                AlertPrivacy(
+                    appLock = phone?.appLock ?: known.appLock,
+                    hideOnLockScreen = chosen?.hideOnLockScreen ?: known.hideOnLockScreen,
+                    copyCodesAutomatically = chosen?.copyCodesAutomatically ?: known.copyCodesAutomatically,
+                    copyCodesWhileLocked = chosen?.copyCodesWhileLocked ?: known.copyCodesWhileLocked,
+                    copyButtonInAlerts = chosen?.copyButtonInAlerts ?: known.copyButtonInAlerts,
+                ),
+        )
+    }
 
     private suspend fun UserDatabase.alertLists(): AlertState =
         withReadTransaction {

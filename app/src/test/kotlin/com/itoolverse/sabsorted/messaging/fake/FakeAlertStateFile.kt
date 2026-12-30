@@ -8,6 +8,7 @@ class FakeAlertStateFile(
     var state: AlertState? = null,
 ) : AlertStateFile {
     var writes = true
+    var deletes = true
 
     override fun read() = state
 
@@ -18,7 +19,7 @@ class FakeAlertStateFile(
     }
 
     override fun delete(): Boolean {
-        state = null
-        return true
+        if (deletes) state = null
+        return deletes
     }
 }

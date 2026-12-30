@@ -8,14 +8,12 @@ import com.itoolverse.sabsorted.messaging.alert.AlertWay.SILENT
 import com.itoolverse.sabsorted.messaging.alert.AlertWay.SOUND
 import com.itoolverse.sabsorted.parser.fixtures.SenderType
 import com.itoolverse.sabsorted.parser.fixtures.businessSender
-import com.itoolverse.sabsorted.parser.fixtures.foreignSender
-import com.itoolverse.sabsorted.parser.fixtures.phoneSender
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
 private const val SENDER = "BUSINESS_HEADER:MADEUP"
-private const val GROUP = "PHONE_NUMBER:+915550000001\nPHONE_NUMBER:+915550000002"
+private const val GROUP = "PHONE_NUMBER:+910000000001\nPHONE_NUMBER:+910000000002"
 
 class AlertRulesTest {
     /** One choice of every input of [decide]. */
@@ -85,21 +83,39 @@ class AlertRulesTest {
         val state = AlertState(simCountries = mapOf(1 to "IN", 2 to "GB"))
         val senders =
             listOf(
-                "5550000001",
-                "555 000-0001",
-                phoneSender(1),
-                foreignSender(1),
+                "0000000001",
+                "00000-00001",
+                "+910000000001",
+                "+15550000001",
                 businessSender("MADEUP", SenderType.SERVICE),
                 "56161",
                 "made-up@example.com",
             )
         for (sender in senders) {
             for (subId in listOf(1, 2, 3, null)) {
-                val country = state.simCountries[subId]
-                assertEquals(keys.senderKey(sender, country)?.value, state.senderKeyOf(sender, subId, formatter))
+                // With a SIM of another country in, a key with an assumed country is nobody's.
+                val key = keys.senderKey(sender, state.simCountries[subId])
+                val expected = key?.value.takeUnless { key?.assumed == true }
+                assertEquals(expected, state.senderKeyOf(sender, subId, formatter))
             }
         }
-        assertEquals("PHONE_NUMBER:+445550000001", state.senderKeyOf("5550000001", 2, formatter))
+        assertEquals("PHONE_NUMBER:+440000000001", state.senderKeyOf("0000000001", 2, formatter))
+    }
+
+    @Test
+    fun anAssumedKeyIsKeptWhileNoSimIsAbroad() {
+        for (state in listOf(AlertState(), AlertState(simCountries = mapOf(1 to "IN")))) {
+            assertEquals("+910000000001", state.senderKeyOf("0000000001", 2, FakePhone())?.substringAfter(':'))
+        }
+    }
+
+    @Test
+    fun aCodeFromASimOfUnknownCountryIsNotHeldBackByABlockWhileASimIsAbroad() {
+        val state = AlertState(blocked = setOf("PHONE_NUMBER:+910000000001"), simCountries = mapOf(2 to "GB"))
+
+        val key = state.senderKeyOf("0000000001", 1, FakePhone())
+
+        assertEquals(SOUND, decide(state, key, null, isCode = true, isRepeat = false))
     }
 
     @Test

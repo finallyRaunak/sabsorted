@@ -4,7 +4,9 @@ package com.itoolverse.sabsorted.messaging.alert
 
 import com.itoolverse.sabsorted.data.identity.KeyMaker
 import com.itoolverse.sabsorted.data.identity.OwnNumbers
+import com.itoolverse.sabsorted.data.identity.keyThatActs
 import com.itoolverse.sabsorted.data.store.NumberFormatter
+import com.itoolverse.sabsorted.data.store.anyAbroadOf
 
 /** What the person chose about who sees what of an alert. */
 data class AlertPrivacy(
@@ -27,6 +29,8 @@ data class AlertState(
     /** Country code by SIM. */
     val simCountries: Map<Int, String> = emptyMap(),
     val privacy: AlertPrivacy = AlertPrivacy(),
+    /** Whether a SIM of another country than India is in the phone. */
+    val anyAbroad: Boolean = anyAbroadOf(simCountries.values.toList()) == true,
 ) {
     override fun toString() = "AlertState(content hidden)"
 }
@@ -34,9 +38,13 @@ data class AlertState(
 /** Without a state it may be that app lock is on, so it counts as on. */
 fun AlertState?.privacy(): AlertPrivacy = this?.privacy ?: AlertPrivacy(appLock = true)
 
-/** The key of [sender] as user.db has it, with the country of the SIM it came to. */
+/** The key of [sender] that the person's lists act on, with the country of the SIM it came to. */
 fun AlertState.senderKeyOf(
     sender: String?,
     subId: Int?,
     formatter: NumberFormatter,
-): String? = KeyMaker(formatter, OwnNumbers()).senderKey(sender, subId?.let { simCountries[it] })?.value
+): String? {
+    val country = subId?.let { simCountries[it] }
+    val key = KeyMaker(formatter, OwnNumbers()).senderKey(sender, country) ?: return null
+    return keyThatActs(key.value, key.assumed, anyAbroad)
+}

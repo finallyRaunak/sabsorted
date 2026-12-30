@@ -23,7 +23,13 @@ class StoredAlertStateFile(
 
     override fun update(change: (AlertState?) -> AlertState?): Boolean =
         synchronized(lock) {
-            runCatching { change(read())?.let { files.replace(path, encode(it)) } }.isSuccess
+            runCatching {
+                val now = read()
+                val next = change(now)
+                if (next != null) files.replace(path, encode(next))
+                // One that is there and cannot be read may still hold what was to be changed.
+                next != null || now != null || !path.exists()
+            }.getOrDefault(false)
         }
 
     override fun delete(): Boolean =
@@ -65,6 +71,7 @@ class StoredAlertStateFile(
             listOf(appLock, hideOnLockScreen, copyCodesAutomatically, copyCodesWhileLocked, copyButtonInAlerts)
                 .forEach { writeBoolean(it) }
         }
+        writeBoolean(state.anyAbroad)
     }
 
     // In the order written: arguments are read from the first to the last.
@@ -77,6 +84,7 @@ class StoredAlertStateFile(
             mutedGroups = readTexts(),
             simCountries = List(readInt()) { readInt() to readUTF() }.toMap(),
             privacy = AlertPrivacy(readBoolean(), readBoolean(), readBoolean(), readBoolean(), readBoolean()),
+            anyAbroad = readBoolean(),
         )
 
     // A chat key of a large group is longer than some shorter forms allow.

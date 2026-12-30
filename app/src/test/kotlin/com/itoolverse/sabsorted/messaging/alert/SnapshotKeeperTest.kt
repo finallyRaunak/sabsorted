@@ -1,13 +1,20 @@
 package com.itoolverse.sabsorted.messaging.alert
 
+import com.itoolverse.sabsorted.data.decisions.DecisionSnapshot
+import com.itoolverse.sabsorted.data.decisions.actingKey
+import com.itoolverse.sabsorted.data.fake.FakePhone
 import com.itoolverse.sabsorted.data.fake.OpenDatabases
 import com.itoolverse.sabsorted.data.fake.TestDatabases
+import com.itoolverse.sabsorted.data.fake.messageRow
+import com.itoolverse.sabsorted.data.identity.KeyMaker
+import com.itoolverse.sabsorted.data.identity.OwnNumbers
 import com.itoolverse.sabsorted.data.settings.AppSettings
 import com.itoolverse.sabsorted.data.settings.PhoneState
 import com.itoolverse.sabsorted.data.settings.PhoneStateRepository
 import com.itoolverse.sabsorted.data.settings.PhoneStateUnavailable
 import com.itoolverse.sabsorted.data.settings.SettingsRepository
 import com.itoolverse.sabsorted.data.settings.SettingsUnavailable
+import com.itoolverse.sabsorted.data.store.anyAbroadOf
 import com.itoolverse.sabsorted.data.user.ChatDecisionRow
 import com.itoolverse.sabsorted.data.user.DbInfoRow
 import com.itoolverse.sabsorted.data.user.SenderList
@@ -28,8 +35,8 @@ import org.junit.rules.TemporaryFolder
 import java.util.Base64
 
 private const val ONE = "BUSINESS_HEADER:MADEUP"
-private const val TWO = "PHONE_NUMBER:+915550000001"
-private const val GROUP = "PHONE_NUMBER:+915550000001\nPHONE_NUMBER:+915550000002"
+private const val TWO = "PHONE_NUMBER:+910000000001"
+private const val GROUP = "PHONE_NUMBER:+910000000001\nPHONE_NUMBER:+910000000002"
 
 class SnapshotKeeperTest {
     private class Settings : SettingsRepository {
@@ -62,7 +69,7 @@ class SnapshotKeeperTest {
     private val settings = Settings()
     private val phone = Phone()
     private val file = FakeAlertStateFile()
-    private var told: Map<Int, String>? = emptyMap()
+    private var told: Map<Int, String?>? = emptyMap()
     private val keeper = SnapshotKeeper(file, open, settings, phone) { told }
 
     private val dao get() = databases.user.dao()
@@ -134,14 +141,12 @@ class SnapshotKeeperTest {
         }
 
     @Test
-    fun theFileStaysWhenAnyPartCannotBeRead() =
+    fun theFileStaysWhenTheDecisionsCannotBeRead() =
         runBlocking {
             val before = AlertState(blocked = setOf(ONE))
             val breaks =
                 listOf<Pair<() -> Unit, () -> Unit>>(
                     { open.userThere = false } to { open.userThere = true },
-                    { settings.readable = false } to { settings.readable = true },
-                    { phone.readable = false } to { phone.readable = true },
                 )
 
             for ((breakIt, mend) in breaks) {
@@ -151,6 +156,156 @@ class SnapshotKeeperTest {
                 assertEquals(before, file.state)
                 mend()
             }
+        }
+
+    @Test
+    fun theListsFollowWhileTheSettingsCannotBeRead() =
+        runBlocking {
+            list(ONE, SenderList.BLOCKED)
+            val kept = AlertPrivacy(false, false, true, true, false)
+            val breaks =
+                listOf<Pair<() -> Unit, () -> Unit>>(
+                    { settings.readable = false } to { settings.readable = true },
+                    { phone.readable = false } to { phone.readable = true },
+                )
+
+            for ((breakIt, mend) in breaks) {
+                breakIt()
+                file.state = AlertState(privacy = kept)
+                assertTrue(keeper.refresh())
+                assertEquals(setOf(ONE), file.state?.blocked)
+                val unread =
+                    if (settings.readable) {
+                        AlertPrivacy(appLock = false, hideOnLockScreen = true)
+                    } else {
+                        kept
+                    }
+                assertEquals(unread, file.state?.privacy)
+                mend()
+            }
+        }
+
+    @Test
+    fun withNoFileWhatCannotBeReadIsTheStrictest() =
+        runBlocking {
+            settings.readable = false
+            phone.readable = false
+
+            assertTrue(keeper.refresh())
+
+            assertEquals((null as AlertState?).privacy(), file.state?.privacy)
+        }
+
+    @Test
+    fun countriesAreMergedForEachSim() =
+        runBlocking {
+            file.state = AlertState(simCountries = mapOf(1 to "GB", 2 to "GB", 3 to "AE"))
+            told = mapOf(1 to null, 2 to "US")
+            phone.now = PhoneState(simCountries = mapOf(2 to "IN"))
+
+            keeper.refresh()
+
+            assertEquals(mapOf(1 to "GB", 2 to "IN", 3 to "AE"), file.state?.simCountries)
+            assertEquals(true, file.state?.anyAbroad)
+        }
+
+    @Test
+    fun aSimThatLeftNoLongerCountsAsAbroad() =
+        runBlocking {
+            file.state = AlertState(simCountries = mapOf(3 to "GB"))
+            told = null
+            keeper.refresh()
+            assertEquals(true, file.state?.anyAbroad)
+
+            told = mapOf(1 to "IN")
+            keeper.refresh()
+
+            assertEquals(false, file.state?.anyAbroad)
+        }
+
+    // The lists of the app say which keys act by one rule, and the alert by the same.
+    @Test
+    fun theKeyThatActsIsThatOfTheLists() =
+        runBlocking {
+            val formatter = FakePhone()
+            val keys = KeyMaker(formatter, OwnNumbers())
+            val senders = listOf("0000000001", "+910000000001", "+15550000001", "56161", "made-up@example.com")
+            val toldChoices =
+                listOf(
+                    emptyMap(),
+                    mapOf(1 to "IN", 2 to "IN"),
+                    mapOf(1 to "IN", 2 to "GB"),
+                    mapOf(2 to "GB"),
+                    mapOf(1 to null, 2 to "GB"),
+                    mapOf(1 to null, 2 to "IN"),
+                )
+            val setChoices = listOf(emptyMap(), mapOf(1 to "IN"), mapOf(2 to "IN"))
+
+            for (sims in toldChoices) {
+                for (set in setChoices) {
+                    file.state = null
+                    told = sims
+                    phone.now = PhoneState(simCountries = set)
+                    keeper.refresh()
+                    val state = checkNotNull(file.state)
+                    val lists =
+                        DecisionSnapshot(
+                            0,
+                            emptyList(),
+                            emptyList(),
+                            emptyList(),
+                            null,
+                            anyAbroadOf(sims.values.toList()) == true,
+                        )
+                    for (sender in senders) {
+                        for (subId in listOf(1, 2, 3, null)) {
+                            val country = subId?.let { set[it] ?: sims[it] }
+                            val key = checkNotNull(keys.senderKey(sender, country))
+                            val row = messageRow(1, senderKey = key.value, keyAssumed = key.assumed)
+
+                            val own = state.senderKeyOf(sender, subId, formatter)
+
+                            assertEquals("$sims $set $subId $sender", actingKey(row, lists), own)
+                        }
+                    }
+                }
+            }
+        }
+
+    @Test
+    fun aLouderChangeIsNotSavedWhileTheQuietFileStays() =
+        runBlocking {
+            list(ONE, SenderList.BLOCKED)
+            keeper.refresh()
+            file.writes = false
+            file.deletes = false
+            var written = false
+
+            val saved =
+                keeper.around(AlertChange.onList(ONE, SenderList.BLOCKED, listed = false)) {
+                    written = true
+                    true
+                }
+
+            assertFalse(saved)
+            assertFalse(written)
+        }
+
+    @Test
+    fun aFileThatCannotBeReadGoesBeforeALouderChange() =
+        runBlocking {
+            val path = folder.root.resolve("alert_state")
+            val real = SnapshotKeeper(StoredAlertStateFile(path), open, settings, phone) { told }
+            real.refresh()
+            assertTrue(path.setReadable(false))
+            var thereAtTheWrite = true
+
+            real.around(AlertChange.undo()) {
+                thereAtTheWrite = path.exists()
+                true
+            }
+
+            assertFalse(thereAtTheWrite)
         }
 
     @Test

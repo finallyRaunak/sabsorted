@@ -15,13 +15,14 @@ import java.util.zip.CRC32
 
 private val FULL =
     AlertState(
-        blocked = setOf("BUSINESS_HEADER:MADEUP", "PHONE_NUMBER:+915550000001"),
+        blocked = setOf("BUSINESS_HEADER:MADEUP", "PHONE_NUMBER:+910000000001"),
         muted = setOf("SHORT_CODE:56161"),
-        trusted = setOf("PHONE_NUMBER:+915550000002"),
+        trusted = setOf("PHONE_NUMBER:+910000000002"),
         spam = setOf("EMAIL:made-up@example.com"),
-        mutedGroups = setOf("PHONE_NUMBER:+915550000003\nPHONE_NUMBER:+915550000004"),
+        mutedGroups = setOf("PHONE_NUMBER:+910000000003\nPHONE_NUMBER:+910000000004"),
         simCountries = mapOf(1 to "IN", 7 to "GB"),
         privacy = AlertPrivacy(false, false, true, true, false),
+        anyAbroad = false,
     )
 
 class StoredAlertStateFileTest {
@@ -86,6 +87,13 @@ class StoredAlertStateFileTest {
         assertTrue(path.mkdirs())
 
         assertNull(stored().read())
+    }
+
+    @Test
+    fun aFileThatIsThereAndCannotBeReadIsNotTakenForAMissingOne() {
+        assertTrue(path.mkdirs())
+
+        assertFalse(stored().update { null })
     }
 
     @Test
