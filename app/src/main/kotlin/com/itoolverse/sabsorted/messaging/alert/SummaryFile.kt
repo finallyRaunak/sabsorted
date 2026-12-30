@@ -5,11 +5,15 @@ package com.itoolverse.sabsorted.messaging.alert
 import com.itoolverse.sabsorted.data.db.SafeFiles
 import java.io.File
 
-/** [isMarked]: the message was noted as alerted once a listed summary counted it. */
+/**
+ * [isMarked]: the message was noted as alerted once a listed summary counted it. [hasSounded]: it was heard, by
+ * its own alert or the summary's.
+ */
 data class Counted(
     val tag: String,
     val listDateMs: Long,
     val isMarked: Boolean,
+    val hasSounded: Boolean = false,
 )
 
 /** [wasListed]: Android has shown the summary. If it is then gone, the person cleared it. */
@@ -27,7 +31,7 @@ interface SummaryFile {
 }
 
 private const val VERSION = "1"
-private const val FIELDS = 3
+private const val FIELDS = 4
 
 class StoredSummaryFile(
     private val path: File,
@@ -43,7 +47,8 @@ class StoredSummaryFile(
                     lines.drop(2).map { line ->
                         val fields = line.split(' ')
                         require(fields.size == FIELDS)
-                        Counted(fields[0], fields[1].toLong(), fields[2].toBooleanStrict())
+                        val (isMarked, hasSounded) = fields.drop(2).map { it.toBooleanStrict() }
+                        Counted(fields[0], fields[1].toLong(), isMarked, hasSounded)
                     },
             )
         }.getOrDefault(SummaryState())
@@ -52,7 +57,7 @@ class StoredSummaryFile(
         runCatching {
             val lines =
                 listOf(VERSION, state.wasListed.toString()) +
-                    state.counted.map { "${it.tag} ${it.listDateMs} ${it.isMarked}" }
+                    state.counted.map { "${it.tag} ${it.listDateMs} ${it.isMarked} ${it.hasSounded}" }
             files.replace(path, lines.joinToString("\n"))
         }.isSuccess
 }

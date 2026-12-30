@@ -34,6 +34,9 @@ sealed class Posting(
 
     override fun toString() = "Posting($tag, sound=$sound)"
 
+    /** The same, to be shown again without a sound. */
+    open fun silent(): Posting = this
+
     class Message(
         val alert: NewAlert,
         group: String?,
@@ -42,6 +45,8 @@ sealed class Posting(
         again: Boolean = false,
     ) : Posting(alert.key.tag, group, alert.listDateMs, sound, stamp, again) {
         override val isCode get() = alert.kind() == Kind.CODE
+
+        override fun silent() = Message(alert, group, sound = false, stamp = stamp)
     }
 
     /** The header of one chat's group. Android shows it in place of the group's alerts when they are folded. */
@@ -65,7 +70,10 @@ sealed class Posting(
         val chatKey: String?,
         listDateMs: Long,
         stamp: Long,
-    ) : Posting(key.tag, null, listDateMs, true, stamp)
+        sound: Boolean = true,
+    ) : Posting(key.tag, null, listDateMs, sound, stamp) {
+        override fun silent() = Problem(key, chatKey, listDateMs, stamp, sound = false)
+    }
 }
 
 /** One of the app's notifications as Android lists it. [tag] is null for one that is not ours. */

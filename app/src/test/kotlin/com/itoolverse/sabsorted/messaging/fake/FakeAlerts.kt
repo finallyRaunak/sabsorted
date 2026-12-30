@@ -12,6 +12,7 @@ import com.itoolverse.sabsorted.messaging.alert.ShownAlerts
 import com.itoolverse.sabsorted.messaging.alert.SummaryFile
 import com.itoolverse.sabsorted.messaging.alert.SummaryState
 import java.util.concurrent.Executor
+import java.util.concurrent.RejectedExecutionException
 
 /** Counts what changes the phone. Once [dieAt] of those are done the process is gone: nothing more takes. */
 class FakeLife {
@@ -39,8 +40,10 @@ class FakeAlertClock : AlertClock {
 /** Runs what was handed to it when told to. */
 class ManualExecutor : Executor {
     private val queue = ArrayDeque<Runnable>()
+    var refuses = false
 
     override fun execute(command: Runnable) {
+        if (refuses) throw RejectedExecutionException("made-up refusal")
         queue.add(command)
     }
 
@@ -86,7 +89,7 @@ class FakeShownAlerts(
     /** How long after its post a new notification with this tag is listed. */
     var delay: (String) -> Long = { 0 }
 
-    /** Channels the person switched off. */
+    /** Channels the person switched off; "permission" for the permission to post at all. */
     val off = mutableSetOf<String>()
 
     /** Changes to a showing notification are shed, as Android does with quick ones. */
@@ -94,6 +97,16 @@ class FakeShownAlerts(
 
     var failsToPost = false
     var failsToList = false
+
+    /** Run first in the call, to hang or to fail it. */
+    var onList: () -> Unit = {}
+    var listCalls = 0
+
+    /** New notifications with this tag are lost, as when the phone keeps fewer than it says. */
+    var drops: (String) -> Boolean = { false }
+
+    /** Every tag Android ever listed. */
+    val everListed = mutableSetOf<String>()
 
     /** Every post, and the tags that made a noise. */
     val posts = mutableListOf<Posting>()
@@ -103,7 +116,7 @@ class FakeShownAlerts(
     val cancels = mutableListOf<String>()
     var onCancel: (String) -> Unit = {}
 
-    override fun allowed(posting: Posting) = builder.channelOf(posting) !in off
+    override fun allowed(posting: Posting) = "permission" !in off && builder.channelOf(posting) !in off
 
     override fun post(posting: Posting) {
         check(!failsToPost) { "made-up failure" }
@@ -114,7 +127,7 @@ class FakeShownAlerts(
             shedUpdates--
             return
         }
-        if (old == null && entries.size >= limit) return
+        if (old == null && (entries.size >= limit || drops(posting.tag))) return
         if (posting.sound && (old == null || posting.again)) sounds.add(posting.tag)
         val listedAt = old?.listedAt ?: (clock.now() + delay(posting.tag))
         val shown = Shown(posting.tag, posting.group, clock.now(), posting.isCode, posting.listDateMs, posting.stamp)
@@ -134,8 +147,12 @@ class FakeShownAlerts(
     }
 
     override fun list(): List<Shown> {
+        listCalls++
+        onList()
         check(!failsToList) { "made-up failure" }
-        return entries.values.filter { it.listedAt <= clock.now() }.map { it.shown }
+        val listed = entries.values.filter { it.listedAt <= clock.now() }.map { it.shown }
+        listed.mapNotNullTo(everListed) { it.tag }
+        return listed
     }
 
     /** A header Android adds by itself. [tag] is null as the app's reading gives it for one of another id. */
@@ -192,9 +209,13 @@ class FakeSummaryFile(
 ) : SummaryFile {
     private var state = SummaryState()
 
+    /** Run first in a write, to hang it. */
+    var onWrite: () -> Unit = {}
+
     override fun read() = state
 
     override fun write(state: SummaryState): Boolean {
+        onWrite()
         life.effect()
         this.state = state
         return true

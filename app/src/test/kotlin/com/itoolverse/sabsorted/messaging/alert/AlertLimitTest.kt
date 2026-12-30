@@ -205,18 +205,19 @@ class AlertLimitTest {
     }
 
     @Test
-    fun theNewestChatGetsItsHeaderAtTheLimit() {
-        val others = (1L..4).map { alert(it) }
-        val chat = alert(5, chat = "-5")
+    fun nothingGivesWayForAHeader() {
+        val others = (1L..3).map { alert(it) }
+        val chat = alert(4, chat = "-4")
 
         rig.post(*others.toTypedArray(), chat)
 
-        assertEquals(tags(others[2], others[3], chat) + "CHAT:group-5", showing())
-        assertEquals(2, rig.android.summaryCount)
+        assertEquals(tags(*others.toTypedArray(), chat), showing())
+        assertTrue(rig.android.cancels.isEmpty())
     }
 
+    // Below the table's number nothing says why it did not show, so nothing is taken down for it.
     @Test
-    fun aCodeShowsOnAPhoneThatKeepsFewer() {
+    fun onAPhoneThatKeepsFewerNothingIsTakenDownAndTheCodeIsCounted() {
         rig.android.limit = 3
         val others = (1L..3).map { alert(it) }
         rig.post(*others.toTypedArray())
@@ -224,8 +225,9 @@ class AlertLimitTest {
 
         rig.post(code)
 
-        assertTrue(rig.isShown(code))
-        assertEquals(SHOWING, rig.end(code))
+        assertTrue(rig.android.cancels.isEmpty())
+        assertFalse(rig.isShown(code))
+        assertFalse(rig.isSeen(code))
     }
 
     @Test
