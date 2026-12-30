@@ -127,7 +127,7 @@ Two messages with the same fingerprint are then one of three things:
 
 When id and content disagree, **no delete runs** in that pass, for that message. The note is re-pointed and waits.
 
-**Every read and write of a decision by id also compares `exact_print`.** If the person acts on a message whose id still belongs to an older note of another message, the older note is first unlinked (its `provider_id` emptied) and a new one is made. Two notes are never merged.
+**Every read and write of a decision by id also compares `exact_print`.** If the person acts on a message whose id still belongs to an older note of another message, the older note is first unlinked (its `provider_id` emptied) and a new one is made. Two notes are never merged. While a part of the message cannot be read, the older note may be of this very message, if it has the same date: it then also loses what would hide it (the bin entry, the archive and spam marks), as the person has just acted on a message that shows. Undo of that act puts the older note back as it was.
 
 **Two notes for one message:** the newest decision holds, by `decided_seq`; of several waiting notes that fit one message, the newest is tried first. A message whose note already records a decision keeps that note, and an older note that fits it too stays unlinked and waits.
 

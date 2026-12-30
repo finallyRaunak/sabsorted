@@ -61,7 +61,20 @@ internal class Change(
         if (before == value) return
         slot.write(dao, value, seq)
         written += slot.key
-        val step = Step(slot, before, value)
+        add(Step(slot, before, value))
+    }
+
+    /** For a write made already, which Undo takes back by writing [before]. */
+    fun <V> did(
+        slot: Slot<V>,
+        before: V,
+        written: V,
+    ) {
+        this.written += slot.key
+        add(Step(slot, before, written))
+    }
+
+    private fun add(step: Step<*>) {
         group?.add(step) ?: steps.add(listOf(step))
     }
 

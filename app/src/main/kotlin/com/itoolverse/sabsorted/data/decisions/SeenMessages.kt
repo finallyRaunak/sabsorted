@@ -11,6 +11,7 @@ import com.itoolverse.sabsorted.data.derived.MessageRow
 import com.itoolverse.sabsorted.data.identity.KeyMaker
 import com.itoolverse.sabsorted.data.identity.OwnNumbers
 import com.itoolverse.sabsorted.data.identity.isExactPrintOf
+import com.itoolverse.sabsorted.data.identity.isPartUnread
 import com.itoolverse.sabsorted.data.identity.isPrintOf
 import com.itoolverse.sabsorted.data.identity.printsOf
 import com.itoolverse.sabsorted.data.model.MessageKind
@@ -49,6 +50,8 @@ internal class Seen(
     val wordRuleIds: List<Long>?,
     /** The note of this very message when it was looked up. */
     val noteId: Long?,
+    /** A part of it cannot be read now, so a note made while it could is not known to be its own. */
+    val isPartUnread: Boolean,
 )
 
 /** Numbers of notes. [complete] is false when the store did not say for some of them. */
@@ -198,6 +201,7 @@ internal class SeenMessages(
                 codeProtected = row?.codeProtected == true || (row?.ruleCategory == null && mayHoldCode(message)),
                 wordRuleIds = row?.let(::wordRuleIds),
                 noteId = note?.id,
+                isPartUnread = message.isPartUnread(),
             )
         }
     }

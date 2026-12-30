@@ -12,12 +12,16 @@ import com.itoolverse.sabsorted.data.fake.storedMms
 import com.itoolverse.sabsorted.data.identity.OwnNumbers
 import com.itoolverse.sabsorted.data.model.MessagePlace
 import com.itoolverse.sabsorted.data.model.StoredMessage
+import com.itoolverse.sabsorted.data.repository.Decided
 import com.itoolverse.sabsorted.data.repository.DecisionOutcome
 import com.itoolverse.sabsorted.data.repository.ListWorld
 import com.itoolverse.sabsorted.data.repository.SearchFilter
 import com.itoolverse.sabsorted.data.repository.StoredSearchRepository
+import com.itoolverse.sabsorted.parser.Category
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
 
@@ -79,7 +83,8 @@ class WaitingNoteTest {
         assertEquals("$moment: linked", newer == Act.BIN, linked.binAt != null)
         assertEquals("$moment: linked", newer == Act.STAR, linked.starredAt != null)
         val waiting = notes.single { it.providerId == null }
-        assertEquals("$moment: waiting", newer == Act.STAR, waiting.binAt != null)
+        // The newer act was made on a message that showed, so nothing older hides it any more.
+        assertNull("$moment: waiting", waiting.binAt)
         assertEquals("$moment: waiting", newer == Act.BIN, waiting.starredAt != null)
     }
 
@@ -128,6 +133,113 @@ class WaitingNoteTest {
             assertEquals("$newer: bin", if (isBinned) listOf(2L) else emptyList(), lists.chats(MessagePlace.BIN))
             assertEquals("$newer: starred", if (isBinned) emptyList() else listOf(2L), lists.starred())
         }
+
+    @Test
+    fun `a newer act on a message that shows with a part unread ends an older bin entry, also after a new id`() =
+        runBlocking<Unit> {
+            twice(Act.BIN, Act.STAR)
+            world.store.remove(READ.ref)
+            world.pass.run()
+            world.store.add(picture("made-up-hash", id = 2))
+
+            assertEquals(PassEnd.CLEAN, world.sync.onStoreChanged())
+
+            assertEquals(emptyList<Long>(), lists.chats(MessagePlace.BIN))
+            assertEquals(listOf(2L), lists.chats(MessagePlace.INBOX))
+        }
+
+    @Test
+    fun `a chat marked as spam or archived ends an older bin entry of a message with a part unread`() =
+        runBlocking<Unit> {
+            listOf<suspend (String) -> Decided>(
+                { world.decisions.markSpam(it) },
+                { world.decisions.setArchived(it, true) },
+            ).forEach { act ->
+                world.reset()
+                unreadAfter(Act.BIN)
+
+                assertEquals(DecisionOutcome.DONE, act(world.rowOf(READ.ref).chatKey).outcome)
+
+                assertEquals(listOf<Long?>(null), world.allNotes().filter { it.providerId == null }.map { it.binAt })
+                world.store.replace(READ.ref, READ)
+                world.pass.run()
+                assertEquals(emptyList<Long>(), lists.chats(MessagePlace.BIN))
+            }
+        }
+
+    @Test
+    fun `Undo of the act on the message with a part unread brings the older bin entry back`() =
+        runBlocking<Unit> {
+            for (idChanges in listOf(false, true)) {
+                world.reset()
+                unreadAfter(Act.BIN)
+                val starred = world.decisions.setStarred(world.handle(UNREAD), true)
+                world.catchUp.run()
+
+                world.decisions.undo(checkNotNull(starred.undo))
+                world.catchUp.run()
+
+                val moment = "id changes: $idChanges"
+                assertNotNull(moment, world.noteAt(READ.ref)?.binAt)
+                // As before the act, with the part still unread.
+                assertEquals(moment, listOf(1L), lists.chats())
+                assertEquals(PassEnd.CLEAN, world.pass.run())
+                assertNotNull(moment, world.noteAt(READ.ref)?.binAt)
+                val id = if (idChanges) 2L else 1L
+                if (idChanges) {
+                    world.store.remove(READ.ref)
+                    world.pass.run()
+                    world.store.add(picture("made-up-hash", id = id))
+                    world.sync.onStoreChanged()
+                } else {
+                    world.store.replace(READ.ref, READ)
+                    world.pass.run()
+                }
+                assertEquals(moment, listOf(id), lists.chats(MessagePlace.BIN))
+                assertEquals(moment, emptyList<Long>(), lists.starred())
+            }
+        }
+
+    @Test
+    fun `a later act on the message is kept when the first is undone`() =
+        runBlocking<Unit> {
+            unreadAfter(Act.BIN)
+            val starred = world.decisions.setStarred(world.handle(UNREAD), true)
+            world.decisions.moveTo(world.handle(UNREAD), Category.MONEY, alsoFuture = false)
+
+            world.decisions.undo(checkNotNull(starred.undo))
+            world.catchUp.run()
+            world.store.replace(READ.ref, READ)
+            world.pass.run()
+
+            assertEquals(Category.MONEY, world.noteAt(READ.ref)?.correctedCategory)
+            assertNull(world.noteAt(READ.ref)?.starredAt)
+            assertEquals(emptyList<Long>(), lists.chats(MessagePlace.BIN))
+        }
+
+    @Test
+    fun `a bin entry of another message at the id keeps what it holds`() =
+        runBlocking<Unit> {
+            world.store.add(READ)
+            world.import.run()
+            act(Act.BIN, READ)
+            val other = picture("another-made-up-hash")
+            world.store.replace(READ.ref, other)
+
+            act(Act.STAR, other)
+
+            assertNotNull(world.allNotes().single { it.providerId == null }.binAt)
+        }
+
+    // Noted while readable, and then a part can no longer be read.
+    private suspend fun unreadAfter(older: Act) {
+        world.store.add(READ)
+        world.import.run()
+        act(older, READ)
+        world.catchUp.run()
+        world.store.replace(READ.ref, UNREAD)
+        world.pass.run()
+    }
 
     @Test
     fun `a death at each step of the match leaves the newest decision in force`() =

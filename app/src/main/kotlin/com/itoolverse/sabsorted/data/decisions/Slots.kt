@@ -79,6 +79,51 @@ internal class NoteSlot<V>(
     }
 }
 
+/**
+ * Whether the note [newId], made by the act numbered [seq], still stands where [old] was, with nothing done to
+ * it since. Writing false puts [old] back at its message, with what hid it, as if it had never left.
+ */
+internal class StandInSlot(
+    private val newId: Long,
+    private val old: MessageDecisionRow,
+    private val seq: Long,
+    private val nowMs: Long,
+) : Slot<Boolean> {
+    override val key = "stand-in:$newId"
+
+    private suspend fun note(
+        dao: UserDao,
+        id: Long,
+    ) = dao.notesById(listOf(id)).single()
+
+    override suspend fun read(dao: UserDao): Boolean {
+        val new = note(dao, newId)
+        return new.changeSeq == seq && new.providerId == old.providerId && note(dao, old.id).providerId == null
+    }
+
+    override suspend fun write(
+        dao: UserDao,
+        value: Boolean,
+        seq: Long,
+    ) {
+        check(!value) { "only Undo writes this" }
+        // The new one first: two notes cannot name one message.
+        dao.updateNote(note(dao, newId).copy(providerId = null, unmatchedSince = nowMs, changeSeq = seq))
+        dao.updateNote(
+            note(dao, old.id).copy(
+                providerId = old.providerId,
+                unmatchedSince = old.unmatchedSince,
+                binAt = old.binAt,
+                identicalCount = old.identicalCount,
+                archivedAt = old.archivedAt,
+                markedSpamAt = old.markedSpamAt,
+                decidedSeq = old.decidedSeq,
+                changeSeq = seq,
+            ),
+        )
+    }
+}
+
 /** When a rule or list entry was made and removed. A row that is not there is null. */
 internal data class Life(
     val createdAt: Long,
