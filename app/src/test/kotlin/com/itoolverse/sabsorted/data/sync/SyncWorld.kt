@@ -79,6 +79,9 @@ class SyncWorld(
     val phoneState = FakePhoneState()
 
     var sorted = 0
+
+    /** What the writer told of as just sorted. */
+    val sortedRefs = mutableListOf<MessageRef>()
     val facts = mutableListOf<SenderFacts>()
 
     /** Runs before each full sort, to change something meanwhile or to fail. */
@@ -250,7 +253,7 @@ class SyncWorld(
                 phone,
                 own,
                 phone,
-            )
+            ) { sortedRefs.addAll(it) }
         import = FirstImport(store, databases, writer, phone, pageSize)
         contacts = ContactChanges(phone, databases, lock, phone, own)
         arrivals = Arrivals(store, writer, databases, lock, contacts, phone)
