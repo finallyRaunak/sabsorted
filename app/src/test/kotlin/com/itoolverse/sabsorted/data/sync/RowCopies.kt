@@ -12,6 +12,9 @@ internal fun MessageRow.unmatched(placement: MessagePlace = MessagePlace.INBOX) 
 internal fun MessageRow.sortedAgain() =
     copy(ruleVersion, wordRuleIds, rulesSeq, placement, (sortedAt ?: 0) + 1, "GOVERNMENT,")
 
+/** As a row written for another message at the same id. */
+internal fun MessageRow.ofPrint(print: String) = copy(ruleVersion, wordRuleIds, rulesSeq, placement, exactPrint = print)
+
 @Suppress("LongParameterList") // The columns a test changes.
 private fun MessageRow.copy(
     ruleVersion: Int,
@@ -20,6 +23,7 @@ private fun MessageRow.copy(
     placement: MessagePlace,
     sortedAt: Long? = this.sortedAt,
     tags: String = this.tags,
+    exactPrint: String = this.exactPrint,
 ) = MessageRow(
     rowId,
     kind,
