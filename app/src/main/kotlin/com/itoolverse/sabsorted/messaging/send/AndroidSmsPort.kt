@@ -1,9 +1,11 @@
 package com.itoolverse.sabsorted.messaging.send
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Build
 import android.os.SystemClock
 import android.provider.Settings
@@ -12,7 +14,7 @@ import android.telephony.SubscriptionManager
 
 /** The calls of [SmsPort] one by one, so that what is done with them is tested without Android. */
 internal interface Radio<R> {
-    fun sims(): List<Sim>
+    fun sims(): List<Sim>?
 
     fun defaultSmsSubId(): Int
 
@@ -60,7 +62,7 @@ internal class RadioSmsPort<R>(
         sent: List<ResultAddress>,
         delivered: List<ResultAddress>?,
     ) {
-        check(radio.sims().any { it.subId == subId }) { "sim" }
+        check(radio.sims().orEmpty().any { it.subId == subId }) { "sim" }
         check(parts.isNotEmpty() && sent.size == parts.size) { "requests" }
         check(delivered == null || delivered.size == parts.size) { "requests" }
         val flags = requestFlags()
@@ -90,15 +92,21 @@ internal class RadioSmsPort<R>(
 private class AndroidRadio(
     private val context: Context,
 ) : Radio<PendingIntent> {
-    // Without the permission or telephony the call throws, which reads as no SIM.
+    /*
+     * Null without the permission or telephony, and where the call gives none. Android answers an empty list of
+     * its own when its service fails, which cannot be told from no SIM.
+     */
     @SuppressLint("MissingPermission")
-    override fun sims(): List<Sim> =
-        runCatching {
+    override fun sims(): List<Sim>? {
+        val permission = context.checkSelfPermission(Manifest.permission.READ_PHONE_STATE)
+        if (permission != PackageManager.PERMISSION_GRANTED) return null
+        return runCatching {
             context
                 .getSystemService(SubscriptionManager::class.java)
                 ?.activeSubscriptionInfoList
                 ?.map { Sim(it.subscriptionId, it.simSlotIndex, it.displayName?.toString()) }
-        }.getOrNull().orEmpty()
+        }.getOrNull()
+    }
 
     override fun defaultSmsSubId() = SubscriptionManager.getDefaultSmsSubscriptionId()
 

@@ -145,4 +145,39 @@ class SenderPendingTest {
 
         assertEquals(UNDO_MS, (send("two") as SendStart.Waiting).undoMs)
     }
+
+    @Test
+    fun aTimerThatWaitedForTheLockWhenTheAppWasLeftSendsNothing() =
+        runBlocking {
+            send("one")
+            world.lock.lock()
+            world.radio.elapsed += UNDO_MS
+            val timer = queued { world.timers.removeAt(0).second() }
+            val left = queued { sender.leftTheApp() }
+
+            world.lock.unlock()
+            timer.await()
+            left.await()
+
+            assertEquals(0, world.radio.handOvers.size)
+            assertEquals("one", world.draftText())
+            assertEquals(0, world.store.rows.size)
+        }
+
+    @Test
+    fun textsGivenBackByALateTimerKeepTheirOrder() =
+        runBlocking {
+            sendTwo()
+            world.lock.lock()
+            world.radio.elapsed += UNDO_MS
+            val timer = queued { world.timers.removeAt(0).second() }
+            val left = queued { sender.leftTheApp() }
+
+            world.lock.unlock()
+            timer.await()
+            left.await()
+
+            assertEquals(0, world.radio.handOvers.size)
+            assertEquals("one\ntwo", world.draftText())
+        }
 }

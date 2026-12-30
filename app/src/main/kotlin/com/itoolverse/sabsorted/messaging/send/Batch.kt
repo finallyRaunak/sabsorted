@@ -1,5 +1,6 @@
 package com.itoolverse.sabsorted.messaging.send
 
+import com.itoolverse.sabsorted.data.user.SendPartRow
 import com.itoolverse.sabsorted.data.user.SendRow
 import com.itoolverse.sabsorted.data.user.SendState
 
@@ -48,7 +49,17 @@ internal class Batch(
         if (send != null && send.state != SendState.UNDO_WAIT) return true
         val result = send?.let { handOver.hand(it, it.simSubId) } ?: Handed.NOT_SAVED
         if (result == Handed.YES) handed += sendId
-        if (result == Handed.UNABLE) records.move(sendId, SendState.UNDO_WAIT, SendState.FAILED)
+        if (result == Handed.UNABLE) {
+            val isSimGone = handOver.isSimGone(send?.simSubId)
+            records.change { dao ->
+                val isMoved = dao.move(sendId, SendState.UNDO_WAIT, SendState.FAILED) == 1
+                // Kept as a part of its own, so that the reason can still be told.
+                if (isMoved && isSimGone && send != null) {
+                    dao.insertParts(listOf(SendPartRow(sendId, send.attempt, 0, RESULT_SIM_GONE)))
+                }
+                send?.let { dao.follow(it.operationId) }
+            }
+        }
         return result != Handed.NOT_SAVED
     }
 }

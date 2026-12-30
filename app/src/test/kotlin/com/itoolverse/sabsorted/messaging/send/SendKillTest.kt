@@ -112,6 +112,8 @@ class SendKillTest {
         val addresses = radio.handOvers.map { it.address }
         assertEquals("$where: handed over twice", addresses.distinct(), addresses)
         assertTable(work, where, to, before)
+        // Every sixth place, for the time it takes; what follows a hand-over has its own test.
+        if (point % 6 == 0) startAgainAndWaitItOut(where)
         return isDead
     }
 

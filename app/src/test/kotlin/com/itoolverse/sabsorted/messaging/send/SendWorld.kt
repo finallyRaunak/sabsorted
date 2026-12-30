@@ -16,12 +16,14 @@ import com.itoolverse.sabsorted.data.user.SendState
 import com.itoolverse.sabsorted.data.user.UserDatabase
 import com.itoolverse.sabsorted.messaging.fake.FakeSendStore
 import com.itoolverse.sabsorted.messaging.fake.FakeSmsPort
+import com.itoolverse.sabsorted.messaging.fake.FakeUniqueWork
 import com.itoolverse.sabsorted.messaging.fake.SentRowsStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import org.junit.rules.TemporaryFolder
 import java.io.Closeable
+import java.util.concurrent.Executor
 
 internal const val CHAT = "+910000000001"
 internal const val TEXT = "made-up text"
@@ -93,19 +95,49 @@ internal class SendWorld : Closeable {
                 delivered: List<ResultAddress>?,
             ) {
                 point()
+                atSend()
                 radio.send(address, parts, subId, sent, delivered)
                 point()
             }
         }
 
+    val work = FakeUniqueWork()
+
+    /** Run as Android is about to be called. */
+    var atSend: () -> Unit = {}
+
+    /** Where the calls of WorkManager run. */
+    var waitRunsOn = Executor { it.run() }
+    var book = newBook()
+        private set
+
     private val results =
-        object : ResultRecorder by NoResults {
+        object : ResultRecorder {
+            override suspend fun result(
+                address: ResultAddress,
+                code: Int,
+                error: Int?,
+            ) = book.result(address, code, error)
+
+            override suspend fun delivery(
+                address: ResultAddress,
+                status: Int,
+            ) = book.delivery(address, status)
+
+            override fun handingOver() = book.handingOver()
+
+            override suspend fun notHandedOver() = book.notHandedOver()
+
             override suspend fun handedOver(sendId: Long) {
                 handedOverSeen += sendId
+                book.handedOver(sendId)
             }
+
+            override suspend fun bringUpToDate(sendId: Long) = book.bringUpToDate(sendId)
 
             override suspend fun settle() {
                 isSettled = true
+                book.settle()
             }
         }
 
@@ -125,6 +157,19 @@ internal class SendWorld : Closeable {
     }
 
     private fun open() = openUser(folder.root.resolve("user.db").path, driver)
+
+    private fun newBook() =
+        ResultBook(
+            databases = databases,
+            store = store,
+            messages = SentRowsStore(store),
+            bootCount = radio::bootCount,
+            elapsedMs = radio::elapsedMs,
+            wait = ResultWait(work) { waitRunsOn.execute(it) },
+            clock = { now },
+            io = Dispatchers.Unconfined,
+            lock = lock,
+        )
 
     private fun newSender() =
         Sender(
@@ -153,6 +198,7 @@ internal class SendWorld : Closeable {
         database.close()
         database = open()
         timers = mutableListOf()
+        book = newBook()
         sender = newSender()
     }
 
@@ -173,6 +219,35 @@ internal class SendWorld : Closeable {
     /** The next call of user.db fails. */
     fun failNextDatabaseCall() {
         failsDatabaseCall = { true.also { failsDatabaseCall = { false } } }
+    }
+
+    /** Android's answer for every part of the hand-over [index]; each of [codes] is one part's. */
+    fun answer(
+        index: Int,
+        vararg codes: Int,
+    ) = runBlocking {
+        val handOver = radio.handOvers[index]
+        handOver.sent.forEachIndexed { part, address ->
+            sender.result(address, codes.getOrElse(part) { codes.last() }, null)
+        }
+    }
+
+    fun report(
+        index: Int,
+        status: Int,
+    ) = runBlocking {
+        radio.handOvers[index]
+            .delivered
+            .orEmpty()
+            .forEach { sender.delivery(it, status) }
+    }
+
+    fun operationStates() = runBlocking { sends().map { dao.operation(it.operationId)?.state } }
+
+    /** Running time passes and the job runs. */
+    fun waitRunsOut(passedMs: Long = RESULT_WAIT_MS) {
+        radio.elapsed += passedMs
+        runBlocking { results.settle() }
     }
 
     fun sends(): List<SendRow> = runBlocking { dao.unsettled(SendState.entries, emptyList()) }

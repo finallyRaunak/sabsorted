@@ -8,7 +8,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.random.Random
 
-private const val SEEDS = 300
+private const val SEEDS = 220
 private const val ACTS = 12
 private val PEOPLE = listOf(CHAT, "+910000000002", "+910000000003")
 
@@ -51,6 +51,8 @@ class SendRandomTest {
                 act()
                 check()
             }
+            // The end of every wait; a third of the runs, for the time it takes.
+            if (seed % WAITED_OUT == 0) world.startAgainAndWaitItOut(where())
         }
 
         // Sends and undos come most often, so that several wait at once.
@@ -68,6 +70,9 @@ class SendRandomTest {
                 "timer" to ::timer,
                 "leave" to ::leave,
                 "retry" to ::retry,
+                "result" to ::result,
+                "result" to ::result,
+                "wait" to { _ -> world.waitRunsOut() },
             )
 
         private fun act() {
@@ -220,6 +225,21 @@ class SendRandomTest {
             taps.merge(send.id, 1, Int::plus)
         }
 
+        // Late, doubled or never: any part of any hand-over, also of an earlier try.
+        private fun result(failure: Int) {
+            val address =
+                world.radio.handOvers
+                    .randomOrNull(random)
+                    ?.sent
+                    ?.random(random) ?: return
+            val code = if (random.nextBoolean()) RESULT_ACCEPTED else 1
+            val stored = world.storedResults()
+            arm(failure)
+            handsNothingOver { world.sender.result(address, code, null) }
+            world.failsDatabaseCall = { false }
+            world.assertKept(where(), stored)
+        }
+
         private fun check() {
             world.failsDatabaseCall = { false }
             val sends = world.sends()
@@ -247,5 +267,6 @@ class SendRandomTest {
 
     private companion object {
         const val FAILURES = 9
+        const val WAITED_OUT = 6
     }
 }

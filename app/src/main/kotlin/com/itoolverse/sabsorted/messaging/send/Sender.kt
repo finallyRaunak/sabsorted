@@ -47,15 +47,16 @@ class Sender(
     private val undoing = Undo(records, rows, drafts)
     private val handOver = HandOver(records, store, port, access, results, choices, clock)
     private val batch = Batch(records, rows, handOver, undoing)
+    private val retrying = Retry(records, rows, handOver, results)
     private val recovery = SendRecovery(records, rows, store, messages)
     private val owner = UUID.randomUUID().toString()
 
     /**
-     * The operations whose undo time is counted here, oldest first, each with its sends. Only these can be undone
+     * The operations whose undo time is counted here, oldest first. Only these can be undone
      * or handed over by the timer. Read and changed under [lock] alone, and no database is asked before one is
      * taken out.
      */
-    private val waiting = LinkedHashMap<Long, List<Long>>()
+    private val waiting = LinkedHashMap<Long, Wait>()
 
     /** How often the app went off screen. */
     private val leaves = AtomicLong()
@@ -68,6 +69,12 @@ class Sender(
         val leaves: Long,
     )
 
+    /** The sends of one operation in [waiting], with [leaves] as its tap saw it. */
+    private class Wait(
+        val sendIds: List<Long>,
+        val leaves: Long,
+    )
+
     /** Take it when the text is read from the box, and give it to [saveDraft] with that text. */
     fun boxRead(): Long = drafts.mark()
 
@@ -76,7 +83,10 @@ class Sender(
         draft: DraftRow,
     ): Boolean = locked { drafts.save(mark, draft) }
 
-    /** Sends the draft of [chatKey], which must have been saved. */
+    /**
+     * Sends the draft of [chatKey], which must have been saved. The screen empties its box at the tap itself, not
+     * when this returns, and puts the text back when the answer is [SendStart.NotSaved].
+     */
     suspend fun fromBox(
         chatKey: String,
         recipients: List<String>,
@@ -94,7 +104,7 @@ class Sender(
         sendId: Long,
         subId: Int?,
         seenAttempt: Int,
-    ): Boolean = locked { tryAgain(sendId, subId, seenAttempt) }
+    ): Boolean = locked { retrying.run(sendId, subId, seenAttempt, waiting.keys) }
 
     /** True when the text is back in the box. */
     suspend fun undo(sendId: Long): Boolean =
@@ -106,14 +116,24 @@ class Sender(
     /** The whole app went off screen: nothing that still waits is sent. */
     suspend fun leftTheApp() {
         leaves.incrementAndGet()
-        // Newest first, so that the oldest text ends at the top of the box.
-        locked { waiting.keys.reversed().forEach { takeBack(it) } }
+        locked { takeBackLeft() }
     }
 
     suspend fun timeUp(sendId: Long): Unit =
         locked {
             val operation = waitingWith(sendId)
-            if (operation != null) endWait(operation, sendId)
+            when {
+                operation == null -> {}
+
+                // Left while the timer waited for the lock: what waited then is given back, not sent.
+                waiting.getValue(operation).leaves != leaves.get() -> {
+                    takeBackLeft()
+                }
+
+                else -> {
+                    endWait(operation, sendId)
+                }
+            }
         }
 
     override suspend fun reply(reply: Reply): ReplyEnd = locked { startReply(reply) }
@@ -154,11 +174,11 @@ class Sender(
         recipients,
         body,
         subId,
-        port.sims().firstOrNull { it.subId == subId }?.slot,
+        port.sims()?.firstOrNull { it.subId == subId }?.slot,
         nextDateMs(),
     )
 
-    private fun waitingWith(sendId: Long) = waiting.entries.firstOrNull { sendId in it.value }?.key
+    private fun waitingWith(sendId: Long) = waiting.entries.firstOrNull { sendId in it.value.sendIds }?.key
 
     private suspend fun startFromBox(
         chatKey: String,
@@ -238,7 +258,7 @@ class Sender(
         val isSaved = records.change { it.setUndo(operation, until, port.bootCount()) } != null
         // Left since the tap: there is nobody to see the wait, or to undo.
         if (!isSaved || leaves.get() != tap.leaves) return batch.giveBackOrFail(sends)
-        waiting[operation] = sends.map { it.id }
+        waiting[operation] = Wait(sends.map { it.id }, tap.leaves)
         val first = sends.first().id
         timer.start(undoMs) { timeUp(first) }
         return SendStart.Waiting(sends.map { it.id }, undoMs)
@@ -250,6 +270,12 @@ class Sender(
         val isBack = undoing.giveBack(operation)
         if (!isBack) records.failWaiting(operation)
         return isBack
+    }
+
+    // Newest first, so that the oldest text ends at the top of the box.
+    private suspend fun takeBackLeft() {
+        val now = leaves.get()
+        waiting.keys.reversed().forEach { if (waiting.getValue(it).leaves != now) takeBack(it) }
     }
 
     private suspend fun endWait(
@@ -269,26 +295,6 @@ class Sender(
         val isInTime = isSameBoot && late != null && late <= LATE_LIMIT_MS
         val sends = if (isInTime) records.read { it.sendsOf(operation) } else null
         if (sends == null) records.failWaiting(operation) else batch.handAll(sends)
-    }
-
-    private suspend fun tryAgain(
-        sendId: Long,
-        subId: Int?,
-        seenAttempt: Int,
-    ): Boolean {
-        val send = triable(sendId)?.takeIf { it.attempt == seenAttempt } ?: return false
-        val sim = subId ?: send.simSubId
-        val isReady = handOver.isAble(sim) && rows.ensure(send)
-        return isReady && records.send(sendId)?.let { handOver.hand(it, sim) } == Handed.YES
-    }
-
-    private suspend fun triable(sendId: Long): SendRow? {
-        val send = records.send(sendId)
-        // Left waiting by a commit that failed.
-        if (send?.state == SendState.UNDO_WAIT && send.operationId !in waiting) {
-            records.move(sendId, SendState.UNDO_WAIT, SendState.FAILED)
-        }
-        return records.send(sendId)?.takeIf { it.state == SendState.FAILED || it.state == SendState.UNKNOWN }
     }
 
     private suspend fun startReply(reply: Reply): ReplyEnd {

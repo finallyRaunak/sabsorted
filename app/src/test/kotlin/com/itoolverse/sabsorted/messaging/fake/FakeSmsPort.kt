@@ -25,11 +25,14 @@ class FakeSmsPort : SmsPort {
     var throwsBeforeRecording = false
     var throwsAfterRecording = false
 
+    /** The SIMs cannot be asked about. */
+    var simsUnknown = false
+
     fun takeOut(subId: Int) {
         active.removeAll { it.subId == subId }
     }
 
-    override fun sims(): List<Sim> = active.toList()
+    override fun sims(): List<Sim>? = active.toList().takeUnless { simsUnknown }
 
     override fun defaultSmsSim(): Int? = defaultSim
 

@@ -40,7 +40,10 @@ internal class HandOver(
         val attempt: Int,
     )
 
-    fun isAble(subId: Int?) = access.isReady() && port.sims().any { it.subId == subId }
+    fun isAble(subId: Int?) = access.isReady() && port.sims()?.any { it.subId == subId } == true
+
+    /** Only where the SIMs are known and the role is there: else nothing is said about the SIM. */
+    fun isSimGone(subId: Int?) = subId != null && access.isReady() && port.sims()?.none { it.subId == subId } == true
 
     /** [send] is in UNDO_WAIT, or in FAILED or UNKNOWN for another try. */
     suspend fun hand(
@@ -60,7 +63,7 @@ internal class HandOver(
         subId: Int?,
     ): Ready? {
         val row = send.providerId
-        val sim = port.sims().firstOrNull { it.subId == subId }?.takeIf { access.isReady() }
+        val sim = port.sims()?.firstOrNull { it.subId == subId }?.takeIf { access.isReady() }
         val parts = sim?.let { orNull { port.parts(send.body.orEmpty(), it.subId) } }
         if (row == null || sim == null || parts == null) return null
         val attempt = if (send.state == SendState.UNDO_WAIT) send.attempt else send.attempt + 1
@@ -75,12 +78,16 @@ internal class HandOver(
         // What an earlier try left in doubt stays in doubt.
         val notGone = if (send.state == SendState.UNKNOWN) SendState.UNKNOWN else SendState.FAILED
         val reports = orNull { choices().deliveryReports } == true
+        // Before Android is called, so that a death in between leaves a job to end the wait.
+        results.handingOver()
         if (!store.setBox(smsRef(ready.row), send.sms(), MessageBox.OUTBOX, ready.sim.subId)) {
             records.change { dao ->
                 dao.move(send.id, SendState.SENDING, notGone)
                 // Never handed over, so these must not count as unanswered later.
                 dao.deleteParts(send.id, ready.attempt)
+                dao.follow(send.operationId)
             }
+            results.notHandedOver()
             return Handed.NO
         }
         val sent = ready.parts.indices.map { ResultAddress(send.id, ready.attempt, it, isDelivery = false) }
@@ -100,6 +107,9 @@ internal class HandOver(
         partCount: Int,
     ): Boolean =
         records.change { dao ->
+            // A success that was stored and not yet worked into the state: it went.
+            val stored = stateOf(dao.parts(send.id).attempts(), isWaitOver = true)
+            if (stored == SendState.SENT || stored == SendState.DELIVERED) return@change null
             val changed =
                 dao.toSending(
                     id = send.id,
