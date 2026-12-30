@@ -1,5 +1,6 @@
 package com.itoolverse.sabsorted.messaging.send
 
+import androidx.sqlite.SQLiteException
 import com.itoolverse.sabsorted.data.model.MessageBox
 import com.itoolverse.sabsorted.data.user.OperationState
 import com.itoolverse.sabsorted.data.user.SendState
@@ -11,6 +12,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Test
 
 private const val OK = -1
@@ -369,5 +371,41 @@ class ResultBookTest {
         world.answer(0, OK)
 
         assertOne(SendState.SENT, MessageBox.SENT, OperationState.DONE)
+    }
+
+    @Test
+    fun aStoredSuccessStopsAnotherTryEvenWhenTheStateCannotBeWritten() {
+        send()
+        world.waitRunsOut()
+        // Both the write after the result and the one before the try.
+        world.driver.onStep = { _, sql ->
+            if (sql.startsWith("UPDATE send SET state = ?")) throw SQLiteException("Error code: 13, message: made up")
+        }
+        world.answer(0, OK)
+        val send = world.sends().single()
+        assertEquals(SendState.UNKNOWN, send.state)
+
+        val isTried = runBlocking { world.sender.retry(send.id, null, send.attempt) }
+
+        assertFalse(isTried)
+        assertEquals(1, world.radio.handOvers.size)
+    }
+
+    @Test
+    fun aMessageThatWasNeverHandedOverEndsItsOperation() {
+        world.radio.takeOut(1)
+
+        send(listOf(CHAT, OTHER))
+
+        assertEquals(listOf(OperationState.FAILED, OperationState.FAILED), world.operationStates())
+    }
+
+    @Test
+    fun aHandOverStoppedByTheBoxEndsItsOperation() {
+        world.store.refused += StoreCall.SET_BOX
+
+        send()
+
+        assertEquals(listOf(OperationState.FAILED), world.operationStates())
     }
 }

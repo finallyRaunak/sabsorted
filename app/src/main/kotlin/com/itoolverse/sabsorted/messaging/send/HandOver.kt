@@ -80,6 +80,7 @@ internal class HandOver(
                 dao.move(send.id, SendState.SENDING, notGone)
                 // Never handed over, so these must not count as unanswered later.
                 dao.deleteParts(send.id, ready.attempt)
+                dao.follow(send.operationId)
             }
             return Handed.NO
         }
@@ -100,6 +101,8 @@ internal class HandOver(
         partCount: Int,
     ): Boolean =
         records.change { dao ->
+            // A success that was stored and not yet worked into the state: it went.
+            if (dao.parts(send.id).hasASentAttempt()) return@change null
             val changed =
                 dao.toSending(
                     id = send.id,
@@ -116,4 +119,7 @@ internal class HandOver(
             dao.insertParts(List(partCount) { SendPartRow(send.id, attempt, it) })
             true
         } == true
+
+    private fun List<SendPartRow>.hasASentAttempt() =
+        groupBy { it.attempt }.values.any { attempt -> attempt.all { it.sentResult == RESULT_ACCEPTED } }
 }

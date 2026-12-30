@@ -4,7 +4,6 @@ import com.itoolverse.sabsorted.data.db.DatabaseAccess
 import com.itoolverse.sabsorted.data.model.MessageBox
 import com.itoolverse.sabsorted.data.store.MessageStore
 import com.itoolverse.sabsorted.data.store.SendStore
-import com.itoolverse.sabsorted.data.user.OperationState
 import com.itoolverse.sabsorted.data.user.SendDao
 import com.itoolverse.sabsorted.data.user.SendPartRow
 import com.itoolverse.sabsorted.data.user.SendRow
@@ -60,7 +59,7 @@ class ResultBook(
     }
 
     override suspend fun handedOver(sendId: Long) {
-        records.send(sendId)?.let { send -> records.change { follow(it, send.operationId) } }
+        records.send(sendId)?.let { send -> records.change { it.follow(send.operationId, clock()) } }
         arrange()
     }
 
@@ -72,7 +71,7 @@ class ResultBook(
         locked {
             records.read { it.unsettledResults() }?.forEach { bringUpToDate(it) }
             records.read { it.openSendOperations() }?.forEach { operation ->
-                records.change { follow(it, operation) }
+                records.change { it.follow(operation, clock()) }
                 if (records.read { it.operation(operation)?.errorCode } == BOX_PENDING) writeBoxes(operation)
             }
             arrange()
@@ -117,7 +116,7 @@ class ResultBook(
         val send = dao.send(sendId)
         if (send == null || !move(dao, send)) return null
         dao.setOperationError(send.operationId, BOX_PENDING)
-        follow(dao, send.operationId)
+        dao.follow(send.operationId, clock())
         return send.operationId
     }
 
@@ -134,25 +133,6 @@ class ResultBook(
         if (isThroughSent) dao.move(send.id, SendState.SENDING, SendState.SENT)
         val from = if (isThroughSent) SendState.SENT else send.state
         return send.state.mayBecome(to) && dao.move(send.id, from, to) == 1
-    }
-
-    /** The state of an operation from those of its sends, one for each person. */
-    private suspend fun follow(
-        dao: SendDao,
-        operationId: Long,
-    ) {
-        val states = dao.sendsOf(operationId).map { it.state }
-        val state =
-            when {
-                states.isEmpty() -> null
-                SendState.SENDING in states -> OperationState.RUNNING
-                SendState.UNDO_WAIT in states -> OperationState.WAITING
-                SendState.FAILED in states || SendState.UNKNOWN in states -> OperationState.FAILED
-                else -> OperationState.DONE
-            }
-        if (state != null && dao.operation(operationId)?.state != state) {
-            dao.setOperationState(operationId, state, clock())
-        }
     }
 
     /** Puts each row in the box its state asks for, and forgets the pending mark once all are there. */

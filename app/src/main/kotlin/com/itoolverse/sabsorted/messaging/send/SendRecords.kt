@@ -45,8 +45,27 @@ internal class SendRecords(
     suspend fun failWaiting(operationId: Long) {
         change { dao ->
             dao.sendsOf(operationId).forEach { dao.move(it.id, SendState.UNDO_WAIT, SendState.FAILED) }
+            dao.follow(operationId)
         }
     }
+}
+
+/** The state of an operation from those of its sends, one for each person. [at] null keeps its last change. */
+internal suspend fun SendDao.follow(
+    operationId: Long,
+    at: Long? = null,
+) {
+    val states = sendsOf(operationId).map { it.state }
+    val operation = operation(operationId)
+    if (operation == null || states.isEmpty()) return
+    val state =
+        when {
+            SendState.SENDING in states -> OperationState.RUNNING
+            SendState.UNDO_WAIT in states -> OperationState.WAITING
+            SendState.FAILED in states || SendState.UNKNOWN in states -> OperationState.FAILED
+            else -> OperationState.DONE
+        }
+    if (operation.state != state) setOperationState(operationId, state, at ?: operation.updatedAt)
 }
 
 /** A message about to be saved: one SMS to each of [recipients]. */

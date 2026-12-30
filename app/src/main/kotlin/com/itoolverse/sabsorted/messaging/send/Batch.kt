@@ -48,7 +48,12 @@ internal class Batch(
         if (send != null && send.state != SendState.UNDO_WAIT) return true
         val result = send?.let { handOver.hand(it, it.simSubId) } ?: Handed.NOT_SAVED
         if (result == Handed.YES) handed += sendId
-        if (result == Handed.UNABLE) records.move(sendId, SendState.UNDO_WAIT, SendState.FAILED)
+        if (result == Handed.UNABLE) {
+            records.change { dao ->
+                dao.move(sendId, SendState.UNDO_WAIT, SendState.FAILED)
+                send?.let { dao.follow(it.operationId) }
+            }
+        }
         return result != Handed.NOT_SAVED
     }
 }
