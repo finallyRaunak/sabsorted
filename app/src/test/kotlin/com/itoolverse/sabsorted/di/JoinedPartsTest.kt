@@ -25,6 +25,7 @@ import com.itoolverse.sabsorted.messaging.receive.AlertMemory
 import com.itoolverse.sabsorted.messaging.receive.ReserveFile
 import com.itoolverse.sabsorted.messaging.receive.StartStepName
 import com.itoolverse.sabsorted.messaging.send.CHAT
+import com.itoolverse.sabsorted.messaging.send.DraftNotes
 import com.itoolverse.sabsorted.messaging.send.SendWorld
 import com.itoolverse.sabsorted.messaging.send.TEXT
 import com.itoolverse.sabsorted.messaging.send.boxRead
@@ -34,10 +35,13 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 import java.lang.reflect.Proxy
 import java.util.Optional
+import javax.inject.Singleton
 
 /** How the modules join the parts: each of these can be undone with every part still right by itself. */
 class JoinedPartsTest {
@@ -111,6 +115,33 @@ class JoinedPartsTest {
             runBlocking { work.run(StartStepName.SENDS) }
 
             assertEquals(listOf(Said.UNSENT), rig.said)
+        }
+
+    // The application counts a leaving on the one it is given; a sender with another would send all the same. The
+    // picture sender has none of its own: it goes by that of the sender it is made with.
+    @Test
+    fun theApplicationAndTheSenderCountLeavingsInOnePlace() =
+        SendWorld().use { world ->
+            val departures = SendModule.departures()
+            val sender =
+                SendModule.sender(
+                    databases = world.databasesThere,
+                    store = world.store,
+                    messages = SentRowsStore(world.store),
+                    port = world.radio,
+                    access = unused(),
+                    results = world.recorder,
+                    settings = unused(),
+                    timer = SendModule.undoTimer(CoroutineScope(Dispatchers.Unconfined)),
+                    notes = DraftNotes(world.folderRoot),
+                    keys = world.draftKeys,
+                    lock = SendLock(),
+                    departures = departures,
+                )
+
+            assertSame(departures, sender.departures)
+            val maker = SendModule::class.java.getMethod("departures")
+            assertTrue("one in the process", maker.isAnnotationPresent(Singleton::class.java))
         }
 
     @Test
