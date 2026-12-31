@@ -170,7 +170,8 @@ def _judge_send(bench, server, number, before):
     drafts = [d for d in listing.get("drafts", ()) if d["msg"] == number]
     requests = server.sends[before:]
     state = sends[0]["state"] if sends else ("DRAFT" if drafts else None)
-    return {"requests": requests, "state": state, "sends": len(sends), "drafts": len(drafts),
+    content = [mmsc.carries(body, text(number)) for body in server.bodies[before:]]
+    return {"requests": requests, "content": content, "state": state, "sends": len(sends), "drafts": len(drafts),
             "result_wait": result_wait(listing),
             "rows_sent": sum(r["msg_box"] == "2" for r in _rows(bench))}
 

@@ -46,7 +46,8 @@ def picture_send_right(found):
     waiting = state == "SENDING" and bool(found.get("result_wait"))
     allowed = AFTER_HANDOVER if handed else NEVER_HANDED
     rows = found["rows_sent"] == 1 if state in SENT else found["rows_sent"] <= 1
-    right = handed <= 1 and (state in allowed or waiting) and found["sends"] <= 1 and rows \
+    right = handed <= 1 and all(found["content"]) and len(found["content"]) == handed \
+        and (state in allowed or waiting) and found["sends"] <= 1 and rows \
         and min(found["sends"], 1) + found["drafts"] == 1
     if not right:
         return False
