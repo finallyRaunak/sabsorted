@@ -54,6 +54,7 @@ internal class ReplyRig : AutoCloseable {
             taken = world.journal("quick_replies"),
             open = world.openReplies(),
             keepDraft = world.sender.drafts::appendFromOutside,
+            isHandedIn = world.sender.drafts::hasTaken,
             notices =
                 object : ReplyNotices {
                     override fun chooseSim(chatKey: String) = tell(Said.CHOOSE_SIM)
