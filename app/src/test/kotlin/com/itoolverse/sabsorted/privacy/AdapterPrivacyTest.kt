@@ -42,7 +42,11 @@ import java.lang.reflect.Proxy
 
 /** A content provider does not throw what has to be declared. */
 private val PROVIDER_FAULTS: List<() -> Throwable> =
-    listOf({ SecurityException(MARK_ALL) }, { SQLiteException(MARK_ALL) }, { IllegalArgumentException(MARK_ALL) })
+    listOf(
+        { forced(SecurityException(MARK_ALL)) },
+        { forced(SQLiteException(MARK_ALL)) },
+        { forced(IllegalArgumentException(MARK_ALL)) },
+    )
 
 private val READY =
     object : SmsAccess {
@@ -71,7 +75,7 @@ class AdapterPrivacyTest {
         store: (fault: () -> Throwable) -> T,
     ) = PROVIDER_FAULTS.forEach { fault ->
         val made = store(fault)
-        face.methods.forEach { method ->
+        face.methods.filterNot { it.isSynthetic || '$' in it.name }.forEach { method ->
             val given = method.genericParameterTypes.map { filler.value(it, 3, MARK_ALL) ?: zeroOf(it as Class<*>) }
             val name = "${face.simpleName}.${method.name}"
             watch.leaving(name) {
@@ -114,7 +118,7 @@ class AdapterPrivacyTest {
             try {
                 trip.step()
             } catch (quoting: Throwable) {
-                throw IOException(MARK_ALL, quoting)
+                throw forced(IOException(MARK_ALL, quoting))
             }
 
         override fun write(
@@ -145,7 +149,7 @@ class AdapterPrivacyTest {
     fun `an error nothing caught leaves its kind and step on record, and nothing it says`() {
         FAULTS.forEach { fault ->
             val error = runCatching { Step.running("sending") { throw fault() } }.exceptionOrNull()!!
-            watch.ownEnd("sending", RuntimeException(MARK_ALL, error))
+            watch.ownEnd("sending", forced(RuntimeException(MARK_ALL, error)))
         }
     }
 
@@ -154,7 +158,7 @@ class AdapterPrivacyTest {
     @Test
     fun `what a disk throws does not leave the files of a received message`() {
         val message = HeldMessage.Sms(NewSms(MARK_NUMBER, MARK_OTP, 1, null, null))
-        sweep { trip ->
+        watch.sweep(30) { trip ->
             val here = folder.newFolder("run${runs++}")
             val disk = Disk(trip)
             val reserve =
@@ -180,9 +184,9 @@ class AdapterPrivacyTest {
             watch.leaving("summary") { summary.write(SummaryState(listOf(Counted("SMS:1:1", 1, isTold = false)))) }
             val groups = KeyedChatGroups(File(here, "chat_group_key"), disk) { it.run() }
             watch.leaving("group name") { watch.look("group: keyed", groups.of(MARK_NUMBER)) }
-            watch.files("small files", here) {
-                if (it == "reserve" || it.startsWith("incoming_hold")) EVERY_MARK else emptySet()
-            }
+            if (!trip.isHit) assertTrue("nothing written", File(here, "alert_summary").isFile)
+            watch.after("small files")
+            here.deleteRecursively()
         }
     }
 }

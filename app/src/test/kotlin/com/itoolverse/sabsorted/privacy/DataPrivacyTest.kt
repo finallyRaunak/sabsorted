@@ -13,6 +13,7 @@ import com.itoolverse.sabsorted.data.repository.SearchFilter
 import com.itoolverse.sabsorted.data.repository.SpamRule
 import com.itoolverse.sabsorted.data.repository.StoredSearchRepository
 import com.itoolverse.sabsorted.data.sync.IMPORT_WORK
+import com.itoolverse.sabsorted.data.sync.PassEnd
 import com.itoolverse.sabsorted.data.sync.SyncWorld
 import com.itoolverse.sabsorted.data.sync.WorkImportController
 import com.itoolverse.sabsorted.data.user.SenderList
@@ -20,6 +21,7 @@ import com.itoolverse.sabsorted.messaging.fake.FakeUniqueWork
 import com.itoolverse.sabsorted.parser.Category
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -54,41 +56,43 @@ class DataPrivacyTest {
         work: suspend () -> Unit,
     ) {
         nextPart()
-        watch.leaving(name) { runBlocking { work() } }
+        watch.leaving(name, mayPass = true) { runBlocking { work() } }
     }
 
     @Test
     fun `every decision, with a word rule`() =
-        sweep { trip ->
+        watch.sweep(32) { trip ->
             DecisionWorld().use { world ->
                 runBlocking {
                     world.seed()
                     world.receive(MESSAGE)
                     world.receive(CODE_MESSAGE, codeProtected = true)
                 }
+                // Read before anything fails, so that the test's own reading does not end the path.
+                val handle = runBlocking { world.handle(MESSAGE.ref) }
+                val row = runBlocking { world.rowOf(MESSAGE.ref) }
                 world.driver.onStep = { _, _ -> trip.step() }
                 world.store.failWith(trip)
                 val repo = world.repo
                 trip.step("star") {
-                    val decided = repo.setStarred(world.handle(MESSAGE.ref), true)
+                    val decided = repo.setStarred(handle, true)
                     watch.look("toString: decided", decided)
                     decided.undo?.let { repo.undo(it) }
                 }
-                trip.step("move") { repo.moveTo(world.handle(MESSAGE.ref), Category.OFFERS, alsoFuture = true) }
-                trip.step("archive") { repo.setArchived(world.rowOf(MESSAGE.ref).chatKey, true) }
+                trip.step("move") { repo.moveTo(handle, Category.OFFERS, alsoFuture = true) }
+                trip.step("archive") { repo.setArchived(row.chatKey, true) }
                 trip.step("bin") {
-                    val handle = world.handle(MESSAGE.ref)
                     repo.moveToBin(listOf(handle))
                     repo.takeOutOfBin(listOf(handle))
                 }
                 trip.step("spam") {
-                    repo.markSpam(world.rowOf(MESSAGE.ref).chatKey)
-                    repo.notSpam(listOf(world.handle(MESSAGE.ref)))
+                    repo.markSpam(row.chatKey)
+                    repo.notSpam(listOf(handle))
                 }
-                trip.step("block") { repo.setOnList(world.rowOf(MESSAGE.ref).senderKey!!, SenderList.BLOCKED, true) }
+                trip.step("block") { repo.setOnList(row.senderKey!!, SenderList.BLOCKED, true) }
                 trip.step("mute and pin") {
-                    repo.setGroupMuted(world.rowOf(MESSAGE.ref).chatKey, true)
-                    repo.setPinned(world.rowOf(MESSAGE.ref).chatKey, true)
+                    repo.setGroupMuted(row.chatKey, true)
+                    repo.setPinned(row.chatKey, true)
                 }
                 trip.step("word rule") { repo.addWordRule(listOf("zqxwords", MARK_NAME, MARK_CODE)) }
                 // The two lists are read with nothing failing: they pass on an error of the database as it is, which
@@ -101,13 +105,18 @@ class DataPrivacyTest {
                     watch.look("toString: list", repo.listed(SenderList.BLOCKED).first()?.size)
                 }
                 trip.isArmed = true
+                if (!trip.isHit) assertTrue("no rule was added", rules.isNotEmpty())
                 trip.step("word rule removed") { rules.forEach { repo.removeSpamRule(it) } }
+                if (!trip.isHit) {
+                    assertEquals(Category.OFFERS, runBlocking { world.rowOf(MESSAGE.ref) }.category)
+                    assertTrue("nothing decided", runBlocking { repo.listed(SenderList.BLOCKED).first() } != null)
+                }
             }
         }
 
     @Test
     fun `import, sync, rebuild and search`() =
-        sweep { trip ->
+        watch.sweep(42) { trip ->
             SyncWorld().use { world ->
                 world.store.add(MESSAGE)
                 world.store.add(PICTURE)
@@ -124,7 +133,8 @@ class DataPrivacyTest {
                     world.sync.onStoreChanged()
                     world.sync.onAppOpened()
                 }
-                trip.step("rebuild") { watch.look("toString: rebuild", world.rebuild.run()) }
+                var rebuilt: PassEnd? = null
+                trip.step("rebuild") { rebuilt = world.rebuild.run() }
                 trip.step("search") {
                     val search =
                         StoredSearchRepository(world.databases, world.store, world.phone, { OwnNumbers() })
@@ -133,6 +143,11 @@ class DataPrivacyTest {
                     }
                 }
                 trip.isArmed = false
+                if (!trip.isHit) {
+                    assertEquals(PassEnd.CLEAN, rebuilt)
+                    assertTrue("not imported", runBlocking { world.rows() }.any { it.providerId == MESSAGE.ref.id })
+                    assertTrue("not sorted on arrival", CODE_MESSAGE.ref in world.sortedRefs)
+                }
                 trip.step("start") {
                     world.restart()
                     world.startup.run()

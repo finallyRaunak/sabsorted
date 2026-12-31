@@ -131,6 +131,16 @@ tasks.withType<Test>().configureEach {
         .withPathSensitivity(PathSensitivity.RELATIVE)
 }
 
+// The privacy tests search every file that a test leaves, so temporary files go to a folder of their own.
+tasks.withType<Test>().configureEach {
+    val folder = layout.buildDirectory.dir("tmp/unit-test-files/$name").get().asFile
+    systemProperty("java.io.tmpdir", folder.path)
+    doFirst {
+        folder.deleteRecursively()
+        folder.mkdirs()
+    }
+}
+
 // The databases run on the same SQLite in unit tests as on a phone. The Android library holds no
 // build of it for a computer, so that comes out of the library's desktop version.
 val hostSqlite by configurations.creating { isTransitive = false }

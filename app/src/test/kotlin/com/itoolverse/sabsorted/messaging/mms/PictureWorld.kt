@@ -104,6 +104,22 @@ internal class FaultyFiles(
     var isFull = false
     var failsListing = false
 
+    /** Asked before the disk is used, with the name of the call: what it answers mends what it broke. */
+    var disk: (String, File) -> () -> Unit = { _, _ -> {} }
+
+    private fun <T> over(
+        call: String,
+        name: String,
+        work: () -> T,
+    ): T {
+        val mend = disk(call, file(name))
+        return try {
+            work()
+        } finally {
+            mend()
+        }
+    }
+
     override fun names() = if (failsListing) emptyList() else super.names()
 
     override fun output(file: File): FileOutputStream {
@@ -115,7 +131,7 @@ internal class FaultyFiles(
 
     override fun read(name: String): ByteArray? {
         point()
-        return if (failsReads) null else super.read(name)
+        return if (failsReads) null else over("read", name) { super.read(name) }
     }
 
     override fun copy(
@@ -124,12 +140,16 @@ internal class FaultyFiles(
         limit: Long,
     ): Copied {
         point()
-        return if (failsWrites) Copied.FAILED else super.copy(name, from, limit).also { point() }
+        return if (failsWrites) {
+            Copied.FAILED
+        } else {
+            over("write", name) { super.copy(name, from, limit) }.also { point() }
+        }
     }
 
     override fun delete(name: String): Boolean {
         point()
-        return !failsDeletes && super.delete(name)
+        return !failsDeletes && over("delete", name) { super.delete(name) }
     }
 }
 

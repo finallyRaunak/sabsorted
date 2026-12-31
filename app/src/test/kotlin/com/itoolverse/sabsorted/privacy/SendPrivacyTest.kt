@@ -2,9 +2,7 @@
 
 package com.itoolverse.sabsorted.privacy
 
-import com.itoolverse.sabsorted.messaging.alert.AlertKey
-import com.itoolverse.sabsorted.messaging.alert.MessageAlerts
-import com.itoolverse.sabsorted.messaging.fake.FakeMessageAlerts
+import com.itoolverse.sabsorted.data.user.SendState
 import com.itoolverse.sabsorted.messaging.send.OutsideIntent
 import com.itoolverse.sabsorted.messaging.send.Reply
 import com.itoolverse.sabsorted.messaging.send.SendWorld
@@ -15,6 +13,7 @@ import com.itoolverse.sabsorted.messaging.send.replyCall
 import com.itoolverse.sabsorted.messaging.send.saveDraft
 import com.itoolverse.sabsorted.messaging.send.toUriString
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
@@ -30,69 +29,45 @@ private val BODY = "$MARK_ALL " + "x".repeat(200)
 /** A chat of one number is keyed by the number. */
 private const val MARKED_CHAT = MARK_NUMBER
 
-/**
- * The text of a send or a draft is in user.db, and an answer typed into an alert is in open_replies until it is
- * sent or kept.
- */
-private fun mayHold(file: String) =
-    when {
-        file.startsWith("user.db") -> EVERY_MARK
-        file.startsWith("open_replies") -> setOf(Mark.TEXT, Mark.NAME, Mark.CODE, Mark.NUMBER)
-        else -> emptySet()
-    }
-
-/** One phone, its alerts of failed sends and what the person was told. */
+/** One phone, the alerts of its failed sends and what the person was told. */
 private class Sending(
     private val watch: Watch,
     val trip: Trip,
 ) : AutoCloseable {
     val world = SendWorld()
-    val problems = mutableListOf<AlertKey.Problem>()
-    val chats = mutableListOf<String>()
-    private val alerts =
-        object : MessageAlerts by FakeMessageAlerts() {
-            override fun problem(
-                key: AlertKey.Problem,
-                chatKey: String?,
-            ) {
-                problems += key
-                chatKey?.let { chats += it }
-            }
-        }
+    val failed = NotedProblems()
 
     init {
-        world.newFailedSends(alerts)
+        world.newFailedSends(failed)
         world.radio.partLength = 100
         world.reports = true
         world.meanwhile = { trip.step() }
         // Android's store does not throw past the app's own store: a call that fails there is one refused.
-        world.store.beforeCall = { call ->
-            world.store.refused.clear()
-            runCatching { world.point() }.onFailure { world.store.refused += call }
+        world.store.refusesInstead { world.point() }
+        watch.always { path ->
+            world.radio.handOvers.forEach { handOver ->
+                (handOver.sent + handOver.delivered.orEmpty()).forEach {
+                    watch.look("request address: $path", it.toUriString())
+                }
+            }
+            world.work.asked.forEach { (name, request) -> watch.work(path, name, request) }
+            watch.alerts(path, emptyList(), failed.chats, failed.keys.filter { it.id >= 0 })
         }
     }
 
     val sender get() = world.sender
 
+    val handOvers get() = world.radio.handOvers
+
     fun send() = runBlocking { sender.fromBox(MARKED_CHAT, listOf(MARK_NUMBER), 1) }
 
     fun draft() = runBlocking { sender.saveDraft(sender.boxRead(), world.draftRow(BODY, MARKED_CHAT)) }
 
-    fun last() = world.sends().last()
+    fun hasDraft() = world.draftText(MARKED_CHAT) != null
 
-    /** What is on the phone now, outside the app's own records. */
-    fun look(path: String) {
-        trip.isArmed = false
-        world.radio.handOvers.forEach { handOver ->
-            (handOver.sent + handOver.delivered.orEmpty()).forEach {
-                watch.look("request address: $path", it.toUriString())
-            }
-        }
-        world.work.jobs.forEach { (name, request) -> watch.work(path, name, request) }
-        watch.files(path, world.folderRoot, ::mayHold)
-        watch.alerts(path, emptyList(), chats, problems.filter { it.id >= 0 })
-        world.sureness.forEach { watch.look("told: $path", it) }
-        trip.isArmed = true
+    /** Android's answer, for a send that got as far as the hand-over. */
+    fun answer(code: Int) {
+        if (handOvers.isNotEmpty()) world.answer(0, code)
     }
 
     override fun close() {
@@ -105,21 +80,28 @@ class SendPrivacyTest {
     @get:Rule
     internal val watch = Watch()
 
-    /** [path] with each of its calls failing in turn, then a start of a later process. */
+    /**
+     * [path] with each of its calls failing in turn, then a start of a later process. With none failing, [reached]
+     * has to be true of what is on the phone.
+     */
     private fun everyWay(
         name: String,
+        atLeast: Int,
+        reached: (Sending) -> Boolean,
         path: (Sending) -> Unit,
-    ) = sweep { trip ->
+    ) = watch.sweep(atLeast) { trip ->
         Sending(watch, trip).use { phone ->
-            watch.leaving(name) { path(phone) }
-            phone.look(name)
+            watch.leaving(name, mayPass = true) { path(phone) }
             trip.isArmed = false
+            if (!trip.isHit) {
+                val state = "${phone.world.states()}, ${phone.handOvers.size} handed over, ${phone.failed.keys}"
+                assertTrue("$name did not get there: $state", reached(phone))
+            }
             phone.world.restart()
-            phone.world.newFailedSends(FakeMessageAlerts())
+            phone.world.newFailedSends(phone.failed)
             trip.isArmed = true
-            watch.leaving("$name, next start") { runBlocking { phone.sender.recover() } }
-            watch.leaving("$name, wait over") { phone.world.waitRunsOut() }
-            phone.look("$name, next start")
+            watch.leaving("$name, next start", mayPass = true) { runBlocking { phone.sender.recover() } }
+            watch.leaving("$name, wait over", mayPass = true) { phone.world.waitRunsOut() }
         }
     }
 
@@ -128,49 +110,55 @@ class SendPrivacyTest {
         send()
     }
 
+    private val handedOver: (Sending) -> Boolean = { it.handOvers.size == 1 }
+
+    private val givenBack: (Sending) -> Boolean = {
+        it.handOvers.isEmpty() && it.world.sends().isEmpty() &&
+            it.hasDraft()
+    }
+
     @Test
     fun `a send that is sent and delivered`() =
-        everyWay("sent") {
+        everyWay("sent", 64, { it.world.states() == listOf(SendState.DELIVERED) }) {
             it.sent()
-            it.look("sent, waiting")
-            it.world.answer(0, SENT_OK)
-            it.world.report(0, DELIVERED)
+            watch.look("states", it.world.states())
+            it.answer(SENT_OK)
+            if (it.handOvers.isNotEmpty()) it.world.report(0, DELIVERED)
         }
 
     @Test
     fun `a send that is refused, and another try of it`() =
-        everyWay("refused") {
+        everyWay("refused", 70, { it.handOvers.size == 2 }) {
             it.sent()
-            it.world.answer(0, REFUSED)
-            val send = it.last()
-            runBlocking { it.sender.retry(send.id, null, send.attempt) }
+            it.answer(REFUSED)
+            it.world.sends().lastOrNull()?.let { send ->
+                runBlocking { it.sender.retry(send.id, null, send.attempt) }
+            }
         }
 
     @Test
     fun `a send of which nothing is heard`() =
-        everyWay("unheard") {
+        everyWay("unheard", 37, { it.world.states() == listOf(SendState.UNKNOWN) }) {
             it.sent()
             it.world.waitRunsOut()
         }
 
     @Test
     fun `an undo, a time that is up and leaving the app`() {
-        everyWay("undo") {
+        everyWay("undo", 27, givenBack) {
             it.world.undoMs = UNDO_MS
             it.sent()
-            val id = it.last().id
-            runBlocking { it.sender.undo(id) }
+            it.world
+                .sends()
+                .lastOrNull()
+                ?.let { send -> runBlocking { it.sender.undo(send.id) } }
         }
-        everyWay("time up") {
+        everyWay("time up", 40, handedOver) {
             it.world.undoMs = UNDO_MS
             it.sent()
-            runBlocking {
-                it.world.timers
-                    .last()
-                    .second()
-            }
+            if (it.world.timers.isNotEmpty()) it.world.fire()
         }
-        everyWay("left the app") {
+        everyWay("left the app", 27, givenBack) {
             it.world.undoMs = UNDO_MS
             it.sent()
             runBlocking { it.sender.leftTheApp() }
@@ -179,7 +167,12 @@ class SendPrivacyTest {
 
     @Test
     fun `a draft, one of another app and a text handed in`() =
-        everyWay("draft") {
+        everyWay("draft", 11, {
+            it.world
+                .draftText(MARKED_CHAT)
+                .orEmpty()
+                .endsWith(BODY)
+        }) {
             it.world.store.leaveDraft(MARK_NUMBER, BODY, 5)
             it.world.draft("$BODY first", MARKED_CHAT)
             runBlocking {
@@ -190,11 +183,18 @@ class SendPrivacyTest {
 
     @Test
     fun `an answer from the call screen`() {
-        everyWay("call screen") { phone ->
+        everyWay("call screen", 33, handedOver) { phone ->
             phone.world.radio.takeOut(2)
             phone.call()
         }
-        everyWay("call screen, two SIMs") { phone -> phone.call() }
+        // Two SIMs and none named: kept as a failed send, and the person is asked.
+        everyWay(
+            "call screen, two SIMs",
+            17,
+            { it.handOvers.isEmpty() && it.world.states() == listOf(SendState.FAILED) },
+        ) {
+            it.call()
+        }
     }
 
     private fun Sending.call() {
@@ -208,7 +208,7 @@ class SendPrivacyTest {
 
     @Test
     fun `a reply as the alerts ask for one`() =
-        everyWay("reply") {
+        everyWay("reply", 31, handedOver) {
             val end = runBlocking { it.sender.reply(Reply(MARKED_CHAT, listOf(MARK_NUMBER), BODY, 1)) }
             watch.look("reply end", end)
         }

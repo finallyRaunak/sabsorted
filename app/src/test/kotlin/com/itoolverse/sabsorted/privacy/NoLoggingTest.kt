@@ -6,7 +6,18 @@ import org.junit.Test
 import java.io.File
 
 private val WRITES_OUT =
-    Regex("""\bLog\.|android\.util\.Log\b|\bprint(ln)?\s*\(|printStackTrace|System\.(out|err)\b|\bTimber\b""")
+    Regex(
+        listOf(
+            """\bLog\.""",
+            """android\.util\.Log\b""",
+            """\bprint(ln)?\s*\(""",
+            "printStackTrace",
+            """System\.(out|err)\b""",
+            """\bTimber\b""",
+            """java\.util\.logging""",
+            """\bLogger\b""",
+        ).joinToString("|"),
+    )
 
 /** The app writes nothing to the log or to standard output, so no message can reach them from a line of ours. */
 class NoLoggingTest {
@@ -39,6 +50,8 @@ class NoLoggingTest {
             "error.printStackTrace()",
             "System.err.write(bytes)",
             "Timber.d(body)",
+            "import java.util.logging.Level",
+            "Logger.getLogger(TAG).info(body)",
         ).forEach { assertTrue(it, WRITES_OUT.containsMatchIn(it)) }
     }
 }

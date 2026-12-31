@@ -1,4 +1,4 @@
-// Every class of the app and of the parser is made with marks in its fields and asked what it says of itself.
+// Every class of the app and of the parser that says something of itself is made with marks in its fields and asked.
 
 package com.itoolverse.sabsorted.privacy
 
@@ -12,7 +12,6 @@ import java.lang.reflect.Modifier
 import java.util.jar.JarFile
 
 private const val APP = "com.itoolverse.sabsorted."
-private const val DEPTH = 3
 
 /**
  * The fields whose value may be said, each with why. Every other field that holds text is taken to hold message
@@ -21,11 +20,13 @@ private const val DEPTH = 3
 private val MAY_BE_SAID: Map<String, String> =
     mapOf(
         "data.store.Selection.clauses" to "column names and ids; text is passed beside them",
-        "data.store.PictureOutboxRow.transactionId" to "the id of one hand-over, made at random",
+        "data.store.PictureOutboxRow.transactionId" to
+            "the tr_id of a row in the outbox: made at random for ours, and a protocol id, not content, for others",
         "data.user.OperationRow.owner" to "the random id of the process that does the work",
         "data.user.OperationRow.errorCode" to "a fixed word of the code",
         "data.user.DbInfoRow.generationId" to "the random id of a database file",
         "messaging.mms.AttachEnd\$Added.file" to "a file name of ours, made at random",
+        "messaging.send.SendProblem.code" to "Android's result code of a send, a number of its own",
         "messaging.send.HandedIn.id" to "a keyed hash",
         "messaging.send.HandedIn.chat" to "a keyed hash",
         "messaging.send.HandedIn.pending" to "a keyed hash",
@@ -39,6 +40,15 @@ private val MAY_BE_SAID: Map<String, String> =
         "messaging.alert.Board\$InHand.group" to "a keyed hash of the chat",
     )
 
+/** The fields that no value can be made for, each with why nothing of a message can be said through it. */
+private val NOT_FILLED: Map<String, String> =
+    mapOf(
+        "data.store.AndroidPhoneFacts.context" to "Android's own context of the app, which holds no message",
+        "data.store.AndroidPhoneFacts.dispatcher" to "where work runs; it holds nothing of a message",
+        "messaging.send.OutsideIntent.extra" to "a function; a function says nothing of what it reads",
+        "messaging.send.OutsideIntent.addressOf" to "a function; a function says nothing of what it reads",
+    )
+
 /** Made by a build tool from our classes, and holding no state of a message; and the debug build's experiments. */
 private val NOT_OURS =
     Regex(
@@ -48,8 +58,6 @@ private val NOT_OURS =
     )
 
 class ToStringTest {
-    private val filler = Filler({ classes }, MAY_BE_SAID)
-
     private val classes: List<Class<*>> =
         listOf(MessageRef::class.java, MessageSorter::class.java)
             .flatMap(::namesBeside)
@@ -68,30 +76,60 @@ class ToStringTest {
         return paths.filter { it.endsWith(".class") }.map { it.removeSuffix(".class").replace('/', '.') }
     }
 
-    /** Classes whose `toString` is one of ours, written or generated. */
+    /** Classes whose `toString` is one of ours, written or generated, and our errors, which say their message. */
     private val speaking =
-        classes.filter {
-            !it.isInterface && !it.isEnum && !Modifier.isAbstract(it.modifiers) &&
-                it
-                    .getMethod("toString")
-                    .declaringClass.name
-                    .startsWith(APP)
+        classes.filter { type ->
+            !type.isInterface && !type.isEnum && !Modifier.isAbstract(type.modifiers) &&
+                (
+                    Throwable::class.java.isAssignableFrom(type) ||
+                        type
+                            .getMethod("toString")
+                            .declaringClass.name
+                            .startsWith(APP)
+                )
         }
 
-    @Test
-    fun `nothing says what one of its fields holds`() {
-        val said =
-            speaking.mapNotNull { type ->
-                val shown = runCatching { filler.make(type, DEPTH).toString() }
-                val text = shown.getOrElse { "cannot be asked: $it" }
-                "${type.name}: $text".takeIf { shown.isFailure || marksIn(text).isNotEmpty() }
-            }
-
-        assertEquals("", said.joinToString("\n"))
+    /** What [type] says of itself with marks in all but [plain]; [unfilled] takes what got no value. */
+    private fun said(
+        type: Class<*>,
+        plain: Set<String>,
+        unfilled: MutableSet<String>,
+    ): String {
+        val filler = Filler({ classes }, plain, unfilled)
+        return runCatching {
+            if (Throwable::class.java.isAssignableFrom(type)) filler.thrown(type) else filler.make(type).toString()
+        }.getOrElse { "cannot be asked: ${it.javaClass.name} $MARK_ALL" }
     }
 
     @Test
-    fun `the search sees the classes it is for, and what a generated toString would say`() {
+    fun `nothing says what one of its fields holds`() {
+        val unfilled = mutableSetOf<String>()
+
+        val said =
+            speaking.mapNotNull { type ->
+                val text = said(type, MAY_BE_SAID.keys, unfilled)
+                "${type.name}: $text".takeIf { marksIn(text).isNotEmpty() }
+            }
+
+        assertEquals("", said.joinToString("\n"))
+        assertEquals("fields that got no value", "", (unfilled - NOT_FILLED.keys).joinToString("\n"))
+        assertEquals("not needed in NOT_FILLED", emptySet<String>(), NOT_FILLED.keys - unfilled)
+    }
+
+    @Test
+    fun `each allowed field is needed`() {
+        val unneeded =
+            MAY_BE_SAID.keys.filter { field ->
+                speaking.none { type ->
+                    marksIn(said(type, MAY_BE_SAID.keys - field, mutableSetOf())).isNotEmpty()
+                }
+            }
+
+        assertEquals(emptyList<String>(), unneeded)
+    }
+
+    @Test
+    fun `the search sees the classes it is for, and what a new class would say`() {
         val names = classes.map { it.name.removePrefix(APP) }.toSet()
 
         listOf(
@@ -101,21 +139,37 @@ class ToStringTest {
             "messaging.alert.NewAlert",
             "parser.SortResult",
             "parser.SenderFacts",
+            "data.repository.ListUnavailable",
         ).forEach { assertTrue(it, it in names) }
         assertTrue("few classes: ${speaking.size}", speaking.size > 40)
-        assertEquals(EVERY_MARK, marksIn(filler.make(Told::class.java, DEPTH).toString()))
+        val unfilled = mutableSetOf<String>()
+        listOf(Told::class.java, Numbered::class.java, Refused::class.java).forEach {
+            assertTrue(it.name, marksIn(said(it, emptySet(), unfilled)).isNotEmpty())
+        }
+        assertEquals(EVERY_MARK, marksIn(said(Told::class.java, emptySet(), unfilled)))
+        assertTrue(marksIn("to 74926, body zqxj").containsAll(listOf(Mark.NUMBER, Mark.TEXT)))
+        said(Deaf::class.java, emptySet(), unfilled)
+        assertEquals(1, unfilled.size)
     }
 
-    @Test
-    fun `no allowed field is left over`() {
-        val fields = classes.flatMap { type -> type.declaredFields.map { "${type.name.removePrefix(APP)}.${it.name}" } }
-
-        assertEquals(emptyList<String>(), MAY_BE_SAID.keys.filterNot { it in fields })
-    }
-
-    // As a new class that nobody thought about.
-    private data class Told(
-        val body: String,
+    // As new classes that nobody thought about.
+    private data class Told<T : CharSequence>(
+        val body: T,
         val parties: List<Map<String, Array<CharSequence>>>,
+        val all: Collection<String>,
+        val later: Lazy<String>,
+        val pair: Pair<Iterable<String>, Any>,
+    )
+
+    private data class Numbered(
+        val code: Int,
+    )
+
+    private class Refused(
+        number: String,
+    ) : IllegalStateException("cannot send to $number")
+
+    private data class Deaf(
+        val unmade: Thread,
     )
 }

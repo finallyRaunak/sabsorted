@@ -61,10 +61,6 @@ private fun brokenNotice() = byteArrayOf(0x8C.toByte(), 0x82.toByte(), 0x05) + M
 
 private fun part(text: String) = "$MARK_NUMBER|$text"
 
-/** Messages are held with their text and sender in these files, and nowhere else (DATA-19). */
-private fun mayHold(file: String) =
-    if (file == "reserve" || file.startsWith("incoming_hold")) EVERY_MARK else emptySet()
-
 /** One phone over [ReceivingHarness], in which [trip] is told of every call that can fail. */
 private class Phone(
     val folder: File,
@@ -134,23 +130,36 @@ class ReceivePrivacyTest {
 
     private var runs = 0
 
-    /** [path] with each of its calls failing in turn, then what a later process makes of what it left. */
+    /**
+     * [path] with each of its calls failing in turn, then what a later process makes of what it left. With none
+     * failing, [reached] has to be true of what is on the phone.
+     */
+    @Suppress("LongParameterList") // What one path may differ in from another.
     private fun everyWay(
         name: String,
+        atLeast: Int,
+        reached: (ReceivingHarness) -> Boolean,
         arrange: (ReceivingHarness) -> Unit = {},
+        /** A later process puts what was held into the store; not what cannot be read or is a notice. */
+        isStoredLater: Boolean = true,
         path: (Phone) -> Unit,
-    ) = sweep { trip ->
+    ) = watch.sweep(atLeast) { trip ->
         val phone = Phone(folder.newFolder("run${runs++}"), trip)
         arrange(phone.harness)
-        watch.leaving(name) { path(phone) }
-        watch.files(name, phone.folder, ::mayHold)
+        watch.always { at ->
+            phone.work.asked.forEach { (job, request) -> watch.work(at, job, request) }
+            watch.alerts(at, phone.harness.alerts.posted, problems = phone.harness.alerts.problems)
+        }
+        // A forced error may leave the handling of a delivery: what nothing catches ends the process by design.
+        watch.leaving(name, mayPass = true) { path(phone) }
+        if (!trip.isHit) assertTrue("$name did not get there", reached(phone.harness))
         // What refused it works again, as after room was made.
         phone.harness.store.refuses = false
         phone.harness.disk.isFull = false
-        watch.leaving("$name, held retry") { phone.retry() }
-        watch.files("$name, retried", phone.folder, ::mayHold)
-        phone.work.jobs.forEach { (job, request) -> watch.work(name, job, request) }
-        watch.alerts(name, phone.harness.alerts.posted, problems = phone.harness.alerts.problems)
+        watch.leaving("$name, held retry", mayPass = true) { phone.retry() }
+        if (!trip.isHit) assertEquals("$name, stored later", isStoredLater, phone.harness.saved() > 0)
+        // Searched already: left there, every later run would read it again.
+        phone.folder.deleteRecursively()
     }
 
     private val refusing: (ReceivingHarness) -> Unit = { it.store.refuses = true }
@@ -160,30 +169,41 @@ class ReceivePrivacyTest {
         it.disk.isFull = true
     }
 
+    private fun ReceivingHarness.saved() = store.android.count("sms") + store.android.count("pdu")
+
+    private val stored: (ReceivingHarness) -> Boolean = { it.saved() > 0 && it.alerts.posted.isNotEmpty() }
+
+    private val held: (ReceivingHarness) -> Boolean = {
+        it.held
+            .list()
+            .orEmpty()
+            .isNotEmpty() && it.saved() == 0L
+    }
+
     @Test
     fun `a message of one part and one of several`() {
-        everyWay("one part") { it.deliver(delivery(part(MARK_TEXT))) }
-        everyWay("a code") { it.deliver(delivery(part(MARK_OTP))) }
-        everyWay("several parts") { it.deliver(delivery(part(MARK_OTP), part(" $MARK_NAME"))) }
+        everyWay("one part", 14, stored) { it.deliver(delivery(part(MARK_TEXT))) }
+        everyWay("a code", 14, stored) { it.deliver(delivery(part(MARK_OTP))) }
+        everyWay("several parts", 15, stored) { it.deliver(delivery(part(MARK_OTP), part(" $MARK_NAME"))) }
     }
 
     @Test
     fun `a message with a part, or all of it, that cannot be read`() {
-        everyWay("one part unreadable") { it.deliver(delivery(part(MARK_TEXT), "bad $MARK_ALL")) }
-        everyWay("none readable") { it.deliver(delivery("bad $MARK_ALL")) }
+        everyWay("one part unreadable", 16, stored) { it.deliver(delivery(part(MARK_TEXT), "bad $MARK_ALL")) }
+        everyWay("none readable", 12, held, isStoredLater = false) { it.deliver(delivery("bad $MARK_ALL")) }
     }
 
     @Test
     fun `a message the store refuses goes to a held file, or to the reserve`() {
-        everyWay("held", refusing) { it.deliver(delivery(part(MARK_OTP))) }
-        everyWay("reserve", full) { it.deliver(delivery(part(MARK_OTP))) }
-        everyWay("held raw", refusing) { it.deliver(delivery("bad $MARK_ALL")) }
+        everyWay("held", 30, held, refusing) { it.deliver(delivery(part(MARK_OTP))) }
+        everyWay("reserve", 30, held, full) { it.deliver(delivery(part(MARK_OTP))) }
+        everyWay("held raw", 12, held, refusing, isStoredLater = false) { it.deliver(delivery("bad $MARK_ALL")) }
     }
 
     @Test
     fun `the second announcement, alone and after the first`() {
-        everyWay("second alone") { it.announce(delivery(part(MARK_OTP))) }
-        everyWay("second after first") {
+        everyWay("second alone", 16, stored) { it.announce(delivery(part(MARK_OTP))) }
+        everyWay("second after first", 15, stored) {
             it.deliver(delivery(part(MARK_OTP)))
             it.announce(delivery(part(MARK_OTP)))
         }
@@ -191,9 +211,9 @@ class ReceivePrivacyTest {
 
     @Test
     fun `a notice of a picture message, saved, held and unreadable`() {
-        everyWay("notice") { it.notice(markedNotice()) }
-        everyWay("notice held", refusing) { it.notice(markedNotice()) }
-        everyWay("notice unreadable") { it.notice(brokenNotice()) }
+        everyWay("notice", 12, stored) { it.notice(markedNotice()) }
+        everyWay("notice held", 24, held, refusing, isStoredLater = false) { it.notice(markedNotice()) }
+        everyWay("notice unreadable", 20, held, isStoredLater = false) { it.notice(brokenNotice()) }
     }
 
     @Test
@@ -204,12 +224,12 @@ class ReceivePrivacyTest {
         phone.harness.store.refuses = true
         phone.deliver(delivery(part(MARK_OTP)))
 
-        val held =
+        val written =
             File(phone.folder, "incoming_hold")
                 .walkTopDown()
                 .filter { it.isFile }
                 .joinToString { readable(it.readBytes()) }
-        assertEquals(EVERY_MARK - Mark.NAME, marksIn(held))
+        assertEquals(EVERY_MARK - Mark.NAME, marksIn(written))
         val alerts = phone.harness.alerts.posted
         assertTrue(alerts.any { Mark.NUMBER in marksIn(it.sender.orEmpty()) })
         assertTrue(alerts.any { Mark.CODE in marksIn(it.body.orEmpty()) })

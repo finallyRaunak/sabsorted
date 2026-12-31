@@ -3,14 +3,10 @@
 package com.itoolverse.sabsorted.privacy
 
 import com.itoolverse.sabsorted.messaging.alert.ReplyRig
+import com.itoolverse.sabsorted.messaging.send.toUriString
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
-
-private const val OTHERS_FILES = "user.db"
-
-/** user.db, and open_replies until the answer is sent or kept. */
-private fun mayHold(file: String) =
-    if (file.startsWith(OTHERS_FILES) || file.startsWith("open_replies")) EVERY_MARK else emptySet()
 
 class AnswerPrivacyTest {
     @get:Rule
@@ -18,33 +14,45 @@ class AnswerPrivacyTest {
 
     private fun everyWay(
         name: String,
+        atLeast: Int,
+        reached: (ReplyRig) -> Boolean,
         arrange: (ReplyRig) -> Unit = {},
-    ) = sweep { trip ->
+    ) = watch.sweep(atLeast) { trip ->
         ReplyRig().use { rig ->
+            val failed = NotedProblems()
             rig.add(sender = MARK_NUMBER)
             rig.makeKey()
             arrange(rig)
+            rig.world.newFailedSends(failed)
             rig.world.meanwhile = { trip.step() }
             rig.incoming.onCall = { trip.step() }
+            watch.always { path ->
+                rig.world.radio.handOvers.flatMap { it.sent + it.delivered.orEmpty() }.forEach {
+                    watch.look("request address: $path", it.toUriString())
+                }
+                rig.world.work.asked
+                    .forEach { (job, request) -> watch.work(path, job, request) }
+                (rig.dismissed + rig.refreshed).forEach { watch.look("alert tag: $path", it) }
+                watch.alerts(path, emptyList(), failed.chats, failed.keys.filter { it.id >= 0 })
+            }
             val want = rig.want(text = MARK_ALL, chat = MARK_NUMBER)
             watch.look("toString: want", want)
-            watch.leaving(name) { rig.reply(want) }
-            watch.files(name, rig.world.folderRoot, ::mayHold)
+            watch.leaving(name, mayPass = true) { rig.reply(want) }
             trip.isArmed = false
+            if (!trip.isHit) assertTrue("$name did not get there", reached(rig))
             rig.restart()
+            rig.world.newFailedSends(failed)
             trip.isArmed = true
-            watch.leaving("$name, next start") { rig.recover() }
-            trip.isArmed = false
-            watch.files("$name, next start", rig.world.folderRoot, ::mayHold)
-            rig.dismissed.forEach { watch.look("alert tag: $name", it) }
-            rig.refreshed.forEach { watch.look("alert tag: $name", it) }
+            watch.leaving("$name, next start", mayPass = true) { rig.recover() }
         }
     }
 
     @Test
-    fun `an answer that is sent`() = everyWay("answer")
+    fun `an answer that is sent`() = everyWay("answer", 23, { it.addresses().size == 1 })
 
     @Test
     fun `an answer that is kept, as the app lock is on`() =
-        everyWay("answer, locked") { it.privacy = it.privacy.copy(appLock = true) }
+        everyWay("answer, locked", 15, { it.addresses().isEmpty() && it.isKept(MARK_ALL) }) {
+            it.privacy = it.privacy.copy(appLock = true)
+        }
 }
