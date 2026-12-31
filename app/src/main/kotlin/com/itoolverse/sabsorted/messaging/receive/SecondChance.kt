@@ -8,7 +8,24 @@ import com.itoolverse.sabsorted.data.store.NewSms
 import com.itoolverse.sabsorted.data.store.StoreAnswer
 import com.itoolverse.sabsorted.messaging.hand.Hand
 
-private const val LOOK_BACK_MS = 10 * 60 * 1_000L
+internal const val LOOK_BACK_MS = 10 * 60 * 1_000L
+
+/**
+ * A second announcement of any message. [work] gives true when [hand] went with the message to its alert. Without
+ * the role the message is not this app's to save; a check that fails is no answer.
+ */
+internal fun announcement(
+    hand: Hand,
+    holdsRole: () -> Boolean,
+    work: () -> Boolean,
+) {
+    var isPassedOn = false
+    try {
+        if (receiving { holdsRole() } != false) isPassedOn = work()
+    } finally {
+        if (!isPassedOn) receiving { hand.release() }
+    }
+}
 
 /**
  * Android announces each SMS to the SMS app first and then to every app (DATA-16). This takes the second
@@ -29,15 +46,7 @@ class SecondChance(
     fun announced(
         raw: IncomingSms,
         hand: Hand,
-    ) {
-        var isPassedOn = false
-        try {
-            // Without the role the message is not this app's to save. A check that fails is no answer.
-            if (receiving { holdsRole() } != false) isPassedOn = keptIfMissing(raw, hand)
-        } finally {
-            if (!isPassedOn) receiving { hand.release() }
-        }
-    }
+    ) = announcement(hand, holdsRole) { keptIfMissing(raw, hand) }
 
     /** True when the message was missing, and [hand] went with it to its alert. */
     private fun keptIfMissing(

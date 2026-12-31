@@ -37,6 +37,16 @@ interface PictureStore {
         arrivedAtMs: Long? = null,
     ): StoreAnswer<List<Long>>
 
+    /**
+     * The inbox rows of [notice] dated [sinceMs] or later: the notice itself, expired or not, or the message
+     * fetched from it, which carries its [NoticeOrigin]. For the second announcement of a notice, whose row may
+     * be gone by then.
+     */
+    fun findArrived(
+        notice: Notice,
+        sinceMs: Long,
+    ): StoreAnswer<List<Long>>
+
     /** As [ReceiveStore.setSeen]. */
     fun setSeen(
         ref: MessageRef,

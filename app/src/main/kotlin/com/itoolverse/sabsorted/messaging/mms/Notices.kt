@@ -10,6 +10,7 @@ import com.itoolverse.sabsorted.data.store.PictureStore
 import com.itoolverse.sabsorted.data.store.StoreAnswer
 import com.itoolverse.sabsorted.messaging.mms.pdu.MmsRead
 import com.itoolverse.sabsorted.messaging.mms.pdu.readMms
+import com.itoolverse.sabsorted.messaging.receive.HeldFile
 import com.itoolverse.sabsorted.messaging.receive.HeldFiles
 import com.itoolverse.sabsorted.messaging.receive.HeldMessage
 import com.itoolverse.sabsorted.messaging.receive.HeldNotices
@@ -18,10 +19,16 @@ import com.itoolverse.sabsorted.messaging.receive.receiving
 
 private const val MILLIS_IN_SECOND = 1_000L
 
+/** A notice that was announced before. [ref] is null for one held in a file. */
+class AnnouncedNotice(
+    val ref: MessageRef?,
+)
+
 /**
  * Opens no database and never throws. [pictures] and [held] are asked for inside the step that uses them, so
  * that one that fails stops no other.
  */
+@Suppress("TooManyFunctions") // Those of its two interfaces, the second announcement, and what they share.
 class Notices(
     private val pictures: () -> PictureStore,
     private val held: () -> HeldFiles,
@@ -40,6 +47,56 @@ class Notices(
             ?: inFile(HeldMessage.Notice(bytes, notice != null, subId, arrivedAtMs), notice?.sender)
     }
 
+    /**
+     * Where the notice of these bytes has arrived already: held in a file, waiting in the store, or fetched into
+     * a message dated [sinceMs] or later. Null when nowhere, and when a look-up failed. A row left with no sender
+     * gets it.
+     */
+    fun findAnnounced(
+        bytes: ByteArray,
+        subId: Int?,
+        sinceMs: Long,
+        nowMs: Long,
+    ): AnnouncedNotice? {
+        val read = receiving { readMms(bytes) } as? MmsRead.Notification
+        val notice = read?.let { stored(it, subId, nowMs) }
+        // The files are asked first: they become rows.
+        val isInFile =
+            isHeld {
+                val held = it.message as? HeldMessage.Notice
+                held != null &&
+                    ((held.subId == subId && held.bytes.contentEquals(bytes)) || isSame(held, notice, nowMs))
+            }
+        return when {
+            isInFile -> AnnouncedNotice(null)
+            notice == null -> null
+            else -> rowOf(notice, sinceMs)
+        }
+    }
+
+    private fun rowOf(
+        notice: Notice,
+        sinceMs: Long,
+    ): AnnouncedNotice? {
+        val waiting = (receiving { pictures().findNotice(notice) } as? StoreAnswer.Rows)?.value.orEmpty()
+        waiting.forEach { addSender(it, notice.sender) }
+        val id =
+            waiting.firstOrNull()
+                ?: (receiving { pictures().findArrived(notice, sinceMs) } as? StoreAnswer.Rows)?.value?.firstOrNull()
+        return id?.let { AnnouncedNotice(MessageRef(MessageKind.MMS, it)) }
+    }
+
+    private fun isSame(
+        held: HeldMessage.Notice,
+        notice: Notice?,
+        nowMs: Long,
+    ): Boolean {
+        val other = notice?.takeIf { held.isReadable }?.let { noticeOf(held) }
+        return other != null && other.isRepeatedBy(notice, nowMs / MILLIS_IN_SECOND)
+    }
+
+    private fun isHeld(isIt: (HeldFile) -> Boolean): Boolean = receiving { held().list().any(isIt) } == true
+
     // Null when the store did not take it.
     private fun inStore(
         notice: Notice,
@@ -53,7 +110,7 @@ class Notices(
             return NoticeEnd.Repeat
         }
         // One that the store has not taken yet waits in a file, and gets its row and its alert from there.
-        return if (isHeld(notice, arrivedAtMs)) {
+        return if (isWaitingInFile(notice, arrivedAtMs)) {
             NoticeEnd.Repeat
         } else {
             val id = receiving { pictures().insertNotice(notice, arrivedAtMs) } ?: 0
@@ -63,19 +120,21 @@ class Notices(
     }
 
     // False when what is held cannot be told: the notice then goes on, as a double is better than a loss.
-    private fun isHeld(
+    private fun isWaitingInFile(
         notice: Notice,
         nowMs: Long,
     ): Boolean =
         receiving {
             val files = held()
             val listed = files.list()
-            files.isListWhole() &&
-                listed.any { file ->
-                    val other = (file.message as? HeldMessage.Notice)?.takeIf { it.isReadable && !file.isStored }
-                    other?.let(::noticeOf)?.isRepeatedBy(notice, nowMs / MILLIS_IN_SECOND) == true
-                }
+            files.isListWhole() && listed.any { !it.isStored && isSame(it, notice, nowMs) }
         } == true
+
+    private fun isSame(
+        file: HeldFile,
+        notice: Notice,
+        nowMs: Long,
+    ) = (file.message as? HeldMessage.Notice)?.let { isSame(it, notice, nowMs) } == true
 
     private fun inFile(
         message: HeldMessage.Notice,

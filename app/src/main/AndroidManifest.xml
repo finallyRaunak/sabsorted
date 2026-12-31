@@ -91,6 +91,16 @@
             </intent-filter>
         </receiver>
 
+        <receiver
+            android:name=".messaging.mms.NoticeReceivedReceiver"
+            android:exported="true"
+            android:permission="android.permission.BROADCAST_WAP_PUSH">
+            <intent-filter>
+                <action android:name="android.provider.Telephony.WAP_PUSH_RECEIVED" />
+                <data android:mimeType="application/vnd.wap.mms-message" />
+            </intent-filter>
+        </receiver>
+
         <!-- Open, as the change of the SMS app comes from Android's phone process. No app can send any of these. -->
         <receiver
             android:name=".messaging.receive.SystemReceiver"
