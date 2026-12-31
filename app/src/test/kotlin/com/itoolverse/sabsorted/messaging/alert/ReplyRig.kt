@@ -142,7 +142,10 @@ internal class ReplyRig : AutoCloseable {
     }
 
     /** It was about to be handed over when the process ended: the chat says it is not sure, and no alert does. */
-    fun isInDoubt() = world.states().let { states -> states.isNotEmpty() && states.all { it in IN_DOUBT } }
+    fun isInDoubt(text: String = ANSWERED): Boolean {
+        val sends = world.sends().filter { it.body == text }
+        return sends.isNotEmpty() && sends.all { it.state in IN_DOUBT }
+    }
 
     /** The answer is in the store, in a send, or in a draft. */
     fun isKept(text: String = ANSWERED) =
