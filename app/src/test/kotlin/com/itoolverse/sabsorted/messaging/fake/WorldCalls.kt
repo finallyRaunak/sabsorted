@@ -139,7 +139,7 @@ class WorldCalls(
         arrive(alert, poster()::post)
     }
 
-    private fun unseen() = book.messages.values.filter { !marks.isSeen(it.key) && it.key.tag !in book.gone }
+    private fun unseen() = book.messages.values.filter { !marks.holds(it.key) && it.key.tag !in book.gone }
 
     private fun postMissed() {
         val alert = unseen().randomOrNull(random) ?: return
@@ -235,7 +235,7 @@ class WorldCalls(
             // Taken down before it was noted, the poster cannot tell it from a lost one: once more.
             // A code found late has yet to be noted as one, whatever the note says.
             book.toggled.addAll(
-                taken.filter { tag -> book.messages[tag]?.let { !marks.isSeen(it.key) } == true || tag in upgraded },
+                taken.filter { tag -> book.messages[tag]?.let { !marks.holds(it.key) } == true || tag in upgraded },
             )
         }
         if ("summary" in android.off || "permission" in android.off) book.everBannedSummary = true

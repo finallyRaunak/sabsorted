@@ -55,6 +55,11 @@ class FakeReceiveStore(
         seen: Boolean,
     ): Boolean = call("setSeen") { store.setSeen(ref, dateMs, seen) }
 
+    override fun isSeen(
+        ref: MessageRef,
+        dateMs: Long,
+    ): Boolean? = call("isSeenAt") { store.isSeen(ref, dateMs) }
+
     override fun insert(sms: NewSms): Long = call("insert") { if (ready) store.insert(sms) else 0 }
 
     override fun findSms(

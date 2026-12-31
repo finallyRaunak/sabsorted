@@ -16,6 +16,9 @@ internal class AlertRoom(
     /** What messages, headers and problems may take: a fifth is kept free, and the summary's place. */
     val most = desk.limit - desk.limit / SPARE_PART - 1
 
+    /** What the stored mark said of each alert asked about: whether it may go. */
+    private val storedSays = mutableMapOf<String, Boolean>()
+
     /** Those that could not be noted as not alerted, so they stay. */
     private val staying = mutableSetOf<String>()
 
@@ -36,7 +39,10 @@ internal class AlertRoom(
         val isKnown get() = listed || item?.isGone == true
     }
 
-    fun start() = staying.clear()
+    fun start() {
+        staying.clear()
+        storedSays.clear()
+    }
 
     /**
      * Whether a place may still be kept free for [item]: something is leaving, or another is next to give way. One
@@ -98,11 +104,26 @@ internal class AlertRoom(
         return next(all, newestCode(all))?.takeUnless(::isKept)
     }
 
+    // Whether the summary takes over what gives way, to count it.
+    private fun isSummaryTaking() = desk.isSummaryAllowed && !summary.isUnshown
+
     // On the word of no number, only one that will not go untold: no problem, which no summary counts, and with no
-    // summary to take it over only one already noted as alerted.
+    // summary to take it over only one noted as alerted, or of whose note nothing can be learnt: a code matters
+    // more. One not asked about yet may be such.
     private fun mayGoBlind(victim: Victim) =
         victim.kind != Kind.PROBLEM &&
-            ((desk.isSummaryAllowed && !summary.isUnshown) || desk.notes.isWritten(victim.tag))
+            (isSummaryTaking() || desk.notes.isWritten(victim.tag) || storedSays[victim.tag] != false)
+
+    /**
+     * Asks the store about the one that would give way to [item], when this process does not know it has been
+     * alerted. One read, which is slow, at a time. False when there is nothing to ask.
+     */
+    fun askMark(item: Item): Boolean {
+        val next = if (isFreeing() || isSummaryTaking()) null else victimFor(item, isBlind = true)?.tag
+        val unknown = next?.takeUnless { desk.notes.isWritten(it) || it in storedSays } ?: return false
+        storedSays[unknown] = desk.isNoted(unknown) != false
+        return true
+    }
 
     // Only one that is listed frees a place. An older code never makes a newer one give way.
     private fun victimFor(
@@ -115,13 +136,8 @@ internal class AlertRoom(
             }
         val isOlder = { other: Victim -> item.kind != Kind.CODE || other.kind != Kind.CODE || other.rank < item.rank }
         val newest = if (item.kind == Kind.CODE) null else newestCode(listed)
-        val found = next(listed.filter(isOlder), newest)
-        return found?.takeUnless { isBlind && it.kind == Kind.CODE && passesOverAnOlder(it) }
+        return next(listed.filter(isOlder), newest)
     }
-
-    // Codes go oldest first: a newer one does not go while an older one has to stay.
-    private fun passesOverAnOlder(code: Victim) =
-        candidates().any { it.listed && it.kind == Kind.CODE && it.rank < code.rank && !mayGoBlind(it) }
 
     /** Whether one is on its way out that is listed, so that a place comes free. */
     fun isFreeing() = desk.leaving.keys.any { desk.listed(it) != null }

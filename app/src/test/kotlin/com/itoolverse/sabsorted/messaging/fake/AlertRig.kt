@@ -67,7 +67,7 @@ class AlertRig(
 
     fun end(alert: NewAlert) = ends[alert.key.tag]?.single()
 
-    fun isSeen(alert: NewAlert) = marks.isSeen(alert.key)
+    fun isSeen(alert: NewAlert) = marks.holds(alert.key)
 
     fun isShown(alert: NewAlert) = alert.key.tag in android.tags
 }

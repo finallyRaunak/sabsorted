@@ -96,10 +96,13 @@ interface MessageAlerts {
 }
 
 /** Notes at the message itself whether it was alerted. Called by [MessageAlerts] alone. */
-fun interface SeenMarks {
+interface SeenMarks {
     /** False when nothing was written. */
     fun set(
         key: AlertKey,
         seen: Boolean,
     ): Boolean
+
+    /** Whether [key] is noted as alerted. Null when that cannot be read. */
+    fun isSeen(key: AlertKey): Boolean?
 }

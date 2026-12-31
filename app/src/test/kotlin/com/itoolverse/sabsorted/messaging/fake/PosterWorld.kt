@@ -36,6 +36,11 @@ class PosterWorld(
         // A phone that keeps fewer than its number says, and one that never lists a summary.
         if (!isCalm && seed % 7 == 1) android.limit = limit - random.nextInt(1, 4)
         phone.hasNoSummary = !isCalm && seed % 11 == 3
+        // Some such phones have no summary from the start: only the stored marks say what may give way.
+        if (!isCalm && seed % 7 == 1 && seed % 5 == 2) {
+            android.off.add("summary")
+            book.everBannedSummary = true
+        }
         phone.interrupt = { act(random.nextInt(ACTIONS)) }
         phone.deliver = person::deliver
     }

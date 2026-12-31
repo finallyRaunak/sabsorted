@@ -80,9 +80,6 @@ class WorldBook(
      */
     val cancelledWithSummaryStuck = mutableSetOf<String>()
 
-    /** Codes the phone never takes, though the number says there is room. */
-    val lost = mutableSetOf<String>()
-
     /** A code or a last copy waits for a place: handed over not long ago, and Android shows none for it. */
     fun isAPlaceAwaited() =
         messages.values.any {
@@ -272,7 +269,7 @@ class WorldBook(
     ) {
         val summary = android.summaryCount ?: 0
         for ((tag, alert) in messages) {
-            val isSeen = marks.isSeen(alert.key)
+            val isSeen = marks.holds(alert.key)
             val isThere = tag in listed || (tag in counted && summary > 0) || tag in gone
             if (isSeen && !isThere && !isKeptTold(tag)) fault(2, "$tag is nowhere and seen", tag)
             val isLeftUnseen = !everFailed && !isSeen && isThere

@@ -141,6 +141,8 @@ internal class AlertPass(
 
     private fun makeRoomFor(item: Item): Boolean {
         val isBlind = hasPlace(item)
+        // A step by itself: nothing has given way yet.
+        if (isBlind && room.askMark(item)) return true
         if (isBlind) item.gaveWayBlind++
         // Full, as was known or has now proved: once there is room, it starts again as one just posted.
         item.posts = 0

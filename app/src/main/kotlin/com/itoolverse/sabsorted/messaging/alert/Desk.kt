@@ -219,6 +219,12 @@ internal class Desk(
         return quietly(false) { marks.set(key, seen) }
     }
 
+    /** Whether the store has [tag] as alerted. Null when that cannot be read. */
+    fun isNoted(tag: String): Boolean? {
+        val key = markedKey(tag) ?: return null
+        return quietly(null) { marks.isSeen(key) }
+    }
+
     /** Told after the step. */
     fun finish(
         dones: List<(AlertEnd) -> Unit>,

@@ -281,9 +281,9 @@ class PosterBlindTest {
         assertEquals(AlertEnd.NOT_SHOWING, rig.end(code))
     }
 
-    // Codes go oldest first: with the older one not to be taken, the newer one stays too.
+    // Codes go oldest first, but no new code stays silent behind one that may not go.
     @Test
-    fun aNewerCodeDoesNotGoOnTheWordOfNoNumberWhileAnOlderOneHasToStay() {
+    fun theOldestCodeMarkedAsSeenGivesWayWhileAnOlderUnreadOneStays() {
         val rig = unknownFull()
         rig.android.off.add("summary")
         val codes = (1L..KEPT).map { code(it, received = it) }
@@ -292,7 +292,7 @@ class PosterBlindTest {
 
         rig.post(code(100, received = 100))
 
-        assertEquals(emptyList<String>(), rig.android.cancels)
+        assertEquals(listOf(codes[1].key.tag), rig.android.cancels)
     }
 
     @Test

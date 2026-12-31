@@ -36,4 +36,13 @@ class StoredSeenMarks(
                 }
             }
         }.getOrDefault(false)
+
+    override fun isSeen(key: AlertKey): Boolean? =
+        runCatching {
+            when (key) {
+                is AlertKey.Row -> store.isSeen(key.ref, key.arrivedMs)
+                is AlertKey.Held -> held.list().firstOrNull { it.id == key.fileId }?.isAlerted
+                is AlertKey.LastCopy, is AlertKey.Problem -> null
+            }
+        }.getOrNull()
 }

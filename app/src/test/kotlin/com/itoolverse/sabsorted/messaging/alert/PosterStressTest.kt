@@ -52,7 +52,7 @@ class PosterStressTest {
 
         /** Listed and not noted as alerted: the worker has lost sight of it. */
         fun unseenButListed(ids: Long) =
-            (1L..ids + 1).map(::rowKey).filter { key -> key.tag in android.tags && !marks.isSeen(key) }
+            (1L..ids + 1).map(::rowKey).filter { key -> key.tag in android.tags && !marks.holds(key) }
 
         val port =
             object : ShownAlerts {
@@ -69,7 +69,15 @@ class PosterStressTest {
 
                 override fun list() = synchronized(android) { android.list() }
             }
-        val seen = SeenMarks { key, seen -> synchronized(marks) { marks.set(key, seen) } }
+        val seen =
+            object : SeenMarks {
+                override fun set(
+                    key: AlertKey,
+                    seen: Boolean,
+                ) = synchronized(marks) { marks.set(key, seen) }
+
+                override fun isSeen(key: AlertKey) = synchronized(marks) { marks.isSeen(key) }
+            }
         val summary =
             object : SummaryFile {
                 override fun read() = synchronized(file) { file.read() }

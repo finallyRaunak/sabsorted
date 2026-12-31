@@ -80,8 +80,13 @@ internal class DownloadWorld : Closeable {
 
     val alerts =
         FakeMessageAlerts(
-            SeenMarks { key, seen ->
-                key is AlertKey.Row && pictures.setSeen(key.ref, key.arrivedMs, seen)
+            object : SeenMarks {
+                override fun set(
+                    key: AlertKey,
+                    seen: Boolean,
+                ) = key is AlertKey.Row && pictures.setSeen(key.ref, key.arrivedMs, seen)
+
+                override fun isSeen(key: AlertKey): Boolean? = error("not asked")
             },
         )
 

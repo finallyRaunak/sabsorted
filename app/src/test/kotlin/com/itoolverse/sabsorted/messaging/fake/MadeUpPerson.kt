@@ -70,7 +70,7 @@ class MadeUpPerson(
             // From half a second after its post, one that no look has had cannot be told from a lost one.
             if (tag !in phone.looked) {
                 book.allowedSounds.merge(tag, 1, Int::plus)
-            } else if (phone.marks.isSeen(alert.key) && (android.posting(tag)?.heard ?: 0) >= book.heardStamp(tag)) {
+            } else if (phone.marks.holds(alert.key) && (android.posting(tag)?.heard ?: 0) >= book.heardStamp(tag)) {
                 book.closed.add(tag)
             }
         }

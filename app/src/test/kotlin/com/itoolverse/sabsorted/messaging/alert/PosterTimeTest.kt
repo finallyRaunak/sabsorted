@@ -38,10 +38,12 @@ private val SHOWED_A_FAULT =
  * Every code is listed within its time, whatever notes are owed, each taking two seconds: trays with places, full
  * ones, ones fuller than the poster knows, and posts that Android loses once.
  *
+ * Also after a process start, and with the summary off, where a mark is read in place of a note.
+ *
  * With no note under way at the post: at once into a free place; one second more for a lost post; a note for each
  * code that finds no place, and three seconds in all where the poster did not know the tray to be full. A note
  * under way adds its own time. No note of another alert is written before the codes are listed, but for those
- * that give way.
+ * that give way. After a process start, half a second more: the tray is not yet known.
  */
 class PosterTimeTest {
     private class Play(
@@ -60,6 +62,11 @@ class PosterTimeTest {
         private val owed = random.nextInt(0, if (limit == 25) 6 else 20)
         private val lost = mutableSetOf<String>()
 
+        // Drawn apart, so that a seed stays the play it was.
+        private val apart = Random(seed.inv())
+        private val isRestarted = apart.nextInt(3) == 0
+        private val isSummaryOff = apart.nextInt(3) == 0
+
         private var start = 0L
         private var isPosted = false
         private var isQueued = false
@@ -77,6 +84,10 @@ class PosterTimeTest {
 
         private fun fault(): String? {
             rig.post(*rig.ordinary(1L..before).toTypedArray())
+            if (isRestarted) rig.restart()
+            if (isSummaryOff) rig.android.off.add("summary")
+            // A mark is as slow to read as to write.
+            rig.marks.onRead = { rig.clock.advance(MARK_MS) }
             val once = codes.filter { random.nextInt(4) == 0 }.map { it.key.tag }.toMutableSet()
             lost.addAll(once)
             rig.android.drops = { once.remove(it) }
@@ -120,7 +131,10 @@ class PosterTimeTest {
                         needRoom * MARK_MS + loss
                     }
                 }
-            return running + room
+            // A new process knows nothing of the tray until its worker has looked: what is full is found by a
+            // post that is lost.
+            val unseen = if (isRestarted && needRoom > 0) 500L else 0L
+            return running + room + unseen
         }
 
         private fun check(): String? {
@@ -141,7 +155,7 @@ class PosterTimeTest {
 
         private fun facts() =
             "limit $limit, $count codes, $before before, $owed owed, unknown $isUnknownFull, " +
-                "under way $isUnderWay, lost ${lost.size}, need $needRoom"
+                "under way $isUnderWay, lost ${lost.size}, need $needRoom, restarted $isRestarted, summary off $isSummaryOff"
 
         fun found() = fault()
     }

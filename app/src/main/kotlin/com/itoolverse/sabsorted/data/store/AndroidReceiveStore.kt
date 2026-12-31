@@ -29,20 +29,31 @@ class AndroidReceiveStore internal constructor(
         ref: MessageRef,
         dateMs: Long,
         seen: Boolean,
-    ): Boolean =
-        orElse(false) {
-            val selection =
-                when (ref.kind) {
-                    MessageKind.SMS -> {
-                        "_id=${ref.id} AND date=$dateMs"
-                    }
+    ): Boolean = orElse(false) { access.isReady() && tables.setSeen(ref.kind, seen, named(ref, dateMs)) > 0 }
 
-                    // The table of picture messages counts in seconds.
-                    MessageKind.MMS -> {
-                        mmsWhere("_id=${ref.id} AND date=${dateMs / MILLIS_IN_SECOND}")
-                    }
-                }
-            access.isReady() && tables.setSeen(ref.kind, seen, selection) > 0
+    override fun isSeen(
+        ref: MessageRef,
+        dateMs: Long,
+    ): Boolean? =
+        orElse(null) {
+            if (!access.isReady()) return@orElse null
+            val found = rows(ref.kind, arrayOf("_id", "seen"), named(ref, dateMs)) { it.number("seen") == 1L }
+            found.firstOrNull()
+        }
+
+    private fun named(
+        ref: MessageRef,
+        dateMs: Long,
+    ): String =
+        when (ref.kind) {
+            MessageKind.SMS -> {
+                "_id=${ref.id} AND date=$dateMs"
+            }
+
+            // The table of picture messages counts in seconds.
+            MessageKind.MMS -> {
+                mmsWhere("_id=${ref.id} AND date=${dateMs / MILLIS_IN_SECOND}")
+            }
         }
 
     override fun insert(sms: NewSms): Long = orElse(0L) { tables.insert(sms).coerceAtLeast(0) }

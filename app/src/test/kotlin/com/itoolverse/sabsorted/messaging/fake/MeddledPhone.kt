@@ -3,6 +3,7 @@
 
 package com.itoolverse.sabsorted.messaging.fake
 
+import com.itoolverse.sabsorted.messaging.alert.AlertKey
 import com.itoolverse.sabsorted.messaging.alert.CheckedPoster
 import com.itoolverse.sabsorted.messaging.alert.Posting
 import com.itoolverse.sabsorted.messaging.alert.SUMMARY_TAG
@@ -139,8 +140,18 @@ class MeddledPhone(
     private fun isTheWorkersLook() = isWorking && depth == 0 && !isHearing
 
     private val seenMarks =
-        SeenMarks { key, seen ->
-            around {
+        object : SeenMarks {
+            override fun isSeen(key: AlertKey): Boolean? =
+                around {
+                    if (isFailing && random.nextInt(3) == 0) error("made-up failure")
+                    if (random.nextInt(24) == 0) advance(2_000)
+                    marks.isSeen(key).also { book.log("  read ${key.tag} seen=$it") }
+                }
+
+            override fun set(
+                key: AlertKey,
+                seen: Boolean,
+            ) = around {
                 if (isFailing && random.nextInt(3) == 0) {
                     book.everFailed = true
                     if (seen) book.refused.add(key.tag)

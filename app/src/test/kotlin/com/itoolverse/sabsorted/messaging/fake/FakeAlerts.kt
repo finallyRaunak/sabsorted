@@ -289,6 +289,19 @@ class FakeSeenMarks(
     var onSet: (String, Boolean) -> Unit = { _, _ -> }
     var writes = 0
 
+    /** Tags whose marks cannot be read. */
+    var unreadable: (String) -> Boolean = { false }
+    var onRead: (String) -> Unit = {}
+
+    /** The tags whose marks were asked for, in order. */
+    val reads = mutableListOf<String>()
+
+    override fun isSeen(key: AlertKey): Boolean? {
+        onRead(key.tag)
+        reads.add(key.tag)
+        return holds(key).takeUnless { unreadable(key.tag) }
+    }
+
     override fun set(
         key: AlertKey,
         seen: Boolean,
@@ -301,7 +314,7 @@ class FakeSeenMarks(
         return true
     }
 
-    fun isSeen(key: AlertKey) = key.tag in seen
+    fun holds(key: AlertKey) = key.tag in seen
 }
 
 class FakeSummaryFile(
