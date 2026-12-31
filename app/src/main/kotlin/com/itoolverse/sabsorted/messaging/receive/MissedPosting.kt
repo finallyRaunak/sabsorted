@@ -4,6 +4,8 @@ package com.itoolverse.sabsorted.messaging.receive
 
 import com.itoolverse.sabsorted.data.identity.listDateOf
 import com.itoolverse.sabsorted.data.model.MessageRef
+import com.itoolverse.sabsorted.data.store.StoreAnswer
+import com.itoolverse.sabsorted.messaging.alert.AlertContent
 import com.itoolverse.sabsorted.messaging.alert.AlertEnd
 import com.itoolverse.sabsorted.messaging.alert.AlertWay
 import com.itoolverse.sabsorted.messaging.hand.Hand
@@ -41,7 +43,8 @@ internal class MissedPosting(
         owed.forEach { judgeOne(it, says[(it.message.kept as? Kept.Row)?.ref]) }
         val loud = owed.filter { it.judged.way != AlertWay.HOLD_BACK }
         val counted = if (loud.size > SUMMARY_ABOVE) loud.filterNot { it.isCode } else emptyList()
-        val isCounted = counted.isEmpty() || count(counted)
+        val standing = counted.mapNotNull { standing(it, parts) }
+        val isCounted = standing.isEmpty() || count(standing)
         return (owed - counted.toSet()).map(::post).all { it } && isCounted
     }
 
@@ -80,7 +83,9 @@ internal class MissedPosting(
         return if (dates.isEmpty()) emptyMap() else orNothing { sorted(dates) }.orEmpty()
     }
 
-    private fun post(one: Missed): Boolean {
+    private fun post(owed: Missed): Boolean {
+        // One held back only gets its mark, which a row that has changed does not take.
+        val one = if (owed.judged.way == AlertWay.HOLD_BACK) owed else standing(owed, parts) ?: return true
         val isTaken = receiving { parts.messageAlerts().postMissed(alertOf(one)) { settle(one, it) } } != null
         if (!isTaken) release(one)
         return isTaken
@@ -113,6 +118,35 @@ internal class MissedPosting(
         one.copies.forEach { it.hand.release() }
         one.hand.release()
     }
+}
+
+// [one], or another row of its delivery that is still owed an alert. Null when none is, and they are let go.
+private fun standing(
+    one: MissedPosting.Missed,
+    parts: ReceiveParts,
+): MissedPosting.Missed? {
+    var at = one
+    while (isChanged(at.message, parts)) {
+        at.hand.release()
+        val next = at.copies.firstOrNull()
+        next?.judged = at.judged
+        next?.copies = at.copies.drop(1)
+        at = next ?: return null
+    }
+    return at
+}
+
+// Asked just before the post: a row can be gone, read or replaced while this check waited for the others.
+// With no answer it is alerted.
+private fun isChanged(
+    message: SavedMessage,
+    parts: ReceiveParts,
+): Boolean {
+    val ref = (message.kept as? Kept.Row)?.ref ?: return false
+    val answer = receiving { parts.receiveStore().unseen(ref.kind, message.arrivedAtMs) }
+    val rows = (answer as? StoreAnswer.Rows)?.value
+    val isNotice = message.content == AlertContent.PICTURE_WAITING
+    return rows?.none { it.ref == ref && it.dateMs == message.arrivedAtMs && it.isNotice == isNotice } == true
 }
 
 private fun alertOf(one: MissedPosting.Missed) = alertsOf(one.message, one.judged, null, "").single()

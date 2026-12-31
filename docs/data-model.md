@@ -80,7 +80,7 @@ All are in the app's private storage and [in no backup](#updates-damage-and-andr
 | `incoming_hold/`, `reserve` | Messages Android's store refused, with their text (`DATA-19`) |
 | `draft_notes`, `draft_notes_key` | Which drafts of other apps and handed-in texts were taken into ours, as keyed hashes and ids |
 | `quick_replies` | For each call screen reply or typed answer in hand: a keyed print and its date, for an hour. No text, no number |
-| `open_replies` | Answers typed into an alert that are not yet sent or kept, **with their text**, 7 days at most |
+| `open_replies` | Answers typed into an alert that are not yet sent or kept, **with their text**. One over 7 days old that still cannot be dealt with is told as not sent and then removed |
 | `failed_sends` | Ids, attempts and times of sends that are watched or were told as failed, 7 days at most |
 | `mms/`, `mms_send/` | Files of picture messages being fetched or sent |
 | `ends` | When and in which step the app last ended after an error, no message content |
@@ -569,7 +569,7 @@ Whether a message is a repeat for the **alert** never decides whether it is **st
 - A picture notice has no text to keep. Its last-copy alert says who sent it, that a picture message is waiting and could not be kept, and to ask the sender to send it again.
 - If last-copy alerts alone fill Android's limit, a further last copy, or a new code, cannot be shown.
 - It is lost if dismissed, or if the phone restarts, and cannot be shown if notifications are blocked. The app never says the copy is complete unless it is.
-- If a second try for the same message fails too, its last-copy alert replaces the first. If a later try saves or holds the message, the last-copy alert is removed, only after the message's own alert is confirmed (or held back on purpose).
+- If a second try for the same message fails too, its last-copy alert replaces the first. If a later try saves or holds the message, the last-copy alert is removed, only after the message's own alert is confirmed (or held back on purpose). That holds only while the process that posted it still runs: after it has ended, the last-copy alert stays, also once the message is saved.
 
 ## Downloading a picture message
 
@@ -703,7 +703,7 @@ Android's own call service [sends such a reply itself](https://android.googlesou
 
 ### A send that fails afterwards
 
-A send that Android had and that then failed gets a "Not sent" alert, once for each attempt. Up to three within 10 minutes are told one by one; more are counted in one alert. Nothing is posted for "Not sure if sent", or for a chat that is on screen (the chat screen is not built yet).
+A send that Android had and that then failed gets a "Not sent" alert, once for each attempt. Up to three within 10 minutes are told one by one; more are counted in one alert. This alert is not posted for "Not sure if sent", or for a chat that is on screen (the chat screen is not built yet). An answer typed into an alert or given on the call screen that did not go, or may not have, is told by an alert of its own, which can say "Not sure if sent", also when it is settled at a later start. The alerts of one send go when it is tried again, found sent, given back or deleted.
 
 ## Recycle bin and Delete forever
 

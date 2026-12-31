@@ -42,13 +42,12 @@ internal class SendRecords(
         to: SendState,
     ): Boolean = change { it.move(id, from, to) } == 1
 
-    /** Every send of [operationId] that still waits becomes "Not sent". */
-    suspend fun failWaiting(operationId: Long) {
+    /** Every send of [operationId] that still waits becomes "Not sent". False when that was not written. */
+    suspend fun failWaiting(operationId: Long): Boolean =
         change { dao ->
             dao.sendsOf(operationId).forEach { dao.move(it.id, SendState.UNDO_WAIT, SendState.FAILED) }
             dao.follow(operationId)
-        }
-    }
+        } != null
 }
 
 /** The state of an operation from those of its sends, one for each person. [at] null keeps its last change. */

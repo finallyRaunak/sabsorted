@@ -38,8 +38,11 @@ interface SendWatch {
     }
 }
 
-/** A send in one of these is not at its end, or ended badly. */
-private val WAITED_FOR = listOf(SendState.SENDING, SendState.UNKNOWN, SendState.FAILED)
+/** Nothing is left to say of a send in one of these. */
+private val DONE_WITH = listOf(SendState.DRAFT, SendState.SENT, SendState.DELIVERED)
+
+/** The attempt of a note made while the database gave no answer. */
+private const val NOT_KNOWN = -1
 
 /** Up to this many failures are told one by one; more are counted in one alert. */
 private const val MOST_APART = 3
@@ -52,9 +55,10 @@ private const val TOGETHER_MS = 600_000L
  * over an end of the process: a small file in the app's private storage, of ids and times only, notes what is
  * watched and what was told. A failure is noted as told after its alert was handed over, so that an end in
  * between posts the same alert again. Nothing is told of a send that may have gone, or whose chat is on screen.
- * The alert goes when the send is tried again, given back or deleted: [look] is to be called after those.
+ * The alerts of one send, those that other parts have posted by [post] included, go when it is tried again,
+ * given back, found sent or deleted: [look] is to be called after those.
  */
-@Suppress("LongParameterList") // Each is one thing from outside.
+@Suppress("LongParameterList", "TooManyFunctions") // Each is one thing from outside, or one act.
 class FailedSends(
     databases: DatabaseAccess,
     private val alerts: MessageAlerts,
@@ -106,9 +110,31 @@ class FailedSends(
         sure -= sendId
     }
 
-    /** For an alert that another part posts of a send that surely did not go: it may say "Not sent". */
-    fun nowSure(key: AlertKey.Problem) {
-        sure += key.id
+    /**
+     * Posts an alert that another part has to tell, of the send [key] names where [isOfSend]. [isSure]: it surely
+     * did not go, so the alert may say "Not sent". The send is noted before the alert is posted, so that an end
+     * of the process leaves no alert that nothing takes away; and as told only after it, so that a failure is
+     * still told. Nothing is posted for a send that is sent, or gone.
+     */
+    suspend fun post(
+        key: AlertKey.Problem,
+        chatKey: String?,
+        isSure: Boolean,
+        isOfSend: Boolean = true,
+    ) {
+        order.withLock {
+            val found = if (isOfSend) records.read { Found(it.send(key.id)) } else null
+            val send = found?.send
+            if (found != null && (send == null || send.state in DONE_WITH)) return
+            val note = if (isOfSend) noteFor(key.id, send?.attempt) else null
+            // The counting alert stands for it already.
+            if (note?.state == State.COUNTED && key.kind == ProblemKind.UNSENT) return
+            if (isSure) sure += key.id else sure -= key.id
+            alerts.problem(key, chatKey)
+            // "Choose a SIM" tells of the failure, as "Not sent" does.
+            val isTold = isSure || key.kind == ProblemKind.CHOOSE_SIM
+            if (note != null && isTold && !note.state.isTold) keep(note.copy(state = State.ALONE, atMs = clock()))
+        }
     }
 
     override suspend fun look() {
@@ -126,35 +152,54 @@ class FailedSends(
     // What has become of each send that is noted. Takes away the alerts of those that are done with.
     private suspend fun sort(before: List<FailedNote>): Sorted {
         val sorted = Sorted()
-        before.forEach { note ->
-            val found = records.read { Found(it.send(note.id)) }
+        before.forEach { noted ->
+            val found = records.read { Found(it.send(noted.id)) }
             val send = found?.send
-            when {
-                found == null -> {
-                    sorted.kept += note
-                }
-
-                // Gone, back in the draft, or sent after all.
-                send == null || send.state !in WAITED_FOR -> {
-                    sure -= note.id
-                    alerts.takeAway(note)
-                    sorted.isCountedGone = sorted.isCountedGone || note.state == State.COUNTED
-                }
-
-                note.state == State.WATCHED && send.state == SendState.FAILED -> {
-                    sorted.failedNow += note.id
-                    sorted.failed += Failure(note.copy(attempt = send.attempt), send.chatKey)
-                }
-
-                else -> {
-                    // Another try that has not failed: nothing said of the last holds for it.
-                    val isThisTry = send.state == SendState.FAILED && send.attempt == note.attempt
-                    if (isThisTry) sorted.failedNow += note.id else sure -= note.id
-                    sorted.kept += note
-                }
+            if (found == null) {
+                sorted.kept += noted
+            } else if (send == null || send.state in DONE_WITH) {
+                drop(noted, sorted)
+            } else {
+                place(current(noted, send, sorted), send, sorted)
             }
         }
         return sorted
+    }
+
+    // Gone, back in the draft, or sent after all.
+    private fun drop(
+        note: FailedNote,
+        sorted: Sorted,
+    ) {
+        sure -= note.id
+        alerts.takeAway(note.id)
+        sorted.isCountedGone = sorted.isCountedGone || note.state == State.COUNTED
+    }
+
+    // [noted] as it stands for the try that [send] is at: nothing said of an earlier one holds for it.
+    private fun current(
+        noted: FailedNote,
+        send: SendRow,
+        sorted: Sorted,
+    ): FailedNote {
+        if (noted.attempt == send.attempt) return noted
+        if (noted.attempt != NOT_KNOWN) drop(noted, sorted)
+        val state = if (noted.attempt == NOT_KNOWN) noted.state else State.WATCHED
+        return FailedNote(noted.id, send.attempt, state, clock())
+    }
+
+    private fun place(
+        note: FailedNote,
+        send: SendRow,
+        sorted: Sorted,
+    ) {
+        val isFailed = send.state == SendState.FAILED
+        if (isFailed) sorted.failedNow += note.id else sure -= note.id
+        if (isFailed && note.state == State.WATCHED) {
+            sorted.failed += Failure(note, send.chatKey)
+        } else {
+            sorted.kept += note
+        }
     }
 
     /** How many sends the counting alert stands for. */
@@ -169,14 +214,37 @@ class FailedSends(
         val old = all.firstOrNull { it.id == send.id }
         if (old?.attempt == send.attempt) return
         val others = all - listOfNotNull(old).toSet()
-        if (old != null) {
-            alerts.takeAway(old)
-            if (old.state == State.COUNTED && others.none { it.state == State.COUNTED }) {
-                counted = 0
-                alerts.removeCounting()
-            }
-        }
+        if (old != null) takeAway(old, others)
         notes.write(others + FailedNote(send.id, send.attempt, State.WATCHED, clock()))
+    }
+
+    private fun takeAway(
+        old: FailedNote,
+        others: List<FailedNote>,
+    ) {
+        alerts.takeAway(old.id)
+        if (old.state == State.COUNTED && others.none { it.state == State.COUNTED }) {
+            counted = 0
+            alerts.removeCounting()
+        }
+    }
+
+    // The note of this send, written before anything is posted of it. [attempt] is null where it cannot be read.
+    private fun noteFor(
+        id: Long,
+        attempt: Int?,
+    ): FailedNote? {
+        val all = notes.read() ?: return null
+        val old = all.firstOrNull { it.id == id }
+        val isOfThisTry = old != null && (attempt == null || old.attempt == attempt)
+        if (old != null && !isOfThisTry) takeAway(old, all - old)
+        return old?.takeIf { isOfThisTry }
+            ?: FailedNote(id, attempt ?: NOT_KNOWN, State.WATCHED, clock()).also(::keep)
+    }
+
+    private fun keep(note: FailedNote) {
+        val all = notes.read() ?: return
+        notes.write(all.filterNot { it.id == note.id } + note)
     }
 
     // The notes of [failed] as they are once the person is told.
@@ -199,9 +267,11 @@ class FailedSends(
                 }
             } else {
                 recent.filter { it.state == State.ALONE }.forEach { note ->
-                    alerts.takeAway(note)
+                    alerts.removeAlone(note.id)
                     kept[kept.indexOf(note)] = note.copy(state = State.COUNTED)
                 }
+                // Another part may have said "Not sure" of one of these.
+                loud.forEach { alerts.removeAlone(it.note.id) }
                 val added = loud.map { it.note.copy(state = State.COUNTED, atMs = now) }
                 sure += added.map { it.id }
                 counted = added.size + kept.count { it.state == State.COUNTED }
@@ -210,26 +280,3 @@ class FailedSends(
             }
     }
 }
-
-private fun alone(id: Long) = AlertKey.Problem(ProblemKind.UNSENT, id)
-
-private fun MessageAlerts.takeAway(note: FailedNote) {
-    if (note.state == State.ALONE) quietly(Unit) { remove(alone(note.id)) }
-}
-
-private fun MessageAlerts.removeCounting() {
-    quietly(Unit) { remove(AlertKey.Problem(ProblemKind.UNSENT_MANY)) }
-}
-
-// Not runCatching: an Error ends the process, and nothing more is to be done in it.
-internal fun <T> quietly(
-    otherwise: T,
-    work: () -> T,
-): T =
-    try {
-        work()
-    } catch (
-        @Suppress("TooGenericExceptionCaught", "SwallowedException") e: Exception, // Never logged.
-    ) {
-        otherwise
-    }

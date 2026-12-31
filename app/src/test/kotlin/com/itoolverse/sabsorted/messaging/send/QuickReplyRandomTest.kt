@@ -31,6 +31,12 @@ class QuickReplyRandomTest {
         /** The request was given twice at once, which after a failure counts as a second choice. */
         private var isDoubled = false
 
+        /** user.db gave no answer to a call of this life. */
+        private var isDatabaseFailed = false
+
+        /** A request given again found that neither user.db nor the store could say what was saved. */
+        private var isLookUpLost = false
+
         private fun call(isAgain: Boolean): ReplyCall {
             val extras = mapOf("android.intent.extra.TEXT" to TEXT, "subscription" to named)
             val intent = OutsideIntent(RESPOND, "smsto:$CHAT", extras::get) { null }
@@ -45,11 +51,12 @@ class QuickReplyRandomTest {
             world.store.refused.clear()
             if (random.nextInt(5) == 0) world.store.refused += StoreCall.entries.random(random)
             world.databasesThere.userThere = random.nextInt(10) != 0
+            isDatabaseFailed = !world.databasesThere.userThere
             world.failsFiles = random.nextInt(10) == 0
             isDamaged = isDamaged || world.failsFiles
             val failsAt = if (random.nextInt(6) == 0) random.nextInt(1, 12) else 0
             var calls = 0
-            world.failsDatabaseCall = { ++calls == failsAt }
+            world.failsDatabaseCall = { (++calls == failsAt).also { if (it) isDatabaseFailed = true } }
             world.store.losesInsertAnswer = random.nextInt(10) == 0
         }
 
@@ -80,6 +87,11 @@ class QuickReplyRandomTest {
             return false
         }
 
+        private fun noteLookUp() {
+            val isStoreSilent = !world.store.hasAccess || StoreCall.FIND in world.store.refused
+            isLookUpLost = isLookUpLost || (isDatabaseFailed && isStoreSilent)
+        }
+
         fun live(
             seed: Int,
             counts: Counts,
@@ -91,7 +103,9 @@ class QuickReplyRandomTest {
             for (life in 1..LIVES) {
                 val isDoomed = life < LIVES && random.nextBoolean()
                 world.dieAt = if (isDoomed) world.points + random.nextInt(1, PLACES) else Int.MAX_VALUE
-                if (!deliver(quick, isAgain)) break
+                val isEnded = deliver(quick, isAgain)
+                if (isAgain) noteLookUp()
+                if (!isEnded) break
                 world.restart()
                 if (random.nextBoolean()) spoil()
                 spoilJournal()
@@ -145,7 +159,9 @@ class QuickReplyRandomTest {
             if (copies < 2) return
             val isSent = handed == 1
             counts.add(isSent, isDamaged, isDoubled)
-            val isFault = isSent && !isDamaged && !isDoubled
+            // It may then have gone or not: a second copy that says so is true.
+            val isToldInDoubt = isLookUpLost && world.sureness.lastOrNull() == false
+            val isFault = isSent && !isDamaged && !isDoubled && !isToldInDoubt
             assertTrue("seed $seed: sent, and a Not sent copy beside it", !isFault)
         }
     }

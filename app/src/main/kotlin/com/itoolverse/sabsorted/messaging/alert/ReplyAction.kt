@@ -125,13 +125,15 @@ class ReplyAction(
     private suspend fun restore(reply: OpenReply) {
         val what = whatOf(reply)
         val date = taken.dateOf(what) ?: reply.dateMs
-        val (chatKey, answered) = answers.left(reply, date)
+        val (chatKey, found) = answers.left(reply, date)
+        // Given up only once the person has been told: they can type it again.
+        val answered = if (found == Answered.Unknown && open.isOld(reply)) Answered.LOST else found
         val isDealtWith = answered != Answered.Unknown && conclude(what, chatKey, answered)
         if (isDealtWith) open.remove(reply.dateMs) else begun -= reply.dateMs
     }
 
     // What is noted of an answer, and what the person is told. False where the telling failed.
-    private fun conclude(
+    private suspend fun conclude(
         what: String,
         chatKey: String?,
         answered: Answered,
@@ -145,7 +147,7 @@ class ReplyAction(
                 when {
                     end.end == Replied.LOST -> notices.lost(chatKey)
                     end.end == Replied.HANDED_ON -> Unit
-                    answered.isToChoose && chatKey != null -> notices.chooseSim(chatKey)
+                    answered.isToChoose && chatKey != null -> notices.chooseSim(chatKey, end.sendId)
                     else -> notices.unsent(chatKey, end.sendId, end.isSure)
                 }
             }
@@ -159,7 +161,7 @@ class ReplyAction(
     }
 
     // Neither an alert that fails to post nor one that fails to say so may end the work.
-    private fun quietly(work: () -> Unit) = runCatching(work).isSuccess
+    private inline fun quietly(work: () -> Unit) = runCatching(work).isSuccess
 }
 
 private fun whatOf(reply: OpenReply) = listOf("alert", reply.tag, reply.heard, reply.text).joinToString("\u0000")

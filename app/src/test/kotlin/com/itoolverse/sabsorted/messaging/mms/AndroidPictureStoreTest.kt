@@ -208,4 +208,23 @@ class AndroidPictureStoreTest {
 
         listOf("T1", "mmsc", "12345", "नमस्ते").forEach { assertFalse(it, it in printed) }
     }
+
+    // Android keeps it as it keeps a subject: the bytes, read one to a character.
+    @Test
+    fun aFetchedMessageIsFoundByATransactionIdAboveAscii() {
+        val id = "T\u00e91"
+        val kept = String(id.toByteArray(Charsets.UTF_8), Charsets.ISO_8859_1)
+        val location = "http://mmsc.example/m/1"
+        val row =
+            android.addMms(
+                "m_type" to 132,
+                "date" to AT_MS / 1_000,
+                "retr_txt" to kept,
+                "ct_l" to location,
+                "sub_id" to 2,
+            )
+
+        val answer = store.findArrived(notice(transactionId = id), AT_MS)
+        assertEquals(listOf(row), (answer as StoreAnswer.Rows).value)
+    }
 }

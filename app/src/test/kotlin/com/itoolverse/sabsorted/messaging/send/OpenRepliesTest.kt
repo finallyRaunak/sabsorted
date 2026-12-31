@@ -70,13 +70,15 @@ class OpenRepliesTest {
         assertEquals(emptyList<String>(), texts(world.openReplies()))
     }
 
+    // It is not dropped here: the person is told of it first.
     @Test
-    fun anAnswerThatExpiredIsNeitherGivenNorLeftInTheFile() {
-        open.add(reply("made-up first"))
+    fun anAnswerOverAWeekOldIsStillGivenAndSaysSo() {
+        val old = reply("made-up first")
+        open.add(old)
+        assertEquals(false, open.isOld(old))
         world.now += KEPT_MS + 1
 
-        assertEquals(emptyList<String>(), texts())
-
-        assertEquals("", file.readText())
+        assertEquals(listOf("made-up first"), texts(world.openReplies()))
+        assertEquals(true, open.isOld(old))
     }
 }

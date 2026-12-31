@@ -55,8 +55,6 @@ sealed interface MmsRead {
         val size: Long?,
         val expiry: Expiry?,
     ) : MmsRead {
-        val mayBeFetched: Boolean get() = isFetchable(contentLocation)
-
         override fun toString() = "Notification(content hidden)"
     }
 

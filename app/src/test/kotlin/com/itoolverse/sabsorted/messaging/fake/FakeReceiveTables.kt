@@ -69,6 +69,11 @@ class FakeReceiveTables {
         id: Long,
     ) = connection.execSQL("DELETE FROM ${tableOf(kind)} WHERE _id=$id")
 
+    fun markRead(
+        kind: MessageKind,
+        id: Long,
+    ) = connection.execSQL("UPDATE ${tableOf(kind)} SET read=1 WHERE _id=$id")
+
     /** The value of one column, as a number. */
     fun number(
         kind: MessageKind,

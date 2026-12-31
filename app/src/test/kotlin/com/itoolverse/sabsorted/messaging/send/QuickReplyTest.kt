@@ -341,19 +341,24 @@ class QuickReplyTest {
     fun theAlertsAreThoseOfTheContractAndALostTextHasItsOwn() {
         val alerts = FakeMessageAlerts()
         val lost = mutableListOf<String?>()
-        val sure = mutableListOf<AlertKey.Problem>()
-        val notices = AlertReplyNotices(alerts, { lost += it }) { sure += it }
+        val failed = world.newFailedSends(alerts)
+        val notices = AlertReplyNotices(failed) { lost += it }
+        world.draft(TEXT, CALLER)
+        runBlocking { world.sender.fromBox(CALLER, listOf(CALLER), 1) }
+        val id = world.sends().single().id
 
-        notices.chooseSim(CALLER)
-        notices.unsent(CALLER, 7, isSure = true)
-        notices.unsent(CALLER, null, isSure = false)
+        runBlocking {
+            notices.chooseSim(CALLER, null)
+            notices.unsent(CALLER, id, isSure = true)
+            notices.unsent(CALLER, null, isSure = false)
+        }
         notices.lost(CALLER)
 
         val kinds = listOf(ProblemKind.CHOOSE_SIM, ProblemKind.UNSENT, ProblemKind.UNSENT)
         assertEquals(kinds, alerts.problems.map { it.kind })
-        assertEquals(7, alerts.problems[1].id)
+        assertEquals(id, alerts.problems[1].id)
         assertEquals(listOf<String?>(CALLER), lost)
-        assertEquals(listOf(alerts.problems[1]), sure)
+        assertEquals(listOf(false, true, false), alerts.problems.map(failed::isSendSure))
     }
 
     @Test

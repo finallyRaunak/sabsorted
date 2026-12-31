@@ -322,9 +322,12 @@ internal class SendWorld : Closeable {
 
     private val notices =
         object : ReplyNotices {
-            override fun chooseSim(chatKey: String) = tell(Told.CHOOSE_SIM)
+            override suspend fun chooseSim(
+                chatKey: String,
+                sendId: Long?,
+            ) = tell(Told.CHOOSE_SIM)
 
-            override fun unsent(
+            override suspend fun unsent(
                 chatKey: String?,
                 sendId: Long?,
                 isSure: Boolean,

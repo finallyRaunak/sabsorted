@@ -76,9 +76,6 @@ fun writeNotifyResponse(transactionId: String): ByteArray =
         .apply { octets(Header.STATUS, STATUS_RETRIEVED) }
         .toByteArray()
 
-/** An m-acknowledge-ind, for a message fetched later. */
-fun writeAcknowledgement(transactionId: String): ByteArray = start(MessageType.ACKNOWLEDGE, transactionId).toByteArray()
-
 private fun start(
     type: Int,
     transactionId: String,

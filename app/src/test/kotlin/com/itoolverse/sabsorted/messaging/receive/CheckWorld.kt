@@ -76,6 +76,9 @@ internal class CheckWorld(
     /** The look-up of what is in Spam fails. */
     var isSpamUnknown = false
 
+    /** What happens to the store while the rows are looked up. */
+    var whileSorting: () -> Unit = {}
+
     /** The app has not yet been the SMS app before this check. */
     var isTrueFirstTime = false
 
@@ -88,6 +91,7 @@ internal class CheckWorld(
                 phone,
                 { notices },
                 { messages ->
+                    whileSorting()
                     check(!isSpamUnknown) { "made-up failure" }
                     sortedAs(messages)
                 },

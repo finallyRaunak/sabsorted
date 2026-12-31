@@ -24,7 +24,6 @@ internal val LAB_RETRIEVED =
 
 internal val LAB_SEND_REQUEST_START = hex("8C80985431008D92890181")
 internal val LAB_NOTIFY_RESPONSE = hex("8C83985431008D929581")
-internal val LAB_ACKNOWLEDGEMENT = hex("8C85985231008D92")
 
 /** Puts together the bytes of a test message by hand, so that nothing of the code under test builds them. */
 internal class Bytes {

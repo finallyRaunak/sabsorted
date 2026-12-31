@@ -168,6 +168,6 @@ class MmsDamageTest {
         (others + listOf(" http://a.example", "http:a.example", "javascript:alert(1)")).forEach {
             assertFalse("$it", isFetchable(it))
         }
-        assertTrue((readMms(LAB_NOTICE) as MmsRead.Notification).mayBeFetched)
+        assertTrue(isFetchable((readMms(LAB_NOTICE) as MmsRead.Notification).contentLocation))
     }
 }

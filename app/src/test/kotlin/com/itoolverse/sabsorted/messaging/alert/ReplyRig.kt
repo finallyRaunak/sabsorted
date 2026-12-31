@@ -38,6 +38,12 @@ internal class ReplyRig : AutoCloseable {
     val dismissed = mutableListOf<String>()
     val refreshed = mutableListOf<String>()
 
+    /** Put in place of the notices that only take notes. Asked for each new process. */
+    var noticesOf: (() -> ReplyNotices)? = null
+
+    /** The drafts cannot say whether they took an answer. */
+    var draftsAreSilent = false
+
     /** Put in place of the sender's replies. */
     var replies: ((ReplySends) -> ReplySends)? = null
 
@@ -54,26 +60,11 @@ internal class ReplyRig : AutoCloseable {
             taken = world.journal("quick_replies"),
             open = world.openReplies(),
             keepDraft = world.sender.drafts::appendFromOutside,
-            isHandedIn = world.sender.drafts::hasTaken,
-            notices =
-                object : ReplyNotices {
-                    override fun chooseSim(chatKey: String) = tell(Said.CHOOSE_SIM)
-
-                    override fun unsent(
-                        chatKey: String?,
-                        sendId: Long?,
-                        isSure: Boolean,
-                    ) = tell(Said.UNSENT).also { sureness += isSure }
-
-                    override fun lost(chatKey: String?) = tell(Said.LOST)
-
-                    private fun tell(what: Said) {
-                        check(!failsNotices) { "made-up" }
-                        world.point()
-                        said += what
-                        world.point()
-                    }
-                },
+            isHandedIn = { chatKey, handIn ->
+                check(!draftsAreSilent) { "made-up" }
+                world.sender.drafts.hasTaken(chatKey, handIn)
+            },
+            notices = noticesOf?.invoke() ?: taken(),
             read =
                 ReadAction(
                     incoming,
@@ -86,6 +77,29 @@ internal class ReplyRig : AutoCloseable {
             privacy = { privacy },
             isReduced = { isReduced },
         )
+
+    private fun taken(): ReplyNotices =
+        object : ReplyNotices {
+            override suspend fun chooseSim(
+                chatKey: String,
+                sendId: Long?,
+            ) = tell(Said.CHOOSE_SIM)
+
+            override suspend fun unsent(
+                chatKey: String?,
+                sendId: Long?,
+                isSure: Boolean,
+            ) = tell(Said.UNSENT).also { sureness += isSure }
+
+            override fun lost(chatKey: String?) = tell(Said.LOST)
+
+            private fun tell(what: Said) {
+                check(!failsNotices) { "made-up" }
+                world.point()
+                said += what
+                world.point()
+            }
+        }
 
     /** The process ends and another starts. */
     fun restart() {

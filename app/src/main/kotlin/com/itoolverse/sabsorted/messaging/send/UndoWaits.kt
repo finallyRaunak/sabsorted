@@ -9,8 +9,13 @@ private const val LATE_LIMIT_MS = 30_000L
 /** The undo time while the settings have never been read: the shortest there is to choose. */
 private const val UNREAD_UNDO_MS = 3_000L
 
+/** When "Not sent" is tried again after user.db took no write. After the last, it is left to the next start. */
+private const val FIRST_AGAIN_MS = 2_000L
+private const val TRIES = 5
+private val AGAIN_MS = List(TRIES) { FIRST_AGAIN_MS shl it }
+
 /** The sends of this process whose undo time runs: each is undone, given back or handed over. */
-@Suppress("LongParameterList") // Each is one thing from outside, or one act.
+@Suppress("LongParameterList", "TooManyFunctions") // Each is one thing from outside, or one act.
 internal class UndoWaits(
     private val records: SendRecords,
     private val undoing: Undo,
@@ -101,7 +106,7 @@ internal class UndoWaits(
         // First, so that whatever fails after this the timer cannot send it.
         waiting.remove(operation)
         val isBack = undoing.giveBack(operation)
-        if (!isBack) records.failWaiting(operation)
+        if (!isBack) failWaiting(operation)
         return isBack
     }
 
@@ -127,6 +132,16 @@ internal class UndoWaits(
         waiting.remove(operation)
         val isInTime = isSameBoot && late != null && late <= LATE_LIMIT_MS
         val sends = if (isInTime) records.read { it.sendsOf(operation) } else null
-        if (sends == null) records.failWaiting(operation) else batch.handAll(sends)
+        if (sends == null) failWaiting(operation) else batch.handAll(sends)
+    }
+
+    // Under [lock]. Else the chat says "Sending" until the next start. Nothing is handed over from here.
+    private suspend fun failWaiting(
+        operation: Long,
+        again: List<Long> = AGAIN_MS,
+    ) {
+        if (records.failWaiting(operation)) return
+        val delayMs = again.firstOrNull() ?: return
+        timer.start(delayMs) { lock.locked { failWaiting(operation, again.drop(1)) } }
     }
 }
