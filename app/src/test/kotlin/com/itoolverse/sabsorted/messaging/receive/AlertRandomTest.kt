@@ -284,7 +284,9 @@ abstract class AlertRandomRuns(
                                     isCounted
                             },
                         )
-                        val most = if (isCode) 1 + more(body, posted) + life.deaths else 0
+                        // Its mark does not show that a muted code was heard: a later process may sound it again.
+                        val again = if (body in unnoted) 1 else 0
+                        val most = if (isCode) 1 + more(body, posted) + again + life.deaths else 0
                         assertTrue("$where: too often", sounds <= most)
                     }
 

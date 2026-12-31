@@ -2,9 +2,10 @@
 
 package com.itoolverse.sabsorted.messaging.receive
 
-import java.util.concurrent.atomic.AtomicBoolean
-
-/** Posts one alert. [isRepeat]: the same delivery has its alert. [settled] is told whether this one is there. */
+/**
+ * Posts one alert. [isRepeat]: the same delivery has its alert. [settled] is told, once, whether this one is
+ * there.
+ */
 internal typealias Send = (isRepeat: Boolean, settled: (isShown: Boolean) -> Unit) -> Unit
 
 /** In memory only, and gone with the process: a copy that waits here is unseen in the store until it is posted. */
@@ -22,11 +23,8 @@ class Unsettled {
     ) {
         if (key == null) return send(false) {}
         if (follows(key, send)) return
-        val isSettled = AtomicBoolean()
         send(false) { isShown ->
-            if (isSettled.compareAndSet(false, true)) {
-                synchronized(waiting) { waiting.remove(key) }.orEmpty().forEach { it(isShown) }
-            }
+            synchronized(waiting) { waiting.remove(key) }.orEmpty().forEach { it(isShown) }
         }
     }
 

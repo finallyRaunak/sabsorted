@@ -29,6 +29,14 @@ class FakeAlertFloor(
 
     override fun now() = value
 
+    private val unchecked = mutableSetOf<Long>()
+
+    override fun noteUnchecked(arrivedAtMs: Long) {
+        unchecked.add(arrivedAtMs)
+    }
+
+    override fun isUnchecked(arrivedAtMs: Long) = arrivedAtMs in unchecked
+
     private companion object {
         const val SECOND_MS = 1_000L
         const val DAY_MS = 24 * 60 * 60 * SECOND_MS

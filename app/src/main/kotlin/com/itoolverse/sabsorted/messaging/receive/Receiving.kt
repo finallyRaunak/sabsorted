@@ -97,6 +97,14 @@ interface AlertFloor {
     fun startAt(ms: Long)
 
     fun now(): Long?
+
+    /**
+     * The quick check did not answer for the message that arrived at [arrivedAtMs], so its alert was not on the
+     * codes channel, whatever it holds.
+     */
+    fun noteUnchecked(arrivedAtMs: Long)
+
+    fun isUnchecked(arrivedAtMs: Long): Boolean
 }
 
 /** What follows once a message is safe and its alert posted. */

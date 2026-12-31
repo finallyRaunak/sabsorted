@@ -102,6 +102,9 @@ class Receiver(
         hand: Hand,
         replaces: List<AlertKey.LastCopy>,
     ): Delivered {
+        // Also before the save: a death after it, on the first message of all, must not leave the next to set the
+        // floor past it. A floor that cannot be written stops nothing.
+        receiving { parts.alertFloor().lowerTo(arrived.atMs) }
         val saved = save(arrived, hand)
         return Delivered(saved.kept, alert(saved, hand, replaces))
     }

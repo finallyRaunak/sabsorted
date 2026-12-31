@@ -47,7 +47,8 @@ internal class LateHistory(
     }
 
     // One that was held was alerted under the tag of its file, before it had a row. One the quick check took for
-    // a code showed on the codes channel then, which a later process still knows from the file's mark.
+    // a code showed on the codes channel then, which a later process still knows from the file's mark, unless it
+    // may have made no sound.
     private fun heardOf(
         message: StoredMessage,
         saved: SavedMessage,
@@ -58,7 +59,7 @@ internal class LateHistory(
                     it.value.ref == message.ref && it.value.dateMs == message.dateMs
                 }
             }
-        val wasCode = file?.value?.wasAlerted == true && judge(saved, parts, checks).codes?.isProtected == true
+        val wasCode = file?.value?.wasAlerted == true && parts.wasHeardAsCode(saved, checks)
         return listOfNotNull(
             Heard.ON_CODES.takeIf { wasCode },
             alerted.of(AlertKey.Row(message.ref, message.dateMs)),

@@ -32,7 +32,7 @@ class ReceiverTest {
     fun savedThenAlertedThenSortedAndNothingElseBefore() {
         harness.deliver(sms("See you at six"))
 
-        assertEquals(listOf("insert", "lowerTo", "isRepeat", "post", "setSeen", "sorted"), harness.events)
+        assertEquals(listOf("lowerTo", "insert", "lowerTo", "isRepeat", "post", "setSeen", "sorted"), harness.events)
         val alert = harness.alerts.posted.single()
         assertEquals("SMS:1:$NOW", alert.key.tag)
         assertEquals(AlertContent.TEXT, alert.content)
@@ -268,7 +268,8 @@ class ReceiverTest {
         val alert = harness.alerts.posted.single()
         assertEquals(AlertContent.NOT_KEPT_UNREADABLE, alert.content)
         assertTrue(alert.key is AlertKey.LastCopy)
-        assertNull(harness.floor.now())
+        // Lowered before it was known that nothing could be kept, which only widens what is looked at.
+        assertEquals(NOW, harness.floor.now())
     }
 
     @Test
@@ -504,5 +505,18 @@ class ReceiverTest {
         )
         assertEquals(1, harness.alerts.sounds.size)
         assertFalse(harness.isAnyInHand)
+    }
+
+    // Its alert then shows on an ordinary channel, which the late check must know after the process ends.
+    @Test
+    fun aQuickCheckThatFailsIsNotedAndOneThatAnswersIsNot() {
+        harness.deliver(sms("See you at six"))
+        assertFalse(harness.floor.isUnchecked(NOW))
+
+        harness.broken.add("sorter")
+        harness.clock = NOW + 5_000
+        harness.deliver(sms("See you at seven"))
+
+        assertTrue(harness.floor.isUnchecked(NOW + 5_000))
     }
 }

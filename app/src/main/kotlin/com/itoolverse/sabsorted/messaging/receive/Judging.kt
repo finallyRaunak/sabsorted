@@ -42,6 +42,8 @@ internal fun judge(
     val isCovered = state != null && senderKey in state.spam && senderKey !in state.trusted
     val isAsked = message.sender != null || message.body != null
     val check = if (isAsked) quickCheck(message, isCovered, parts, checks) else null
+    // Kept beyond this process: the alert goes to an ordinary channel, and its mark then says nothing of a code.
+    if (isAsked && check == null) receiving { parts.alertFloor().noteUnchecked(message.arrivedAtMs) }
     // Without an answer it may be a code, and a code is not quietened.
     val isCode = if (check == null) isAsked else check.codes.isProtected
     val isRepeat = receiving { isRepeat(message, parts) } == true

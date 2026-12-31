@@ -168,15 +168,15 @@ class LateCodes(
 private suspend fun CodeRows.note(copies: List<Late>) = copies.forEach { setAlerted(it.ref, it.message.dateMs) }
 
 // The store marks a message once it is alerted. One the quick check finds to be a code was alerted as one, on the
-// codes channel. Any other is a repeat by the test of the receive steps, asked of the later row alone: it holds of
-// both rows of a pair, and the first is the one that rings.
+// codes channel, unless it may have made no sound then. Any other is a repeat by the test of the receive steps,
+// asked of the later row alone: it holds of both rows of a pair, and the first is the one that rings.
 private fun ReceiveParts.isAlertedInStore(
     late: Late,
     isAlone: Boolean,
     checks: BoundedCheck,
 ): Boolean {
     val saved = late.saved
-    val isQuickCode = judge(saved, this, checks).codes?.isProtected == true
+    val wasHeard = wasHeardAsCode(saved, checks)
     val sent = saved.sentAtMs?.takeIf { it > 0 }
     // Whatever the SIM, as the receive steps have it.
     val sms = NewSms(saved.sender, saved.body.orEmpty(), saved.arrivedAtMs, sent, null)
@@ -184,5 +184,5 @@ private fun ReceiveParts.isAlertedInStore(
     // Only an SMS is in that table, and an id of a picture message is another's there.
     val isOwn = late.ref.kind == MessageKind.SMS && rows.any { it.id == late.ref.id && it.isSeen }
     val isCopy = isAlone && sent != null && rows.any { it.id < late.ref.id && it.isSeen }
-    return (isQuickCode && isOwn) || isCopy
+    return (isOwn && wasHeard) || isCopy
 }

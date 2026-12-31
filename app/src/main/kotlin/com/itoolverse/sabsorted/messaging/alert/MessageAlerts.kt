@@ -45,6 +45,7 @@ class NewAlert(
  * The app's alerts. It alone writes, through [SeenMarks], whether a message was alerted. Nothing here throws, and
  * every `done` is called exactly once, on any thread.
  */
+@Suppress("TooManyFunctions") // One for each thing done with an alert or asked about one.
 interface MessageAlerts {
     /** Returns once posted, before it is known whether Android shows it. */
     fun post(
@@ -86,6 +87,9 @@ interface MessageAlerts {
 
     /** It is showing, and as a code, on the codes channel. False also when that cannot be asked. */
     fun isShowingAsCode(key: AlertKey): Boolean
+
+    /** An alert on [channel] makes a sound: it is on, and has one. False also when that cannot be asked. */
+    fun isSounding(channel: AlertChannel): Boolean
 
     /** The alerts of held messages that are showing. Empty also when that cannot be asked. */
     fun heldShowing(): List<AlertKey.Held>

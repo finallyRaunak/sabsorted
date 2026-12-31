@@ -135,6 +135,10 @@ class FakeMessageAlerts(
 
     override fun isShowingAsCode(key: AlertKey): Boolean = key.tag in listed && key.tag in asCode
 
+    val silentChannels = mutableSetOf<AlertChannel>()
+
+    override fun isSounding(channel: AlertChannel) = channel !in silentChannels
+
     override fun heldShowing(): List<AlertKey.Held> =
         listed.filter { it.startsWith("HELD:") }.map { AlertKey.Held(it.removePrefix("HELD:")) }
 }

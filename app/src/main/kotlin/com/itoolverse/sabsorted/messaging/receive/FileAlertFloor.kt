@@ -3,6 +3,7 @@ package com.itoolverse.sabsorted.messaging.receive
 import com.itoolverse.sabsorted.data.db.SafeFiles
 import java.io.File
 
+private const val MOST_UNCHECKED = 100
 private const val SECOND_MS = 1_000L
 private const val WINDOW_MS = 24 * 60 * 60 * SECOND_MS
 
@@ -18,6 +19,7 @@ class FileAlertFloor(
     private val files: SafeFiles = SafeFiles(),
 ) : AlertFloor {
     private val mark = File(path.path + ".held")
+    private val unchecked = File(path.path + ".unchecked")
 
     override fun now(): Long? = runCatching { path.readText().toLong() }.getOrNull()
 
@@ -45,10 +47,27 @@ class FileAlertFloor(
         }
     }
 
+    // Arrival times alone: no two messages have the same one.
+    override fun noteUnchecked(arrivedAtMs: Long) {
+        synchronized(lock) {
+            runCatching {
+                path.parentFile?.mkdirs()
+                val kept = (uncheckedTimes() + arrivedAtMs).takeLast(MOST_UNCHECKED)
+                files.replace(unchecked, kept.joinToString("\n"))
+            }
+        }
+    }
+
+    override fun isUnchecked(arrivedAtMs: Long) = arrivedAtMs in uncheckedTimes()
+
+    private fun uncheckedTimes() =
+        runCatching { unchecked.readLines().mapNotNull(String::toLongOrNull) }.getOrDefault(emptyList())
+
     private fun write(ms: Long) {
         path.parentFile?.mkdirs()
-        // First: a mark with no floor costs one alert too many, a floor with no mark could cost one.
-        if (!mark.exists()) files.replace(mark, "")
+        // First: a mark with no floor costs one alert too many, a floor with no mark could cost one. A mark that
+        // cannot be written does not stop the floor, which alone keeps a saved message from being passed over.
+        runCatching { if (!mark.exists()) files.replace(mark, "") }
         files.replace(path, ms.toString())
     }
 

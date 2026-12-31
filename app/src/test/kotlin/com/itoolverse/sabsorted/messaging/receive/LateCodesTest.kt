@@ -1,8 +1,13 @@
 package com.itoolverse.sabsorted.messaging.receive
 
+import com.itoolverse.sabsorted.data.fake.storedMms
 import com.itoolverse.sabsorted.data.fake.storedSms
+import com.itoolverse.sabsorted.data.fake.textPart
 import com.itoolverse.sabsorted.data.model.MessageBox
+import com.itoolverse.sabsorted.data.model.MessageKind
 import com.itoolverse.sabsorted.data.model.MessageRef
+import com.itoolverse.sabsorted.data.model.Party
+import com.itoolverse.sabsorted.data.model.PartyRole
 import com.itoolverse.sabsorted.data.model.StoredMessage
 import com.itoolverse.sabsorted.messaging.alert.AlertContent
 import com.itoolverse.sabsorted.messaging.alert.AlertEnd
@@ -163,7 +168,7 @@ class LateCodesTest {
 
     @Test
     fun aCodeHeldAndNeverAlertedStillRings() {
-        val ref = code()
+        val ref = code(body = OTP, seen = 0)
         holdMemory.rows["made-up"] = HoldMemory.Row(ref, AT, wasAlerted = false)
 
         run()
@@ -174,7 +179,7 @@ class LateCodesTest {
     // The id was another message's before.
     @Test
     fun aHeldFileOfAnotherDateSaysNothingOfThisMessage() {
-        val ref = code()
+        val ref = code(body = OTP, seen = 0)
         holdMemory.rows["made-up"] = HoldMemory.Row(ref, AT - 5, wasAlerted = true)
 
         run()
@@ -370,6 +375,71 @@ class LateCodesTest {
     @Test
     fun aCodeTheQuickCheckFindsThatWasNeverAlertedRings() {
         val ref = code(body = OTP, seen = 0)
+
+        run()
+
+        assertEquals(listOf(key(ref).tag), world.alerts.sounds)
+    }
+
+    // Its mark does not show that it was heard: the first alert may have gone to another channel, without a sound.
+    private fun ringsAlthoughMarked(before: () -> Unit) {
+        val ref = code(body = OTP)
+        before()
+
+        run()
+
+        assertEquals(listOf(key(ref).tag), world.alerts.sounds)
+    }
+
+    private val senderKey get() = AlertState().senderKeyOf(SENDER, null, world.numberFormatter())!!
+
+    @Test
+    fun aMarkedCodeOfASenderNowMutedRings() =
+        ringsAlthoughMarked { world.state.state = AlertState(muted = setOf(senderKey)) }
+
+    @Test
+    fun aMarkedCodeOfASenderOfASpamRuleRings() =
+        ringsAlthoughMarked { world.state.state = AlertState(spam = setOf(senderKey)) }
+
+    @Test
+    fun aMarkedCodeOfAChatNowMutedRings() =
+        ringsAlthoughMarked {
+            val message = SavedMessage(Kept.Nowhere, SENDER, OTP, null, AT, null, AlertContent.TEXT)
+            val chatKey = judge(message, world, BoundedCheck()).chatKey!!
+            world.state.state = AlertState(mutedGroups = setOf(chatKey))
+        }
+
+    @Test
+    fun aMarkedCodeRingsWhereTheCodesChannelHasNoSound() =
+        ringsAlthoughMarked { world.alerts.silentChannels.add(AlertChannel.CODES) }
+
+    @Test
+    fun aMarkedCodeRingsWhereTheChannelOfAnUncheckedOneHasNoSound() =
+        ringsAlthoughMarked { world.alerts.silentChannels.add(AlertChannel.OTHER) }
+
+    @Test
+    fun aMarkedCodeWhoseQuickCheckFailedOnArrivalRings() = ringsAlthoughMarked { world.floor.noteUnchecked(AT) }
+
+    @Test
+    fun aCodeAlertedWhileHeldRingsWhereItsFirstAlertMayHaveMadeNoSound() {
+        val ref = code(body = OTP, seen = 0)
+        holdMemory.rows["made-up"] = HoldMemory.Row(ref, AT, wasAlerted = true)
+        world.floor.noteUnchecked(AT)
+
+        run()
+
+        assertEquals(listOf(key(ref).tag), world.alerts.sounds)
+    }
+
+    // The table of SMS has a marked message with this id, which says nothing of a picture message.
+    @Test
+    fun aPictureMessageIsNotTakenForTheSmsOfTheSameId() {
+        val sms = world.sms(body = OTP, at = AT, sentAt = 0, seen = 1)
+        val ref = MessageRef(MessageKind.MMS, sms.id)
+        val from = listOf(Party(PartyRole.FROM, SENDER))
+        messages[ref] = storedMms(id = ref.id, parties = from, dateMs = AT, parts = listOf(textPart(0, OTP)))
+        rows.refs.add(ref)
+        rows.dates[ref] = AT
 
         run()
 

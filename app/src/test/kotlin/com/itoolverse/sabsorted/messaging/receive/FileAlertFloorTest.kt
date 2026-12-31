@@ -1,11 +1,15 @@
 package com.itoolverse.sabsorted.messaging.receive
 
+import com.itoolverse.sabsorted.data.db.SafeFiles
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import java.io.IOException
 
 private const val DAY = 24 * 60 * 60 * 1_000L
 
@@ -80,5 +84,43 @@ class FileAlertFloorTest {
         floor().startAt(NOW)
 
         assertNull(floor().now())
+    }
+
+    @Test
+    fun aMarkThatCannotBeWrittenDoesNotStopTheFloor() {
+        val refusing =
+            object : SafeFiles() {
+                override fun write(
+                    file: File,
+                    text: String,
+                ) {
+                    if (".held" in file.name) throw IOException("full")
+                    super.write(file, text)
+                }
+            }
+
+        FileAlertFloor(path, clock = { NOW }, files = refusing).lowerTo(NOW)
+
+        assertEquals(NOW, floor().now())
+    }
+
+    @Test
+    fun whatWasNotCheckedIsKnownToALaterProcess() {
+        floor().noteUnchecked(NOW)
+        floor().noteUnchecked(NOW + 1)
+
+        assertTrue(floor().isUnchecked(NOW))
+        assertTrue(floor().isUnchecked(NOW + 1))
+        assertFalse(floor().isUnchecked(NOW + 2))
+        assertNull(floor().now())
+    }
+
+    @Test
+    fun onlyTheLatestUncheckedOnesAreKept() {
+        repeat(101) { floor().noteUnchecked(NOW + it) }
+
+        assertFalse(floor().isUnchecked(NOW))
+        assertTrue(floor().isUnchecked(NOW + 1))
+        assertTrue(floor().isUnchecked(NOW + 100))
     }
 }
