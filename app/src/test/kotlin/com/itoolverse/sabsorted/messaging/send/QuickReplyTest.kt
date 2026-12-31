@@ -72,6 +72,28 @@ class QuickReplyTest {
     }
 
     @Test
+    fun afterErrorsThatRepeatNothingIsSentAndTheTextIsKept() {
+        oneSim()
+        quick = world.newQuickReply(isReduced = { true })
+
+        deliver()
+
+        assertKept()
+        assertEquals(listOf(Told.UNSENT), world.told)
+        assertEquals(1, ends)
+    }
+
+    @Test
+    fun whereTheReducedStateCannotBeToldNothingIsSent() {
+        quick = world.newQuickReply(isReduced = { error("no answer") })
+
+        deliver(named(2))
+
+        assertKept()
+        assertEquals(listOf(Told.UNSENT), world.told)
+    }
+
+    @Test
     fun twoSimsSendOnTheOneTheCallNames() {
         deliver(named(2))
 

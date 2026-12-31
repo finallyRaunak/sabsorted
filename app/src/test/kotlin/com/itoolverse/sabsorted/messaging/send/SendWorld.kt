@@ -308,14 +308,17 @@ internal class SendWorld : Closeable {
 
     fun openReplies() = OpenReplies(folder.root, files) { now }
 
-    fun newQuickReply(replies: ReplySends = sender.replies) =
-        QuickReply(
-            replies = replies,
-            sims = radio::sims,
-            keys = keys,
-            journal = ReplyJournal(folder.root, DraftNotes(folder.root, files), files) { now },
-            notices = notices,
-        )
+    fun newQuickReply(
+        replies: ReplySends = sender.replies,
+        isReduced: () -> Boolean = { false },
+    ) = QuickReply(
+        replies = replies,
+        sims = radio::sims,
+        keys = keys,
+        journal = ReplyJournal(folder.root, DraftNotes(folder.root, files), files) { now },
+        notices = notices,
+        isReduced = isReduced,
+    )
 
     private val notices =
         object : ReplyNotices {
