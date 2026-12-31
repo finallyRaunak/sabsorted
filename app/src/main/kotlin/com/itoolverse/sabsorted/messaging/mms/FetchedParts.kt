@@ -80,12 +80,19 @@ private fun hasFile(part: FetchedPart) = part.contentType != PLAIN_TEXT && part.
 
 /**
  * Two parts of one location, written within one millisecond, would want one file, and the second is refused. Parts
- * with no location are equal too. Where any two are, every part that makes a file gets its place in the message in
- * front of its location: the places differ, so the locations do, whatever follows.
+ * with no location are equal too. Those that are equal or have none get their place in the message in front of
+ * their location, and the rest keep theirs, by which a layout finds them. Where that still leaves two equal, every
+ * part that makes a file is numbered: the places differ, so the locations do, whatever follows.
  */
 private fun apart(parts: List<FetchedPart>): List<FetchedPart> {
-    val locations = parts.filter(::hasFile).map { it.contentLocation }
-    if (null !in locations && locations.toSet().size == locations.size) return parts
+    val times = parts.filter(::hasFile).groupingBy { it.contentLocation }.eachCount()
+    val some =
+        parts.mapIndexed { index, part ->
+            val location = part.contentLocation
+            if (hasFile(part) && (location == null || times.getValue(location) > 1)) numbered(part, index) else part
+        }
+    val locations = some.filter(::hasFile).map { it.contentLocation }
+    if (locations.toSet().size == locations.size) return some
     return parts.mapIndexed { index, part -> if (hasFile(part)) numbered(part, index) else part }
 }
 

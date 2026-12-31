@@ -52,6 +52,8 @@ private class FakeRadio : Radio<Request> {
     override fun bootCount() = 4
 
     override fun elapsedMs() = 900L
+
+    override fun uptimeMs() = 700L
 }
 
 private fun addresses(
@@ -128,6 +130,7 @@ class RadioSmsPortTest {
         assertEquals(3, port().defaultSmsSim())
         assertEquals(4, port().bootCount())
         assertEquals(900L, port().elapsedMs())
+        assertEquals(700L, port().uptimeMs())
         radio.default = -1
         assertNull(port().defaultSmsSim())
     }

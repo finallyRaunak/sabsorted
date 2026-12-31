@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 2,
-    "identityHash": "7467abce371d27fddc110e01ef2fff87",
+    "identityHash": "659e0b2d622184f7ea08b8c2ace828fd",
     "entities": [
       {
         "tableName": "message_decision",
@@ -516,7 +516,7 @@
       },
       {
         "tableName": "send",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER NOT NULL, `operation_id` INTEGER NOT NULL, `chat_key` TEXT NOT NULL, `recipient` TEXT NOT NULL, `kind` TEXT NOT NULL, `provider_id` INTEGER, `fingerprint` TEXT NOT NULL, `exact_print` TEXT NOT NULL, `body` TEXT, `attachment_files` TEXT, `transaction_id` TEXT, `message_date_ms` INTEGER NOT NULL, `sim_slot` INTEGER, `sim_sub_id` INTEGER, `state` TEXT NOT NULL, `attempt` INTEGER NOT NULL, `part_count` INTEGER, `undo_until` INTEGER, `handed_at` INTEGER, `handed_elapsed` INTEGER, `boot_count` INTEGER, `pdu_file` TEXT, PRIMARY KEY(`id`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER NOT NULL, `operation_id` INTEGER NOT NULL, `chat_key` TEXT NOT NULL, `recipient` TEXT NOT NULL, `kind` TEXT NOT NULL, `provider_id` INTEGER, `fingerprint` TEXT NOT NULL, `exact_print` TEXT NOT NULL, `body` TEXT, `attachment_files` TEXT, `transaction_id` TEXT, `message_date_ms` INTEGER NOT NULL, `sim_slot` INTEGER, `sim_sub_id` INTEGER, `state` TEXT NOT NULL, `attempt` INTEGER NOT NULL, `part_count` INTEGER, `undo_until` INTEGER, `handed_at` INTEGER, `handed_elapsed` INTEGER, `boot_count` INTEGER, `pdu_file` TEXT, `handed_uptime` INTEGER, `answered_elapsed` INTEGER, PRIMARY KEY(`id`))",
         "fields": [
           {
             "fieldPath": "id",
@@ -637,6 +637,16 @@
             "fieldPath": "pduFile",
             "columnName": "pdu_file",
             "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "handedUptime",
+            "columnName": "handed_uptime",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "answeredElapsed",
+            "columnName": "answered_elapsed",
+            "affinity": "INTEGER"
           }
         ],
         "primaryKey": {
@@ -908,7 +918,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '7467abce371d27fddc110e01ef2fff87')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '659e0b2d622184f7ea08b8c2ace828fd')"
     ]
   }
 }

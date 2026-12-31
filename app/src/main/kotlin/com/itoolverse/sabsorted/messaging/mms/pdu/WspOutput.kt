@@ -12,7 +12,9 @@ private const val LOW_BITS = 0x7F
 private const val BITS_PER_UINTVAR = 7
 private const val UINTVAR_OCTETS = 5
 private const val QUOTED_STRING = '"'
+private const val OCTET = 0xFF
 
+@Suppress("TooManyFunctions") // One for each way the format writes a value.
 internal class WspOutput {
     private val out = ByteArrayOutputStream()
 
@@ -57,6 +59,14 @@ internal class WspOutput {
             shift -= BITS_PER_UINTVAR
         }
         octets(value and LOW_BITS)
+    }
+
+    /** A Long-integer: its length, then as few octets as hold it. */
+    fun longInteger(value: Long) {
+        var size = 1
+        while (size < Long.SIZE_BYTES && value ushr Byte.SIZE_BITS * size != 0L) size++
+        octets(size)
+        for (index in size - 1 downTo 0) octets((value ushr Byte.SIZE_BITS * index).toInt() and OCTET)
     }
 
     fun lengthAndValue(value: ByteArray) {

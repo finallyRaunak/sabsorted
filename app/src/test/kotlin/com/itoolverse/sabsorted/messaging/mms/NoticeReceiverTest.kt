@@ -53,6 +53,32 @@ class NoticeReceiverTest {
         assertFalse(phone.isAnyInHand)
     }
 
+    // On the very first message of all, a death after the save must not leave the next to set the floor past it.
+    @Test
+    fun theFloorIsLoweredBeforeTheNoticeIsSaved() {
+        var floorAtSave: Long? = null
+        var arrivedAt = 0L
+        val saving =
+            NoticeReceive { bytes, subId, atMs ->
+                floorAtSave = phone.floor.now()
+                arrivedAt = atMs
+                notices.save(bytes, subId, atMs)
+            }
+        phone.floor.startAt(NOW + 10_000)
+
+        phone.receiver.notice({ saving }, LAB_NOTICE, 2, phone.inHand.take())
+
+        assertEquals(arrivedAt, floorAtSave)
+    }
+
+    @Test
+    fun aFloorThatCannotBeWrittenStopsNoSave() {
+        phone.broken.add("floor")
+
+        assertTrue(receive() is NoticeEnd.Saved)
+        assertEquals(1, phone.alerts.posted.size)
+    }
+
     @Test
     fun theMessageIsInHandUntilItsAlertIsSettled() {
         phone.alerts.confirms = false

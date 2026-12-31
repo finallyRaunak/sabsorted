@@ -6,7 +6,6 @@ import com.itoolverse.sabsorted.data.user.AckState
 import com.itoolverse.sabsorted.data.user.DownloadState
 import kotlinx.coroutines.sync.withLock
 import java.util.UUID
-import kotlin.coroutines.cancellation.CancellationException
 
 /** What Android said of a fetch or of an answer. [httpStatus] is 0 when it told none. */
 data class MmsResult(
@@ -28,7 +27,7 @@ class Downloader(
 
     override suspend fun recover() =
         locked {
-            parts.pictures.finishSenders()
+            alone { parts.pictures.finishSenders() }
             pass()
         }
 
@@ -142,18 +141,6 @@ class Downloader(
         if (!isStuck || !parts.access.isReady()) return
         val after = download.change(operation = { copy(updatedAt = now, nextTryAt = now + nextDelayMs(this)) })
         records.save(download, after)
-    }
-
-    /** What one download throws stops no other and not the plan. An Error is let through. */
-    @Suppress("TooGenericExceptionCaught", "SwallowedException") // It may quote a message.
-    private suspend fun alone(work: suspend () -> Unit) {
-        try {
-            work()
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            // It is tried again with the next run.
-        }
     }
 
     private suspend fun <T> locked(

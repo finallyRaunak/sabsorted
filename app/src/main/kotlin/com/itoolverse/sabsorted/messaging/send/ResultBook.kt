@@ -2,6 +2,7 @@ package com.itoolverse.sabsorted.messaging.send
 
 import com.itoolverse.sabsorted.data.db.DatabaseAccess
 import com.itoolverse.sabsorted.data.model.MessageBox
+import com.itoolverse.sabsorted.data.model.MessageKind
 import com.itoolverse.sabsorted.data.store.MessageStore
 import com.itoolverse.sabsorted.data.store.SendStore
 import com.itoolverse.sabsorted.data.user.DeliveryResult
@@ -36,10 +37,13 @@ class ResultBook(
     messages: MessageStore,
     private val bootCount: () -> Int,
     private val elapsedMs: () -> Long,
+    /** The time since the start of the phone without its sleep. */
+    private val uptimeMs: () -> Long,
     private val wait: ResultWait,
     private val clock: () -> Long,
     private val io: CoroutineDispatcher,
     private val lock: Mutex,
+    private val pictures: PictureBoxes? = null,
 ) : ResultRecorder {
     private val records = SendRecords(databases)
     private val rows = StoreRows(store, records, messages)
@@ -48,6 +52,8 @@ class ResultBook(
     private class Report(
         val address: ResultAddress,
         val isSuccess: Boolean,
+        /** When an answer of the hand-over came, in time since boot; null for a delivery report. */
+        val answeredAt: Long?,
         val change: (PartResult) -> PartResult,
     )
 
@@ -64,7 +70,8 @@ class ResultBook(
         code: Int,
         error: Int?,
     ) {
-        if (!address.isDelivery) take(Report(address, code == RESULT_ACCEPTED) { it.withSent(code, error) })
+        if (address.isDelivery) return
+        take(Report(address, code == RESULT_ACCEPTED, elapsedMs()) { it.withSent(code, error) })
     }
 
     override suspend fun delivery(
@@ -74,7 +81,7 @@ class ResultBook(
         val result = deliveryOf(status)
         if (!address.isDelivery || result == null) return
         val isSuccess = result == DeliveryResult.DELIVERED
-        take(Report(address, isSuccess) { it.withDelivery(result) })
+        take(Report(address, isSuccess, answeredAt = null) { it.withDelivery(result) })
     }
 
     override fun handingOver() = wait.unlessThere(RESULT_WAIT_MS)
@@ -126,6 +133,8 @@ class ResultBook(
                 val old = row.result()
                 val new = report.change(old)
                 if (new != old) dao.setPart(row.with(new))
+                // With the answer, so that a new process knows from when those behind are no longer held up.
+                report.answeredAt?.let { dao.setAnswered(row.sendId, row.attempt, it, bootCount()) }
             }
             true
         } == true
@@ -164,7 +173,7 @@ class ResultBook(
         val attempts = dao.parts(send.id).attempts()
         // With no part nothing was handed over: there is nothing to be in doubt about.
         if (attempts.isEmpty()) return false
-        val to = stateOf(attempts, isWaitOver = send.state != SendState.SENDING || leftToWait(send) == 0L)
+        val to = stateOf(attempts, isWaitOver = send.state != SendState.SENDING || leftToWait(dao, send) == 0L)
         // A message is delivered only once it is sent.
         val isThroughSent = send.state == SendState.SENDING && to == SendState.DELIVERED
         if (isThroughSent) dao.move(send.id, SendState.SENDING, SendState.SENT)
@@ -180,6 +189,7 @@ class ResultBook(
     }
 
     private suspend fun isInItsBox(send: SendRow): Boolean {
+        if (send.kind == MessageKind.MMS) return pictures?.isInItsBox(send) == true
         val box =
             when (send.state) {
                 SendState.SENT, SendState.DELIVERED -> MessageBox.SENT
@@ -191,20 +201,32 @@ class ResultBook(
         return box == null || id == null || store.setBox(smsRef(id), send.sms(), box) || rows.holds(id, send) == false
     }
 
-    /** The running time still to be waited for a result; 0 after another start of the phone. */
-    private fun leftToWait(send: SendRow): Long {
+    /** The time still to be waited for a result; 0 after another start of the phone. */
+    private suspend fun leftToWait(
+        dao: SendDao,
+        send: SendRow,
+    ): Long = waitOf(dao, send).left
+
+    private suspend fun waitOf(
+        dao: SendDao,
+        send: SendRow,
+    ): PictureWait {
         val since = send.handedElapsed
         val passed = if (since == null || send.bootCount != bootCount()) -1 else elapsedMs() - since
-        return if (passed < 0) 0 else (RESULT_WAIT_MS - passed).coerceAtLeast(0)
+        return when {
+            passed < 0 -> PictureWait(0, 0)
+            send.kind == MessageKind.MMS -> dao.pictureWait(send, passed, bootCount(), uptimeMs())
+            else -> (RESULT_WAIT_MS - passed).coerceAtLeast(0).let { PictureWait(it, it) }
+        }
     }
 
-    /** The one job, for the send that has waited longest; none when nothing waits. */
+    /** The one job, for the send that is to be looked at first; none when nothing waits. */
     private suspend fun arrange() {
-        val sending = records.read { it.sending() }
+        val delays = records.read { dao -> dao.sending().map { waitOf(dao, it).delay } }
         when {
-            sending == null -> wait.after(RESULT_WAIT_MS)
-            sending.isEmpty() -> wait.none()
-            else -> wait.after(sending.minOf { leftToWait(it) }.takeIf { it > 0 } ?: AGAIN_MS)
+            delays == null -> wait.after(RESULT_WAIT_MS)
+            delays.isEmpty() -> wait.none()
+            else -> wait.after(delays.min().takeIf { it > 0 } ?: AGAIN_MS)
         }
     }
 

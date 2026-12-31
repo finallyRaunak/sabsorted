@@ -22,6 +22,9 @@ class FakeSmsPort : SmsPort {
     var partLength = 160
     var boot = 1
     var elapsed = 0L
+
+    /** How much of [elapsed] the phone was asleep. */
+    var slept = 0L
     var throwsBeforeRecording = false
     var throwsAfterRecording = false
 
@@ -62,4 +65,6 @@ class FakeSmsPort : SmsPort {
     override fun bootCount() = boot
 
     override fun elapsedMs() = elapsed
+
+    override fun uptimeMs() = elapsed - slept
 }

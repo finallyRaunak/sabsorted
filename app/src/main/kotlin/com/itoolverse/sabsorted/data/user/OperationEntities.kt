@@ -62,6 +62,10 @@ data class SendRow(
     @ColumnInfo(name = "handed_elapsed") val handedElapsed: Long? = null,
     @ColumnInfo(name = "boot_count") val bootCount: Int? = null,
     @ColumnInfo(name = "pdu_file") val pduFile: String? = null,
+    /** Time awake since boot at the hand-over: Android's own wait for a picture message stops in sleep. */
+    @ColumnInfo(name = "handed_uptime") val handedUptime: Long? = null,
+    /** Time since boot when every part had its answer. */
+    @ColumnInfo(name = "answered_elapsed") val answeredElapsed: Long? = null,
 ) {
     override fun toString() = "SendRow($id, $state)"
 }

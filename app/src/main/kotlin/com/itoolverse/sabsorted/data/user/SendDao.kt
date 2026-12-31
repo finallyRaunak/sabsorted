@@ -53,6 +53,9 @@ interface SendDao {
         providerId: Long,
     ): Int
 
+    @Query("UPDATE send SET provider_id = NULL WHERE id = :id")
+    suspend fun clearRow(id: Long): Int
+
     @Query("UPDATE send SET undo_until = :until, boot_count = :bootCount WHERE operation_id = :operationId")
     suspend fun setUndo(
         operationId: Long,
@@ -63,7 +66,8 @@ interface SendDao {
     @Query(
         "UPDATE send SET state = 'SENDING', attempt = :attempt, part_count = :partCount, handed_at = :handedAt, " +
             "handed_elapsed = :handedElapsed, boot_count = :bootCount, sim_slot = :simSlot, " +
-            "sim_sub_id = :simSubId WHERE id = :id AND state = :from",
+            "sim_sub_id = :simSubId, handed_uptime = :handedUptime, answered_elapsed = NULL " +
+            "WHERE id = :id AND state = :from",
     )
     @Suppress("LongParameterList") // One value for each column.
     suspend fun toSending(
@@ -76,7 +80,20 @@ interface SendDao {
         bootCount: Int,
         simSlot: Int,
         simSubId: Int,
+        handedUptime: Long?,
     ): Int
+
+    /** The time of the first answer of a picture message's latest try, within the start it was handed over in. */
+    @Query(
+        "UPDATE send SET answered_elapsed = :elapsed WHERE id = :id AND kind = 'MMS' AND attempt = :attempt " +
+            "AND boot_count = :bootCount AND answered_elapsed IS NULL",
+    )
+    suspend fun setAnswered(
+        id: Long,
+        attempt: Int,
+        elapsed: Long,
+        bootCount: Int,
+    )
 
     @Query("SELECT * FROM send_part WHERE send_id = :sendId ORDER BY attempt, part_index")
     suspend fun parts(sendId: Long): List<SendPartRow>
@@ -143,7 +160,10 @@ interface SendDao {
             "OR (state = 'FAILED' AND EXISTS (SELECT 1 FROM send_part WHERE send_id = send.id " +
             "AND (sent_result = -1 OR delivery_result = 'DELIVERED'))) " +
             "OR (state = 'SENT' AND EXISTS (SELECT 1 FROM send_part WHERE send_id = send.id " +
-            "AND delivery_result = 'DELIVERED'))",
+            "AND delivery_result = 'DELIVERED')) " +
+            // An unclear result of a picture message, beside a state that says it surely did not go.
+            "OR (state = 'FAILED' AND EXISTS (SELECT 1 FROM send_part WHERE send_id = send.id " +
+            "AND sent_result BETWEEN -3999 AND -3000))",
     )
     suspend fun unsettledResults(): List<Long>
 
@@ -169,4 +189,47 @@ interface SendDao {
         id: Long,
         errorCode: String?,
     )
+
+    /**
+     * The picture messages with something left to do. A sent one has, while it has no row recorded or its
+     * operation says that a row is still to be moved.
+     */
+    @Query(
+        "SELECT * FROM send WHERE kind = 'MMS' AND (state NOT IN ('SENT', 'DELIVERED') OR provider_id IS NULL " +
+            "OR operation_id IN (SELECT id FROM operation WHERE error_code IS NOT NULL))",
+    )
+    suspend fun openPictureSends(): List<SendRow>
+
+    /** The state of every send of one picture message. */
+    @Query("SELECT state FROM send WHERE transaction_id = :transactionId")
+    suspend fun statesOf(transactionId: String): List<SendState>
+
+    /** Those handed over since the start [bootCount] of the phone, in that order. */
+    @Query(
+        "SELECT * FROM send WHERE kind = 'MMS' AND boot_count = :bootCount AND handed_elapsed IS NOT NULL " +
+            "ORDER BY handed_elapsed, id",
+    )
+    suspend fun picturesHandedIn(bootCount: Int): List<SendRow>
+
+    /** The part that stands for the latest attempt of each of [picturesHandedIn]. */
+    @Query(
+        "SELECT p.* FROM send_part p JOIN send s ON s.id = p.send_id AND s.attempt = p.attempt " +
+            "WHERE s.kind = 'MMS' AND s.boot_count = :bootCount AND p.part_index = 0",
+    )
+    suspend fun picturePartsOf(bootCount: Int): List<SendPartRow>
+
+    /**
+     * The picture messages asked of the server since the start [bootCount] that Android may still hold: those
+     * with no answer, also where we gave up on one and wait to ask again.
+     */
+    @Query(
+        "SELECT * FROM mms_download WHERE boot_count = :bootCount AND asked_elapsed IS NOT NULL " +
+            "AND (state = 'MMS_DOWNLOADING' OR (state = 'MMS_WAITING' AND operation_id IN " +
+            "(SELECT id FROM operation WHERE error_code IS NULL)))",
+    )
+    suspend fun downloadsAskedIn(bootCount: Int): List<DownloadRow>
+
+    /** The files of every draft that has some. */
+    @Query("SELECT attachment_files FROM draft WHERE attachment_files IS NOT NULL")
+    suspend fun draftFiles(): List<String>
 }

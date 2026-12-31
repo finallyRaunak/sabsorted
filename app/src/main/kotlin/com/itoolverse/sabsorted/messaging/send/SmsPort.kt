@@ -38,4 +38,7 @@ interface SmsPort {
 
     /** Time since boot, sleep included. */
     fun elapsedMs(): Long
+
+    /** As [elapsedMs], without the time the phone slept. */
+    fun uptimeMs(): Long
 }

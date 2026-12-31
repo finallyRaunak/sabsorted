@@ -193,6 +193,33 @@ class FetchedContentTest {
     }
 
     @Test
+    fun onePartWithoutANameLeavesTheNamesOfTheOthers() {
+        val stored =
+            content(
+                part(JPEG, location = "a.jpg", name = "a.jpg"),
+                part(JPEG),
+                part(JPEG, location = "b.jpg"),
+                part(JPEG, location = "c.jpg"),
+                part(JPEG, location = "c.jpg"),
+            ).parts
+
+        assertEquals(listOf("a.jpg", "1-part", "b.jpg", "3-c.jpg", "4-c.jpg"), stored.map { it.contentLocation })
+        assertEquals("a.jpg", stored[0].name)
+    }
+
+    @Test
+    fun namesThatAreStillEqualThenAreAllNumbered() {
+        val stored =
+            content(
+                part(JPEG, location = "a.jpg"),
+                part(JPEG, location = "a.jpg"),
+                part(JPEG, location = "0-a.jpg"),
+            ).parts
+
+        assertEquals(listOf("0-a.jpg", "1-a.jpg", "2-0-a.jpg"), stored.map { it.contentLocation })
+    }
+
+    @Test
     fun aSubjectHasAThousandCharactersAtMost() {
         assertEquals("😀".repeat(1_000), content(part(JPEG), subject = "😀".repeat(1_200)).subject)
     }

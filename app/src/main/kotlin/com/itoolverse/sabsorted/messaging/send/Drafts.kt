@@ -8,7 +8,9 @@ import com.itoolverse.sabsorted.data.user.SendDao
 import com.itoolverse.sabsorted.data.user.SendRow
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
-import java.util.concurrent.atomic.AtomicLong
+
+/** [FULL] where no more files are taken. */
+internal enum class Attached { SAVED, FULL, NOT_SAVED }
 
 /**
  * The drafts, one for each chat. Ours is the main copy: in user.db, so that it needs neither the SMS role nor
@@ -39,7 +41,7 @@ class Drafts internal constructor(
         val by: Long?,
     )
 
-    private val order = AtomicLong()
+    private val numbers = BoxNumbers()
 
     // All three are read and changed under the send lock alone.
     // What last ended the draft of a chat.
@@ -48,7 +50,7 @@ class Drafts internal constructor(
     private val unshown = Unshown()
 
     /** Take it when the text is read from the box, and give it to [save] with that text. */
-    fun boxRead(): Long = order.incrementAndGet()
+    fun boxRead(): Long = numbers.next()
 
     /**
      * For a chat that is opened, before its box saves anything. [threadIds] are its threads in Android's store.
@@ -84,7 +86,9 @@ class Drafts internal constructor(
             val end = ended[chatKey]
             // The box that emptied the draft has not taken the answer yet: what it holds is newer than that.
             val isOwnClear = end != null && box.seen == end.by
-            val isOld = end != null && !isOwnClear && box.seen != 0L && box.seen < end.mark
+            val isEnded = end != null && !isOwnClear && box.seen != 0L && box.seen < end.mark
+            // Restored from before the process ended: it may hold what was sent, or lack what was added.
+            val isOld = isEnded || numbers.isForeign(box.seen)
             when {
                 version < (saved[chatKey] ?: 0) -> {
                     answer(SaveEnd.OVERTAKEN, own(chatKey)?.row?.let { shown(it) })
@@ -124,11 +128,49 @@ class Drafts internal constructor(
             }
         }
 
-    /** Whether the draft of [chatKey] holds text that a box which has [seen] does not show. Under the lock. */
+    /**
+     * Whether the draft of [chatKey] holds what a box which has [seen] does not show, or not a file that it does.
+     * Under the lock.
+     */
     internal fun isNewerThan(
         chatKey: String,
         seen: Long,
-    ) = unshown.isNewerThan(chatKey, seen)
+    ) = numbers.isForeign(seen) || unshown.isNewerThan(chatKey, seen) || numbers.isRefiledSince(chatKey, seen)
+
+    /** A file of the draft of [chatKey] was added or taken away. Under the lock. */
+    internal fun refiled(chatKey: String) = numbers.refiled(chatKey)
+
+    /**
+     * Saves the draft of [chatKey] with the files that [add] makes of its own. With none of ours, the draft of
+     * another app, which the box shows, is taken into it first. Under the lock.
+     */
+    @Suppress("ReturnCount") // Each thing that keeps the file out.
+    internal suspend fun attach(
+        chatKey: String,
+        recipients: List<String>,
+        threadIds: Set<Long>,
+        add: (String?) -> String?,
+    ): Attached {
+        val gathered = gather(chatKey)
+        val own = own(chatKey)
+        if (own == null || (own.row == null && gathered?.isLeft != false)) return Attached.NOT_SAVED
+        val old = own.row
+        val files = add(old?.attachmentFiles) ?: return Attached.FULL
+        // Not "none there" while theirs cannot be read: it would go from the box, and the file without its text.
+        val theirs = (if (old == null) store.seek(chatKey, threadIds) else Sought(null)) ?: return Attached.NOT_SAVED
+        val from = theirs.draft
+        if (from != null && !store.note(chatKey, from, from.body)) return Attached.NOT_SAVED
+        val to = old?.recipients?.takeIf { it.isNotEmpty() } ?: lines(recipients)
+        val body = old?.body ?: from?.body.orEmpty()
+        val row = DraftRow(chatKey, to, body, files, old?.simSlot, clock())
+        if (records.change { it.putDraft(row) } == null) return Attached.NOT_SAVED
+        if (from != null) {
+            store.settle(chatKey, body)
+            unshown.add(chatKey, boxRead(), body, isBefore = true, from = from)
+        }
+        refiled(chatKey)
+        return Attached.SAVED
+    }
 
     /** Before the draft of [chatKey] goes into a message dated [dateMs]. Under the lock. */
     internal suspend fun sending(
@@ -170,7 +212,8 @@ class Drafts internal constructor(
                 chatKey = first.chatKey,
                 recipients = newer?.recipients ?: lines(sends.map { it.recipient }),
                 body = joined(first.body.orEmpty(), newer?.body.orEmpty()),
-                attachmentFiles = newer?.attachmentFiles,
+                attachmentFiles =
+                    listOfNotNull(first.attachmentFiles, newer?.attachmentFiles).joinToString("\n").ifEmpty { null },
                 simSlot = newer?.simSlot ?: first.simSlot,
                 updatedAt = clock(),
             ),
@@ -224,13 +267,13 @@ class Drafts internal constructor(
         val own = own(box.chatKey)?.takeIf { it.isSettled || !store.holdsCopy(box.chatKey) } ?: return notSaved()
         val body = unshown.addedTo(box)
         val from = box.fromStore
-        val isAsShown = body == from?.body && box.files == null
+        val isAsShown = body == from?.body
         val isUntouched = isAsShown && own.row == null && !box.isForSend
         return when {
             // Shown and not touched: it stays where it is, and is not copied.
             isUntouched -> answer(SaveEnd.SAVED, ShownDraft(box.recipients, body, null, boxRead(), from))
 
-            body.isEmpty() && box.files == null -> clear(box, own.row)
+            body.isEmpty() -> clear(box, own.row)
 
             from != null && !store.note(box.chatKey, from, body) -> notSaved()
 
@@ -238,36 +281,52 @@ class Drafts internal constructor(
         }
     }
 
+    // The files stay as they are: they are added and removed by what attaches, sends and gives back.
     private suspend fun put(
         box: BoxText,
         body: String,
         old: DraftRow?,
     ): SaveResult {
-        val to = if (box.recipients.isEmpty()) old?.recipients.orEmpty() else lines(box.recipients)
-        val row = DraftRow(box.chatKey, to, body, box.files, old?.simSlot, clock())
+        val row = rowOf(box, body, old)
         if (records.change { it.putDraft(row) } == null) return notSaved()
         store.settle(box.chatKey, body)
         return answer(SaveEnd.SAVED, shown(row))
     }
 
-    // Only a box that showed a draft clears one.
+    private fun rowOf(
+        box: BoxText,
+        body: String,
+        old: DraftRow?,
+    ): DraftRow {
+        val to = if (box.recipients.isEmpty()) old?.recipients.orEmpty() else lines(box.recipients)
+        return DraftRow(box.chatKey, to, body, old?.attachmentFiles, old?.simSlot, clock())
+    }
+
+    // Only a box that showed a text clears one. With files, the draft stays without its text.
     private suspend fun clear(
         box: BoxText,
         old: DraftRow?,
     ): SaveResult {
-        val wasShown = old != null || box.fromStore != null
-        val isDeleted =
+        val wasShown = !old?.body.isNullOrEmpty() || box.fromStore != null
+        val left = old?.takeIf { it.attachmentFiles != null }?.let { rowOf(box, "", it) }
+        val isCleared =
             (!wasShown || store.clearing(box.chatKey, box.fromStore, old?.body)) &&
-                (old == null || records.change { it.deleteDraft(box.chatKey) } != null)
-        if (!isDeleted) return notSaved()
+                when {
+                    left != null -> records.change { it.putDraft(left) } != null
+                    old != null -> records.change { it.deleteDraft(box.chatKey) } != null
+                    else -> true
+                }
+        if (!isCleared) return notSaved()
         if (wasShown) {
-            store.settle(box.chatKey, null)
+            store.settle(box.chatKey, left?.body)
             store.removeDone()
             ended[box.chatKey] = End(boxRead(), by = box.seen)
         }
+        // What this box was not shown of the files stays untold to others.
+        if (left != null && unshown.isNewerThan(box.chatKey, box.seen)) refiled(box.chatKey)
         // What was added to it went with it, and is not to be added again.
         unshown.remove(box.chatKey)
-        return answer(SaveEnd.SAVED, null)
+        return answer(SaveEnd.SAVED, left?.let { shown(it) })
     }
 
     private fun notSaved() = answer(SaveEnd.NOT_SAVED, null)

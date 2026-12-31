@@ -40,6 +40,8 @@ internal interface Radio<R> {
     fun bootCount(): Int
 
     fun elapsedMs(): Long
+
+    fun uptimeMs(): Long
 }
 
 internal class RadioSmsPort<R>(
@@ -78,6 +80,8 @@ internal class RadioSmsPort<R>(
     override fun bootCount() = radio.bootCount()
 
     override fun elapsedMs() = radio.elapsedMs()
+
+    override fun uptimeMs() = radio.uptimeMs()
 
     /*
      * Mutable, so that Android can add the error code and the report; before API 31 every request is. Nothing
@@ -142,6 +146,8 @@ private class AndroidRadio(
     override fun bootCount() = Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, -1)
 
     override fun elapsedMs() = SystemClock.elapsedRealtime()
+
+    override fun uptimeMs() = SystemClock.uptimeMillis()
 
     private fun manager(subId: Int): SmsManager =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {

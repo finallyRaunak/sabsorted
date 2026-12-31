@@ -3,6 +3,7 @@ package com.itoolverse.sabsorted.messaging.send
 import com.itoolverse.sabsorted.data.db.DatabaseUnavailable
 import com.itoolverse.sabsorted.data.model.MessageBox
 import com.itoolverse.sabsorted.data.store.StoreDraft
+import com.itoolverse.sabsorted.data.user.DraftRow
 import com.itoolverse.sabsorted.data.user.SendRow
 import com.itoolverse.sabsorted.data.user.SendState
 import com.itoolverse.sabsorted.messaging.fake.FakeRow
@@ -85,6 +86,9 @@ class DraftRandomTest {
 
         private val all = mutableSetOf<String>()
 
+        /** The files that are in a draft. */
+        private val attached = mutableSetOf<String>()
+
         /** Texts that have been somewhere that outlives the process, and were not erased. */
         private val kept = mutableSetOf<String>()
 
@@ -134,6 +138,8 @@ class DraftRandomTest {
                 "sim" to ::changeSims,
                 "choose" to ::choose,
                 "die" to ::startAgain,
+                "attach" to ::attach,
+                "detach" to ::detach,
             )
 
         private val chat get() = keyOf(number)
@@ -282,7 +288,7 @@ class DraftRandomTest {
             }
 
         private fun show(draft: ShownDraft) {
-            box = Box(draft.body.split("\n"), draft.seen, draft.fromStore)
+            box = Box(draft.body.split("\n").filter { it.isNotEmpty() }, draft.seen, draft.fromStore)
             clean = box.text()
         }
 
@@ -557,7 +563,36 @@ class DraftRandomTest {
             runBlocking { world.sender.sims.remember(chat, sim.subId) }
         }
 
+        // As attaching does it: into the draft, beside whatever it holds.
+        private fun attach() {
+            val name = "f${count++}"
+            runBlocking {
+                val old = world.dao.draft(chat)
+                val files = listOfNotNull(old?.attachmentFiles, name).joinToString("\n")
+                world.dao.putDraft(DraftRow(chat, old?.recipients ?: number, old?.body.orEmpty(), files, updatedAt = 0))
+            }
+            attached += name
+        }
+
+        private fun detach() {
+            val old = runBlocking { world.dao.draft(chat) } ?: return
+            val name = old.attachmentFiles?.substringBefore('\n') ?: return
+            val left = old.attachmentFiles.substringAfter('\n', "").ifEmpty { null }
+            runBlocking {
+                world.dao.putDraft(DraftRow(chat, old.recipients, old.body, left, old.simSlot, old.updatedAt))
+            }
+            attached -= name
+        }
+
+        // A save of a box, a clear, a move and another app's draft neither bring back nor drop a file.
+        private fun checkFiles() {
+            val drafts = runBlocking { world.dao.drafts() }
+            val there = drafts.flatMap { it.attachmentFiles?.split("\n").orEmpty() }
+            assertEquals("${where()}: files", attached.sorted(), there.sorted())
+        }
+
         private fun check() {
+            checkFiles()
             val sends = world.sends()
             keys.forEach { key ->
                 val stored = runBlocking { world.dao.chatSim(key) }?.let { it.simSubId to it.simSlot }

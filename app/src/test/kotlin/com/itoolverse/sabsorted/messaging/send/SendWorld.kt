@@ -40,7 +40,7 @@ internal suspend fun Sender.saveDraft(
     draft: DraftRow,
 ): Boolean {
     val recipients = draft.recipients.split('\n')
-    val box = BoxText(draft.chatKey, recipients, draft.body, draft.attachmentFiles, seen = mark)
+    val box = BoxText(draft.chatKey, recipients, draft.body, seen = mark)
     return drafts.save(box, mark).end == SaveEnd.SAVED
 }
 
@@ -48,7 +48,7 @@ internal suspend fun Sender.fromBox(
     chatKey: String,
     recipients: List<String>,
     subId: Int,
-) = fromBox(chatKey, recipients, subId, seen = Long.MAX_VALUE, tappedAt = drafts.boxRead())
+) = fromBox(chatKey, recipients, subId, seen = drafts.boxRead(), tappedAt = drafts.boxRead())
 
 /** Ends the process. An Error, so that nothing of ours takes it for a failure to handle. */
 internal class Killed : Error("made-up death")
@@ -214,7 +214,12 @@ internal class SendWorld : Closeable {
     var book = newBook()
         private set
 
-    private val results =
+    /** What moves the rows of picture messages. */
+    var pictureBoxes: PictureBoxes? = null
+
+    val recorder: ResultRecorder get() = results
+
+    private val results: ResultRecorder =
         object : ResultRecorder {
             override suspend fun result(
                 address: ResultAddress,
@@ -287,9 +292,13 @@ internal class SendWorld : Closeable {
     val dao get() = database.sends()
     val databasesThere get() = databases
 
+    /** What goes on beside the process at any of its places. */
+    var meanwhile: () -> Unit = {}
+
     fun point() {
         // Everything after that point fails too: what catches the end of the process does not carry on.
         if (++points >= dieAt) throw Killed()
+        meanwhile()
     }
 
     private fun open() = openUser(folder.root.resolve("user.db").path, driver)
@@ -301,10 +310,12 @@ internal class SendWorld : Closeable {
             messages = SentRowsStore(store),
             bootCount = radio::bootCount,
             elapsedMs = radio::elapsedMs,
+            uptimeMs = radio::uptimeMs,
             wait = ResultWait(work) { waitRunsOn.execute(it) },
             clock = { now },
             io = Dispatchers.Unconfined,
             lock = lock,
+            pictures = PictureBoxes { pictureBoxes?.isInItsBox(it) == true },
         )
 
     private fun newSender() =

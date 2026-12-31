@@ -32,7 +32,7 @@ class Sender(
     private val io: CoroutineDispatcher,
     notes: DraftNotes,
     draftKeys: DraftKeys,
-    lock: Mutex = Mutex(),
+    internal val lock: Mutex = Mutex(),
 ) : Sending {
     private val records = SendRecords(databases)
     private val rows = StoreRows(store, records, messages)

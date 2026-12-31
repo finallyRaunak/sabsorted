@@ -16,6 +16,9 @@ private fun WspInput.body(): Body {
     return Body(listOf(MmsPart(type.name, data, type.charset, name = type.fileName)), showsItsLength = false)
 }
 
+/** More than any message is written with: one over, so that a message with more is told apart. */
+private const val MAX_COLLECTED = 101
+
 private class RetrievedFields {
     val common = Fields()
     val to = mutableListOf<String>()
@@ -30,12 +33,24 @@ private class RetrievedFields {
     ) {
         if (common.read(header, input)) return
         when (header) {
-            Header.TO -> input.optionalString { address() }?.let(to::add)
-            Header.CC -> input.optionalString { address() }?.let(cc::add)
+            Header.TO -> collect(input, to)
+            Header.CC -> collect(input, cc)
             Header.DATE -> date = input.optional { longInteger() }?.takeIf { it in 1..MAX_SECONDS } ?: date
             Header.RETRIEVE_STATUS -> status = input.octet()
             Header.CONTENT_TYPE -> body = input.body()
             else -> input.value()
+        }
+    }
+
+    // A file of a few megabytes can hold millions of them: past the limit they are only stepped over.
+    private fun collect(
+        input: WspInput,
+        into: MutableList<String>,
+    ) {
+        if (to.size + cc.size < MAX_COLLECTED) {
+            input.optionalString { address() }?.let(into::add)
+        } else {
+            input.stringValue()
         }
     }
 }

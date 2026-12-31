@@ -1,6 +1,7 @@
 package com.itoolverse.sabsorted.messaging.send
 
 import com.itoolverse.sabsorted.data.model.MessageBox
+import com.itoolverse.sabsorted.data.model.MessageKind
 import com.itoolverse.sabsorted.data.model.StoredMessage
 import com.itoolverse.sabsorted.data.store.MessageStore
 import com.itoolverse.sabsorted.data.store.OutgoingSms
@@ -20,7 +21,8 @@ internal class SendRecovery(
 ) {
     /** [waiting] are the operations whose undo time this process is counting. */
     suspend fun run(waiting: Set<Long>) {
-        val sends = records.read { it.unsettled(OPEN, NOT_GONE) } ?: return
+        // Picture messages have other rows, and are settled by what sends them.
+        val sends = records.read { it.unsettled(OPEN, NOT_GONE) }?.filter { it.kind == MessageKind.SMS } ?: return
         sends.forEach { send ->
             when (send.state) {
                 SendState.DRAFT -> {

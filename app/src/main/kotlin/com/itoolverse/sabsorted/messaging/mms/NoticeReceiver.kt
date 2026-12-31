@@ -57,6 +57,7 @@ internal fun Receiver.notice(
     hand: Hand,
 ): NoticeEnd {
     val atMs = receiving { memory.arrivals.next() } ?: System.currentTimeMillis()
+    lowerFloor(atMs)
     val end = receiving { notices().save(bytes, subId, atMs) } ?: NoticeEnd.NotKept(null, isReadable = false)
     val message = messageOf(end, subId, atMs)
     if (message == null) {
