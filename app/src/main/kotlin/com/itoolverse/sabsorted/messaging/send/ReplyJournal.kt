@@ -18,11 +18,14 @@ class ReplyJournal(
     folder: File,
     private val notes: DraftNotes,
     private val files: SafeFiles = SafeFiles(),
+    name: String = FILE,
+    private val keptMs: Long = KEPT_MS,
     private val clock: () -> Long,
 ) {
-    private val file = File(folder, FILE)
+    private val file = File(folder, name)
 
     /** Takes the place of an older note of [what]. */
+    @Synchronized
     internal fun begin(
         what: String,
         dateMs: Long,
@@ -32,11 +35,23 @@ class ReplyJournal(
     }
 
     /** The date of the note of [what] that was not finished, or null. */
+    @Synchronized
     internal fun dateOf(what: String): Long? {
         val print = notes.hash(what) ?: return null
         return read()?.lastOrNull { it.first == print }?.second
     }
 
+    /** The dates of all the notes there are. */
+    @Synchronized
+    internal fun unfinished(): List<Long> = read().orEmpty().map { it.second }
+
+    @Synchronized
+    internal fun forget(dateMs: Long) {
+        val all = read()
+        if (all == null) drop() else write(all.filterNot { it.second == dateMs })
+    }
+
+    @Synchronized
     internal fun done(what: String) {
         val print = notes.hash(what)
         val all = read()
@@ -50,7 +65,7 @@ class ReplyJournal(
     // Null where the file cannot be read, or holds what is no note.
     private fun read(): List<Pair<String, Long>>? =
         attempt {
-            val oldest = clock() - KEPT_MS
+            val oldest = clock() - keptMs
             file
                 .takeIf { it.exists() }
                 ?.readLines()

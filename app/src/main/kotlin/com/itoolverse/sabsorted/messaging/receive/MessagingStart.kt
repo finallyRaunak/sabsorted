@@ -2,6 +2,7 @@
 
 package com.itoolverse.sabsorted.messaging.receive
 
+import com.itoolverse.sabsorted.data.model.MessageKind
 import com.itoolverse.sabsorted.data.model.MessageRef
 import com.itoolverse.sabsorted.messaging.hand.ReducedState
 import com.itoolverse.sabsorted.messaging.hand.Step
@@ -43,12 +44,14 @@ enum class StartStepName(
 }
 
 /**
- * [work] does one step. [sort] is the data layer's work for one message. A step that fails stops no other; an
- * Error is not caught, and reaches the app's handler.
+ * [work] does one step. [sort] is the data layer's work for one message, [fetch] the download of the picture of
+ * one whose notice has arrived; it needs no more of the databases than user.db. A step that fails stops no
+ * other; an Error is not caught, and reaches the app's handler.
  */
 class MessagingStart(
     private val reduced: ReducedState,
     private val sort: suspend (MessageRef) -> Unit,
+    private val fetch: suspend (MessageRef) -> Unit,
     private val isMissedWhole: () -> Boolean = { true },
     /** The application's, for the one repeat that comes by itself. */
     private val scope: CoroutineScope? = null,
@@ -93,16 +96,11 @@ class MessagingStart(
         reason: StartReason,
         tell: () -> Unit,
     ) {
-        val isOpening = reason == StartReason.APP_OPENED
         val isFirst = begun.compareAndSet(false, true)
         when {
-            isFirst -> {
-                all(onAlerted = tell)
-                if (isOpening) steps(listOf(StartStepName.APP_OPENED))
-            }
-
-            // What was paused or left unsettled without the role goes on again.
-            reason == StartReason.ROLE_REGAINED -> {
+            // Also for an opening: the data layer's start does what an opening does. And what was paused or left
+            // unsettled without the role goes on again.
+            isFirst || reason == StartReason.ROLE_REGAINED -> {
                 all(onAlerted = tell)
             }
 
@@ -110,7 +108,7 @@ class MessagingStart(
                 steps(CHECKS, tell)
             }
 
-            isOpening -> {
+            reason == StartReason.APP_OPENED -> {
                 steps(OPENING, tell)
             }
         }
@@ -127,8 +125,12 @@ class MessagingStart(
         }
         // Before the sorting, so that no alert waits for a database.
         if (isOwed.get()) steps(OWED)
-        ref?.let { sorted(it) }
-        // A held one is tried at once. The last time seen is noted once a message is in the store.
+        ref?.let {
+            sorted(it)
+            fetched(it)
+        }
+        // A held one is tried at once; the row of a notice that the try saves comes back here, and is fetched.
+        // The last time seen is noted once a message is in the store.
         steps(listOfNotNull(StartStepName.HELD.takeIf { ref == null }, StartStepName.CLOCK, StartStepName.STORAGE))
     }
 
@@ -142,6 +144,8 @@ class MessagingStart(
         steps(first, onAlerted)
         ref?.let { sorted(it) }
         steps(rest)
+        // The download step has fetched it, unless that step is left out.
+        ref?.let { if (reduced.leavesOut(StartStepName.DOWNLOADS.word)) fetched(it) }
     }
 
     private suspend fun steps(
@@ -174,6 +178,10 @@ class MessagingStart(
         if (!reduced.isOn) quietly(SORT) { sort(ref) }
     }
 
+    private suspend fun fetched(ref: MessageRef) {
+        if (ref.kind == MessageKind.MMS && !reduced.leavesOut(FETCH)) quietly(FETCH) { fetch(ref) }
+    }
+
     // What was thrown may quote a message, and is dropped. The next start tries the step again.
     @Suppress("TooGenericExceptionCaught", "SwallowedException")
     private suspend fun quietly(
@@ -191,6 +199,7 @@ class MessagingStart(
 
     private companion object {
         const val SORT = "sort"
+        const val FETCH = "fetch"
         const val REPEAT_MS = 30_000L
         val OWED = listOf(StartStepName.FLOOR, StartStepName.MISSED)
         val CHECKS = listOf(StartStepName.CLOCK) + OWED

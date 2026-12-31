@@ -20,9 +20,11 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import kotlin.coroutines.cancellation.CancellationException
 
 internal suspend fun SyncWorld.ownNumbersKnown() = phoneState.state.first().ownNumbers
 
@@ -46,6 +48,43 @@ class OwnNumberChangeTest {
 
             group.assertFollowed("first known")
         }
+
+    // The alert's file holds the keys of muted groups. Told with no lock held: who is told may wait for either.
+    @Test
+    fun `chats that were renamed are told once the change is over, and nothing else is`() =
+        runBlocking<Unit> {
+            filled()
+            var told = 0
+            var isLocked = false
+            world.onRenamed = {
+                told++
+                isLocked = world.lock.isHeld
+            }
+            world.reported = OWN_NUMBERS
+
+            world.ownNumbers.run()
+            assertEquals(1, told)
+            assertFalse("the writer lock is free", isLocked)
+
+            world.ownNumbers.run()
+            assertEquals("nothing renamed", 1, told)
+        }
+
+    // Marks of the pages done have moved by then, and the file still has their old keys.
+    @Test
+    fun `a rename that is cancelled half way is told all the same`() {
+        var told = 0
+        runBlocking {
+            filled()
+            world.onRenamed = { told++ }
+            world.reported = OWN_NUMBERS
+            world.store.onCall = { if (it == "read") throw CancellationException("made up") }
+        }
+
+        assertThrows(CancellationException::class.java) { runBlocking { world.ownNumbers.run() } }
+
+        assertEquals(1, told)
+    }
 
     @Test
     fun `asked again, nothing is written`() =

@@ -145,7 +145,8 @@ class Sender(
     private suspend fun <T> locked(work: suspend () -> T): T = sendLock.locked(work)
 
     // Later than the one before, so that no two messages of this process share a date.
-    private fun nextDateMs() = maxOf(clock(), lastDateMs + 1).also { lastDateMs = it }
+    // Also asked without the send lock, by a reply that is noted before anything is waited for.
+    private fun nextDateMs() = synchronized(this) { maxOf(clock(), lastDateMs + 1).also { lastDateMs = it } }
 
     private fun outgoing(
         chatKey: String,

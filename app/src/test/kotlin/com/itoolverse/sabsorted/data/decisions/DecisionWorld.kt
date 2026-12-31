@@ -8,6 +8,7 @@ import com.itoolverse.sabsorted.data.derived.SyncKey
 import com.itoolverse.sabsorted.data.fake.CrashingDriver
 import com.itoolverse.sabsorted.data.fake.FakeMessageStore
 import com.itoolverse.sabsorted.data.fake.FakePhone
+import com.itoolverse.sabsorted.data.fake.NO_HOOK
 import com.itoolverse.sabsorted.data.fake.OpenDatabases
 import com.itoolverse.sabsorted.data.identity.KeyMaker
 import com.itoolverse.sabsorted.data.identity.OwnNumbers
@@ -107,7 +108,7 @@ class DecisionWorld : ExternalResource() {
         val databases = OpenDatabases({ user }, { derived })
         catchUp = CatchUp(databases, lock, sims, phone)
         writer = DecisionWriter(databases, store, Countries(FakePhoneState(), sims), phone, { ownNumbers }, phone)
-        repo = StoredDecisionRepository(databases, writer, catchUp) { wordRulesAdded++ }
+        repo = StoredDecisionRepository(databases, writer, catchUp, NO_HOOK) { wordRulesAdded++ }
     }
 
     private fun close() {

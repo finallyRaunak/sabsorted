@@ -16,6 +16,7 @@ import com.itoolverse.sabsorted.data.user.DraftRow
 import com.itoolverse.sabsorted.data.user.SendRow
 import com.itoolverse.sabsorted.data.user.SendState
 import com.itoolverse.sabsorted.data.user.UserDatabase
+import com.itoolverse.sabsorted.messaging.alert.MessageAlerts
 import com.itoolverse.sabsorted.messaging.fake.FakeSendStore
 import com.itoolverse.sabsorted.messaging.fake.FakeSmsPort
 import com.itoolverse.sabsorted.messaging.fake.FakeUniqueWork
@@ -153,6 +154,11 @@ internal class SendWorld : Closeable {
 
             override suspend fun chatKeyNow(recipients: List<String>) =
                 if (isKeyOfASim) null else recipients.map(keyRule).sorted().joinToString(",")
+
+            override suspend fun chatKeyOn(
+                recipients: List<String>,
+                subId: Int?,
+            ) = recipients.map(keyRule).sorted().joinToString(",")
         }
 
     /** Every file of the folder but the database, as one text. */
@@ -209,6 +215,25 @@ internal class SendWorld : Closeable {
     /** Run as Android is about to be called. */
     var atSend: () -> Unit = {}
 
+    private val watched =
+        object : SendWatch {
+            override suspend fun watch(sendId: Long) {
+                watch?.watch(sendId)
+            }
+
+            override suspend fun watchSending() {
+                watch?.watchSending()
+            }
+
+            override fun retrying(sendId: Long) {
+                watch?.retrying(sendId)
+            }
+
+            override suspend fun look() {
+                watch?.look()
+            }
+        }
+
     /** Where the calls of WorkManager run. */
     var waitRunsOn = Executor { it.run() }
     var book = newBook()
@@ -259,17 +284,41 @@ internal class SendWorld : Closeable {
         store.beforeCall = { point() }
     }
 
+    /** Whether each "not sent" was told as sure. */
+    val sureness = mutableListOf<Boolean>()
+
     /** What the person was told of a quick reply. */
     val told = mutableListOf<Told>()
 
-    fun newQuickReply(replies: ReplySends = sender.replies) =
-        QuickReply(
-            replies = replies,
-            sims = radio::sims,
-            keys = keys,
-            journal = ReplyJournal(folder.root, DraftNotes(folder.root, files), files) { now },
-            notices = notices,
-        )
+    val draftKeys: DraftKeys get() = keys
+
+    /** A journal over the files of this phone, as a new process opens it. */
+    fun journal(
+        name: String,
+        keptMs: Long = 3_600_000L,
+    ) = ReplyJournal(folder.root, DraftNotes(folder.root, files), files, name, keptMs) { now }
+
+    /** Told of the sends, as the alerts of the app are. */
+    var watch: SendWatch? = null
+
+    fun newFailedSends(
+        alerts: MessageAlerts,
+        isChatOnScreen: (String) -> Boolean = { false },
+    ) = FailedSends(databases, alerts, folder.root, files, isChatOnScreen) { now }.also { watch = it }
+
+    fun openReplies() = OpenReplies(folder.root, files) { now }
+
+    fun newQuickReply(
+        replies: ReplySends = sender.replies,
+        isReduced: () -> Boolean = { false },
+    ) = QuickReply(
+        replies = replies,
+        sims = radio::sims,
+        keys = keys,
+        journal = ReplyJournal(folder.root, DraftNotes(folder.root, files), files) { now },
+        notices = notices,
+        isReduced = isReduced,
+    )
 
     private val notices =
         object : ReplyNotices {
@@ -278,7 +327,8 @@ internal class SendWorld : Closeable {
             override fun unsent(
                 chatKey: String?,
                 sendId: Long?,
-            ) = tell(Told.UNSENT)
+                isSure: Boolean,
+            ) = tell(Told.UNSENT).also { sureness += isSure }
 
             override fun lost(chatKey: String?) = tell(Told.LOST)
 
@@ -316,6 +366,7 @@ internal class SendWorld : Closeable {
             io = Dispatchers.Unconfined,
             lock = lock,
             pictures = PictureBoxes { pictureBoxes?.isInItsBox(it) == true },
+            failures = watched,
         )
 
     private fun newSender() =

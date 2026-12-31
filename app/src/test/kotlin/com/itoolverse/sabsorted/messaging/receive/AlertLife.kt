@@ -213,7 +213,7 @@ internal class AlertLife(
             )
 
         val start =
-            MessagingStart(reduced, { sorted(index.sort(listOf(it))) }) {
+            MessagingStart(reduced, { sorted(index.sort(listOf(it))) }, {}) {
                 step()
                 work.run(it)
             }

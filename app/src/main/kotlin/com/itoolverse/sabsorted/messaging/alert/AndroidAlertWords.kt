@@ -16,6 +16,9 @@ class AndroidAlertWords(
     override fun summary(count: Int): String =
         context.resources.getQuantityString(R.plurals.alert_summary, count, count)
 
+    override fun notSentCount(count: Int): String =
+        context.resources.getQuantityString(R.plurals.alert_not_sent_count, count, count)
+
     override fun lastCopyPart(part: Int): String = context.getString(R.string.alert_last_copy_part, part)
 
     @Suppress("CyclomaticComplexMethod") // One line for each word.
@@ -39,6 +42,7 @@ class AndroidAlertWords(
             Word.HEADER -> R.string.alert_header
             Word.NOT_SENT -> R.string.alert_not_sent
             Word.NOT_SENT_TEXT -> R.string.alert_not_sent_text
+            Word.NOT_SENT_MANY_TEXT -> R.string.alert_not_sent_many_text
             Word.MAYBE_SENT -> R.string.alert_maybe_sent
             Word.MAYBE_SENT_TEXT -> R.string.alert_maybe_sent_text
             Word.CHOOSE_SIM -> R.string.alert_choose_sim

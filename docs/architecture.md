@@ -9,9 +9,10 @@ Three drafts say how the planned parts must behave: [requirements](requirements-
 - Two Gradle modules, `:app` and `:parser`.
 - The app opens one screen with its name and tagline, in English and Hindi, light and dark.
 - Hilt is wired into the application and its activity.
-- The [data layer](#data-layer): the two databases, Android's message store, the person's decisions, first import, sync, sorting again, search and damage handling. It is brought up to date while the app is open. No screen shows it yet, and there is no ViewModel, receiving or sending.
+- The [data layer](#data-layer): the two databases, Android's message store, the person's decisions, first import, sync, sorting again, search and damage handling. It is brought up to date while the app is open, and when a message comes. No screen shows it yet, and there is no ViewModel.
+- [Messaging](#messaging): receiving, alerts, sending, picture messages and quick reply. Not proven on real networks, real phones or two SIMs at once.
 - A debug-only Lab of experiments. Release builds leave it out.
-- `:parser` sorts a message: category, codes and how long they are valid, amounts, payee, dates, warnings (the "Possible scam" mark among them), the person's own spam rules and the brand of a sender. It is a library with tests; in the app only the data layer calls it.
+- `:parser` sorts a message: category, codes and how long they are valid, amounts, payee, dates, warnings (the "Possible scam" mark among them), the person's own spam rules and the brand of a sender. It is a library with tests; in the app the data layer and messaging call it.
 - `:parser` also holds test data: a helper to make up messages, a practice set of labelled made-up messages, and a second set held back to measure the rules (see [building](building.md)).
 - Two build variants, `foss` and `play`.
 
@@ -20,7 +21,7 @@ Three drafts say how the planned parts must behave: [requirements](requirements-
 | Module | What it holds |
 |--------|---------------|
 | `:parser` | Pure Kotlin, no Android code. Sorting, codes, bank, bill, delivery and trip messages, sender codes and brand matching. |
-| `:app` | The Android app: the data layer so far. Planned: screens, SMS and MMS send and receive, backup. It depends on `:parser`. |
+| `:app` | The Android app: the data layer and messaging so far. Planned: screens and backup. It depends on `:parser`. |
 
 A test-only `:benchmark` module is planned for the performance work.
 
@@ -76,17 +77,33 @@ The packages of `:app` under `data/`:
 - Messages reach `derived.db` through `sync`. A decision goes to `user.db` first, then the catch-up places the rows again.
 - Lists and search read Android's store for which messages there are and what they say; the databases say what is known about them. See the [data model](data-model.md).
 
-## Receiving a message (planned)
+## Messaging
 
-1. Save it to the shared SMS store. If the app dies before that, save it from the `SMS_RECEIVED` broadcast that follows (to be proven in Phase 2).
+The packages of `:app` under `messaging/`:
+
+| Package | What it holds |
+|---------|---------------|
+| `receive` | The receivers, saving, held messages and the reserve, the alert floor and missed alerts, what runs at a start |
+| `alert` | Deciding, building and posting alerts, the alert snapshot, the buttons |
+| `send` | Sending SMS, results, drafts, retries, quick reply |
+| `mms`, `mms/pdu` | Picture messages: notices, download, sending, and reading and writing their format |
+| `hand` | What happens when the app ends after an error: the message in hand goes first, and the reduced state |
+
+They are put together in `di/`. A part reaches Android through an interface, so that it is tested with a fake.
+
+## Receiving a message
+
+1. Save it to the shared SMS store. If the app dies before that, save it from the `SMS_RECEIVED` broadcast that follows (to be proven on real phones).
 2. Run a quick OTP check and show the alert.
 3. Run full sorting and store the result.
 
-An alert never waits for full sorting, a database migration or an import.
+An alert never waits for full sorting, a database migration or an import. The way from a received message to its alert opens no database, reads no settings or contacts and does not wait for WorkManager. Keep it so. See [receiving](data-model.md#receiving).
 
-## Sending a message (planned)
+## Sending a message
 
-The app never switches SIM silently. It never resends automatically when the result of a send is unknown.
+The message is saved, then handed to Android once. The app never switches SIM silently. It never resends automatically when the result of a send is unknown. See [sending](data-model.md#sending).
+
+**For tests only:** `di/PartsWrapper` lets a debug build stand between the app and the parts through which it reaches Android, to end the process at a chosen call. A release build has no such wrapper.
 
 ## Build variants
 

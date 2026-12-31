@@ -2,8 +2,10 @@ package com.itoolverse.sabsorted.messaging.alert
 
 import com.itoolverse.sabsorted.messaging.fake.made
 import com.itoolverse.sabsorted.messaging.fake.madeKey
+import com.itoolverse.sabsorted.messaging.send.Sim
 import com.itoolverse.sabsorted.messaging.send.SimAnswer
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class ReplySimsTest {
@@ -232,5 +234,13 @@ class ReplySimsTest {
             AskedReplySims({ 2 }, { _, _ -> error("x") }, { 2 }, { true }, { updated.add(it) }) { _, work -> work() }
 
         assertEquals(ReplySim.OpenChat, failing.of(made()))
+    }
+
+    @Test
+    fun aSimIsNamedAsThePhoneNamesIt() {
+        val sims = listOf(Sim(subId = 7, slot = 0, name = null), Sim(subId = 9, slot = 1, name = null))
+
+        assertEquals(listOf(1, 2, null), listOf(7, 9, 11).map { simNumberOf(sims, it) })
+        assertNull(simNumberOf(null, 7))
     }
 }

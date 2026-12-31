@@ -82,6 +82,8 @@ fun PhoneState.toOwnNumbers() = OwnNumbers(ownNumbers.values, earlierOwnNumbers)
  * stays, and the next run does it first.
  *
  * A number that the phone does not tell stays known. SMS are not touched: nothing of theirs hangs on it.
+ *
+ * [onRenamed] is called after a change that may have moved marks to new chat keys, with no lock held.
  */
 @Suppress("LongParameterList") // What it reads, writes and asks.
 class OwnNumberChange(
@@ -92,6 +94,7 @@ class OwnNumberChange(
     private val lock: WriterLock,
     private val countries: Countries,
     private val formatter: NumberFormatter,
+    private val onRenamed: () -> Unit = {},
 ) {
     // One change at a time, so that none takes away the mark while another has added to it.
     private val turn = Mutex()
@@ -109,9 +112,18 @@ class OwnNumberChange(
 
     /** [numbers] by SIM, also as the person typed them. Those of other SIMs stay. */
     suspend fun apply(numbers: Map<Int, String>): PassEnd =
-        turn.withLock {
-            guarded {
-                if (lock.withLock { begin(numbers.filterValues { it.isNotBlank() }) }) finish() else PassEnd.FAILED
+        run {
+            var isRenaming = false
+            try {
+                turn.withLock {
+                    guarded {
+                        val isBegun = lock.withLock { begin(numbers.filterValues { it.isNotBlank() }) }
+                        if (isBegun) finish { isRenaming = true } else PassEnd.FAILED
+                    }
+                }
+            } finally {
+                // Also after a walk that stopped half way: some marks have moved.
+                if (isRenaming) onRenamed()
             }
         }
 
@@ -129,10 +141,14 @@ class OwnNumberChange(
         }
     }
 
-    private suspend fun finish(): PassEnd {
+    private suspend fun finish(onWalk: () -> Unit): PassEnd {
         val state = settings.state.first()
         if (!state.ownNumbersUnfinished) return PassEnd.CLEAN
-        var end = if (mayTouchAnything()) walk(changeOf(state, formatter)) else PassEnd.CLEAN
+        var end = PassEnd.CLEAN
+        if (mayTouchAnything()) {
+            onWalk()
+            end = walk(changeOf(state, formatter))
+        }
         if (end == PassEnd.CLEAN && !settings.update { it.copy(ownNumbersUnfinished = false) }) end = PassEnd.FAILED
         return end
     }

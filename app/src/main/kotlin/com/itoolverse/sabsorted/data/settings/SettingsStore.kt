@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.runBlocking
 import java.io.File
 import java.io.IOException
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** The settings file could not be read. Defaults are never shown in its place. */
 class SettingsUnavailable : Exception("settings unavailable")
@@ -23,14 +24,19 @@ interface SettingsRepository {
 
 /**
  * A damaged [file] is kept in [damagedFolder]; the defaults then stand and [phoneState] says so, which stops
- * automatic removal from the bin (DATA-40).
+ * automatic removal from the bin (DATA-40). [onReset] is then called, once at most; it must not wait for the
+ * settings.
  */
 class SettingsStore(
     file: File,
     damagedFolder: File,
     private val phoneState: PhoneStateRepository,
     scope: CoroutineScope = CoroutineScope(Dispatchers.IO + SupervisorJob()),
+    private val onReset: () -> Unit = {},
 ) : SettingsRepository {
+    // Where the defaults cannot be written the damage is found again at each read, and whoever is told reads.
+    private val isResetTold = AtomicBoolean()
+
     private val preferences =
         PreferencesFile(
             file,
@@ -58,6 +64,7 @@ class SettingsStore(
                 }
             }
         if (!noted) throw IOException("the reset could not be noted")
+        if (isResetTold.compareAndSet(false, true)) onReset()
         return emptyPreferences()
     }
 }

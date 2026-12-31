@@ -1,5 +1,6 @@
 package com.itoolverse.sabsorted.messaging.alert
 
+import com.itoolverse.sabsorted.messaging.send.Sim
 import com.itoolverse.sabsorted.messaging.send.SimAnswer
 
 /** What is known, at the building of an alert, of the SIM a Reply would go with. */
@@ -10,12 +11,18 @@ sealed interface ReplySim {
     /** None is settled: Reply opens the chat. */
     data object OpenChat : ReplySim
 
-    /** [subId] and [slot] are null with one SIM, which needs no naming. */
+    /** [subId] and [slot] are null with one SIM, which needs no naming. [slot] counts from 1: see [simNumberOf]. */
     data class Direct(
         val subId: Int? = null,
         val slot: Int? = null,
     ) : ReplySim
 }
+
+/** What a person calls the SIM: 1 for the first place, which Android calls 0. */
+fun simNumberOf(
+    sims: List<Sim>?,
+    subId: Int,
+): Int? = sims?.firstOrNull { it.subId == subId }?.slot?.plus(1)
 
 interface ReplySims {
     /** Never waits. */

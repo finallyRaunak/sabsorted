@@ -22,6 +22,7 @@ import org.junit.rules.TemporaryFolder
 import java.io.File
 
 private val REF = MessageRef(MessageKind.SMS, 1)
+private val NOTICE = MessageRef(MessageKind.MMS, 4)
 
 class MessagingStartTest {
     @get:Rule
@@ -36,7 +37,7 @@ class MessagingStartTest {
 
     private val start by lazy {
         val reduced = ReducedState(record, { NOW }, 7, { 1 }, { 1_000 })
-        MessagingStart(reduced, { done.add("sort") }) {
+        MessagingStart(reduced, { done.add("sort") }, { fetched(it) }) {
             done.add(it.word)
             if (it == failing) {
                 errors.add(error)
@@ -44,6 +45,14 @@ class MessagingStartTest {
             }
         }
     }
+
+    private fun fetched(ref: MessageRef) {
+        done.add("fetch")
+        assertEquals(NOTICE, ref)
+        if (isFetchFailing) throw error.also { errors.add(it) }
+    }
+
+    private var isFetchFailing = false
 
     private fun run(reason: StartReason = StartReason.PROCESS) = runBlocking { start.run(reason) }
 
@@ -100,7 +109,97 @@ class MessagingStartTest {
 
         received(null)
 
+        // Also for a delivery report, which has no ref either: no download pass for it.
         assertEquals(listOf("held", "clock", "storage"), done)
+    }
+
+    @Test
+    fun aNoticeThatTheHeldTrySavesIsFetchedByWhatFollowsItsRow() =
+        runTest {
+            val reduced = ReducedState(record, { NOW }, 7, { 1 }, { 1_000 })
+            var saves = false
+            lateinit var trying: MessagingStart
+            trying =
+                MessagingStart(reduced, {}, { fetched(it) }) {
+                    done.add(it.word)
+                    // As the try passes the row it made on, to run by itself.
+                    if (saves && it == StartStepName.HELD) launch { trying.received(NOTICE) }
+                }
+            trying.run(StartReason.PROCESS)
+            done.clear()
+            saves = true
+
+            trying.received(null)
+            advanceUntilIdle()
+
+            assertEquals(listOf("held", "clock", "storage", "fetch", "clock", "storage"), done)
+        }
+
+    @Test
+    fun aPictureNoticeThatArrivesInARunningProcessIsFetchedAfterItsSorting() {
+        run()
+        done.clear()
+
+        received(NOTICE)
+
+        assertEquals(listOf("sort", "fetch", "clock", "storage"), done)
+    }
+
+    @Test
+    fun theNoticeTheProcessStartedForIsFetchedByTheDownloadStepAlone() {
+        received(NOTICE)
+
+        assertEquals(whole.take(5) + "sort" + whole.drop(5), done)
+    }
+
+    @Test
+    fun aNoticeTheProcessStartedForIsStillFetchedWhereTheDownloadStepIsLeftOut() {
+        record.add(End(NOW - 1_000, 500, "E", "downloads", 7, 1))
+        record.add(End(NOW - 500, 900, "E", "downloads", 7, 1))
+
+        received(NOTICE)
+
+        assertEquals(listOf("held", "reserve", "clock", "floor", "missed", "sends", "storage", "fetch"), done)
+    }
+
+    @Test
+    fun aNoticeIsFetchedInTheReducedStateToo() {
+        record.add(End(NOW - 1_000, 500, "E", "sends", 7, 1))
+        record.add(End(NOW - 500, 900, "E", "sends", 7, 1))
+        run()
+        done.clear()
+
+        received(NOTICE)
+
+        assertEquals(listOf("fetch", "clock", "storage"), done)
+    }
+
+    @Test
+    fun aFetchThatEndedTheProcessTwiceIsLeftOut() {
+        record.add(End(NOW - 1_000, 500, "E", "fetch", 7, 1))
+        record.add(End(NOW - 500, 900, "E", "fetch", 7, 1))
+        run()
+        done.clear()
+
+        received(NOTICE)
+
+        assertEquals(listOf("clock", "storage"), done)
+    }
+
+    @Test
+    fun aFetchThatFailsStopsNothingAndAnErrorNamesIt() {
+        run()
+        done.clear()
+        isFetchFailing = true
+
+        received(NOTICE)
+
+        assertEquals(listOf("sort", "fetch", "clock", "storage"), done)
+        error = OutOfMemoryError("made up")
+
+        assertThrows(OutOfMemoryError::class.java) { received(NOTICE) }
+
+        assertEquals("fetch", Step.of(errors.last()))
     }
 
     @Test
@@ -122,7 +221,7 @@ class MessagingStartTest {
             val held = CompletableDeferred<Unit>()
             val reduced = ReducedState(record, { NOW }, 7, { 1 }, { 1_000 })
             val slow =
-                MessagingStart(reduced, {}) {
+                MessagingStart(reduced, {}, {}) {
                     done.add(it.word)
                     if (it == StartStepName.SENDS) held.await()
                 }
@@ -173,8 +272,9 @@ class MessagingStartTest {
 
     @Test
     fun anOpeningRunsItsStepsEachTime() {
+        // An opening that starts the process: the data layer's start has done what an opening does.
         run(StartReason.APP_OPENED)
-        assertEquals(whole + "app-opened", done)
+        assertEquals(whole, done)
         done.clear()
 
         run(StartReason.APP_OPENED)
@@ -189,7 +289,7 @@ class MessagingStartTest {
             val gate = CompletableDeferred<Unit>()
             val reduced = ReducedState(record, { NOW }, 7, { 1 }, { 1_000 })
             val slow =
-                MessagingStart(reduced, {}) {
+                MessagingStart(reduced, {}, {}) {
                     done.add(it.word)
                     if (it == StartStepName.SENDS) gate.await()
                 }
@@ -210,6 +310,7 @@ class MessagingStartTest {
         MessagingStart(
             ReducedState(record, { NOW }, 7, { 1 }, { 1_000 }),
             { done.add("sort") },
+            {},
             { isWhole },
             backgroundScope,
         ) { done.add(it.word) }
@@ -268,7 +369,7 @@ class MessagingStartTest {
             var holds = false
             val reduced = ReducedState(record, { NOW }, 7, { 1 }, { 1_000 })
             val gated =
-                MessagingStart(reduced, {}) {
+                MessagingStart(reduced, {}, {}) {
                     done.add(it.word)
                     if (holds && it == StartStepName.HELD) gate.await()
                 }

@@ -4,6 +4,7 @@
 package com.itoolverse.sabsorted.data.sync
 
 import com.itoolverse.sabsorted.data.fake.MADE_UP_TIME
+import com.itoolverse.sabsorted.data.fake.NO_HOOK
 import com.itoolverse.sabsorted.data.fake.filePart
 import com.itoolverse.sabsorted.data.fake.storedMms
 import com.itoolverse.sabsorted.data.fake.textPart
@@ -50,7 +51,7 @@ class UnreadTextTest {
 
     private val lists by lazy { ListWorld(world) }
 
-    private val person by lazy { StoredDecisionRepository(world.databases, world.decisions, world.catchUp) {} }
+    private val person by lazy { StoredDecisionRepository(world.databases, world.decisions, world.catchUp, NO_HOOK) {} }
 
     private suspend fun imported() {
         lists.message(9, body = "Made-up offer.")

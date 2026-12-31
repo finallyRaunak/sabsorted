@@ -67,6 +67,7 @@ interface ReplyNotices {
     fun unsent(
         chatKey: String?,
         sendId: Long?,
+        isSure: Boolean,
     )
 
     /** Not sent, and not kept. */
@@ -77,13 +78,20 @@ interface ReplyNotices {
 class AlertReplyNotices(
     private val alerts: MessageAlerts,
     private val lost: (String?) -> Unit,
+    private val sure: (AlertKey.Problem) -> Unit = {},
 ) : ReplyNotices {
     override fun chooseSim(chatKey: String) = alerts.problem(problem(ProblemKind.CHOOSE_SIM, null), chatKey)
 
     override fun unsent(
         chatKey: String?,
         sendId: Long?,
-    ) = alerts.problem(problem(ProblemKind.UNSENT, sendId), chatKey)
+        isSure: Boolean,
+    ) {
+        val key = problem(ProblemKind.UNSENT, sendId)
+        // Known before the alert is built.
+        if (isSure) sure(key)
+        alerts.problem(key, chatKey)
+    }
 
     override fun lost(chatKey: String?) = lost.invoke(chatKey)
 
@@ -96,7 +104,8 @@ class AlertReplyNotices(
 /**
  * "Reply with a message" on the call screen: the person's choice there is the tap on Send (SEND-15). It is
  * handed over at most once. With one SIM that one is used; with two, the one the call names; and where that
- * cannot be told, nothing is sent and the text waits in the chat. A request given again is only kept.
+ * cannot be told, nothing is sent and the text waits in the chat. A request given again is only kept, and so
+ * is every one while the app is in its reduced state.
  */
 class QuickReply(
     private val replies: ReplySends,
@@ -104,6 +113,7 @@ class QuickReply(
     private val keys: DraftKeys,
     private val journal: ReplyJournal,
     private val notices: ReplyNotices,
+    private val isReduced: () -> Boolean,
 ) {
     /** One request at a time, in the order they came: the service ends by the last one. */
     private val order = Mutex()
@@ -183,15 +193,22 @@ class QuickReply(
         val sim =
             active?.singleOrNull()?.subId
                 ?: call.subId?.takeIf { named -> active.orEmpty().any { it.subId == named } }
+        // Something is wrong with the app itself: it sends nothing, and asks for no SIM.
+        val isShut = runCatching { isReduced() }.getOrDefault(true)
         // Part of a text, or of those it is for, is not sent.
-        val subId = sim.takeIf { isWhole }
+        val subId = sim.takeIf { isWhole && !isShut }
         // A number in local form is keyed by the country of a SIM, also where none is chosen to send on.
         val keySim = sim ?: active?.firstOrNull()?.subId
         val chatKey =
-            orNull { if (numbers.size > 1) keys.chatKeyNow(numbers) else null }
-                ?: orNull { keys.chatKey(numbers.first(), keySim) }
-                ?: numbers.first()
-        val isToChoose = isWhole && subId == null && active?.isEmpty() != true
+            if (numbers.size > 1) {
+                // Several people are a chat of their own, never that of the first of them.
+                orNull { keys.chatKeyNow(numbers) }
+                    ?: orNull { keys.chatKeyOn(numbers, keySim) }
+                    ?: numbers.sorted().joinToString(",")
+            } else {
+                orNull { keys.chatKey(numbers.first(), keySim) } ?: numbers.first()
+            }
+        val isToChoose = isWhole && !isShut && subId == null && active?.isEmpty() != true
         return Asked(Reply(chatKey, numbers, call.text, subId), isToChoose, hasOthers)
     }
 
@@ -213,9 +230,21 @@ class QuickReply(
         val chatKey = asked.reply.chatKey
         tell {
             when {
-                outcome.end == Replied.LOST -> notices.lost(chatKey)
-                outcome.end == Replied.KEPT && asked.isToChoose && !isAgain -> notices.chooseSim(chatKey)
-                outcome.end != Replied.HANDED_ON || asked.hasOthers -> notices.unsent(chatKey, outcome.sendId)
+                outcome.end == Replied.LOST -> {
+                    notices.lost(chatKey)
+                }
+
+                outcome.end == Replied.KEPT && asked.isToChoose && !isAgain -> {
+                    notices.chooseSim(chatKey)
+                }
+
+                outcome.end != Replied.HANDED_ON || asked.hasOthers -> {
+                    notices.unsent(
+                        chatKey,
+                        outcome.sendId,
+                        outcome.isSure,
+                    )
+                }
             }
         }
     }
