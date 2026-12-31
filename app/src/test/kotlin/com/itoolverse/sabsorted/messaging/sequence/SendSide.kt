@@ -153,6 +153,7 @@ internal class SendSide(
             taken = journal,
             open = OpenReplies(phone.folder, phone.files, clock = { phone.now }),
             keepDraft = sender.drafts::appendFromOutside,
+            isHandedIn = sender.drafts::hasTaken,
             notices = notices,
             read = read,
             settling = receive.settling,

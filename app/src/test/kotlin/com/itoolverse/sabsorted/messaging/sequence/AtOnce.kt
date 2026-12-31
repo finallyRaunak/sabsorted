@@ -26,15 +26,25 @@ private fun World.checkSorted(
     if (lacking.isNotEmpty()) throw Fault("6 not sorted at once", "$what: $lacking")
 }
 
-internal fun World.smsDoneAtOnce(sms: Arrived) {
+/** [before]: the rows with these words that were there already. One saved while nothing could sort it waits. */
+internal fun World.smsDoneAtOnce(
+    sms: Arrived,
+    before: Set<MessageRef>,
+) {
     if (!isWell()) return
-    checkSorted(Seen(this).rowsOf(sms.body).map { it.ref }, "m${sms.n}")
+    checkSorted(Seen(this).rowsOf(sms.body).map { it.ref } - before, "m${sms.n}")
 }
 
-internal fun World.noticeDoneAtOnce(noticed: Noticed) {
+internal fun World.noticeDoneAtOnce(
+    noticed: Noticed,
+    before: Set<Long>,
+) {
     if (!isWell() || noticed.sender in model.everBlocked || noticed.sender in model.everMuted) return
     val asked = Seen(this).downloads.map { it.providerId }.toSet()
-    val never = noticeRows(noticed.transactionId).mapNotNull { it.number("_id") }.filter { it !in asked }
+    val never =
+        noticeRows(
+            noticed.transactionId,
+        ).mapNotNull { it.number("_id") }.filter { it !in asked && it !in before }
     if (never.isNotEmpty()) throw Fault("6 notice not asked at once", "m${noticed.n}: $never")
 }
 

@@ -73,8 +73,9 @@ internal fun World.firstDelivery(sms: Arrived) {
     if (!phone.role) return
     if (!sms.toAnnounce) sms.isReversed = true
     sms.deliveredAt = phone.now
+    val before = Seen(this).rowsOf(sms.body).map { it.ref }.toSet()
     if (deliver(sms)) sms.isTaken = true else sms.deaths++
-    smsDoneAtOnce(sms)
+    smsDoneAtOnce(sms, before)
 }
 
 internal fun World.secondAnnouncement(sms: Arrived) {
@@ -112,12 +113,14 @@ internal fun World.noticeArrives(step: Step) {
 }
 
 private fun World.push(noticed: Noticed) {
+    // Pushed again, a notice saved while nothing could ask for it waits for the next start or the job.
+    val before = noticeRows(noticed.transactionId).mapNotNull { it.number("_id") }.toSet()
     val lived =
         entry {
             receiver.notice({ receiveNotices }, noticed.bytes, 1, receive.inHand.take())
         }
     if (lived) noticed.isTaken = true
-    if (lived) noticeDoneAtOnce(noticed)
+    if (lived) noticeDoneAtOnce(noticed, before)
 }
 
 internal fun World.answerFetch(
