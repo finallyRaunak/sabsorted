@@ -8,7 +8,6 @@ import com.itoolverse.sabsorted.data.user.SendDao
 import com.itoolverse.sabsorted.data.user.SendRow
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
-import java.util.concurrent.atomic.AtomicLong
 
 /** [FULL] where no more files are taken. */
 internal enum class Attached { SAVED, FULL, NOT_SAVED }
@@ -42,7 +41,7 @@ class Drafts internal constructor(
         val by: Long?,
     )
 
-    private val order = AtomicLong()
+    private val numbers = BoxNumbers()
 
     // All three are read and changed under the send lock alone.
     // What last ended the draft of a chat.
@@ -50,11 +49,8 @@ class Drafts internal constructor(
     private val saved = HashMap<String, Long>()
     private val unshown = Unshown()
 
-    // When a file of a draft was last added or taken away.
-    private val refiled = HashMap<String, Long>()
-
     /** Take it when the text is read from the box, and give it to [save] with that text. */
-    fun boxRead(): Long = order.incrementAndGet()
+    fun boxRead(): Long = numbers.next()
 
     /**
      * For a chat that is opened, before its box saves anything. [threadIds] are its threads in Android's store.
@@ -90,7 +86,9 @@ class Drafts internal constructor(
             val end = ended[chatKey]
             // The box that emptied the draft has not taken the answer yet: what it holds is newer than that.
             val isOwnClear = end != null && box.seen == end.by
-            val isOld = end != null && !isOwnClear && box.seen != 0L && box.seen < end.mark
+            val isEnded = end != null && !isOwnClear && box.seen != 0L && box.seen < end.mark
+            // Restored from before the process ended: it may hold what was sent, or lack what was added.
+            val isOld = isEnded || numbers.isForeign(box.seen)
             when {
                 version < (saved[chatKey] ?: 0) -> {
                     answer(SaveEnd.OVERTAKEN, own(chatKey)?.row?.let { shown(it) })
@@ -137,12 +135,10 @@ class Drafts internal constructor(
     internal fun isNewerThan(
         chatKey: String,
         seen: Long,
-    ) = unshown.isNewerThan(chatKey, seen) || (refiled[chatKey] ?: 0) > seen
+    ) = numbers.isForeign(seen) || unshown.isNewerThan(chatKey, seen) || numbers.isRefiledSince(chatKey, seen)
 
     /** A file of the draft of [chatKey] was added or taken away. Under the lock. */
-    internal fun refiled(chatKey: String) {
-        refiled[chatKey] = boxRead()
-    }
+    internal fun refiled(chatKey: String) = numbers.refiled(chatKey)
 
     /**
      * Saves the draft of [chatKey] with the files that [add] makes of its own. With none of ours, the draft of
@@ -160,8 +156,9 @@ class Drafts internal constructor(
         if (own == null || (own.row == null && gathered?.isLeft != false)) return Attached.NOT_SAVED
         val old = own.row
         val files = add(old?.attachmentFiles) ?: return Attached.FULL
-        if (old == null && !store.isReadable()) return Attached.NOT_SAVED
-        val from = if (old == null) store.find(chatKey, threadIds) else null
+        // Not "none there" while theirs cannot be read: it would go from the box, and the file without its text.
+        val theirs = (if (old == null) store.seek(chatKey, threadIds) else Sought(null)) ?: return Attached.NOT_SAVED
+        val from = theirs.draft
         if (from != null && !store.note(chatKey, from, from.body)) return Attached.NOT_SAVED
         val to = old?.recipients?.takeIf { it.isNotEmpty() } ?: lines(recipients)
         val body = old?.body ?: from?.body.orEmpty()

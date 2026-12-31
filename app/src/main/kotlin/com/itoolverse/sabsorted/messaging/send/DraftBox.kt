@@ -8,7 +8,8 @@ import com.itoolverse.sabsorted.data.store.StoreDraft
  * 1. Before Drafts.open, take Drafts.boxRead as what the box has seen. The box saves nothing until open has
  *    answered; where it shows a draft, keep that one's seen and fromStore instead. open throws where our draft
  *    cannot be read, or is under an old key of the chat and cannot be moved: that is not an empty box. seen
- *    means nothing in another process: a box that is restored after one ended opens anew.
+ *    holds in the process that gave it alone: a box that is restored after one ended keeps what was typed
+ *    aside, opens anew, and puts it after what open shows, or keeps one where the two are the same.
  * 2. Save only a box the person has changed since it last took an answer, with a version from Drafts.boxRead
  *    taken as the box is read, and the seen and fromStore it holds.
  * 3. A save answers with the draft as it is after it.
@@ -16,9 +17,11 @@ import com.itoolverse.sabsorted.data.store.StoreDraft
  *    and fromStore as they were, and save again.
  *    SAVED with no draft: take the answer's seen, drop fromStore, keep what the person has typed since.
  *    OVERTAKEN: nothing to do.
- *    OUTDATED: the draft was sent, or cleared by another box, since this box took one. Nothing was saved. The
- *    box keeps the text it has, after the answer's where there is a draft, takes the answer's seen, drops
- *    fromStore, and tells the person. It is saved with their next change. A box's own clear never does this.
+ *    OUTDATED: the draft was sent, or cleared by another box, since this box took one, or the box's seen is
+ *    from a process that ended. Nothing was saved. The box has both texts, its own and the answer's: it
+ *    keeps the text it has, after the answer's where there is a draft, takes the answer's seen, drops
+ *    fromStore, and tells the person; where the two are the same it keeps one. It is saved with their next
+ *    change. A box's own clear never does this.
  *    NOT_SAVED: tell the person, keep the box as it is.
  * 4. Take what Drafts.observe gives only when the box has nothing unsaved and the seen given is greater than the
  *    box's. With something unsaved, save first.

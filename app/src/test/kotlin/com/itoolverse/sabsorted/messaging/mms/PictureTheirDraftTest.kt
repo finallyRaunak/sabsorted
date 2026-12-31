@@ -1,6 +1,7 @@
 package com.itoolverse.sabsorted.messaging.mms
 
 import com.itoolverse.sabsorted.data.model.MessageBox
+import com.itoolverse.sabsorted.messaging.fake.StoreCall
 import com.itoolverse.sabsorted.messaging.send.BoxText
 import com.itoolverse.sabsorted.messaging.send.Killed
 import com.itoolverse.sabsorted.messaging.send.RESULT_ACCEPTED
@@ -135,6 +136,57 @@ class PictureTheirDraftTest {
             assertEquals("", phone.draftRow(GROUP)?.body.orEmpty())
         }
 
+    @Test
+    fun aFileIsNotAttachedWhereTheNotesCannotBeRead() =
+        phone.use {
+            leave()
+            // So that there is a file of notes to read.
+            runBlocking { drafts.appendFromOutside(RAVI, listOf(RAVI), "shared", "made-up hand-in") }
+            phone.world.failsFileReads = true
+
+            assertEquals(AttachEnd.NotSaved, attach())
+
+            assertNull(phone.draftRow(ASHA))
+        }
+
+    @Test
+    fun aFileIsNotAttachedWhereTheirDraftsCannotBeAskedFor() =
+        phone.use {
+            leave()
+            phone.world.store.refused += StoreCall.DRAFTS
+
+            assertEquals(AttachEnd.NotSaved, attach())
+
+            assertNull(phone.draftRow(ASHA))
+            assertEquals(emptySet<String>(), phone.fileNames())
+        }
+
+    @Test
+    fun aFileIsAttachedWithoutTheRole() =
+        phone.use {
+            leave()
+            phone.world.store.hasAccess = false
+
+            added()
+
+            assertEquals("", phone.draftRow(ASHA)?.body)
+        }
+
+    // Files that an undo gives back are not told by a box that clears its text without having seen them.
+    @Test
+    fun aClearDoesNotLetAnotherBoxSendWhatWasGivenBack() =
+        phone.use {
+            phone.choices = PictureChoices(undoMs = 5_000)
+            added(chat = GROUP)
+            val waiting = phone.send() as PictureStart.Waiting
+            val first = save("typed", null, chat = GROUP).draft
+            val second = open(GROUP)!!
+            runBlocking { phone.sender.undo(waiting.sendId) }
+            save("", first, chat = GROUP)
+
+            assertEquals(PictureStart.DraftChanged, send(second.seen, chat = GROUP))
+        }
+
     // The box showed their draft, and the file went in without finding it.
     @Test
     fun aTextClearedBesideFilesStaysCleared() =
@@ -165,7 +217,7 @@ class PictureTheirDraftTest {
             when (act) {
                 "clear" -> save("", shown)
                 "remove" -> remove(file)
-                else -> send(shown?.seen ?: Long.MAX_VALUE)
+                else -> send(shown?.seen ?: drafts.boxRead())
             }
             shown = open()
         }

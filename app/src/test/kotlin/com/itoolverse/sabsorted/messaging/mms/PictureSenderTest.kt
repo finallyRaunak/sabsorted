@@ -332,7 +332,9 @@ class PictureSenderTest {
         phone.draft("made up words")
 
         assertEquals(PictureStart.Refused(PictureRefusal.OwnNumberUnknown), phone.send())
-        runBlocking { phone.sender.fromBox(GROUP, listOf(ASHA, RAVI), 1, Long.MAX_VALUE, 0, isListConfirmed = true) }
+        val drafts = phone.world.sender.drafts
+        val seen = drafts.boxRead()
+        runBlocking { phone.sender.fromBox(GROUP, listOf(ASHA, RAVI), 1, seen, 0, isListConfirmed = true) }
 
         assertEquals(listOf(ASHA, RAVI), phone.given.single().to)
     }

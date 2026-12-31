@@ -13,6 +13,11 @@ private val GONE = listOf(SendState.SENT, SendState.DELIVERED)
 private const val NO_ROW = "*"
 private const val NEVER = "!"
 
+/** [draft] is null where there is none. */
+internal class Sought(
+    val draft: StoreDraft?,
+)
+
 /**
  * The drafts that other apps left in Android's store, and the notes of what was taken from outside. A draft there
  * is changed by nothing here, and is removed only when the person has sent or cleared the copy made of it.
@@ -35,23 +40,32 @@ internal class StoreDrafts(
     suspend fun find(
         chatKey: String,
         threadIds: Set<Long>,
-    ): StoreDraft? {
-        val done =
-            notes.read()?.copies?.filter { it.isCleared || it.clearing != null || it.sentDateMs != null }
-                ?: return null
-        return all().orEmpty().firstOrNull { draft ->
-            done.none { it.isOf(draft) } &&
-                draft.body.isNotEmpty() &&
-                if (draft.address.isEmpty()) {
-                    draft.threadId in threadIds
-                } else {
-                    orNull { keys.chatKey(draft.address, draft.subId) } == chatKey
-                }
-        }
-    }
+    ): StoreDraft? = seek(chatKey, threadIds)?.draft
 
-    /** False while the notes cannot be read, and so no draft of another app is told. */
-    fun isReadable() = notes.read() != null
+    /**
+     * As [find], but null where the notes or the drafts cannot be read, which is not the same as none. Without
+     * the role no draft of another app can be read, and none is told.
+     */
+    suspend fun seek(
+        chatKey: String,
+        threadIds: Set<Long>,
+    ): Sought? {
+        val done = notes.read()?.copies?.filter { it.isCleared || it.clearing != null || it.sentDateMs != null }
+        val answer = if (done == null) StoreAnswer.Failed else store.drafts()
+        if (done == null || answer == StoreAnswer.Failed) return null
+        val drafts = (answer as? StoreAnswer.Rows)?.value.orEmpty()
+        return Sought(
+            drafts.firstOrNull { draft ->
+                done.none { it.isOf(draft) } &&
+                    draft.body.isNotEmpty() &&
+                    if (draft.address.isEmpty()) {
+                        draft.threadId in threadIds
+                    } else {
+                        orNull { keys.chatKey(draft.address, draft.subId) } == chatKey
+                    }
+            },
+        )
+    }
 
     /** Noted before [body], which holds the copy, is saved. False when it could not be: then it is not to be. */
     fun note(
@@ -82,7 +96,7 @@ internal class StoreDrafts(
         // Where it cannot be told whether the chat has a copy, it is cleared as any other.
         val chat = notes.hash(chatKey)
         val held = chat?.let { held(it) } ?: return true
-        val mark = old?.takeIf { it.isNotEmpty() }?.let(notes::hash) ?: NO_ROW
+        val mark = old?.let(notes::hash) ?: NO_ROW
         val print = shown?.let(::printOf).orEmpty()
         return notes.change { all ->
             val marked = all.copies.map { if (it in held) it.copy(clearing = mark) else it }

@@ -6,6 +6,19 @@ import android.provider.OpenableColumns
 import com.itoolverse.sabsorted.messaging.send.isAttachable
 import java.io.InputStream
 
+/** Asks [question] only where [address] may be read; null otherwise, and where it throws. */
+@Suppress("TooGenericExceptionCaught", "SwallowedException") // What another app throws could name the file.
+internal fun <T> askedOf(
+    address: String,
+    ownPackage: String,
+    question: () -> T,
+): T? =
+    try {
+        if (isAttachable(address, ownPackage)) question() else null
+    } catch (e: Exception) {
+        null
+    }
+
 /**
  * [Picked] for an address another app or the picker gave. Only a `content:` address of another app is read, and
  * none of messages or contacts: a path, or such an address, would have the app send what is private.
@@ -15,8 +28,6 @@ class AndroidPicked(
     private val uri: Uri,
 ) : Picked {
     private val context = context.applicationContext
-
-    private val isForeign = isAttachable(uri.toString(), this.context.packageName)
 
     override val type: String? get() = ask { context.contentResolver.getType(uri) }
 
@@ -31,12 +42,5 @@ class AndroidPicked(
 
     override fun open(): InputStream? = ask { context.contentResolver.openInputStream(uri) }
 
-    // What another app throws is its own, and could name the file.
-    @Suppress("TooGenericExceptionCaught", "SwallowedException")
-    private fun <T> ask(question: () -> T): T? =
-        try {
-            if (isForeign) question() else null
-        } catch (e: Exception) {
-            null
-        }
+    private fun <T> ask(question: () -> T): T? = askedOf(uri.toString(), context.packageName, question)
 }

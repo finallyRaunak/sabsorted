@@ -139,6 +139,16 @@ class PictureSafetyTest {
         assertFalse(isRead("content", null))
     }
 
+    @Test
+    fun nothingIsAskedOfAnAddressThatMayNotBeRead() {
+        fun asked(address: String) = askedOf(address, "com.itoolverse.sabsorted") { "the answer" }
+
+        assertEquals("the answer", asked("content://media/1"))
+        assertEquals(null, asked("content://sms/1"))
+        assertEquals(null, asked("file:///made/up"))
+        assertEquals(null, askedOf("content://media/1", "com.itoolverse.sabsorted") { error("made up failure") })
+    }
+
     private fun plan(
         vararg to: String,
         own: Map<Int, String>? = mapOf(1 to OWN),

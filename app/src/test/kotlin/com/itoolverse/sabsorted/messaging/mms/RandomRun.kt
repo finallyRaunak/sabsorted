@@ -368,9 +368,12 @@ internal class RandomRun(
 
     private fun waitOut() = handsNothingOver { phone.world.waitRunsOut(LONG_AFTER_MS) }
 
+    // The box is gone with the process, or is restored as it was.
     private fun start() {
-        maybeGone += box.emptied
-        box.close()
+        if (random.nextBoolean()) {
+            maybeGone += box.emptied
+            box.close()
+        }
         handsNothingOver { phone.restart() }
     }
 
