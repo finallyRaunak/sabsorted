@@ -99,6 +99,10 @@ internal class World(
     fun look() {
         val state = StoredSummaryFile(File(folder, "alert_summary")).read()
         state.counted.forEach { model.counted += it.tag }
+        heldFiles().forEach { file ->
+            val body = (file.message as? HeldMessage.Sms)?.sms?.body
+            model.sms.filter { it.body == body }.forEach { it.heldTags += "HELD:${file.id}" }
+        }
         model.notices.forEach { noticed ->
             noticeRows(noticed.transactionId).forEach {
                 noticed.tags += "MMS:${it.number("_id")}:${it.number("date")!! * 1_000}"

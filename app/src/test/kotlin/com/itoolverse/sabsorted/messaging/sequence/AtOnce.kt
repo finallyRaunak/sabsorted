@@ -134,7 +134,13 @@ internal fun World.undoTimeIsOver(ms: Long) {
     if (due.isEmpty()) return
     val texts = due.map { it.text }
     // A picture message's text is in its row, and the send is of the chat.
-    val pictureChats = due.filter { it.way == Way.PICTURE }.map { keyOf(it.chat) }.toSet()
+    // A chat that another picture message was tapped in may hold that one's send: it is then left out.
+    val others =
+        model.taps
+            .filter { it.way == Way.PICTURE && it !in due }
+            .map { keyOf(it.chat) }
+            .toSet()
+    val pictureChats = due.filter { it.way == Way.PICTURE }.map { keyOf(it.chat) }.toSet() - others
     val still =
         Seen(this)
             .sends

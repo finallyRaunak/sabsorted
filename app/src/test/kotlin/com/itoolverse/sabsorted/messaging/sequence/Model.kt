@@ -38,6 +38,9 @@ internal class Arrived(
     var deaths = 0
     var deliveredAt = 0L
 
+    /** The tags of held files that were seen with these words: a summary may have counted it under one. */
+    val heldTags = mutableSetOf<String>()
+
     /** Android always announces to the SMS app first; run the other way round, a second row is allowed. */
     var isReversed = false
 

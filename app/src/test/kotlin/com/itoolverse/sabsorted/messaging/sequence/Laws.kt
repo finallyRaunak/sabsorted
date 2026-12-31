@@ -123,7 +123,7 @@ private fun World.alerted(seen: Seen) {
                 // Seen in the app.
                 rows.any { it.isRead }
         if (excused) return@forEach
-        val tags = (seen.tagsOfBody(sms.body) + rows.map(seen::tagOf)).toSet()
+        val tags = (seen.tagsOfBody(sms.body) + rows.map(seen::tagOf)).toSet() + sms.heldTags
         val isHeard = tags.any { isHeardOf(it) }
         // RECV-4: the same message given twice has one alert, and the second of two may be only shown.
         val isRepeat = model.sms.count { it.body == sms.body } > 1
