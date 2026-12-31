@@ -75,7 +75,9 @@ class AndroidFetchedStore internal constructor(
             put("tr_id", writeId)
             content.origin?.let {
                 put("ct_l", it.contentLocation)
-                put("resp_txt", it.transactionId)
+                // Not `resp_txt`: Android's own reader of a message throws on a row that has it.
+                put("retr_txt", asStored(it.transactionId))
+                put("retr_txt_cs", UTF_8_NUMBER)
             }
             put("ct_t", if (content.parts.any { it.contentType == LAYOUT }) MULTIPART_RELATED else MULTIPART_MIXED)
             put("date", content.dateSeconds)

@@ -11,6 +11,7 @@ import com.itoolverse.sabsorted.data.store.AndroidPictureStore
 import com.itoolverse.sabsorted.data.store.FetchedContent
 import com.itoolverse.sabsorted.data.store.FetchedPart
 import com.itoolverse.sabsorted.data.store.Notice
+import com.itoolverse.sabsorted.data.store.NoticeOrigin
 import com.itoolverse.sabsorted.data.store.SmsAccess
 import com.itoolverse.sabsorted.data.store.StoreAnswer
 import com.itoolverse.sabsorted.data.store.WrittenRow
@@ -64,22 +65,25 @@ class AndroidFetchedStoreDeviceTest {
         made.forEach { (id, date) -> resolver.delete(Telephony.Mms.CONTENT_URI, "_id=$id AND date=$date", null) }
     }
 
-    private fun content(dateSeconds: Long) =
-        FetchedContent(
-            sender = phoneSender(2),
-            to = listOf(phoneSender(3)),
-            cc = emptyList(),
-            subject = SUBJECT,
-            dateSeconds = dateSeconds,
-            sentAtSeconds = dateSeconds - 5,
-            subId = sim,
-            parts =
-                listOf(
-                    FetchedPart("text/plain", TEXT.toByteArray(), TEXT, name = "a.txt"),
-                    FetchedPart("image/jpeg", PICTURE, null, contentId = "<b>"),
-                ),
-            chat = setOf(phoneSender(2)),
-        )
+    private fun content(
+        dateSeconds: Long,
+        origin: NoticeOrigin? = null,
+    ) = FetchedContent(
+        origin = origin,
+        sender = phoneSender(2),
+        to = listOf(phoneSender(3)),
+        cc = emptyList(),
+        subject = SUBJECT,
+        dateSeconds = dateSeconds,
+        sentAtSeconds = dateSeconds - 5,
+        subId = sim,
+        parts =
+            listOf(
+                FetchedPart("text/plain", TEXT.toByteArray(), TEXT, name = "a.txt"),
+                FetchedPart("image/jpeg", PICTURE, null, contentId = "<b>"),
+            ),
+        chat = setOf(phoneSender(2)),
+    )
 
     private fun draft(
         content: FetchedContent,
@@ -116,6 +120,17 @@ class AndroidFetchedStoreDeviceTest {
             assertEquals(listOf("image/jpeg", "text/plain"), parts.map { it[0]!! }.sorted())
             assertEquals(TEXT, parts.single { it[0] == "text/plain" }[1])
         }
+    }
+
+    // What a second announcement of the notice looks for. Not `resp_txt`: Android's own reader throws on it.
+    @Test
+    fun whatTheNoticeSaidReadsBackFromTheRow() {
+        val origin = NoticeOrigin("T-made-up", "http://mms.example/made-up")
+        val id = draft(content(BASE_SECONDS + 40, origin), "w-origin")
+
+        val row = read("content://mms/$id", arrayOf("ct_l", "retr_txt", "retr_txt_cs", "resp_txt")).single()
+
+        assertEquals(listOf(origin.contentLocation, origin.transactionId, "106", null), row.toList())
     }
 
     @Test

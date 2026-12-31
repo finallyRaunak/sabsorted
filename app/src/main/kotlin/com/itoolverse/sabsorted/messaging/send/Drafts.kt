@@ -128,6 +128,16 @@ class Drafts internal constructor(
             }
         }
 
+    /** True only where it is known that the draft of [chatKey] took the hand-over named [handIn]. */
+    suspend fun hasTaken(
+        chatKey: String,
+        handIn: String,
+    ): Boolean =
+        lock.locked {
+            gather(chatKey)
+            own(chatKey)?.isSettled == true && store.isHandedIn(handIn) == true
+        }
+
     /**
      * Whether the draft of [chatKey] holds what a box which has [seen] does not show, or not a file that it does.
      * Under the lock.

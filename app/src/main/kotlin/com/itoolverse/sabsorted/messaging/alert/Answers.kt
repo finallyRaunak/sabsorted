@@ -69,6 +69,7 @@ internal class Answers(
     private val simFor: suspend (chatKey: String) -> SimAnswer,
     private val keys: DraftKeys,
     private val keepDraft: suspend (chatKey: String, recipients: List<String>, body: String, handIn: String) -> Boolean,
+    private val isHandedIn: suspend (chatKey: String, handIn: String) -> Boolean,
     private val privacy: () -> AlertPrivacy?,
     private val isReduced: () -> Boolean,
 ) {
@@ -96,7 +97,7 @@ internal class Answers(
                         if (asked.isToKeep) {
                             keep(asked, handIn(reply, dateMs))
                         } else {
-                            send(asked, subId, dateMs, isFirst)
+                            keptBefore(asked, handIn(reply, dateMs)) ?: send(asked, subId, dateMs, isFirst)
                         }
                     }
 
@@ -133,7 +134,8 @@ internal class Answers(
                 } else {
                     val asked = asked(message, reply.text)
                     chatKey = asked.chatKey
-                    if (asked.isToKeep) keep(asked, handIn(reply, dateMs)) else keepUnsent(asked, dateMs)
+                    val handIn = handIn(reply, dateMs)
+                    if (asked.isToKeep) keep(asked, handIn) else keptBefore(asked, handIn) ?: keepUnsent(asked, dateMs)
                 }
             }
         return chatKey to answered
@@ -175,6 +177,16 @@ internal class Answers(
         val isKept = orNull { keepDraft(asked.chatKey, asked.recipients, asked.text, handIn) } == true
         return Answered.Ended(ReplyOutcome(if (isKept) Replied.KEPT else Replied.LOST, isSure = true))
     }
+
+    // A process that ended may have kept this very answer as the draft, for a reason that is gone since. It is
+    // then neither sent nor kept again. In doubt it goes on: kept twice is better than lost.
+    private suspend fun keptBefore(
+        asked: Asked,
+        handIn: String,
+    ): Answered? =
+        Answered
+            .Ended(ReplyOutcome(Replied.KEPT, isSure = true))
+            .takeIf { orNull { isHandedIn(asked.chatKey, handIn) } == true }
 
     /** With only the chat's key to go by, which has one person to a line. */
     suspend fun keepIn(

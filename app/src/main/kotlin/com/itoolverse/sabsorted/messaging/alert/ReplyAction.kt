@@ -34,6 +34,7 @@ class ReplyAction(
     private val taken: ReplyJournal,
     private val open: OpenReplies,
     keepDraft: suspend (chatKey: String, recipients: List<String>, body: String, handIn: String) -> Boolean,
+    isHandedIn: suspend (chatKey: String, handIn: String) -> Boolean,
     private val notices: ReplyNotices,
     private val read: ReadAction,
     private val settling: AlertSettling,
@@ -41,7 +42,7 @@ class ReplyAction(
     privacy: () -> AlertPrivacy?,
     isReduced: () -> Boolean,
 ) {
-    private val answers = Answers(replies, messages, sims, simFor, keys, keepDraft, privacy, isReduced)
+    private val answers = Answers(replies, messages, sims, simFor, keys, keepDraft, isHandedIn, privacy, isReduced)
 
     /** One answer at a time. */
     private val order = Mutex()
