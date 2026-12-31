@@ -10,6 +10,9 @@ import java.io.File
  */
 internal fun watchedFolder(): File = File(System.getProperty("java.io.tmpdir")!!)
 
+// A database with what SQLite keeps beside it, the copy that replaces a damaged user.db, and the answers that are
+// not yet sent with the file that replaces them.
+private val RECORD = Regex("""(user\.db(\.new)?|derived\.db)(-wal|-shm|-journal)?|open_replies(\.tmp)?|reserve""")
 private val FETCHED = Regex("""f\d+-\d+|a\d+""")
 private val SENT = Regex("""[ap][0-9a-f-]{36}(\.tmp)?""")
 
@@ -18,8 +21,7 @@ internal fun mayHold(path: String): Set<Mark> {
     val name = path.substringAfterLast('/')
     val folder = path.substringBeforeLast('/', "").substringAfterLast('/')
     val isRecord =
-        name.startsWith("user.db") || name.startsWith("derived.db") || name.startsWith("open_replies") ||
-            name == "reserve" || folder == "incoming_hold" ||
+        RECORD.matches(name) || folder == "incoming_hold" ||
             (folder == "mms" && FETCHED.matches(name)) || (folder == "send" && SENT.matches(name))
     return if (isRecord) EVERY_MARK else emptySet()
 }

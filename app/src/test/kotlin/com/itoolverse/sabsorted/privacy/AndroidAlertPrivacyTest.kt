@@ -116,28 +116,45 @@ class AndroidAlertPrivacyTest {
         return listOf(marked, code)
     }
 
+    /** The app's own builder; [icon] may throw, for the alert that is made when the usual one cannot be. */
+    private fun builder(
+        isLocked: Boolean,
+        icon: () -> Unit,
+    ) = AndroidAlertBuilder(
+        context = context,
+        texts = AlertTexts(FakeAlertWords()),
+        intents = ExplicitAlertIntents(context, MarkedScreen::class.java, MarkedReceiver::class.java),
+        sources =
+            AlertSources(
+                privacy = { AlertPrivacy() },
+                replySims =
+                    object : ReplySims {
+                        override fun of(alert: NewAlert) = ReplySim.Direct()
+
+                        override fun drop(tag: String) = Unit
+                    },
+                lock = { isLocked },
+                nameOf = { MARK_NAME },
+            ),
+        icon = {
+            icon()
+            android.R.drawable.ic_dialog_info
+        },
+    )
+
     @Test
     fun `no tag, group, channel or address of an alert holds anything of its message`() {
-        listOf(false, true).forEach { isLocked ->
+        var plain = 0
+        // Also the alert that is made when the usual one cannot be.
+        listOf(false, true).flatMap { listOf(it to false, it to true) }.forEach { (isLocked, isPlain) ->
+            manager.cancelAll()
             val builder =
-                AndroidAlertBuilder(
-                    context = context,
-                    texts = AlertTexts(FakeAlertWords()),
-                    intents = ExplicitAlertIntents(context, MarkedScreen::class.java, MarkedReceiver::class.java),
-                    sources =
-                        AlertSources(
-                            privacy = { AlertPrivacy() },
-                            replySims =
-                                object : ReplySims {
-                                    override fun of(alert: NewAlert) = ReplySim.Direct()
-
-                                    override fun drop(tag: String) = Unit
-                                },
-                            lock = { isLocked },
-                            nameOf = { MARK_NAME },
-                        ),
-                    icon = { android.R.drawable.ic_dialog_info },
-                )
+                builder(isLocked) {
+                    if (isPlain) {
+                        plain++
+                        error("no icon")
+                    }
+                }
             val disk =
                 object : SafeFiles() {
                     override fun sync(path: File) = Unit
@@ -173,6 +190,7 @@ class AndroidAlertPrivacyTest {
             manager.notificationChannels.forEach { look("channel", "${it.id} ${it.name}") }
         }
 
+        assertTrue("$plain plain alerts", plain >= 6)
         assertTrue("$intents intents", intents > 8)
         assertEquals("", found.joinToString("\n"))
     }

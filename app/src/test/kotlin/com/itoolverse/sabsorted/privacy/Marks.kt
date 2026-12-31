@@ -37,13 +37,15 @@ internal enum class Mark(
 internal val EVERY_MARK = Mark.entries.toSet()
 
 // A random id, key or print, which may hold any four characters by chance: a UUID, a print in hex, a key or a
-// keyed hash of 32 bytes in base 64, and a random number. No mark is written so.
+// keyed hash of 32 bytes in base 64, what a default toString says of an object, and a random number. No mark is
+// written so.
 private val RANDOM =
     Regex(
         listOf(
             "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
             "(?=[0-9]*[a-f])[0-9a-f]{32,}",
             "(?<![A-Za-z0-9+/])[A-Za-z0-9+/]{43}=(?![A-Za-z0-9+/=])",
+            "@[0-9a-f]{1,8}",
             "\\d{16,}",
         ).joinToString("|"),
     )
@@ -52,7 +54,8 @@ private val RANDOM =
 private fun String.asWritten() = listOf(this, uppercase(), replaceFirstChar(Char::uppercase))
 
 internal fun marksIn(value: String): Set<Mark> {
-    val said = RANDOM.replace(value, "-")
+    // A long number that holds the whole marked one is that one joined to another, as to a date.
+    val said = RANDOM.replace(value) { if (DIGITS in it.value) it.value else "-" }
     return Mark.entries.filterTo(mutableSetOf()) { mark ->
         mark.pieces.any { piece -> piece.asWritten().any(said::contains) }
     }
