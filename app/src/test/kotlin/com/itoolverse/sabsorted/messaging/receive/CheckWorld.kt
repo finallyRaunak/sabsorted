@@ -77,6 +77,9 @@ internal class CheckWorld(
     /** What a full read of the store gives. */
     val stored = mutableListOf<StoredMessage>()
 
+    /** What happens when a full read is asked for. */
+    var whileReading: () -> Unit = {}
+
     /** The look-up of what is in Spam fails. */
     var isSpamUnknown = false
 
@@ -101,7 +104,10 @@ internal class CheckWorld(
                 },
                 memory = memory,
                 unsavedWaitMs = 0,
-                read = { asked -> stored.filter { it.ref in asked } },
+                read = { asked ->
+                    whileReading()
+                    stored.filter { it.ref in asked }
+                },
             ).run()
         }
 

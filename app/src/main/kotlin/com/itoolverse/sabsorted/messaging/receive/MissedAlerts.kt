@@ -73,21 +73,20 @@ class MissedAlerts(
                 }
             if (!mayBeInDelivery) silent.forEach(::markSeen)
             val held = if (mayBeInDelivery) emptyList() else heldDue.messages()
-            val isAlerted = posting.alert(savedOf(ours) + held)
+            val isAlerted = posting.alert(ours.map(::unreadOf) + held, ::withChats)
             cancelMoved()
             isAlerted && unseen.isWhole && !mayBeInDelivery && !window.isUndecided
         }
     }
 
     // A downloaded picture message is keyed by everyone in it, which its row here does not tell.
-    private suspend fun savedOf(rows: List<UnseenRow>): List<SavedMessage> {
-        val pictures = rows.filter { it.ref.kind == MessageKind.MMS && !it.isNotice }.map { it.ref }
-        val whole = if (pictures.isEmpty()) emptyList() else orNull { read(pictures) }.orEmpty()
-        val byRef = whole.associateBy { it.ref }
-        return rows.map { row ->
-            val isPicture = row.ref in pictures
-            val message = byRef[row.ref]?.takeIf { it.dateMs == row.dateMs }
-            savedOf(row, if (isPicture) wholeChat(message, parts, ownNumbers) else null)
+    private suspend fun withChats(messages: List<SavedMessage>): List<SavedMessage> {
+        val refs = messages.mapNotNull { (it.kept as? Kept.Row)?.ref }
+        val byRef = orNull { read(refs) }.orEmpty().associateBy { it.ref }
+        return messages.map { message ->
+            val ref = (message.kept as? Kept.Row)?.ref
+            val whole = byRef[ref]?.takeIf { it.dateMs == message.arrivedAtMs }
+            message.with(wholeChat(whole, parts, ownNumbers))
         }
     }
 
@@ -124,10 +123,8 @@ class MissedAlerts(
     }
 }
 
-private fun savedOf(
-    row: UnseenRow,
-    chat: Chat?,
-): SavedMessage {
+// The chat of a downloaded picture message is not known until it is read.
+private fun unreadOf(row: UnseenRow): SavedMessage {
     val content =
         when {
             row.isNotice -> AlertContent.PICTURE_WAITING
@@ -139,5 +136,6 @@ private fun savedOf(
 
             else -> AlertContent.TEXT
         }
+    val chat = Chat(null).takeIf { row.ref.kind == MessageKind.MMS && !row.isNotice }
     return SavedMessage(Kept.Row(row.ref), row.sender, row.body, row.subId, row.dateMs, row.sentMs, content, chat)
 }

@@ -307,6 +307,34 @@ class MissedAlertsTest {
     }
 
     @Test
+    fun noSmsWaitsForWhatIsReadOfAPictureMessage() {
+        world.mms(at = NOW - 2_000)
+        world.sms(body = OTP, at = NOW - 1_000)
+        val postedAtTheRead = mutableListOf<Int>()
+        world.whileReading = { postedAtTheRead.add(world.alerts.posted.size) }
+
+        world.missed()
+
+        assertEquals(listOf(1), postedAtTheRead)
+        assertEquals(2, world.alerts.sounds.size)
+    }
+
+    // What is only counted says nothing of its chat, so nothing is read of it.
+    @Test
+    fun countedPictureMessagesAreNotReadAndTheCodeIsNotCounted() {
+        repeat(6) { world.mms(at = NOW - 10_000 + it * 1_000) }
+        world.sms(body = OTP, at = NOW - 1_000)
+        var reads = 0
+        world.whileReading = { reads++ }
+
+        world.missed()
+
+        assertEquals(0, reads)
+        assertEquals(6, world.alerts.counted.size)
+        assertEquals(1, world.alerts.sounds.size)
+    }
+
+    @Test
     fun thePostCarriesTheMarkOfItsRowOfThisDate() {
         val marked = world.sms(at = NOW - 2_000)
         val reused = world.sms(at = NOW - 1_000)

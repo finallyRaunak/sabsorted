@@ -47,5 +47,7 @@ class SavedMessage(
     /** Of a downloaded picture message; null where the sender alone says which chat it is. */
     val chat: Chat? = null,
 ) {
+    fun with(chat: Chat) = SavedMessage(kept, sender, body, subId, arrivedAtMs, sentAtMs, content, chat)
+
     override fun toString() = "SavedMessage($content, content hidden)"
 }
