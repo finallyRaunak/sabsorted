@@ -61,10 +61,3 @@ class AlertUpdates(
         }
     }
 }
-
-/** One step after another. */
-class SortingSteps(
-    private vararg val steps: AfterSorting,
-) : AfterSorting {
-    override suspend fun run(refs: Collection<MessageRef>?) = steps.forEach { it.run(refs) }
-}

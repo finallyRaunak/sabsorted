@@ -6,7 +6,7 @@ import java.util.Base64
 
 private const val FILE = "open_replies"
 
-/** After this an answer that was never dealt with is given up: the database has been unreadable all along. */
+/** After this an answer that still cannot be dealt with is told as not sent, and given up. */
 private const val KEPT_MS = 7 * 86_400_000L
 
 private const val NONE = "-"
@@ -47,6 +47,8 @@ class OpenReplies(
     @Synchronized
     fun all(): List<OpenReply> = bringUpToDate()
 
+    fun isOld(reply: OpenReply) = clock() - reply.dateMs > KEPT_MS
+
     @Synchronized
     fun remove(dateMs: Long) {
         waiting.removeAll { it.dateMs == dateMs }
@@ -57,8 +59,7 @@ class OpenReplies(
     // never written over.
     private fun bringUpToDate(without: Long? = null): List<OpenReply> {
         val stored = read() ?: return waiting.toList()
-        val oldest = clock() - KEPT_MS
-        val all = (stored + waiting).filter { it.dateMs >= oldest && it.dateMs != without }
+        val all = (stored + waiting).filter { it.dateMs != without }
         if (all != stored && write(all)) waiting.clear()
         return all
     }

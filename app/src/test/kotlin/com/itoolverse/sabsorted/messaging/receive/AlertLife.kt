@@ -162,7 +162,9 @@ internal class AlertLife(
             AlertUpdates(this, inHand, checked, { index.sortedAs(it) }, index::read, unsavedWaitMs = 0)
 
         suspend fun sorted(refs: List<MessageRef>) {
-            if (refs.isNotEmpty()) SortingSteps(lateCodes, updates).run(refs)
+            if (refs.isEmpty()) return
+            lateCodes.run(refs)
+            updates.run(refs)
         }
 
         private val retries = {

@@ -41,6 +41,9 @@ internal class ReplyRig : AutoCloseable {
     /** Put in place of the notices that only take notes. Asked for each new process. */
     var noticesOf: (() -> ReplyNotices)? = null
 
+    /** The drafts cannot say whether they took an answer. */
+    var draftsAreSilent = false
+
     /** Put in place of the sender's replies. */
     var replies: ((ReplySends) -> ReplySends)? = null
 
@@ -57,7 +60,10 @@ internal class ReplyRig : AutoCloseable {
             taken = world.journal("quick_replies"),
             open = world.openReplies(),
             keepDraft = world.sender.drafts::appendFromOutside,
-            isHandedIn = world.sender.drafts::hasTaken,
+            isHandedIn = { chatKey, handIn ->
+                check(!draftsAreSilent) { "made-up" }
+                world.sender.drafts.hasTaken(chatKey, handIn)
+            },
             notices = noticesOf?.invoke() ?: taken(),
             read =
                 ReadAction(

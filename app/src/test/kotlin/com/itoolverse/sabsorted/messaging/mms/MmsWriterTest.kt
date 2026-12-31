@@ -3,7 +3,6 @@ package com.itoolverse.sabsorted.messaging.mms
 import com.itoolverse.sabsorted.messaging.mms.pdu.MmsRead
 import com.itoolverse.sabsorted.messaging.mms.pdu.OutgoingPart
 import com.itoolverse.sabsorted.messaging.mms.pdu.readMms
-import com.itoolverse.sabsorted.messaging.mms.pdu.writeAcknowledgement
 import com.itoolverse.sabsorted.messaging.mms.pdu.writeNotifyResponse
 import com.itoolverse.sabsorted.messaging.mms.pdu.writeSendRequest
 import org.junit.Assert.assertArrayEquals
@@ -19,16 +18,15 @@ private fun contains(
 
 class MmsWriterTest {
     @Test
-    fun theAnswersToAFetchAreAsTheLabServerKnowsThem() {
+    fun theAnswerToAFetchIsAsTheLabServerKnowsIt() {
         assertArrayEquals(LAB_NOTIFY_RESPONSE, writeNotifyResponse("T1"))
-        assertArrayEquals(LAB_ACKNOWLEDGEMENT, writeAcknowledgement("R1"))
     }
 
     @Test
     fun aTransactionIdAboveAsciiIsQuotedAndGoesBackAsItCame() {
         val id = String(byteArrayOf(0xC1.toByte(), 0x41), Charsets.ISO_8859_1)
 
-        assertArrayEquals(hex("8C85987FC141008D92"), writeAcknowledgement(id))
+        assertArrayEquals(hex("8C83987FC141008D929581"), writeNotifyResponse(id))
     }
 
     @Test

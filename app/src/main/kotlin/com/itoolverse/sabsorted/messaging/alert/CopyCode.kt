@@ -64,7 +64,7 @@ class CopyCode(
     private val notices: CopyNotices,
     private val sdk: Int = Build.VERSION.SDK_INT,
 ) {
-    private val done = LinkedHashSet<Long>()
+    private val done = LinkedHashSet<AlertKey>()
 
     /** The tap on a button. [unlockFirst] is what the button was built with. */
     fun button(
@@ -111,7 +111,7 @@ class CopyCode(
         if (!isWithText || code == null) return
         // Each message has one chance, at the first of its alerts that has a code: posted again, or updated, it
         // must not take the place of what the person has copied since.
-        val isFirst = isFirst(alert.listDateMs)
+        val isFirst = isFirst(alert.key)
         val isNew = alert.way != AlertWay.HOLD_BACK && (isUpdate || alert.receivedElapsedMs != null)
         val chosen = privacyNow()
         val isAllowed =
@@ -119,7 +119,15 @@ class CopyCode(
         if (isFirst && isNew && isAllowed) put(code)
     }
 
-    private fun isFirst(of: Long) =
+    /** [new] takes the alert of [old] for the same message: what was copied of that one is copied of this one. */
+    fun takeOver(
+        old: AlertKey,
+        new: AlertKey,
+    ) {
+        if (synchronized(done) { old in done }) isFirst(new)
+    }
+
+    private fun isFirst(of: AlertKey) =
         synchronized(done) {
             done.add(of).also { if (done.size > REMEMBERED) done.remove(done.first()) }
         }
@@ -159,6 +167,8 @@ class AutoCopyingAlerts(
         done: (AlertEnd) -> Unit,
     ) {
         alerts.replace(old, new, done)
+        // In the same turn, after whatever copying the old one still waits for.
+        later { copy.takeOver(old, new.key) }
         copyLater(new)
     }
 

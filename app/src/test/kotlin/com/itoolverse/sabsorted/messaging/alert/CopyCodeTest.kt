@@ -117,8 +117,9 @@ class CopyCodeTest {
         id: Long = 1,
         date: Long = 1000,
         content: AlertContent = AlertContent.TEXT,
+        key: AlertKey = AlertKey.Row(MessageRef(MessageKind.SMS, id), date),
     ) = NewAlert(
-        key = AlertKey.Row(MessageRef(MessageKind.SMS, id), date),
+        key = key,
         chatKey = "chat",
         sender = "+91 00000 12345",
         body = "made-up",
@@ -198,11 +199,33 @@ class CopyCodeTest {
 
         posting.post(alert()) {}
         posting.post(alert()) {}
-        posting.replace(AlertKey.Held("x"), alert(id = 9)) {}
         waiting.forEach { it.run() }
 
         assertEquals(listOf("111111"), copied)
-        assertEquals(3, alerts.posted.size)
+        assertEquals(2, alerts.posted.size)
+    }
+
+    // Two picture messages of one second, or a clock that is far behind.
+    @Test
+    fun anotherMessageOfTheSameTimeIsCopiedToo() {
+        privacy = automatic
+
+        post(alert(), alert(codes = listOf("333333"), id = 2))
+
+        assertEquals(listOf("111111", "333333"), copied)
+    }
+
+    @Test
+    fun theRowThatTakesTheAlertOfAHeldCopyIsNotCopiedAgain() {
+        privacy = automatic
+        val posting = posting()
+        val held = AlertKey.Held("x")
+
+        posting.post(alert(key = held)) {}
+        posting.replace(held, alert()) {}
+        waiting.forEach { it.run() }
+
+        assertEquals(listOf("111111"), copied)
     }
 
     @Test

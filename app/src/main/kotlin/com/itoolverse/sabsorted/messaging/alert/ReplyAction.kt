@@ -125,7 +125,9 @@ class ReplyAction(
     private suspend fun restore(reply: OpenReply) {
         val what = whatOf(reply)
         val date = taken.dateOf(what) ?: reply.dateMs
-        val (chatKey, answered) = answers.left(reply, date)
+        val (chatKey, found) = answers.left(reply, date)
+        // Given up only once the person has been told: they can type it again.
+        val answered = if (found == Answered.Unknown && open.isOld(reply)) Answered.LOST else found
         val isDealtWith = answered != Answered.Unknown && conclude(what, chatKey, answered)
         if (isDealtWith) open.remove(reply.dateMs) else begun -= reply.dateMs
     }
