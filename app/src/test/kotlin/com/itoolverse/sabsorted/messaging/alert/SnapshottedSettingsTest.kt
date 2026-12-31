@@ -161,11 +161,19 @@ class SnapshottedSettingsTest {
             store.now = SHOWS
             keeper.refresh()
             val gate = CompletableDeferred<Unit>()
+            val isSaving = CompletableDeferred<Unit>()
             var saves = 0
-            store.onUpdate = { if (++saves == 1) gate.await() }
+            store.onUpdate = {
+                if (++saves == 1) {
+                    isSaving.complete(Unit)
+                    gate.await()
+                }
+            }
 
             val first = async { settings.update { it.copy(hideOnLockScreen = true) } }
             val second = async { settings.update { it.copy(copyButtonInAlerts = false) } }
+            // The file is written on another thread first.
+            isSaving.await()
             repeat(20) { yield() }
             assertEquals("the second waits", 1, saves)
             gate.complete(Unit)
