@@ -156,11 +156,21 @@ class PictureWaitTest {
     private fun askedFor(
         number: Int,
         subId: Int,
+        state: DownloadState = DownloadState.MMS_DOWNLOADING,
+        errorCode: String? = null,
     ) = runBlocking {
         val id = 900L + number
         phone.world.databasesThere.user { db ->
             val operation =
-                OperationRow(id, OperationType.MMS_DOWNLOAD, OperationState.RUNNING, "made-up", 0, 0)
+                OperationRow(
+                    id,
+                    OperationType.MMS_DOWNLOAD,
+                    OperationState.RUNNING,
+                    "made-up",
+                    0,
+                    0,
+                    errorCode = errorCode,
+                )
             db.downloads().insertOperation(operation)
             db.downloads().insert(
                 DownloadRow(
@@ -169,7 +179,7 @@ class PictureWaitTest {
                     transactionId = "made-up $number",
                     contentLocation = "made-up location",
                     simSubId = subId,
-                    state = DownloadState.MMS_DOWNLOADING,
+                    state = state,
                     expiresAt = null,
                     askedElapsed = phone.world.radio.elapsed,
                     bootCount = phone.world.radio.boot,
@@ -197,5 +207,39 @@ class PictureWaitTest {
 
             assertEquals(listOf(SendState.SENDING), stateAfter(36))
             assertEquals(listOf(SendState.UNKNOWN), stateAfter(35))
+        }
+
+    @Test
+    fun aDownloadWhoseResultWeGaveUpOnMayStillBeHeldByAndroid() =
+        phone.use {
+            askedFor(1, subId = 2, state = DownloadState.MMS_WAITING)
+            phone.world.radio.elapsed += 11 * ONE_MINUTE
+            handOver(1)
+
+            assertEquals(listOf(SendState.SENDING), stateAfter(36))
+            // It was asked for 11 minutes before, so Android is done with it that much sooner.
+            assertEquals(listOf(SendState.UNKNOWN), stateAfter(24))
+        }
+
+    @Test
+    fun aDownloadLongGivenUpOrAnsweredHoldsUpNothing() =
+        phone.use {
+            askedFor(1, subId = 2, state = DownloadState.MMS_WAITING)
+            askedFor(2, subId = 2, state = DownloadState.MMS_FAILED, errorCode = "fetch")
+            phone.world.radio.elapsed += 120 * ONE_MINUTE
+            handOver(1)
+
+            assertEquals(listOf(SendState.UNKNOWN), stateAfter(36))
+        }
+
+    @Test
+    fun aWaitThatIsOverIsNotPushedBackByALaterMessage() =
+        phone.use {
+            handOver(1)
+            // The job has not run, though the wait is over.
+            phone.world.radio.elapsed += 40 * ONE_MINUTE
+            handOver(2)
+
+            assertEquals(1, jobDelayMinutes())
         }
 }

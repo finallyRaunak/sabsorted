@@ -218,8 +218,15 @@ interface SendDao {
     )
     suspend fun picturePartsOf(bootCount: Int): List<SendPartRow>
 
-    /** The picture messages asked of the server since the start [bootCount], with no answer yet. */
-    @Query("SELECT * FROM mms_download WHERE state = 'MMS_DOWNLOADING' AND boot_count = :bootCount")
+    /**
+     * The picture messages asked of the server since the start [bootCount] that Android may still hold: those
+     * with no answer, also where we gave up on one and wait to ask again.
+     */
+    @Query(
+        "SELECT * FROM mms_download WHERE boot_count = :bootCount AND asked_elapsed IS NOT NULL " +
+            "AND (state = 'MMS_DOWNLOADING' OR (state = 'MMS_WAITING' AND operation_id IN " +
+            "(SELECT id FROM operation WHERE error_code IS NULL)))",
+    )
     suspend fun downloadsAskedIn(bootCount: Int): List<DownloadRow>
 
     /** The files of every draft that has some. */

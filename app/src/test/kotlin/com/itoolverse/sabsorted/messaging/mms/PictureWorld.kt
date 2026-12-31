@@ -100,6 +100,9 @@ internal class FaultyFiles(
     var failsReads = false
     var failsDeletes = false
     var isFull = false
+    var failsListing = false
+
+    override fun names() = if (failsListing) emptyList() else super.names()
 
     override fun output(file: File): FileOutputStream {
         if (isFull) throw IOException("made-up full disk")
@@ -173,6 +176,9 @@ internal class PictureWorld : Closeable {
     /** Flight mode on and Wi-Fi off. */
     var isCutOff = false
 
+    /** The store deletes nothing. */
+    var keepsRows = false
+
     /** The store takes no call of sending. */
     var refusesRows = false
     private var clock = 1_800_000_000_000L
@@ -210,7 +216,7 @@ internal class PictureWorld : Closeable {
                 transactionId: String,
             ): Boolean {
                 world.point()
-                return !refusesRows && whole.delete(id, transactionId).also { world.point() }
+                return !refusesRows && !keepsRows && whole.delete(id, transactionId).also { world.point() }
             }
         }
 

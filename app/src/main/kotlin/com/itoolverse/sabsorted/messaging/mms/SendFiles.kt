@@ -45,6 +45,9 @@ open class SendFiles(
 
     fun file(name: String) = File(folder, name)
 
+    /** Asked of the one file: a folder that cannot be listed says nothing of it. */
+    fun has(name: String) = file(name).exists()
+
     open fun size(name: String): Long = file(name).length()
 
     /** Null when there is none or it cannot be read. */

@@ -126,4 +126,57 @@ class PictureLateSuccessTest {
             assertEquals(listOf(SENT_BOX), phone.boxes())
             assertEquals(2, phone.fileNames().size)
         }
+
+    @Test
+    fun aDamagedSentRowStaysUntilTheNewOneIsWritten() =
+        PictureWorld().use { phone ->
+            damagedThenSent(phone) { phone.tables.refusedMessages = 1 }
+
+            assertEquals(1, phone.rows().size)
+            phone.restart()
+            phone.restart()
+            assertEquals(null, problemOf(phone))
+        }
+
+    @Test
+    fun aDamagedRowThatCannotBeRemovedIsNotJoinedByMoreAndTheFilesStay() =
+        PictureWorld().use { phone ->
+            damagedThenSent(phone) { phone.keepsRows = true }
+            phone.restart()
+            phone.restart()
+
+            assertEquals(2, phone.rows().size)
+            assertEquals(2, phone.fileNames().size)
+            phone.keepsRows = false
+            phone.restart()
+            assertEquals(null, problemOf(phone))
+        }
+
+    private fun damagedThenSent(
+        phone: PictureWorld,
+        before: () -> Unit,
+    ) {
+        phone.draft("made up words")
+        phone.attach()
+        phone.send()
+        phone.android.change("DELETE FROM part WHERE mid=${phone.rows().single().first} AND ct='image/jpeg'")
+        before()
+        phone.answer(0, RESULT_ACCEPTED)
+    }
+
+    @Test
+    fun aFolderThatCannotBeListedReleasesNoFiles() =
+        PictureWorld().use { phone ->
+            phone.draft("made up words")
+            phone.attach()
+            phone.send()
+            phone.android.change("DELETE FROM part WHERE mid=${phone.rows().single().first} AND ct='image/jpeg'")
+            phone.refusesRows = true
+            phone.files.failsListing = true
+
+            phone.answer(0, RESULT_ACCEPTED)
+
+            phone.files.failsListing = false
+            assertEquals(2, phone.fileNames().size)
+        }
 }

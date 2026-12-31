@@ -41,6 +41,9 @@ class PictureRows(
     /**
      * Sees that [send] has one row with all of the message, and records its id. A row that was left half written
      * is found by the transaction id and written again. False when that could not be done.
+     *
+     * A damaged row of a sent message goes only after the new one is whole, shown and recorded: it is what the
+     * chat shows until then. That of another goes first, so that nothing that failed shows twice.
      */
     @Suppress("ReturnCount") // It stops where the store gives no answer or refuses.
     internal suspend fun ensure(send: SendRow): Boolean {
@@ -48,16 +51,31 @@ class PictureRows(
         val found = (store.rows(message.transactionId) as? StoreAnswer.Rows)?.value ?: return false
         val whole = found.firstOrNull { isKept(it, message) }
         val damaged = found.filter { it != whole }
+        val isSent = send.state == SendState.SENT || send.state == SendState.DELIVERED
+        if (!isSent && !removeFirst(send, damaged, message.transactionId)) return false
+        val id = whole?.id ?: write(message) ?: return false
+        val box = if (isSent) MessageBox.SENT else MessageBox.FAILED
+        val isShown =
+            (whole != null && whole.box != MessageBox.DRAFT) || store.setBox(id, message.transactionId, box)
+        val isRecorded = isShown && records.change { it.setRow(send.id, id) } == 1
+        return isRecorded && (!isSent || remove(damaged, message.transactionId))
+    }
+
+    private suspend fun removeFirst(
+        send: SendRow,
+        damaged: List<PictureRow>,
+        transactionId: String,
+    ): Boolean {
         // Forgotten before it goes: a row that is named and not there is taken as deleted by the person.
         if (damaged.any { it.id == send.providerId } && records.change { it.clearRow(send.id) } != 1) return false
         // One that cannot be removed is not joined by another.
-        if (!damaged.map { store.delete(it.id, message.transactionId) }.all { it }) return false
-        val id = whole?.id ?: write(message) ?: return false
-        val isShown =
-            (whole != null && whole.box != MessageBox.DRAFT) ||
-                store.setBox(id, message.transactionId, MessageBox.FAILED)
-        return isShown && records.change { it.setRow(send.id, id) } == 1
+        return remove(damaged, transactionId)
     }
+
+    private fun remove(
+        rows: List<PictureRow>,
+        transactionId: String,
+    ) = rows.map { store.delete(it.id, transactionId) }.all { it }
 
     // A row that was shown once was whole then, and one that cannot be read just now is left as it is.
     private fun isKept(
@@ -126,7 +144,7 @@ class PictureRows(
      */
     private suspend fun finishSent(send: SendRow): Boolean {
         // The encoded message goes first of the files: without it they have been let go before.
-        val isReleased = send.pduFile !in files.names()
+        val isReleased = send.pduFile?.let(files::has) != true
         // A recorded row that is not there was deleted by the person: one that we remove is forgotten first.
         val isDeleted = send.providerId != null && isGone(send)
         val isDone = isDeleted || if (isReleased) moveRow(send, MessageBox.SENT) else ensure(send) && isShownSent(send)

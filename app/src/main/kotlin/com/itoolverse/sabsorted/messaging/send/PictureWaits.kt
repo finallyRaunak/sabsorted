@@ -25,7 +25,7 @@ internal class Queued(
     val sendId: Long?,
     val subId: Int?,
     val askedElapsed: Long,
-    /** The time awake at the hand-over; null for a download, where it is not kept. */
+    /** The time awake at the hand-over; for a download, where it is not kept, no earlier than when it was asked. */
     val handedUptime: Long?,
     val isAnswered: Boolean = false,
     /** The time awake at which the answer came, or a later one; null where no time was stored. */
@@ -35,7 +35,7 @@ internal class Queued(
 /**
  * The time awake at which the wait for each send of [queue] ends. One that waits behind others is waited for
  * from when they are surely done. An answered one holds up nothing from then on, and not at all where when it
- * was answered is not known. A download ahead counts as if it had been asked just before.
+ * was answered is not known. A download ahead counts from when it was asked, or a little later.
  */
 internal fun pictureWaitEnds(queue: List<Queued>): Map<Long, Long> {
     val ordered = queue.sortedBy { it.askedElapsed }
@@ -47,8 +47,11 @@ internal fun pictureWaitEnds(queue: List<Queued>): Map<Long, Long> {
             ordered.subList(0, index).map {
                 val end =
                     when {
-                        it.sendId == null -> handed + PICTURE_WAIT_MS
+                        // Asked before this one was handed over, so no later than that.
+                        it.sendId == null -> minOf(handed, it.handedUptime ?: handed) + PICTURE_WAIT_MS
+
                         it.isAnswered -> it.answeredUptime ?: 0
+
                         else -> ends.getValue(it.sendId)
                     }
                 it.subId to end
@@ -105,14 +108,19 @@ internal suspend fun SendDao.pictureWait(
             val answeredAwake = it.answeredElapsed?.let { at -> awakeAt(at, handedIn) }
             Queued(it.id, it.simSubId, asked, handed, part.sentResult != null, answeredAwake)
         }
-    val downloads = downloadsAskedIn(bootCount).map { Queued(null, it.simSubId, it.askedElapsed ?: 0, null) }
+    val downloads =
+        downloadsAskedIn(bootCount).map {
+            val asked = it.askedElapsed ?: 0
+            Queued(null, it.simSubId, asked, awakeAt(asked, handedIn))
+        }
     val own = sends.firstOrNull { it.sendId == send.id }?.handedUptime
     val end = pictureWaitEnds(sends + downloads)[send.id]
     // Answered, or with nothing handed over: there is nothing to wait for.
     if (own == null || end == null || passed >= LONGEST_MS) return PictureWait(0, 0)
     val left = (end - uptimeMs).coerceAtLeast(0)
     val isOverdue = passed >= end - own
-    val delay = if (isOverdue) maxOf(left, AGAIN_AWAKE_MS) else left
+    // One whose wait is over is looked at again soon, whatever came after it.
+    val delay = if (isOverdue && left > 0) maxOf(left, AGAIN_AWAKE_MS) else left
     val cap = LONGEST_MS - passed
     return PictureWait(minOf(left, cap), minOf(delay, cap))
 }
