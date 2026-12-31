@@ -74,6 +74,8 @@ private class MemoryDisk : SQLiteDriver {
     }
 }
 
+internal enum class Told { CHOOSE_SIM, UNSENT, LOST }
+
 /** One phone: user.db, Android's store and radio, and the process that sends. */
 internal class SendWorld : Closeable {
     // Only for the lock file that Room makes beside a database.
@@ -133,15 +135,24 @@ internal class SendWorld : Closeable {
     /** How a number is keyed; in these tests the key of a chat is its number until this is changed. */
     var keyRule: (String) -> String = { it }
 
+    /** The SIMs that numbers were keyed for. */
+    val keyedFor = mutableListOf<Int?>()
+
+    /** The numbers are in local form: no key without the country of a SIM. */
+    var isKeyOfASim = false
+
     private val keys =
         object : DraftKeys {
             override suspend fun chatKey(
                 address: String,
                 subId: Int?,
-            ) = keyRule(address)
+            ): String {
+                keyedFor += subId
+                return keyRule(address)
+            }
 
             override suspend fun chatKeyNow(recipients: List<String>) =
-                recipients.map(keyRule).sorted().joinToString(",")
+                if (isKeyOfASim) null else recipients.map(keyRule).sorted().joinToString(",")
         }
 
     /** Every file of the folder but the database, as one text. */
@@ -153,6 +164,7 @@ internal class SendWorld : Closeable {
             .joinToString("\n") { it.name + "\n" + it.readText() }
 
     val lock = Mutex()
+    val folderRoot: File get() = folder.root
 
     var undoMs = 0L
     var reports = false
@@ -242,6 +254,36 @@ internal class SendWorld : Closeable {
         store.beforeCall = { point() }
     }
 
+    /** What the person was told of a quick reply. */
+    val told = mutableListOf<Told>()
+
+    fun newQuickReply(replies: ReplySends = sender.replies) =
+        QuickReply(
+            replies = replies,
+            sims = radio::sims,
+            keys = keys,
+            journal = ReplyJournal(folder.root, DraftNotes(folder.root, files), files) { now },
+            notices = notices,
+        )
+
+    private val notices =
+        object : ReplyNotices {
+            override fun chooseSim(chatKey: String) = tell(Told.CHOOSE_SIM)
+
+            override fun unsent(
+                chatKey: String?,
+                sendId: Long?,
+            ) = tell(Told.UNSENT)
+
+            override fun lost(chatKey: String?) = tell(Told.LOST)
+
+            private fun tell(what: Told) {
+                point()
+                told += what
+                point()
+            }
+        }
+
     val dao get() = database.sends()
     val databasesThere get() = databases
 
@@ -295,6 +337,8 @@ internal class SendWorld : Closeable {
     /** The process ends and another starts over the same files and phone. */
     fun restart() {
         dieAt = Int.MAX_VALUE
+        // A process does not start in the millisecond the last one ended in.
+        now += 1_000
         database.close()
         database = open()
         timers = mutableListOf()

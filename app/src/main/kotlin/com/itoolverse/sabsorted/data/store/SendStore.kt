@@ -45,6 +45,9 @@ interface SendStore {
     /** Every sent-side row with exactly this address, text, date and SIM, by id. */
     fun find(sms: OutgoingSms): StoreAnswer<List<Long>>
 
+    /** As [find] on whatever SIM, for a message saved before the SIM of its chat was settled again. */
+    fun findOnAnySim(sms: OutgoingSms): StoreAnswer<List<Long>>
+
     /**
      * Moves the sent-side row of [ref] to [box], which is sent, outbox or failed, only where it still has the
      * address, text and date of [sms]. A [subId] is written as the row's SIM too; null leaves the SIM as it is.

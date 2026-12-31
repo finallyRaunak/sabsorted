@@ -74,6 +74,18 @@ abstract class SendStoreContract {
     }
 
     @Test
+    fun findOnAnySimTakesTheOtherThreeExactly() {
+        val first = store.insertFailed(sms(subId = 1))
+        val second = store.insertFailed(sms(subId = 2))
+        val third = store.insertFailed(sms(subId = null))
+
+        assertEquals(listOf(first, second, third), store.findOnAnySim(sms(subId = 2)).value())
+        listOf(sms(address = "+910000000009"), sms(body = "other"), sms(dateMs = 1)).forEach {
+            assertEquals(emptyList<Long>(), store.findOnAnySim(it).value())
+        }
+    }
+
+    @Test
     fun emptyValuesAndNoSimAreMatched() {
         val empty = sms(address = "", body = "", subId = null)
         val id = store.insertFailed(empty)

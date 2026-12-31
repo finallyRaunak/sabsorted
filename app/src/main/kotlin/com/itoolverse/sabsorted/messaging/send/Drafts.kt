@@ -189,6 +189,8 @@ class Drafts internal constructor(
     private suspend fun gather(chatKey: String): Gathered? =
         moves.gather(chatKey)?.also { gathered ->
             gathered.moved.forEach {
+                // Gone with the draft: a box still on the old key would write it there a second time.
+                unshown.remove(it.from)
                 unshown.add(chatKey, boxRead(), it.text, isBefore = !it.isAfter)
             }
         }
