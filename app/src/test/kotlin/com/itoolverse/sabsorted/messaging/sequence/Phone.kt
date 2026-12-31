@@ -1,0 +1,150 @@
+// The phone of one run: all that outlives the app's process, and the places where that process can end.
+
+package com.itoolverse.sabsorted.messaging.sequence
+
+import com.itoolverse.sabsorted.data.fake.FakePhone
+import com.itoolverse.sabsorted.data.settings.AppSettings
+import com.itoolverse.sabsorted.data.settings.SettingsRepository
+import com.itoolverse.sabsorted.data.store.SmsAccess
+import com.itoolverse.sabsorted.data.sync.FakePhoneState
+import com.itoolverse.sabsorted.messaging.fake.FakeAlertClock
+import com.itoolverse.sabsorted.messaging.fake.FakeFetchedTables
+import com.itoolverse.sabsorted.messaging.fake.FakeMmsPort
+import com.itoolverse.sabsorted.messaging.fake.FakeReceiveTables
+import com.itoolverse.sabsorted.messaging.fake.FakeShownAlerts
+import com.itoolverse.sabsorted.messaging.fake.FakeSmsPort
+import com.itoolverse.sabsorted.messaging.fake.FakeUniqueWork
+import com.itoolverse.sabsorted.messaging.fake.MadePhone
+import com.itoolverse.sabsorted.messaging.mms.PictureSendPort
+import com.itoolverse.sabsorted.messaging.send.Killed
+import com.itoolverse.sabsorted.messaging.send.ResultAddress
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.MutableStateFlow
+import java.io.File
+import java.lang.reflect.InvocationTargetException
+import java.lang.reflect.Proxy
+
+internal const val START_AT = 1_800_000_000_000L
+internal const val PACKAGE = "com.itoolverse.sabsorted"
+internal const val OWN = "+910000000009"
+
+/** One database as it can be: there, gone, or held so that a caller waits. */
+internal class Gate {
+    var isUnreadable = false
+    var held: CompletableDeferred<Unit>? = null
+
+    fun hold() {
+        if (held == null) held = CompletableDeferred()
+    }
+
+    fun release() {
+        held?.complete(Unit)
+        held = null
+    }
+}
+
+internal class GivenPicture(
+    val bytes: ByteArray,
+    val address: ResultAddress,
+)
+
+internal class Phone(
+    val folder: File,
+) {
+    var now = START_AT
+    var boot = 1
+
+    /** Numbers the alerts about a lost answer. */
+    var problems = 0L
+
+    /** The chats the person was told a typed answer is lost for. */
+    val toldLost = mutableListOf<String?>()
+
+    /** Places passed where a process can end; it ends at [dieAt]. */
+    var points = 0
+        private set
+    var dieAt = Int.MAX_VALUE
+    val isDead get() = points >= dieAt
+
+    fun point() {
+        if (++points >= dieAt) throw Killed()
+    }
+
+    val tables = FakeReceiveTables().also { it.change("ALTER TABLE sms ADD COLUMN thread_id INTEGER") }
+    val fetched = FakeFetchedTables(tables)
+    val facts = FakePhone().apply { countries = mapOf(1 to "IN", 2 to "IN") }
+    val made = MadePhone()
+    var role = true
+        set(value) {
+            field = value
+            made.ready = value
+            facts.ready = value
+        }
+    val access =
+        object : SmsAccess {
+            override fun isReady() = role
+        }
+
+    val radio = FakeSmsPort()
+    val mms = FakeMmsPort()
+    val pictureSends = mutableListOf<GivenPicture>()
+    val pictureSendPort =
+        PictureSendPort { file, _, address ->
+            point()
+            pictureSends += GivenPicture(File(folder, "send/$file").readBytes(), address)
+            point()
+        }
+    val work = FakeUniqueWork()
+
+    /** Time since boot, as alerts and receiving see it. */
+    val clock = FakeAlertClock()
+    val android = FakeShownAlerts(clock)
+
+    val phoneState = FakePhoneState()
+    private val chosen = MutableStateFlow(AppSettings())
+    val settings =
+        object : SettingsRepository {
+            override val settings = chosen
+
+            override suspend fun update(change: (AppSettings) -> AppSettings): Boolean {
+                point()
+                chosen.value = change(chosen.value)
+                return true
+            }
+        }
+
+    val user = Gate()
+    val derived = Gate()
+
+    fun passes(ms: Long) {
+        now += ms
+        clock.advance(ms)
+        radio.elapsed += ms
+        mms.elapsed += ms
+        made.nowSeconds = now / 1_000
+        facts.now = now
+    }
+}
+
+/** [real] with a place before and after each of its calls where the process can end. */
+internal inline fun <reified T : Any> Phone.pointed(real: T): T = pointed(T::class.java, real)
+
+internal fun <T : Any> Phone.pointed(
+    type: Class<T>,
+    real: T,
+): T {
+    val proxy =
+        Proxy.newProxyInstance(type.classLoader, arrayOf(type)) { _, method, arguments ->
+            val own = method.declaringClass == Any::class.java
+            if (!own) point()
+            val answer =
+                try {
+                    method.invoke(real, *(arguments ?: emptyArray()))
+                } catch (thrown: InvocationTargetException) {
+                    throw thrown.targetException
+                }
+            if (!own) point()
+            answer
+        }
+    return type.cast(proxy)
+}
