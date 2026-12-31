@@ -141,6 +141,7 @@ class SyncWorld(
 
     /** What the phone says its numbers are. */
     var reported: Map<Int, String>? = null
+    var onRenamed: () -> Unit = {}
 
     /** Runs each time the phone is asked for them, once in each start. */
     var onAskedForNumbers: suspend () -> Unit = {}
@@ -289,6 +290,7 @@ class SyncWorld(
                 lock,
                 countries,
                 phone,
+                onRenamed = { onRenamed() },
             )
         sync = MessageSync(pass, contacts, arrivals, store, rebuild)
         startup =

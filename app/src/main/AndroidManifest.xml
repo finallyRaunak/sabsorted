@@ -91,9 +91,10 @@
             </intent-filter>
         </receiver>
 
+        <!-- Open, as the change of the SMS app comes from Android's phone process. No app can send any of these. -->
         <receiver
             android:name=".messaging.receive.SystemReceiver"
-            android:exported="false">
+            android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />

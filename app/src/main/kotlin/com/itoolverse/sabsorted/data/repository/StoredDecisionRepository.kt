@@ -12,13 +12,15 @@ import kotlin.coroutines.cancellation.CancellationException
 
 /**
  * Saves each decision in user.db and then brings derived.db up to it. A decision that is saved is
- * [DecisionOutcome.DONE] even when that second step fails: the next catch-up does it.
+ * [DecisionOutcome.DONE] even when that second step fails: the next catch-up does it. A decision that changes who
+ * is heard is saved inside [hook], and one it refuses is [DecisionOutcome.UNAVAILABLE].
  */
 @Suppress("TooManyFunctions") // One for each decision a person can make.
 class StoredDecisionRepository(
     private val databases: DatabaseAccess,
     private val writer: DecisionWriter,
     private val catchUp: CatchUp,
+    private val hook: DecisionHook,
     private val onWordRuleAdded: () -> Unit,
 ) : DecisionRepository {
     override suspend fun setStarred(
@@ -41,20 +43,21 @@ class StoredDecisionRepository(
 
     override suspend fun takeOutOfBin(messages: List<MessageHandle>) = act { writer.takeOutOfBin(messages) }
 
-    override suspend fun markSpam(chatKey: String) = act { writer.markSpam(chatKey) }
+    override suspend fun markSpam(chatKey: String) = act(DecisionChange.MarkedSpam) { writer.markSpam(chatKey) }
 
-    override suspend fun notSpam(messages: List<MessageHandle>) = act { writer.notSpam(messages) }
+    override suspend fun notSpam(messages: List<MessageHandle>) =
+        act(DecisionChange.NotSpam) { writer.notSpam(messages) }
 
     override suspend fun setOnList(
         senderKey: String,
         list: SenderList,
         listed: Boolean,
-    ) = act { writer.setOnList(senderKey, list, listed) }
+    ) = act(DecisionChange.OnList(senderKey, list, listed)) { writer.setOnList(senderKey, list, listed) }
 
     override suspend fun setGroupMuted(
         chatKey: String,
         muted: Boolean,
-    ) = act { writer.setGroupMuted(chatKey, muted) }
+    ) = act(DecisionChange.GroupMuted(chatKey, muted)) { writer.setGroupMuted(chatKey, muted) }
 
     override suspend fun setPinned(
         chatKey: String,
@@ -67,12 +70,13 @@ class StoredDecisionRepository(
         return decided
     }
 
-    override suspend fun removeSpamRule(rule: SpamRule) = act { writer.removeSpamRule(rule) }
+    override suspend fun removeSpamRule(rule: SpamRule) =
+        act(DecisionChange.SpamRuleRemoved(rule.senderKey)) { writer.removeSpamRule(rule) }
 
     override suspend fun undo(undo: Undo): DecisionOutcome {
         var wordRuleLive = false
         val outcome =
-            act {
+            act(DecisionChange.Undone) {
                 wordRuleLive = writer.undo(undo)
                 Decided(DecisionOutcome.DONE)
             }.outcome
@@ -87,15 +91,22 @@ class StoredDecisionRepository(
 
     // No failure is passed on: its message could quote what was being written.
     @Suppress("TooGenericExceptionCaught", "SwallowedException")
-    private suspend fun act(write: suspend () -> Decided): Decided {
+    private suspend fun act(
+        change: DecisionChange? = null,
+        write: suspend () -> Decided,
+    ): Decided {
+        // Kept as soon as it is made: what the hook does after it cannot unsave it.
+        var written: Decided? = null
+        val save: suspend () -> Boolean = { write().also { written = it }.outcome == DecisionOutcome.DONE }
         val decided =
             try {
-                write()
+                if (change == null) save() else hook.around(change, save)
+                written
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failed: Exception) {
-                return Decided(DecisionOutcome.UNAVAILABLE)
-            }
+                written
+            } ?: return Decided(DecisionOutcome.UNAVAILABLE)
         if (decided.outcome == DecisionOutcome.DONE) {
             try {
                 catchUp.run()

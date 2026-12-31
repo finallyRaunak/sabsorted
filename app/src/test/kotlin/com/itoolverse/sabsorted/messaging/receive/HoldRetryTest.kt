@@ -1,6 +1,7 @@
 package com.itoolverse.sabsorted.messaging.receive
 
 import com.itoolverse.sabsorted.data.model.MessageKind
+import com.itoolverse.sabsorted.data.model.MessageRef
 import com.itoolverse.sabsorted.data.store.NewSms
 import com.itoolverse.sabsorted.data.store.SmsAccess
 import com.itoolverse.sabsorted.messaging.alert.AlertEnd
@@ -633,6 +634,22 @@ class HoldRetryTest {
         assertTrue(notices.rows.single().isSeen)
         assertEquals(listOf<AlertKey>(AlertKey.Held(id)), harness.alerts.removed)
         assertEquals(emptyList<HeldFile>(), files())
+    }
+
+    // What follows a row, the fetch among it, is started also by a try that the worker alone made.
+    @Test
+    fun theRowOfAHeldNoticeIsPassedOnToWhatFollowsAReceivedMessage() {
+        for (isDismissed in listOf(false, true)) {
+            val id = holdNotice()
+            harness.held.markAlerted(id, isDismissed)
+            harness.followed.clear()
+
+            assertTrue(retry().run())
+
+            val row = MessageRef(MessageKind.MMS, notices.rows.size.toLong())
+            assertEquals(listOf<MessageRef?>(row), harness.followed)
+            memory = HoldMemory()
+        }
     }
 
     @Test

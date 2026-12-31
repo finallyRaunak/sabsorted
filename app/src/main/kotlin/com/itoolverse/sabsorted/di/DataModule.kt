@@ -30,6 +30,10 @@ import com.itoolverse.sabsorted.data.sync.MessageWriter
 import com.itoolverse.sabsorted.data.sync.Rebuild
 import com.itoolverse.sabsorted.data.sync.SenderFactsReader
 import com.itoolverse.sabsorted.data.sync.WorkImportController
+import com.itoolverse.sabsorted.messaging.alert.SnapshotDecisionHook
+import com.itoolverse.sabsorted.messaging.alert.SnapshotKeeper
+import com.itoolverse.sabsorted.messaging.alert.SnapshotRefresh
+import com.itoolverse.sabsorted.messaging.alert.SnapshottedSettings
 import com.itoolverse.sabsorted.messaging.receive.AfterSync
 import com.itoolverse.sabsorted.messaging.receive.AlertFloor
 import com.itoolverse.sabsorted.messaging.receive.syncCodeRing
@@ -77,23 +81,42 @@ object DataModule {
     @Singleton
     fun phoneState(
         @ApplicationContext context: Context,
-    ): PhoneStateRepository = PhoneStateStore(preferences(context, "phone_state"), damagedFolder(context))
+        refresh: SnapshotRefresh,
+    ): PhoneStateRepository =
+        PhoneStateStore(preferences(context, "phone_state"), damagedFolder(context), onAlertsChanged = refresh)
 
     @Provides
     @Singleton
     fun settings(
         @ApplicationContext context: Context,
         phoneState: PhoneStateRepository,
-    ): SettingsRepository = SettingsStore(preferences(context, "settings"), damagedFolder(context), phoneState)
+        refresh: SnapshotRefresh,
+    ) = SettingsStore(preferences(context, "settings"), damagedFolder(context), phoneState, onReset = refresh)
+
+    /** For everyone but the keeper of the alerts' file: what is changed through it reaches that file at once. */
+    @Provides
+    @Singleton
+    fun snapshottedSettings(
+        store: SettingsStore,
+        keeper: Lazy<SnapshotKeeper>,
+    ): SettingsRepository = SnapshottedSettings(store, keeper::get)
+
+    @Provides
+    @Singleton
+    fun snapshotRefresh(
+        app: CoroutineScope,
+        keeper: Lazy<SnapshotKeeper>,
+    ) = SnapshotRefresh(app, keeper::get)
 
     @Provides
     @Singleton
     fun databases(
         @ApplicationContext context: Context,
         phoneState: PhoneStateRepository,
+        refresh: SnapshotRefresh,
     ): DatabaseAccess {
         val folder = checkNotNull(context.getDatabasePath("user.db").parentFile)
-        return DatabaseKeeper(folder, damagedFolder(context), phoneState)
+        return DatabaseKeeper(folder, damagedFolder(context), phoneState, onReplaced = refresh)
     }
 
     @Provides
@@ -204,13 +227,18 @@ object DataModule {
 
     @Provides
     @Singleton
+    @Suppress("LongParameterList") // What a decision changes.
     fun decisions(
         databases: DatabaseAccess,
         writer: DecisionWriter,
         catchUp: CatchUp,
         rebuild: Rebuild,
+        keeper: Lazy<SnapshotKeeper>,
         app: CoroutineScope,
-    ): DecisionRepository = StoredDecisionRepository(databases, writer, catchUp) { app.launch { rebuild.run() } }
+    ): DecisionRepository =
+        StoredDecisionRepository(databases, writer, catchUp, SnapshotDecisionHook(keeper::get)) {
+            app.launch { quietly(Unit) { rebuild.run() } }
+        }
 
     @Provides
     @Singleton

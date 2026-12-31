@@ -169,6 +169,27 @@ class DataStartupTest {
             assertEquals(2, runs)
         }
 
+    // The start is also what an opening of the app runs, so a later one has to take in all that an opening would.
+    @Test
+    fun `a later run takes in new messages and contact names, also once access has come`() =
+        runBlocking<Unit> {
+            readIn()
+            world.phone.ready = false
+            world.store.ready = false
+            world.startup.run()
+            world.store.add(sms(4))
+            world.phone.contacts = listOf(Contact(phoneSender(2), "Made-up name"))
+            world.phone.ready = true
+            world.store.ready = true
+
+            val result = world.startup.run()
+
+            assertTrue(result.isComplete)
+            assertEquals(listOf(1L, 2L, 3L, 4L), world.rows().map { it.providerId }.sorted())
+            val known = world.derived.dao().knownContacts()
+            assertEquals(listOf("Made-up name"), known.map { it.name })
+        }
+
     @Test
     fun `a call made while a run without access goes on is run again`() =
         runBlocking<Unit> {

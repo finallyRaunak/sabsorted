@@ -47,6 +47,27 @@ class OwnNumberChangeTest {
             group.assertFollowed("first known")
         }
 
+    // The alert's file holds the keys of muted groups. Told with no lock held: who is told may wait for either.
+    @Test
+    fun `chats that were renamed are told once the change is over, and nothing else is`() =
+        runBlocking<Unit> {
+            filled()
+            var told = 0
+            var isLocked = false
+            world.onRenamed = {
+                told++
+                isLocked = world.lock.isHeld
+            }
+            world.reported = OWN_NUMBERS
+
+            world.ownNumbers.run()
+            assertEquals(1, told)
+            assertFalse("the writer lock is free", isLocked)
+
+            world.ownNumbers.run()
+            assertEquals("nothing renamed", 1, told)
+        }
+
     @Test
     fun `asked again, nothing is written`() =
         runBlocking<Unit> {

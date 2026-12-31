@@ -61,6 +61,8 @@ class PhoneWatch(
                 addAction(Intent.ACTION_SCREEN_ON)
                 addAction(Intent.ACTION_LOCALE_CHANGED)
             }
-        ContextCompat.registerReceiver(context, this, actions, ContextCompat.RECEIVER_NOT_EXPORTED)
+        // Open, as the word of the unlocking comes from Android's lock screen, which is an app of its own to Android.
+        // No other app can send any of these.
+        ContextCompat.registerReceiver(context, this, actions, ContextCompat.RECEIVER_EXPORTED)
     }
 }

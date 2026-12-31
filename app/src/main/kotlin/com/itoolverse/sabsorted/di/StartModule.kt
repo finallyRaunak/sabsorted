@@ -1,11 +1,12 @@
 package com.itoolverse.sabsorted.di
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.os.SystemClock
 import androidx.work.WorkManager
 import com.itoolverse.sabsorted.data.db.DatabaseAccess
 import com.itoolverse.sabsorted.data.settings.PhoneStateRepository
-import com.itoolverse.sabsorted.data.settings.SettingsRepository
+import com.itoolverse.sabsorted.data.settings.SettingsStore
 import com.itoolverse.sabsorted.data.store.MessageStore
 import com.itoolverse.sabsorted.data.store.PictureStore
 import com.itoolverse.sabsorted.data.store.ReceiveStore
@@ -233,6 +234,8 @@ object StartModule {
         access: SmsAccess,
     ) = FloorKeeper({ floor }, { store }, state, access, context.packageName)
 
+    // What may be cleared for a file of ours is not free for Android's own store of messages.
+    @SuppressLint("UsableSpace")
     @Provides
     @Singleton
     fun storageWatch(
@@ -252,7 +255,7 @@ object StartModule {
         @ApplicationContext context: Context,
         file: AlertStateFile,
         databases: DatabaseAccess,
-        settings: SettingsRepository,
+        settings: SettingsStore,
         state: PhoneStateRepository,
     ) = SnapshotKeeper(file, databases, settings, state, AndroidSimCountries(context))
 
@@ -281,7 +284,11 @@ object StartModule {
                 reserve = { if (access.isReady()) reserve.prepare() },
                 data = { data.get().run() },
                 snapshot = { keeper.get().refresh() },
-                appOpened = { data.get().run() },
+                appOpened = {
+                    data.get().run()
+                    // A SIM may have been put in since the process began.
+                    keeper.get().refresh()
+                },
             ),
         clock = clock::get,
         floor = floor::get,
@@ -297,11 +304,13 @@ object StartModule {
     fun messagingStart(
         reduced: ReducedState,
         sync: Lazy<MessageSync>,
+        pictures: Lazy<Pictures>,
         work: AppStartWork,
         app: CoroutineScope,
     ) = MessagingStart(
         reduced = reduced,
         sort = { sync.get().onMessageStored(it) },
+        fetch = { pictures.get().fetch(it, byPerson = false) },
         isMissedWhole = { work.isMissedWhole },
         scope = app,
         work = work::run,
