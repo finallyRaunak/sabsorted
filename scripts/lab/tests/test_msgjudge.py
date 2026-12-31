@@ -117,9 +117,10 @@ class DoublesAndEmptyMessagesTest(unittest.TestCase):
         self.assertEqual([], msgmarks.cut({10: (1, 374), 11: (2, 5)}, {1: 374}))
 
     def test_two_sent_picture_rows_are_a_fail(self):
-        found = {"requests": [1], "state": "SENT", "sends": 1, "drafts": 0, "rows_sent": 1}
+        found = {"requests": [1], "content": [True], "state": "SENT", "sends": 1, "drafts": 0, "rows_sent": 1}
 
         self.assertTrue(msgjudge.picture_send_right(found))
+        self.assertFalse(msgjudge.picture_send_right(dict(found, content=[False])))
         self.assertFalse(msgjudge.picture_send_right(dict(found, rows_sent=2)))
         self.assertFalse(msgjudge.picture_send_right(dict(found, sends=2)))
         self.assertFalse(msgjudge.picture_send_right(dict(found, rows_sent=0)))

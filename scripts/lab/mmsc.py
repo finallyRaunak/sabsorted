@@ -175,12 +175,19 @@ class _Server(ThreadingHTTPServer):
         pass  # A traceback could quote content. A connection the device dropped is not an error.
 
 
+def carries(body, text):
+    """Whether a send request holds this text and one JPEG picture from its first bytes to its last."""
+    start = body.find(b"\xff\xd8\xff")
+    return text.encode("utf-8") in body and start >= 0 and body.find(b"\xff\xd9", start) > start
+
+
 class Mmsc:
     """The server. Each message has its own mode: one of MODES."""
 
     def __init__(self, port=0, slow_seconds=15):
         self.slow_seconds = slow_seconds
         self.sends = []  # How many people each send request named.
+        self.bodies = []  # Each send request as it came.
         self.acknowledgements = 0
         self._messages = {}
         self._fetches = {}
@@ -236,6 +243,7 @@ class Mmsc:
         with self._lock:
             if kind == SEND_REQ:
                 self.sends.append(headers(body).count(TO))
+                self.bodies.append(body)
             elif kind in (NOTIFY_RESP, ACKNOWLEDGE):
                 self.acknowledgements += 1
         return send_conf(_transaction_id(body)) if kind == SEND_REQ else b""
