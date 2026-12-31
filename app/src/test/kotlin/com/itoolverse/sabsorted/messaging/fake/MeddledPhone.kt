@@ -71,6 +71,7 @@ class MeddledPhone(
     var isHeaderUnseen = false
     private var depth = 0
     private var isWorking = false
+    private var lastLook = emptySet<String>()
     private var isHearing = false
 
     init {
@@ -125,6 +126,7 @@ class MeddledPhone(
                 around {
                     android.list().also { listed ->
                         isHeaderUnseen = false
+                        if (isTheWorkersLook()) lastLook = listed.mapNotNullTo(mutableSetOf()) { it.tag }
                         // Only the worker's looks count: a caller's tells it nothing.
                         if (isTheWorkersLook()) listed.mapNotNullTo(looked) { it.tag }
                         val isShown = listed.any { it.tag == SUMMARY_TAG && it.stamp >= lastSummary }
@@ -151,7 +153,7 @@ class MeddledPhone(
             override fun set(
                 key: AlertKey,
                 seen: Boolean,
-            ) = around {
+            ) = around(before = { if (!seen) book.choosing(key.tag, lastLook) }) {
                 if (isFailing && random.nextInt(3) == 0) {
                     book.everFailed = true
                     if (seen) book.refused.add(key.tag)
@@ -182,7 +184,11 @@ class MeddledPhone(
     /** A poster as a new process would have it. */
     fun newPoster() = CheckedPoster(port, seenMarks, summaryFile, { "group$it" }, clock, executor, limit)
 
-    private fun <T> around(effect: () -> T): T {
+    private fun <T> around(
+        before: () -> Unit = {},
+        effect: () -> T,
+    ): T {
+        before()
         meddle()
         val result = effect()
         meddle()

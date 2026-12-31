@@ -10,10 +10,14 @@ private fun NewAlert.codeValues() =
         .orEmpty()
         .map { it.value }
 
+private fun NewAlert.marked(mark: AlertMark) =
+    NewAlert(key, chatKey, sender, body, codes, channel, way, listDateMs, receivedElapsedMs, subId, content, mark)
+
 /**
  * [alerts], remembering the newest alert given under each tag. Everyone posts and updates through this; whoever
  * holds an alert to post it again later does that with [again].
  */
+@Suppress("TooManyFunctions") // The calls of MessageAlerts that carry an alert, and what is kept of each.
 class NewestAlerts(
     private val alerts: MessageAlerts,
 ) : MessageAlerts by alerts {
@@ -37,8 +41,7 @@ class NewestAlerts(
     }
 
     override fun update(alert: NewAlert) {
-        keep(alert)
-        alerts.update(alert)
+        keepUpdate(alert)?.let(::passOn)
     }
 
     override fun replace(
@@ -57,14 +60,16 @@ class NewestAlerts(
     }
 
     /**
-     * [MessageAlerts.update] with the newest known of [alert]. No lock is held over it, so that nothing new ever
-     * waits for this: one given meanwhile is updated after.
+     * [MessageAlerts.update] with the newest known of [alert]. No lock is held over an update, so that nothing new
+     * ever waits for one: an alert given meanwhile is updated after.
      */
-    fun again(alert: NewAlert) {
-        var given = latest(alert.key) ?: alert
+    fun again(alert: NewAlert) = passOn(latest(alert.key) ?: alert)
+
+    private fun passOn(first: NewAlert) {
+        var given = first
         do {
             alerts.update(given)
-            val newer = latest(alert.key)?.takeIf { it !== given }
+            val newer = latest(first.key)?.takeIf { it !== given }
             given = newer ?: given
         } while (newer != null)
     }
@@ -82,6 +87,20 @@ class NewestAlerts(
         synchronized(newest) {
             val kept = newest[alert.key.tag]
             if (kept == null || !kept.codeValues().containsAll(alert.codeValues())) keep(alert)
+        }
+
+    // One that lacks a code of the kept one is older than it: what is on the screen says more, and only a mark the
+    // kept one has not got is taken from it. Null when there is nothing to pass on.
+    private fun keepUpdate(alert: NewAlert): NewAlert? =
+        synchronized(newest) {
+            val kept = newest[alert.key.tag]
+            val given =
+                when {
+                    kept == null || alert.codeValues().containsAll(kept.codeValues()) -> alert
+                    alert.mark != AlertMark.NONE && kept.mark == AlertMark.NONE -> kept.marked(alert.mark)
+                    else -> null
+                }
+            given?.also(::keep)
         }
 
     // Kept before it is passed on, so that whatever is passed on after an older one is seen by [again].
