@@ -251,13 +251,15 @@ object StartModule {
 
     @Provides
     @Singleton
+    @Suppress("LongParameterList") // What it reads and writes.
     fun snapshotKeeper(
         @ApplicationContext context: Context,
         file: AlertStateFile,
         databases: DatabaseAccess,
         settings: SettingsStore,
         state: PhoneStateRepository,
-    ) = SnapshotKeeper(file, databases, settings, state, AndroidSimCountries(context))
+        app: CoroutineScope,
+    ) = SnapshotKeeper(file, databases, settings, state, app, sims = AndroidSimCountries(context))
 
     @Provides
     @Singleton

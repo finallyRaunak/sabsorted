@@ -109,9 +109,31 @@ class MessagingStartTest {
 
         received(null)
 
-        // The try may have saved a picture notice, which only the download step then finds.
-        assertEquals(listOf("held", "downloads", "clock", "storage"), done)
+        // Also for a delivery report, which has no ref either: no download pass for it.
+        assertEquals(listOf("held", "clock", "storage"), done)
     }
+
+    @Test
+    fun aNoticeThatTheHeldTrySavesIsFetchedByWhatFollowsItsRow() =
+        runTest {
+            val reduced = ReducedState(record, { NOW }, 7, { 1 }, { 1_000 })
+            var saves = false
+            lateinit var trying: MessagingStart
+            trying =
+                MessagingStart(reduced, {}, { fetched(it) }) {
+                    done.add(it.word)
+                    // As the try passes the row it made on, to run by itself.
+                    if (saves && it == StartStepName.HELD) launch { trying.received(NOTICE) }
+                }
+            trying.run(StartReason.PROCESS)
+            done.clear()
+            saves = true
+
+            trying.received(null)
+            advanceUntilIdle()
+
+            assertEquals(listOf("held", "clock", "storage", "fetch", "clock", "storage"), done)
+        }
 
     @Test
     fun aPictureNoticeThatArrivesInARunningProcessIsFetchedAfterItsSorting() {

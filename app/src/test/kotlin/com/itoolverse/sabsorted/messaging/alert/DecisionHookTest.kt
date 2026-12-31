@@ -20,12 +20,15 @@ import com.itoolverse.sabsorted.messaging.fake.FakeAlertStateFile
 import com.itoolverse.sabsorted.parser.Category
 import com.itoolverse.sabsorted.parser.fixtures.phoneSender
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -38,6 +41,8 @@ private const val OTHER = "PHONE_NUMBER:+910000000002"
 
 /** The person's decisions reach the alert's file at once, and it is never quieter than what is saved. */
 class DecisionHookTest {
+    private val owing = CoroutineScope(SupervisorJob())
+
     @get:Rule
     val world = DecisionWorld()
 
@@ -63,7 +68,7 @@ class DecisionHookTest {
             override suspend fun update(change: (AppSettings) -> AppSettings) = false
         }
 
-    private val keeper by lazy { SnapshotKeeper(watched, databases, settings, FakePhoneState()) { emptyMap() } }
+    private val keeper by lazy { SnapshotKeeper(watched, databases, settings, FakePhoneState(), owing) { emptyMap() } }
 
     /** Runs inside the write, before and after the decision is saved. */
     private var beforeWrite: suspend () -> Unit = {}
@@ -90,7 +95,7 @@ class DecisionHookTest {
     /** What the decisions say now, as a fresh file would have it. */
     private suspend fun saved(): AlertState {
         val fresh = FakeAlertStateFile()
-        SnapshotKeeper(fresh, databases, settings, FakePhoneState()) { emptyMap() }.refresh()
+        SnapshotKeeper(fresh, databases, settings, FakePhoneState(), owing) { emptyMap() }.refresh()
         return checkNotNull(fresh.state)
     }
 
@@ -304,6 +309,24 @@ class DecisionHookTest {
             DecisionChange.NotSpam -> "not spam"
             is DecisionChange.SpamRuleRemoved -> "rule of ${change.senderKey}"
             DecisionChange.Undone -> "undone"
+        }
+
+    @Test
+    fun aSavedDecisionStaysSavedWhateverTheHookThrowsAfterIt() =
+        runBlocking {
+            world.seed()
+            val ref = world.arrive(storedSms(id = 1, address = phoneSender(1)))
+            val failing =
+                repository { _: DecisionChange, write: suspend () -> Boolean ->
+                    write()
+                    error("made up")
+                }
+
+            val decided = failing.setOnList(checkNotNull(world.rowOf(ref).senderKey), SenderList.BLOCKED, true)
+
+            assertEquals(DecisionOutcome.DONE, decided.outcome)
+            assertNotNull(decided.undo)
+            assertEquals("caught up", MessagePlace.BLOCKED, world.placeOf(ref))
         }
 
     @Test

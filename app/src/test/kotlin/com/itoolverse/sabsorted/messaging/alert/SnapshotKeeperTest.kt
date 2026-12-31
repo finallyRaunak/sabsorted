@@ -22,6 +22,8 @@ import com.itoolverse.sabsorted.data.user.SenderRuleRow
 import com.itoolverse.sabsorted.data.user.SpamRuleRow
 import com.itoolverse.sabsorted.data.user.SpamRuleType
 import com.itoolverse.sabsorted.messaging.fake.FakeAlertStateFile
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -39,6 +41,8 @@ private const val TWO = "PHONE_NUMBER:+910000000001"
 private const val GROUP = "PHONE_NUMBER:+910000000001\nPHONE_NUMBER:+910000000002"
 
 class SnapshotKeeperTest {
+    private val owing = CoroutineScope(SupervisorJob())
+
     private class Settings : SettingsRepository {
         var now = AppSettings()
         var readable = true
@@ -70,7 +74,7 @@ class SnapshotKeeperTest {
     private val phone = Phone()
     private val file = FakeAlertStateFile()
     private var told: Map<Int, String?>? = emptyMap()
-    private val keeper = SnapshotKeeper(file, open, settings, phone) { told }
+    private val keeper = SnapshotKeeper(file, open, settings, phone, owing) { told }
 
     private val dao get() = databases.user.dao()
 
@@ -133,7 +137,7 @@ class SnapshotKeeperTest {
             list(ONE, SenderList.BLOCKED)
             val path = folder.root.resolve("alert_state")
 
-            SnapshotKeeper(StoredAlertStateFile(path), open, settings, phone) { told }.refresh()
+            SnapshotKeeper(StoredAlertStateFile(path), open, settings, phone, owing) { told }.refresh()
 
             val held = String(Base64.getDecoder().decode(path.readText().substringAfterLast('\n')))
             assertTrue("the sender is there", "MADEUP" in held)
@@ -359,7 +363,7 @@ class SnapshotKeeperTest {
     fun aFileThatCannotBeReadGoesBeforeALouderChange() =
         runBlocking {
             val path = folder.root.resolve("alert_state")
-            val real = SnapshotKeeper(StoredAlertStateFile(path), open, settings, phone) { told }
+            val real = SnapshotKeeper(StoredAlertStateFile(path), open, settings, phone, owing) { told }
             real.refresh()
             assertTrue(path.setReadable(false))
             var thereAtTheWrite = true

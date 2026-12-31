@@ -251,6 +251,16 @@ class CopyCodeTest {
         assertEquals(emptyList<String>(), copied)
     }
 
+    // After a restart the alert is still showing, and what was copied since is the person's.
+    @Test
+    fun anUpdateOfAnAlertThisProcessDidNotPostCopiesNothing() {
+        alerts.listed += found().key.tag
+
+        updating { posting().update(found()) }
+
+        assertEquals(emptyList<String>(), copied)
+    }
+
     @Test
     fun aCodeIsNeverCopiedBeforeItsAlertIsGiven() {
         privacy = automatic

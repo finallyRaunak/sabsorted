@@ -117,6 +117,18 @@ class WakingClockTest {
     }
 
     @Test
+    fun interruptAfterInterruptDoesNotStartThePauseAgain() {
+        val (pauser, done) = pausing(SHORT * 2)
+        val from = System.nanoTime()
+
+        while (!done.isOver(SHORT / 6) && System.nanoTime() - from < TimeUnit.MILLISECONDS.toNanos(LIMIT)) {
+            pauser.interrupt()
+        }
+
+        assertTrue(System.nanoTime() - from < TimeUnit.MILLISECONDS.toNanos(LIMIT))
+    }
+
+    @Test
     fun anInterruptFromBeforeEndsNoPauseEitherAndAWakeStillDoes() {
         var isKept = false
         val (pauser, done) =

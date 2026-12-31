@@ -20,9 +20,11 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import kotlin.coroutines.cancellation.CancellationException
 
 internal suspend fun SyncWorld.ownNumbersKnown() = phoneState.state.first().ownNumbers
 
@@ -67,6 +69,22 @@ class OwnNumberChangeTest {
             world.ownNumbers.run()
             assertEquals("nothing renamed", 1, told)
         }
+
+    // Marks of the pages done have moved by then, and the file still has their old keys.
+    @Test
+    fun `a rename that is cancelled half way is told all the same`() {
+        var told = 0
+        runBlocking {
+            filled()
+            world.onRenamed = { told++ }
+            world.reported = OWN_NUMBERS
+            world.store.onCall = { if (it == "read") throw CancellationException("made up") }
+        }
+
+        assertThrows(CancellationException::class.java) { runBlocking { world.ownNumbers.run() } }
+
+        assertEquals(1, told)
+    }
 
     @Test
     fun `asked again, nothing is written`() =
