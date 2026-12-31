@@ -235,6 +235,40 @@ class FailedSendsTest {
         assertEquals(1, told.size)
     }
 
+    @Test
+    fun whileAnotherTryIsHandedOverItIsNotSure() {
+        val send = send()
+        fail()
+        var isSureThen: Boolean? = null
+        world.atSend = { isSureThen = failed.isSendSure(key(send.id)) }
+
+        runBlocking { world.sender.retry(send.id, null, send.attempt) }
+
+        assertEquals(false, isSureThen)
+    }
+
+    // The note still stands at the last attempt, as where it could not be written.
+    @Test
+    fun aLaterTryThatIsOnItsWayIsNotSureThoughTheNoteIsOfTheLast() {
+        val send = send()
+        fail()
+        world.failsFiles = true
+        runBlocking { world.sender.retry(send.id, null, send.attempt) }
+        world.failsFiles = false
+        restart()
+
+        look()
+
+        assertFalse(failed.isSendSure(key(send.id)))
+    }
+
+    @Test
+    fun aSendNamedAsSureByAnotherPartIsSure() {
+        failed.nowSure(key(5))
+
+        assertTrue(failed.isSendSure(key(5)))
+    }
+
     // The process ends once Android has the message, before the note of the watch is made.
     private fun handOverAndDie(): Long {
         world.draft(TEXT, chat(1))

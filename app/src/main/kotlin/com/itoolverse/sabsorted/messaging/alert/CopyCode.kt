@@ -142,6 +142,9 @@ class AutoCopyingAlerts(
     private val copy: CopyCode,
     private val background: Executor,
 ) : MessageAlerts by alerts {
+    /** The alerts this process posted, the newest last. */
+    private val posted = LinkedHashSet<AlertKey>()
+
     override fun post(
         alert: NewAlert,
         done: (AlertEnd) -> Unit,
@@ -161,11 +164,19 @@ class AutoCopyingAlerts(
 
     override fun update(alert: NewAlert) {
         alerts.update(alert)
-        // Only an alert that is showing changes.
-        later { if (alerts.isShowing(alert.key)) copy.automatically(alert, isUpdate = true) }
+        // Only an alert that is showing changes. One that an ended process posted may have had its code copied,
+        // and the person has copied other things since.
+        val isOurs = synchronized(posted) { alert.key in posted }
+        later { if (isOurs && alerts.isShowing(alert.key)) copy.automatically(alert, isUpdate = true) }
     }
 
-    private fun copyLater(alert: NewAlert) = later { copy.automatically(alert) }
+    private fun copyLater(alert: NewAlert) {
+        synchronized(posted) {
+            posted += alert.key
+            if (posted.size > REMEMBERED) posted.remove(posted.first())
+        }
+        later { copy.automatically(alert) }
+    }
 
     private fun later(work: () -> Unit) {
         runCatching { background.execute(work) }
