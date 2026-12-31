@@ -135,13 +135,20 @@ internal class UndoWaits(
         if (sends == null) failWaiting(operation) else batch.handAll(sends)
     }
 
-    // Under [lock]. Else the chat says "Sending" until the next start. Nothing is handed over from here.
-    private suspend fun failWaiting(
-        operation: Long,
-        again: List<Long> = AGAIN_MS,
-    ) {
-        if (records.failWaiting(operation)) return
-        val delayMs = again.firstOrNull() ?: return
-        timer.start(delayMs) { lock.locked { failWaiting(operation, again.drop(1)) } }
-    }
+    // Under [lock]. Nothing is handed over from here.
+    private suspend fun failWaiting(operation: Long) = timer.untilWritten(lock) { records.failWaiting(operation) }
+}
+
+/**
+ * [write] now, under [lock]; where it was not written, again by the timer after each of [again], and then it is
+ * left to the next start. For marking a send as not sent: else the chat says "Sending" until that start.
+ */
+internal suspend fun UndoTimer.untilWritten(
+    lock: SendLock,
+    again: List<Long> = AGAIN_MS,
+    write: suspend () -> Boolean,
+) {
+    if (write()) return
+    val delayMs = again.firstOrNull() ?: return
+    start(delayMs) { lock.locked { untilWritten(lock, again.drop(1), write) } }
 }
