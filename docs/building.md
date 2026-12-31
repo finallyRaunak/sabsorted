@@ -85,9 +85,9 @@ Each variant's permissions are listed in `config/permissions/`, and CI fails whe
 
 | File | Permissions |
 |------|-------------|
-| `foss.txt` | Read SMS, contacts and phone state; wake lock, network state, start at boot and foreground service (the last four come from WorkManager); one private permission of the app's own. No internet permission |
+| `foss.txt` | Read SMS, contacts and phone state; receive and send SMS, receive picture messages and post notifications; wake lock, network state, start at boot and foreground service (from WorkManager; the app also hears a restart itself); one private permission of the app's own. No internet permission |
 | `play.txt` | The same, and internet and the install referrer, for Firebase |
-| `foss-debug-extra.txt` | Added by the Lab to `foss` debug builds: receive and send SMS and MMS, read phone numbers, notifications, internet, and storage up to Android 9 |
+| `foss-debug-extra.txt` | Added by the Lab to `foss` debug builds: read phone numbers, internet, and storage up to Android 9 |
 
 ## Database schemas
 

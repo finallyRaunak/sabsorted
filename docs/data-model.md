@@ -9,7 +9,8 @@ Parts of this page are built:
 | State | Parts |
 |-------|-------|
 | Built, with tests. It runs while the app is open; no screen shows it yet | The two databases, reading and writing [Android's store](#keeping-in-step-with-androids-store), the person's decisions, first import, sync, rebuilding a lost or damaged `derived.db`, sorting old results again after a rule update or a changed contact (`DATA-24`), what is done at a start, search, and handling a damaged database |
-| Not built | [Operations](#operations), [receiving](#receiving), [sending](#sending), [download of picture messages](#downloading-a-picture-message), [removal from the recycle bin](#recycle-bin-and-delete-forever), [backup](#backup-file), [restore](#restore) and [XML](#xml-import-and-export) |
+| Built, with tests. It runs when a message comes, at a restart or update, when the app is opened and from alerts; no screen shows it yet | [Receiving](#receiving) and alerts, [sending](#sending) with drafts and quick reply, [download of picture messages](#downloading-a-picture-message), and the [operations](#operations) these need. Not proven on real networks, on real phones or with two SIMs at once |
+| Not built | All screens, [removal from the recycle bin](#recycle-bin-and-delete-forever), [backup](#backup-file), [restore](#restore) and [XML](#xml-import-and-export) |
 
 What is not yet proven is listed under [To be proven in Phase 2](#to-be-proven-in-phase-2). Choices marked **(Proposed)** are collected in [Proposed choices](#proposed-choices). Jobs and rules carry `DATA-number` ids, which are never reused.
 
@@ -29,7 +30,7 @@ In short: Android keeps the messages, SabSorted keeps notes about them, and when
 | `DATA-6` | Message text never goes into logs, crash reports, exception messages, navigation routes, WorkManager inputs or `toString()`. Only ids are passed |
 | `DATA-7` | All times are stored in UTC milliseconds. "Today" is worked out from the phone's time zone when shown |
 | `DATA-8` | Missing is not zero. An unknown value is stored as empty (null), never `0` or a text fragment |
-| `DATA-34` | **One writer.** The app runs in one process **(Proposed)**. Applying decisions, sync, import, restore and rebuild write to `derived.db` under one lock, reading the decisions inside it. Each operation type has one worker under its own lock. The store write of an incoming message takes no lock. Whoever takes more than one of these takes them in this order: the writer lock, then `user.db`, then `derived.db`, never the other way round |
+| `DATA-34` | **One writer.** The app runs in one process **(Proposed)**. Applying decisions, sync, import, restore and rebuild write to `derived.db` under one lock, reading the decisions inside it. Each operation type has one worker under its own lock. The store write of an incoming message takes no lock. Whoever takes more than one of these takes them in this order: the writer lock, then `user.db`, then `derived.db`, never the other way round. The locks of sending, of downloading and of trying held messages come before all of these |
 | `DATA-35` | **A state changes only from the state expected.** Every change to an operation or message state names the old state in its condition. If no row changed, someone else got there first and the step stops |
 | `DATA-36` | **Recovery runs once per process start**, in the background, after any incoming message has been stored. It leaves alone a message in hand (`DATA-18`): one whose alert is not yet confirmed. It touches only work this process does not own, and first claims it by writing its own process mark over the old one. In the tables below, "next start" means this. Held messages (`DATA-19`) are also tried, by their own worker, each time the app is opened, or one held while the process lives would wait until Android ends it |
 | `DATA-37` | **The clock is not trusted after a jump.** Waits are measured with [time since boot](https://developer.android.com/reference/android/os/SystemClock). "Last seen" is the last wall-clock time the app saw; see [The clock](#the-clock). An alert floor later than now is set to now, but never past an unread, unseen row, not older than 24 hours, that is not another app's (`DATA-18`) |
@@ -67,6 +68,23 @@ Two things in `phone_state` are personal and stay on the phone: they are not in 
 
 - `recent_searches`: what the person typed into search. The person can clear it.
 - `own_number`, one per SIM: needed to tell who the others are in a group picture message. It is read [from the SIM](https://developer.android.com/reference/android/telephony/SubscriptionManager) where Android allows it and gives one, or typed by the person, and shown so it can be checked. An app that may read SMS [may read it](https://android.googlesource.com/platform/frameworks/base/+/refs/heads/android17-release/telephony/common/com/android/internal/telephony/TelephonyPermissions.java) without a further permission.
+
+### Small private files
+
+All are in the app's private storage and [in no backup](#updates-damage-and-androids-own-backup).
+
+| File | What it holds |
+|------|------|
+| `alert_state`, `alert_floor` and two files beside it | The [alert snapshot](#the-alert-snapshot); the floor, that there has been one, and arrival times of messages whose quick check failed |
+| `alert_summary`, `chat_group_key` | Tags, dates and marks of what the summary counts, no text; a random key, so that alert groups do not name a chat |
+| `incoming_hold/`, `reserve` | Messages Android's store refused, with their text (`DATA-19`) |
+| `draft_notes`, `draft_notes_key` | Which drafts of other apps and handed-in texts were taken into ours, as keyed hashes and ids |
+| `quick_replies` | For each call screen reply or typed answer in hand: a keyed print and its date, for an hour. No text, no number |
+| `open_replies` | Answers typed into an alert that are not yet sent or kept, **with their text**, 7 days at most |
+| `failed_sends` | Ids, attempts and times of sends that are watched or were told as failed, 7 days at most |
+| `mms/`, `mms_send/` | Files of picture messages being fetched or sent |
+| `ends` | When and in which step the app last ended after an error, no message content |
+| `noted`, `warned` | Highest message ids noted before the clock went back; that low storage was warned of |
 
 ## Message identity
 
@@ -342,8 +360,8 @@ Until that check, an older one whose parties another app changed, with all light
 
 | Moment | What happens |
 |--------|--------------|
-| Role lost | Android may [stop the app](https://android.googlesource.com/platform/packages/modules/Permission/+/refs/heads/android17-release/PermissionController/role-controller/java/com/android/role/controller/model/Role.java). On next start: no sending, purging, restoring or backing up. Those operations become `PAUSED`. Unfinished sends follow [Sending](#sending) |
-| Role regained | Change no floor. Run the missed-alert check (`DATA-18`), which keeps what the other app saved silent where `creator` is known to work, and a full light pass, resume paused operations through their workers. If anything was read while we were not the default, read it again once the three hours have passed |
+| Role lost | Android may [stop the app](https://android.googlesource.com/platform/packages/modules/Permission/+/refs/heads/android17-release/PermissionController/role-controller/java/com/android/role/controller/model/Role.java). Nothing is sent, fetched or written to Android's store, and no message is alerted; the app tries to alert once that it lost the role. Unfinished work stays as it is. Purging, restoring and backing up (not built) become `PAUSED` |
+| Role regained | Change no floor. Run the missed-alert check (`DATA-18`), which keeps what the other app saved silent where `creator` is known to work, and a full light pass, and do the whole [start](#operations) again, which goes on with unfinished work. Paused operations resume through their workers. If anything was read while we were not the default, read it again once the three hours have passed |
 
 ## Operations
 
@@ -360,7 +378,24 @@ An operation is a piece of work that must not be half done. It is written to `us
 
 States are `WAITING`, `RUNNING`, `PAUSED`, `DONE`, `FAILED`. A `RUNNING` operation found at start was interrupted and is resumed as the tables below say.
 
-**When is "the next start"?** The next time the app's process starts: for an SMS or MMS, when the person opens the app, after a phone restart or an app update, or for a scheduled job. Until then, interrupted work waits. While the process is alive, its own workers carry on and recovery does not run again, except that opening the app tries held messages (`DATA-36`).
+**When is "the next start"?** The first time a process of the app receives an SMS or MMS, is opened by the person, or hears of a phone restart or an app update. A process that Android starts for anything else (a scheduled job, a send result, a button in an alert) does that work only. Until then, other interrupted work waits. While the process is alive, its own workers carry on and recovery does not run again, except as below.
+
+**The order of a start.** One step that fails stops no other.
+
+1. Held messages (`DATA-19`), the reserve, the clock, the alert floor, then missed alerts (`DATA-18`).
+2. Full sorting of the message the process started for, if there is one, so that no alert waits for a database.
+3. Unfinished sends, then picture downloads.
+4. The work that needs the databases: the data layer's start, the [alert snapshot](#the-alert-snapshot), and what follows sorting.
+5. The check for low storage.
+
+| Later, in the same process | What runs again |
+|------|------|
+| An SMS or MMS received | After its alert: a check for missed alerts that could not finish, sorting, the download of a picture message, held messages if this one was held, the clock and storage |
+| The app is opened | Held messages, the reserve, the clock, the floor, missed alerts and the data layer's work. Not sends and downloads |
+| The time is set | The clock, the floor and missed alerts |
+| The role is regained | The whole start |
+
+A check for missed alerts that could not finish is also made once more by itself, after 30 seconds. In the [reduced state](#a-second-chance) the work that needs the databases, and sorting, are left out.
 
 Only one unfinished `RESTORE` or `BACKUP` exists at a time; asking again joins the one there is. The [first import and the rebuild](#first-import-and-rebuild) have no operation row.
 
@@ -386,20 +421,21 @@ The short gap between Android handing over the message and our write finishing c
 | 4 | Full sorting, write `message`, extracted values and index | row | Message shows in All, unsorted | The light pass finds it and sorts it, then checks for a recent code that has not sounded (below) |
 
 - **An arrival time is never given twice.** It is now, or the next millisecond that this process has not given yet. So two messages with the same words can always be told apart. A wrong clock still leaves a wrong `date` in the store (see [a message's time](#a-messages-time)).
-- Steps 2 to 4 run inside the time a broadcast receiver is allowed, about [10 seconds](https://developer.android.com/develop/background-work/background-tasks/broadcasts). Step 4 is handed to background work, with ids only, when it cannot finish or a database is not ready.
+- Steps 2 and 3 run inside the time a broadcast receiver is allowed, about [10 seconds](https://developer.android.com/develop/background-work/background-tasks/broadcasts). Step 4 runs after the alert, with ids only. If the process ends first, the light pass sorts the message.
 - **The alert waits for nothing:** not sorting, not a migration, not an import.
 - **A message that cannot be read is never dropped or cut short without a word.**
   - *No part readable:* the raw parts are kept as a held file under `incoming_hold/`, the app alerts "A message could not be read", lists it in All, and tries again after an app update. It goes to the reserve if need be, like any held file (`DATA-19`), and the second chance knows it by its raw bytes. If neither can be written, the alert says that a message could not be read or kept, and to ask the sender to send it again.
   - *Some parts readable:* the row is inserted first (`DATA-15`), then the raw parts are kept in a file that holds the row's id. The message shows a note that a part is missing, read from that file, so it survives a restart. The file is never inserted by itself and is deleted with the message.
-- **An alert counts only when Android shows it.** Android drops a notification over its limit for one app without saying so: 25 on Android 10 and 11, 50 on 8, 9 and 12 to 17 (read in Android's source; the 25 was seen on an Android 11 emulator). The group header Android adds counts too, and a phone maker may change the number. Android 17 [adds that header from two alerts on](https://android.googlesource.com/platform/frameworks/base/+/refs/heads/android17-release/services/core/java/com/android/server/notification/GroupHelper.java) and gives it another id than older versions, so the app recognises its own alerts by their tags and never takes any other for one of them. So after posting, the app checks that the alert is there, without holding up the next message.
-  - The app keeps room under the limit. Ordinary alerts give way first, then the oldest code, into one summary alert that counts them; they stay unread. A last-copy alert (`DATA-19`) never gives way, so if last-copy alerts alone fill the limit, a new code cannot show.
+- **An alert counts only when Android shows it.** Android drops a notification over its limit for one app without saying so: 25 on Android 10 and 11, 50 on 8, 9 and 12 to 17 (read in Android's source; the 25 was seen on an Android 11 emulator). The group header Android adds counts too, and a phone maker may change the number. The app adds a header of its own only for a chat with two or more alerts, and only while less than half of the places are taken. Android 17 [adds a header from two alerts on](https://android.googlesource.com/platform/frameworks/base/+/refs/heads/android17-release/services/core/java/com/android/server/notification/GroupHelper.java) and gives it another id than older versions, so the app recognises its own alerts by their tags and never takes any other for one of them. So after posting, the app checks that the alert is there, without holding up the next message.
+  - The app keeps room under the limit: a fifth of the places stay free, besides the summary's own. Ordinary alerts give way first, then warnings such as "Not sent", then the oldest code. Messages that give way are counted in one summary alert, "N more messages", and stay unread. A last-copy alert (`DATA-19`) never gives way, so if last-copy alerts alone fill the limit, a new code cannot show.
   - **The codes showing are always the newest ones.** Codes received since the process started are ordered by when they were received (time since boot) and count as newer than all others, so a code just received is the newest whatever the phone's clock says. All others are ordered by message time (`list_date_ms`). A code takes the place of the oldest showing code only if that one is older; one older than every code showing pushes out no code and no last copy: it takes a free place, or an ordinary alert's, else the summary counts it, else its row stays `seen`=0 without a sound. So a code the app never got to alert, because it died, is not silenced by older ones.
-  - If a code's alert is not there, room is made by the rule above and it is posted again. Any other that is not there is counted in the summary.
+  - If a code's alert is not there, room is made by the rule above and it is posted again, up to three times in all. Any other that is not there is counted in the summary.
   - **The number in the summary** counts only messages whose own alert is not showing. An alert that Android lists late, after the summary has counted it, is taken out of the count again **(Proposed)**.
-  - **Before the app removes an alert to make room**, it sets that row back to `seen`=0 (a held message's file is unmarked), and sets it again once the summary that counts it is showing. So a death in between never leaves a message marked as seen with no alert. With the summary's channel switched off, an alert that had already sounded and gave way, a code or an ordinary one, stays `seen`=1, by the person's choice; one never alerted stays `seen`=0.
+  - **Before the app removes an alert to make room**, it sets that row back to `seen`=0 (a held message's file is unmarked), and sets it again once the summary that counts it is showing. So a death in between never leaves a message marked as seen with no alert. Where the summary cannot be shown, for example with its channel switched off, an alert may be taken down without being counted. One that had already sounded stays `seen`=1, and the message stays unread in the inbox; one never alerted stays `seen`=0.
   - A row whose alert Android dropped, and that the summary does not count, goes back to `seen`=0 too, for `DATA-18`. One the person swiped away stays seen.
-- **The channel** **(Proposed)** comes from what is already in memory, first match wins: a code → codes; a sender in a `spam_rule` and not trusted → spam; ending `-P` with no money movement word (`RULE-27`) → offers; an ordinary phone number → people; a sender code the app's own list files under Money → money, under Orders → orders; anything else, or a list not loaded yet → other. Sorting may later update the alert, without sound.
-- **A code found late.** The quick check and full sorting read the same text by the same rules (RULE-17), so they normally agree. If the quick check failed or ran out of time and full sorting finds the message protected as a code, the sender is not blocked and the first alert made no sound, the app alerts once more on the codes channel, under the same tag. A message never gets more than this one extra alert; `code_alerted` in `message` is set once the codes channel has alerted it, by the first alert or by this one, and only once the alert is showing. Each start, and each light pass once it has sorted new rows, also looks for messages not older than 24 hours that are protected, not `code_alerted`, unread, at or after the alert floor, not another app's and not from a blocked sender, skips those in hand (`DATA-18`) or whose receive steps are still running in this process, and alerts the rest, so a crash in between does not silence a code. Import and restore write their rows as `code_alerted`, so old codes never ring. Sync does too, except for unread incoming rows, not older than 24 hours, at or after the floor that are not another app's (`DATA-18`): such a code may not have sounded yet. If it already had, it can sound once more.
+  - Android 15 and later [quiet many alerts that come in a row](https://developer.android.com/develop/ui/views/notifications) themselves. The app does not work around that.
+- **The channel** **(Proposed)** comes from what is already in memory, first match wins: a code → codes; a sender in a `spam_rule` and not trusted → spam; ending `-P` with no money movement word (`RULE-27`) → offers; an ordinary phone number → people; a sender code the app's own list files under Money → money, under Orders → orders; anything else, or a list not loaded yet → other. If the quick check fails or runs out of time, the message is treated as one with a code (codes are never held back), its channel is other, and its arrival time is noted as unchecked. Sorting may later update the alert, without sound.
+- **A code found late.** The quick check and full sorting read the same text by the same rules (RULE-17), so they normally agree. If the quick check failed or ran out of time and full sorting finds the message protected as a code, the sender is not blocked and the first alert made no sound, the app alerts once more on the codes channel, under the same tag. A message never gets more than this one extra alert; `code_alerted` in `message` is set once the codes channel has alerted it, by the first alert or by this one, and only once the alert is showing. Each start, and each light pass once it has sorted new rows, also looks for messages not older than 24 hours that are protected, not `code_alerted`, unread, at or after the alert floor, not another app's and not from a blocked sender, skips those in hand (`DATA-18`) or whose receive steps are still running in this process, and alerts the rest, so a crash in between does not silence a code. The check for missed alerts (`DATA-18`) does not go by this column, but by `seen` in Android's store. Import and restore write their rows as `code_alerted`, so old codes never ring. Sync does too, except for unread incoming rows, not older than 24 hours, at or after the floor that are not another app's (`DATA-18`): such a code may not have sounded yet. If it already had, it can sound once more.
 - If full sorting then marks the message "Possible scam", the alert already posted is updated without sound, and its links and buttons follow the mark ([RULE-43](sorting-rules.md#8-possible-scam-and-warnings)). If a word rule places it in `SPAM`, the alert is updated without sound to say it moved to Spam. A message with a code is never treated either way.
 - **Notification tag:** `kind`, `provider_id` and the arrival time in milliseconds (for picture messages the stored time, which Android keeps in whole seconds), so an alert can never be updated or removed for another message that reused the id. A held message has no id yet, so its alert has a tag of its own (`DATA-19`). Never the fingerprint: apps with notification access [can read tags](https://developer.android.com/reference/android/service/notification/StatusBarNotification), and could try every code against it.
 
@@ -413,13 +449,25 @@ The short gap between Android handing over the message and our write finishing c
 
 - The same message can arrive twice after a power cut, because Android [redelivers what it had not finished](https://android.googlesource.com/platform/frameworks/opt/telephony/+/refs/heads/android17-release/src/java/com/android/internal/telephony/SmsBroadcastUndelivered.java). Both rows are kept, because a duplicate is better than a loss. After step 1, if an identical row (sender, text, `date_sent`) already has `seen`=1, the new one's alert is held back **(Proposed)**. A `date_sent` of 0 never counts as a repeat.
 - Before the first unlock after a restart, Android [holds messages back](https://android.googlesource.com/platform/frameworks/opt/telephony/+/refs/heads/android17-release/src/java/com/android/internal/telephony/InboundSmsHandler.java) and shows its own generic alert. We alert after unlock.
-- When storage is completely full, Android [refuses the SMS to the network](https://android.googlesource.com/platform/frameworks/opt/telephony/+/refs/heads/android17-release/src/java/com/android/internal/telephony/gsm/GsmInboundSmsHandler.java) before any app sees it. Where Android's announcement of that refusal (`SMS_REJECTED_ACTION`) reaches the app and gives lack of space as the reason, the app alerts without a text; for any other reason it only counts it **(Proposed)**.
+- When storage is completely full, Android [refuses the SMS to the network](https://android.googlesource.com/platform/frameworks/opt/telephony/+/refs/heads/android17-release/src/java/com/android/internal/telephony/gsm/GsmInboundSmsHandler.java) before any app sees it. Where Android's announcement of that refusal (`SMS_REJECTED_ACTION`) reaches the app and gives lack of space as the reason, the app alerts without a text; for any other reason it does nothing **(Proposed)**. The app also warns once when its free space falls under 100 MB, and again only after it has been above 200 MB **(Proposed)**.
 - A class 0 ("flash") message is saved like any other, and a "replace" type message is saved as a new row and never overwrites one **(Proposed)**.
 - We never add to Android's system block list, because Android [deletes those messages before any app sees them](https://developer.android.com/reference/android/provider/BlockedNumberContract). Our blocked list is our own.
 
+### Alert buttons
+
+At most three, in this order: "Copy" for the first code, "Copy" for the second, "Reply", "Mark read". What does not fit is left out.
+
+- **Copy** shows while "Copy button in alerts" is on. Where the content is hidden there is one "Copy", which does not tell how many codes there are. It asks to unlock first on a locked phone unless "Copy codes while the phone is locked" is on. Under app lock it asks the app to unlock (that page is not built yet). The copied text is marked as sensitive.
+- **Automatic copying**, when on, copies the first code, once for a message, as it is received or as a code found late. It does not happen under app lock, or on a locked phone unless "Copy codes while the phone is locked" is on.
+- **Reply** takes text in the alert only for a chat with one person and a settled SIM, and not under app lock. On a two-SIM phone the button names the SIM. Otherwise it opens the app (the chat screen is not built). There is no "Reply" for a sender that cannot be answered, for a message marked "Possible scam" or moved to Spam, for a held message, or in the reduced state.
+- **A typed answer** is first written to a small private file, then handed to Android at most once. It leaves the chat's draft as it was. It is not sent, and is kept as the chat's draft with a "Not sent" alert, if it is for a group, app lock is on or cannot be read, the app is in the reduced state, or it is over 20,000 characters. One that an ended process left is kept and told at the next start, never sent. A message that was answered is marked read.
+- **Mark read** marks the message read and removes the alert. Buttons that Android suggests by itself are switched off.
+- **Lock screen and app lock.** A message's alert is private; what the lock screen shows of it is also up to the phone's own settings. Under app lock, or when built on a locked phone with "Hide content on the lock screen" on, the alert holds no message text and no code. While the app's process lives, alerts that are showing are built again when the screen goes off or on and when the phone is unlocked.
+- Tapping an alert opens the app. Opening that exact message is not built yet.
+
 ### A second chance
 
-The `SMS_DELIVER` broadcast that the default app saves from is followed by [`SMS_RECEIVED`](https://developer.android.com/reference/android/provider/Telephony.Sms.Intents), which carries the same message. If the delivery died before the save, the message is saved from that second broadcast (part of `DATA-16`). On emulators with Android 8, 11 and 17, Android announced the message once more after the process was ended, and an experiment app saved it, also for two messages back to back. Nothing of the product is built; open for phones.
+The `SMS_DELIVER` broadcast that the default app saves from is followed by [`SMS_RECEIVED`](https://developer.android.com/reference/android/provider/Telephony.Sms.Intents), which carries the same message. If the delivery died before the save, the message is saved from that second broadcast (part of `DATA-16`). On emulators with Android 8, 11 and 17, Android announced the message once more after the process was ended, and an experiment app saved it, also for two messages back to back. The product does this; whether it holds on real phones is open.
 
 | Case, with the SMS role | What happens |
 |------|------|
@@ -435,10 +483,10 @@ The `SMS_DELIVER` broadcast that the default app saves from is followed by [`SMS
   - **A message in hand goes first.** The process ends only when no message is in hand, or after 2 seconds at most **(Proposed)**: until then the receiving thread goes on to its save, held file or last-copy alert, and to its alert. At a start for an incoming message, no other work of the app runs before that message is safe, so an error in start-up work cannot take it along each time.
   - **An error that repeats must not lock the person out.** The handler notes the time, the kind of each error and the step that was running, never message content. After two such ends within 5 minutes **(Proposed)** the app starts in a **reduced state**:
     - It receives, saves and alerts, checks for missed alerts (`DATA-18`), retries held messages (`DATA-19`), fetches picture messages, and finishes sends already begun. It leaves out sorting, search, imports, backup and other upkeep, and any step that itself ended the process twice; receiving is never left out.
-    - Its screen says that something keeps failing. Below that is a plain list of the newest messages, read from Android's store alone (`DATA-1`) and behind app lock if that is on, with "Try again" and a way to choose another SMS app. An alert opens this list. "Reply" in an alert is not offered; a reply that still comes in, also from the call screen, is kept as a draft and the person is told.
+    - Its screen (not built yet) says that something keeps failing. Below that is a plain list of the newest messages, read from Android's store alone (`DATA-1`) and behind app lock if that is on, with "Try again" and a way to choose another SMS app. An alert opens this list. "Reply" in an alert is not offered; a reply that still comes in, also from the call screen, is kept as a draft and the person is told.
     - It ends with "Try again", an update of the app, or at the first start after 24 hours **(Proposed)**; the app then starts as usual.
   - The handler is set at the earliest point the app has, before its own content providers do any work. A crash reporter in the `play` version records the error and then calls this handler; neither calls Android's.
-  - The next time the app is opened after such an end, it says once that it closed because of an error.
+  - The next time the app is opened after such an end, it says once that it closed because of an error (the line on screen is not built yet).
 - What can still lose a message: the app dying both times, a crash that the app's own handler cannot catch (in native code, for example), or a forced stop, before the save; and a message that comes while Android shows its box after such a crash.
 
 ### A message's time
@@ -454,16 +502,18 @@ A message received while the phone's clock was far behind keeps that old `date` 
 
 ### The alert snapshot
 
-`alert_state` is a small file in the app's private storage (`DATA-17`). It holds what the alert needs: a format version, the blocked, muted, trusted and `spam_rule` sender keys, the muted group chat keys, each SIM's country, the alert settings, the app lock switch, "Hide content on the lock screen", "Copy codes automatically", "Copy codes while the phone is locked", "Copy button in alerts" and the **alert floor** (the time from which missed alerts count). It holds no message text. It is replaced whole (`DATA-38`).
+`alert_state` is a small file in the app's private storage (`DATA-17`). It holds what the alert needs: a format version, the blocked, muted, trusted and `spam_rule` sender keys, the muted group chat keys, each SIM's country, the alert settings, the app lock switch, "Hide content on the lock screen", "Copy codes automatically", "Copy codes while the phone is locked" and "Copy button in alerts". It holds no message text. It is replaced whole (`DATA-38`).
+
+The **alert floor** (the time from which missed alerts count) is not in it. It has a file of its own, `alert_floor`, with a copy in `phone_state`.
 
 - **If it is missing, unreadable or from a newer version: alert**, with sound, and behave as if app lock is on: sender only, and "Copy" asks to unlock. Nothing is copied automatically.
 - "Copy codes automatically" does nothing while app lock is on, or while the phone is locked unless "Copy codes while the phone is locked" is on.
-- It is a copy of `user.db` and the settings, rewritten at every start once they are ready.
+- It is a copy of `user.db` and the settings, rewritten at every start once they are ready, and around each change. If a louder state cannot be written, the file is deleted, so that alerts err towards sound. A rewrite that failed is tried again after 5 seconds, 1 minute and 10 minutes.
 - Write order, so that a crash always errs towards alerting. A change that makes alerts **quieter** (add to blocked, muted or spam, or mute a group; remove from trusted): database first, then file. A change that makes them **louder**: file first, then database. For the privacy settings, a change that hides more is written to the file first, one that shows more to the file last.
 
 ### A message saved but never alerted (`DATA-18`)
 
-At every start, once any incoming message has been stored, and when the role is regained, look in Android's store for incoming rows that match **all** of these. The check needs the role.
+At every start, once any incoming message has been stored, when the role is regained, when the time is set and when the app is opened, look in Android's store for incoming rows that match **all** of these. The check needs the role.
 
 | Condition | Why |
 |-----------|-----|
@@ -476,12 +526,11 @@ At every start, once any incoming message has been stored, and when the role is 
 
 **At or after the floor** is compared at the row's own precision: a picture message's time is kept in whole seconds, so for it the floor is cut down to the second. This holds wherever this page compares a message with the floor.
 
-A message is in hand until its alert is confirmed as showing (or is held back on purpose), not only until it is saved, and the check skips messages in hand. Each match goes through the snapshot rules above, and one already sorted into `SPAM` is silent. It is then marked `seen`, once its alert or the summary that counts it is showing, or when the alert is held back on purpose. More than five alerts together give one summary alert, except that a message with a code gets its own, as far as the limit allows (`DATA-16`). Missed codes are alerted oldest first (by `list_date_ms`), so the newest sounds last; which stay showing is the rule of `DATA-16`. Other unseen rows are marked `seen` without an alert and stay unread.
+A message is in hand until its alert is confirmed as showing (or is held back on purpose), not only until it is saved, and the check skips messages in hand. Each match goes through the snapshot rules above, and one already sorted into `SPAM` is silent. It is then marked `seen`, once its alert or the summary that counts it is showing, or when the alert is held back on purpose. More than five alerts together give one summary alert, except that a message with a code gets its own, as far as the limit allows (`DATA-16`). Missed codes are alerted oldest first (by `list_date_ms`), so the newest sounds last; which stay showing is the rule of `DATA-16`. Held messages with no row and no alert are alerted here too. Other unseen rows are marked `seen` without an alert and stay unread.
 
-- The alert floor is set to now when the app becomes the default SMS app for the first time, but no later than a message SabSorted has already saved. If the app cannot tell that it is the first time, it sets none then, and the 24-hour rule below applies. **Regaining the role changes no floor.** The floor is also kept in `phone_state`. If `alert_state` has none, that copy is used.
+- The alert floor is set to now when the app becomes the default SMS app for the first time, but no later than a message SabSorted has already saved. If the app cannot tell that it is the first time, it sets none then, and the 24-hour rule below applies. **Regaining the role changes no floor.** The floor is also kept in `phone_state`. If `alert_floor` has none, that copy is used.
 - **The floor is never later than an incoming message just received** (not a restored or sent one). If it is, it is lowered to that message's time.
-- **A missing floor, or one with both copies lost, is always written as the start of the 24-hour window**, never as a message's time and never as "now", either of which could silence a message saved but not alerted. It is written right after an incoming message is saved or held, if not before, and by this check.
-- While `alert_state` is missing, the floor is written to `phone_state` only. A file holding only a floor would read as valid, with app lock off and nobody blocked.
+- **A floor that was there and is lost is always written as the start of the 24-hour window**, never as a message's time and never as "now", either of which could silence a message saved but not alerted. The first floor of all, when a message writes it, is that message's arrival: before it the app had saved none. A floor is written right after an incoming message is saved or held, if not before, and by this check. A second small file beside it records that there has been one.
 - What restore or XML import adds is written with `seen`=1, so neither rings.
 - The first import writes nothing to Android's store. Old rows do not ring: they are another app's, from before the floor, or more than 24 hours old.
 
@@ -490,10 +539,10 @@ A message is in hand until its alert is confirmed as showing (or is held back on
 | Step | What happens | Saved before it | If the app dies here | Next start |
 |------|--------------|-----------------|----------------------|------------|
 | 1 | The insert fails or returns id 0 | nothing | An SMS has its [second chance](#a-second-chance). A picture notice is lost | Nothing to find |
-| 2 | Write one file under `incoming_hold/` (`DATA-38`): a random id, sender, text, both times, SIM. For a picture notice also content location, transaction id, expiry and size | nothing | A complete file, or none | A complete file is retried |
+| 2 | Write one file under `incoming_hold/` (`DATA-38`): a random id, sender, text, both times, SIM. For a picture notice the notice as it came, which holds content location, transaction id, expiry and size. A repeat of a notice already held is not held again | nothing | A complete file, or none | A complete file is retried |
 | 3 | Alert by the snapshot rules above, so a blocked sender stays quiet, under the held message's own tag; once the alert is showing, mark the file as alerted; show the message in All and in its chat as "Not saved yet" | the file | File is safe | Alert again if not marked |
-| 4 | Retry the insert, on a growing delay, at every start and each time the app is opened, under the hold worker's lock. First mark the file as tried. Use the arrival time saved in the file, and set `seen`=1 if already alerted | the file, marked as tried | Maybe inserted, file still there | A file **not** marked as tried was never inserted: insert it. **For one marked as tried, look in the store first:** an SMS by sender, text, arrival time to the millisecond, sent time and SIM; a picture notice by transaction id, content location, SIM and arrival time together. One row answers for one file only. If present, do not insert again; if in doubt, insert |
-| 5 | Delete the file | the row | Both exist | Step 4 finds the row and deletes the file |
+| 4 | Retry the insert, on a growing delay (1, 5, 15 and 60 minutes, then every 6 hours, for as long as it takes), at every start and each time the app is opened, under the hold worker's lock. First mark the file as tried. Use the arrival time saved in the file, and set `seen`=1 if already alerted | the file, marked as tried | Maybe inserted, file still there | A file **not** marked as tried was never inserted: insert it. **For one marked as tried, look in the store first:** an SMS by sender, text, arrival time to the millisecond, sent time and SIM; a picture notice by transaction id, content location, SIM and arrival time together. One row answers for one file only. If present, do not insert again; if in doubt, insert |
+| 5 | Note in the file that the message is stored, so that it is never inserted again, then delete it | the row | Both exist | Step 4 finds the row and deletes the file |
 
 Once a held message has a row, its alert is either used for the row, under the same tag, or cancelled once the row's own alert shows, or the person has dismissed it, so one message never stays shown twice.
 
@@ -503,7 +552,7 @@ Whether a message is a repeat for the **alert** never decides whether it is **st
 
 **Only if the reserve fails too** is the alert the last copy, and the app says so:
 
-- Android cuts alert text at [1,024 characters](https://android.googlesource.com/platform/frameworks/base/+/refs/heads/android17-release/core/java/android/app/Notification.java), so a longer message is posted as several numbered alerts. The app also keeps the text in memory while it runs, for the page a tap opens.
+- Android cuts alert text at [1,024 characters](https://android.googlesource.com/platform/frameworks/base/+/refs/heads/android17-release/core/java/android/app/Notification.java), so a longer message is posted as several numbered alerts, of 1,000 characters each. The app also keeps the text in memory while it runs, for the page a tap opens.
 - Its content is shown even with app lock on, but is hidden on the lock screen. It is posted for a blocked sender too, then without sound.
 - A picture notice has no text to keep. Its last-copy alert says who sent it, that a picture message is waiting and could not be kept, and to ask the sender to send it again.
 - If last-copy alerts alone fill Android's limit, a further last copy, or a new code, cannot be shown.
@@ -520,21 +569,21 @@ Incoming states: `MMS_WAITING`, `MMS_DOWNLOADING`, `MMS_READY`, `MMS_FAILED`, `M
 |------|--------------|-----------------|----------------------|------------|
 | 1 | Read the notice and insert it into Android's store, `seen`=0, then its sender address, unless it is a repeat (below). If refused, hold it as in `DATA-19` | nothing | Before the row: lost, as the second chance is for SMS only. Between the two writes: a notice with no sender (below) | No row: nothing to find. A row: step 3 |
 | 2 | Alert, set `seen` once it shows | the notice row | Safe | `DATA-18` |
-| 3 | Create the operation, `MMS_WAITING` | notice row | Notice with no operation | The light pass creates one |
+| 3 | Create the operation, `MMS_WAITING` | notice row | Notice with no operation | Download recovery creates one, also for a notice that another app saved |
 | 4 | Change `MMS_WAITING` to `MMS_DOWNLOADING` and [ask Android to fetch](https://developer.android.com/reference/android/telephony/SmsManager) into a private file, a new one for each attempt | operation | Android may finish without us | If the file is complete (below), use it. If nothing after 10 minutes of running time or a restart, back to `MMS_WAITING` |
 | 5 | Save a random `write_id` in the operation. Then write the message to Android's store **as a draft**, with that id as its transaction id, recording `new_provider_id` first thing after the first row; add its addresses, subject and parts and check they are complete. Then one update moves it to the inbox, setting `read`=0 as well (Android [marks a row read](https://android.googlesource.com/platform/packages/providers/TelephonyProvider/+/refs/heads/android17-release/src/com/android/providers/telephony/MmsProvider.java) when it is inserted outside the inbox) and the notice's `seen` value | the fetched file | A hidden half-written or whole draft, or the visible message | A message with this `write_id` in the inbox: go to step 6. A whole draft: move it, then step 6. An incomplete one: delete it and write again from the file |
 | 6 | Move any decisions from the notice to the new id with its new `fingerprint`, `exact_print` and `identical_count`, delete the notice (identity checked), run the code check below, delete the files, `MMS_READY` | complete message | Notice and message both exist | Find the complete message by `write_id`, finish step 6. No second alert unless the code check asks for one |
-| 7 | [Send](https://developer.android.com/reference/android/telephony/SmsManager) the acknowledgement to the network's server and keep `ack_state`. Android's [download code](https://android.googlesource.com/platform/packages/services/Mms/+/refs/heads/android17-release/src/com/android/mms/service/DownloadRequest.java) does not do this | `MMS_READY` | The server has not been told, and may announce the message again | Send it again. A failure is retried on a growing delay until the notice's expiry, then given up; the message is not touched **(Proposed)** |
+| 7 | [Send](https://developer.android.com/reference/android/telephony/SmsManager) the acknowledgement ("retrieved") to the network's server and keep `ack_state`. Android's [download code](https://android.googlesource.com/platform/packages/services/Mms/+/refs/heads/android17-release/src/com/android/mms/service/DownloadRequest.java) does not do this | `MMS_READY` | The server has not been told, and may announce the message again | Send it again. A failure is retried on a growing delay until the notice's expiry (3 days if it named none), then given up; the message is not touched **(Proposed)** |
 
 - **The network's transaction id can be used again**, so it never identifies a message by itself; Android's own Messaging app [compares it only among unexpired notices](https://android.googlesource.com/platform/packages/apps/Messaging/+/refs/heads/main/src/com/android/messaging/sms/MmsUtils.java). The fetched message is written with a random id of our own, and recovery looks for that id only. Notice and message also differ by [message type](https://developer.android.com/reference/android/provider/Telephony.BaseMmsColumns): a notification (130), a retrieved message (132).
-- **A repeated notice is one notice:** same transaction id, content location and SIM as a notice still in the store, not expired and not yet fetched. It is not inserted or alerted again. If that look-up fails, insert.
+- **A repeated notice is one notice:** same transaction id, content location and SIM as a notice still in the store or held in a file, not expired and not yet fetched. It is not inserted or alerted again. If that look-up fails, insert.
 - **A notice can be left with no sender**, because the row and its address are two writes. It shows as "Unknown sender" until a repeat of the notice or the fetched message gives the sender.
 - **The half-written draft is never shown**, by us or as a draft of the person's. The notice stays in the inbox until the whole message is there.
-- **If the store refuses the fetched message** while the app runs, the state is `MMS_UNSAVED` and the fetched file is kept. The write is retried like a held message (`DATA-19`): on a growing delay, at every start, each time the app is opened and by "Try again", which never fetches. It does not expire, and no acknowledgement is sent before it is stored. The code check after the fetch (below) runs once, alerting under the notice's tag; the operation records that it sounded, so the write that succeeds later does not sound again.
+- **If the store refuses the fetched message** while the app runs, the state is `MMS_UNSAVED` and the fetched file is kept. The write is retried by the download job on a growing delay, at every start and by "Try again", which never fetches. It does not expire, and no acknowledgement is sent before it is stored. The code check after the fetch (below) runs once, alerting under the notice's tag; the operation records that it sounded, so the write that succeeds later does not sound again.
 - **A fetched file is complete** when Android reported success for that attempt and it decodes to the end. Without that report, only a message that has every part it says it holds, each at full length, counts as complete; a single part cannot show that it was cut, so it is fetched again **(Proposed)**. If the server then says the message is gone, or the notice expires, a single-part file that decodes, fetched without a report, is written as the message.
 - **If the notice is gone but the operation is still open**, a whole file is still written as the message; otherwise the hidden rows are removed. "Delete forever" and automatic bin removal end the download operation first (`DATA-22`), so a deleted message does not come back.
 - **A notice that cannot be read** is not thrown away: its raw bytes are kept as a held file under `incoming_hold/`, the app alerts that a picture message could not be read, lists it in All, and tries again after an app update. Delivery reports and other push messages arrive by the same broadcast: their message type is read first, so one is never taken for an unreadable notice, and they are not shown as messages.
-- Android has [no public decoder](https://android.googlesource.com/platform/packages/services/Mms/+/refs/heads/android17-release/src/com/android/mms/service/DownloadRequest.java) for these notices. The app bundles one: a copy of Android's [own code](https://android.googlesource.com/platform/frameworks/base/+/refs/heads/android17-release/telephony/common/com/google/android/mms/pdu/PduParser.java) (Apache-2.0) **(Proposed)**.
+- Android has [no public decoder](https://android.googlesource.com/platform/packages/services/Mms/+/refs/heads/android17-release/src/com/android/mms/service/DownloadRequest.java) for these notices. The app reads and writes the format with its own code, in the form Android's [own reader](https://android.googlesource.com/platform/frameworks/base/+/refs/heads/android17-release/telephony/common/com/google/android/mms/pdu/PduParser.java) takes. Only the [table of content types](https://android.googlesource.com/platform/frameworks/base/+/refs/heads/android17-release/telephony/common/com/google/android/mms/pdu/PduContentTypes.java) comes from Android (Apache-2.0).
 - **An optional field that cannot be read** (a subject in an odd character set, say) is left out. It never makes a message unreadable. A subject, To, Cc or transaction id in text form is read up to its closing zero byte, whatever its first byte is.
 - **Code check after the fetch:** run the quick code check on the downloaded text. If it has a code (RULE-63), the sender is not blocked and the first alert made no sound, alert once with sound on the codes channel, under the new message's tag. The notice's own alert is removed when the message's alert is posted, so both never show.
 - **Incomplete**, in Android's store, means: a message row (type 132, or 128 when sending) with fewer address rows or parts than its source, a part whose length differs, or a missing subject.
@@ -542,7 +591,9 @@ Incoming states: `MMS_WAITING`, `MMS_DOWNLOADING`, `MMS_READY`, `MMS_FAILED`, `M
 - No fetched file is deleted before the message is stored (step 6), except when the person or automatic removal deletes it (`DATA-22`). The files live in app storage, not the cache. Each attempt has its own, because a fetch given up as lost can still write later.
 - The notice names only the sender, so an alert for a muted group may sound before the group is known. Once fetched, it is updated without sound.
 - A failed fetch becomes `MMS_FAILED` and is retried on a growing delay or by hand. Past the notice's expiry it becomes `MMS_EXPIRED`. If the server answers that it no longer has the message, it becomes `MMS_GONE` and is not retried by itself. In both cases a single-part file that decodes, fetched without a report, is written as the message first (see "complete" above). The notice stays visible in all these cases.
-- When automatic download is off, including while roaming, it stays `MMS_WAITING`.
+- When automatic download is off, including while roaming, or the settings cannot be read, it stays `MMS_WAITING`.
+- **A fetched file comes from outside.** One over 8 MiB, with more than 200 parts or more than 100 recipients is not fetched again by itself. A file that cannot be read is fetched three times in all, then only by hand.
+- Without the role nothing is fetched, written or removed.
 
 ## Sending
 
@@ -580,14 +631,14 @@ The "queued" box is never used.
 | 8 | Work out the state, update `send` and then the row's box | all part results | State and box disagree | Rewrite the box from `send` |
 
 - **A send from the box needs its draft.** Typing not yet saved is saved first. No draft means no send, so a double tap sends once. A save of the box taken before the send but arriving after it is dropped, or the sent text would come back as a draft for a second tap to send.
-- **Leaving the app ends the undo time and sends nothing.** When the app goes off screen, every send still in `UNDO_WAIT` that this process owns goes through the same steps as Undo (below) and its text becomes a draft again. The timer cannot be trusted there, because Android [freezes apps in the background](https://source.android.com/docs/core/perf/cached-apps-freezer), and an unsent message is easier to put right than a wrong one sent. Turning the phone or changing its theme is not leaving. Nor is a see-through window over the app, such as a dialog of another app: the count goes on, though Undo may be covered. Leaving means the whole app goes off screen, not one of its screens. If the app dies before the draft is saved, the message shows "Not sent", as in step 3. If the timer fires more than 30 seconds late, by time since boot, the state becomes `FAILED` and nothing is sent. A reply from an alert or the call screen has no undo time.
+- **Leaving the app ends the undo time and sends nothing.** When the app goes off screen, every send still in `UNDO_WAIT` that this process owns goes through the same steps as Undo (below) and its text becomes a draft again. The timer cannot be trusted there, because Android [freezes apps in the background](https://source.android.com/docs/core/perf/cached-apps-freezer), and an unsent message is easier to put right than a wrong one sent. Turning the phone or changing its theme is not leaving. Nor is a see-through window over the app, such as a dialog of another app: the count goes on, though Undo may be covered. Leaving means the whole app goes off screen, not one of its screens. If the app dies before the draft is saved, the message shows "Not sent", as in step 3. If the timer fires more than 30 seconds late, by time since boot, the state becomes `FAILED` and nothing is sent. A reply from an alert or the call screen has no undo time. While the settings cannot be read, the undo time last read is used, or 3 seconds **(Proposed)**.
 - With several recipients, step 2 runs for all before any is handed over.
 - If an insert in step 2 is refused, none is sent: rows already made are removed, the text goes back to the draft and the person is told.
 - If the commit in step 5 fails (full or damaged database), nothing more is handed over and the person is told.
   - **A first try, nobody handed over yet:** the text goes back in the box, as with Undo. If even that cannot be saved, the message stays in the chat as "Not sent".
   - **Some recipients already handed over:** the text is **not** given back. Each of the others shows "Not sent" with its own "Try again".
   - **A retry:** the message stays in the chat, in the state it had. Its text does not go back in the box.
-- A send left in `UNDO_WAIT` by a failed commit shows "Not sent" at once. Its "Try again" first commits `UNDO_WAIT` to `FAILED`, then goes on as any retry.
+- A send in `UNDO_WAIT` with no `undo_until`, or one in the past, shows as "Not sent"; a failed commit can leave one. Its "Try again" first commits `UNDO_WAIT` to `FAILED`, then goes on as any retry.
 - **Text given back never overwrites newer text.** If the chat has a newer draft, the returned text goes first and the newer text follows on a new line; attachments of both are kept.
 - At start, an outbox row with no `send` record is set to failed (role held, identity checked), so nothing is left looking as if it is being sent.
 - **A failed or outbox row with no `send` record of ours is `UNKNOWN`** (after a damaged `user.db`, or left by another app). It says "Not sure if sent" and warns before trying again, because it may have gone.
@@ -616,13 +667,31 @@ The "queued" box is never used.
 
 - The send uses the [chosen SIM](https://developer.android.com/reference/android/telephony/SmsManager). If it is gone at step 4, the send is `FAILED`, or `UNKNOWN` if an earlier try may have gone; the message stays, and the person chooses again. If it is removed after the hand-over, only a result decides: without a clear one the send becomes `UNKNOWN`. **The app never switches SIM by itself.**
 - `sim_sub_id` identifies a SIM on this phone only.
-- "Try again" is always the person's act. It reuses the same row (a failed row with no record first gets a `send` record, as `UNKNOWN`), raises `attempt` and starts at step 4, and only from `FAILED` or `UNKNOWN`, so a second tap does nothing. From `UNKNOWN` the person is warned it may arrive twice.
+- "Try again" is always the person's act. It reuses the same row (a failed row with no record first gets a `send` record, as `UNKNOWN`; not built yet), raises `attempt` and starts at step 4, and only from `FAILED` or `UNKNOWN`, so a second tap does nothing. From `UNKNOWN` the person is warned it may arrive twice.
 - **One risk remains:** if the SMS role moves to another app while a row is in outbox, that app may treat it as waiting and send it again. We cannot prevent it.
 - A group message sent as separate SMS is one `send` per recipient, each with its own state.
 
 ### Picture and group messages
 
-The same states and steps apply. The message and its parts are written to Android's store in step 2 as a send request (type 128) with the send's `transaction_id`. A half-written row has another fingerprint, so it is found by that id and rewritten, as in `DATA-20`. The encoded message goes to a private file, and `sendMultimediaMessage` replaces step 6. One result covers the whole message. The file is deleted when the message is sent, or with the message.
+The same states and steps apply, with the differences below. The message and its parts are written to Android's store in step 2 as a send request (type 128) with the send's `transaction_id`. A half-written row has another fingerprint, so it is found by that id and rewritten, as in `DATA-20`. The encoded message goes to a private file, and `sendMultimediaMessage` replaces step 6. One result covers the whole message. The file is deleted when the message is sent, or with the message.
+
+- **Made before the tap is saved.** Files are copied into private storage when attached: at most 10, and none over 64 MB. At the tap, outside every lock, pictures are made smaller and written anew, and the whole message is encoded within the network's size limit (300 KB where the network does not say). The person's own limit can only lower it. A GIF, video or other file goes as it is, except that place data is taken out of MP4 and 3GP files; where it may remain, the app marks the file so that the preview can say so.
+- **Who it goes to.** One person and text only is an SMS. Several people are a group picture message or a separate SMS to each, by the setting; files cannot go as separate SMS. A group needs this phone's number on that SIM, so that it can be left out; if it is not known, the person is asked.
+- **Flight mode** with Wi-Fi off: nothing is handed over, and the message shows "Not sent".
+- **A definite failure** is only one that says the message never left: Android could not connect for lack of setup, data or SIM, or the network's server refused it. Anything else is `UNKNOWN`, because Android may already have tried. So with no signal a picture message can show "Not sure if sent".
+- **The wait for a result** is longer than for an SMS, because Android queues picture messages: 35 minutes of time awake, counted from when those ahead are done, and 6 hours at most. `handed_uptime` and `answered_elapsed` serve this count.
+
+### Reply with a message on the call screen (`SEND-15`)
+
+Android's own call service [sends such a reply itself](https://android.googlesource.com/platform/packages/services/Telecomm/+/refs/heads/android17-release/src/com/android/server/telecom/RespondViaSmsManager.java). The app is asked only by a call app, such as a phone maker's, that hands it to the SMS app.
+
+- With one SIM it is used. With two, the SIM the request names is used if it is in the phone. If none is named, nothing is sent: the text is kept in the chat and an alert asks to choose a SIM.
+- It is handed over at most once. A request given again after the app died is only kept. The same text to the same numbers on the same SIM within 2 seconds of one that was sent is ignored.
+- A text that was cut, or is for more people than can be sent to, is not sent in part. What cannot be sent is kept and told; what cannot be kept is told as lost.
+
+### A send that fails afterwards
+
+A send that Android had and that then failed gets a "Not sent" alert, once for each attempt. Up to three within 10 minutes are told one by one; more are counted in one alert. Nothing is posted for "Not sure if sent", or for a chat that is on screen (the chat screen is not built yet).
 
 ## Recycle bin and Delete forever
 
@@ -853,7 +922,7 @@ The SIM number Android gives means nothing on another phone, so only the slot an
 
 **Left out:** derived data (rebuilt after restore), operations, drafts, held messages and picture messages not yet downloaded or stored (both counted and reported), and phone-only state: consent, app lock, folder grant, wrapped key, import position, SIM choice per chat, SIM countries, own numbers, recent searches.
 
-Messages still sending, failed or unknown are written in the failed box, with `send_state` `UNKNOWN` (sending, unknown, or no `send` record) or `FAILED` (a definite failure, or still in the undo time).
+The times and boot count of a `send` record (`handed_elapsed`, `handed_uptime`, `answered_elapsed`, `boot_count`) mean nothing on another phone, so a backup does not hold them. Messages still sending, failed or unknown are written in the failed box, with `send_state` `UNKNOWN` (sending, unknown, or no `send` record) or `FAILED` (a definite failure, or still in the undo time).
 
 **The writer keeps to the reader's limits (`DATA-32`)**, so the app never makes a file it cannot read. A long text part is written in chunks like an attachment. An attachment over the size limit, or a part with content beyond the limit of 100, is **not dropped silently**: its entry is kept and marked `left_out` with its `size`, up to 1,000 such entries in one message. Entries beyond that are only counted, in `more_left_out` in the `MMS` record. The person is shown how many were left out **(Proposed)**. The `MMS` record then also holds three prints (see [Restore](#restore)). A backup that would exceed the record limit fails and says so.
 
@@ -949,7 +1018,8 @@ The fields below follow that page. Whether real files from other tools read well
 | Process | One |
 | Sender keys | Start with the sender kind; an empty sender has none |
 | Alert channel | Picked by the quick check, before sorting |
-| Picture message decoder | A bundled copy of Android's own code |
+| Undo time while settings cannot be read | The one last read, or 3 seconds |
+| Low storage warning | Under 100 MB free; again only after more than 200 MB |
 | Undo timer more than 30 seconds late | Sends nothing |
 | SQLite driver | `BundledSQLiteDriver` |
 | `user.db` durability | Rollback journal, so Room sets `synchronous=FULL` |
@@ -1014,6 +1084,7 @@ Only real phones can show these. Some are confirmed again when the code is writt
 | Fingerprint | Do text, time and address survive a transfer and another SMS app unchanged |
 | Send results | Delivery after the app is killed, after a force stop, after a reboot |
 | SIM removed | Which error each phone returns |
+| Two SIMs | Receiving, sending, replying and fetching with two SIMs at once |
 | Picture messages | Fetch and result after the app dies; group messages; size limits; that carriers' servers take the acknowledgement |
 | Sideloaded install | Are SMS permissions restricted |
 | Role changes | Behaviour on losing and regaining the role, and hidden codes on Android 17 |
