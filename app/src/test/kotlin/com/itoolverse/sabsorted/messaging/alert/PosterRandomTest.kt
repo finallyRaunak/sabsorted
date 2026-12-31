@@ -8,10 +8,19 @@ import org.junit.Test
 private const val SEEDS = 300
 
 /** Beyond those, the ones that once showed a fault. */
-private val SHOWED_A_FAULT = listOf(414, 820, 1326, 1992, 4937, 5804, 6308, 12580, 13168, 13466, 16468)
+private val SHOWED_A_FAULT =
+    listOf(414, 820, 1326, 1992, 4937, 5804, 6308, 12580, 13168, 13466, 16468, 310756, 311862, 317134)
+
+// Law 5 does not see an older code that waits taking a newer one's place: PosterLateTest does.
 
 /** Faults known and left, by seed and law: each has to show still. */
-private val KNOWN = mapOf((212298 to 5) to "clear() does not reset `unshown`, so the places stay taken")
+private val KNOWN =
+    mapOf(
+        (212298 to 5) to "clear() does not reset `unshown`, so the places stay taken",
+        // NewestAlerts, not used here, now puts the code back: what is left in the app is at most this one sound.
+        (303676 to 4) to "a code covered by an older update is taken for none, and sounds again when found missed",
+        (305571 to 4) to "a header taken down takes a child not yet listed with it, which sounds again",
+    )
 
 /**
  * Whatever happens, in any order, these hold:

@@ -207,7 +207,13 @@ internal class SummaryCount(
                 counted.values.filter { it.isTold }.forEach { note(it, leavesOnFailure = false) }
             }
         }
-        if (shown != null && unshown?.let { shown.stamp >= it } == true) unshown = null
+        // Seen after all: the next change to it is waited for as long as the first was.
+        if (shown != null && unshown?.let { shown.stamp >= it } == true) {
+            // It is also told of now: nothing else would, with its tries given back.
+            stamp = stamp ?: unshown
+            unshown = null
+            tries = 0
+        }
         val wanted = stamp ?: return
         if (shown == null || shown.stamp < wanted) return
         told(shown.heard)
@@ -217,6 +223,7 @@ internal class SummaryCount(
         stamp = null
         isGivenUp = false
         unshown = null
+        tries = 0
         val heard = voiced.toSet()
         forgetSounds()
         said.mapNotNull { counted[it] }.filter { !it.isTold }.forEach {

@@ -107,6 +107,7 @@ class WorldBook(
     private val handedAt = mutableMapOf<String, Long>()
 
     fun handed(posting: Posting) {
+        listedAtChoice.remove(posting.tag)
         handedAt[posting.tag] = clock.now()
         heardStamps.merge(posting.tag, posting.heard, ::maxOf)
     }
@@ -318,6 +319,19 @@ class WorldBook(
     /** What was listed when each was last taken down. */
     private val listedAtCancel = mutableMapOf<String, Set<String>>()
 
+    /**
+     * What the worker had last seen listed when it chose each to give way. The cancel comes later, after a note
+     * and perhaps a summary, and more may be listed by then.
+     */
+    private val listedAtChoice = mutableMapOf<String, Set<String>>()
+
+    fun choosing(
+        tag: String,
+        lastLook: Set<String>,
+    ) {
+        listedAtChoice[tag] = lastLook
+    }
+
     fun takingDown(
         tag: String,
         listed: List<Shown>,
@@ -342,7 +356,7 @@ class WorldBook(
             .filter { it.key.tag !in banned && !isToldInstead(it.key.tag) }
             .filter { missing ->
                 // Only a listed one can give way: an older one that Android had not listed yet could not.
-                val then = listedAtCancel[missing.key.tag]
+                val then = listedAtChoice[missing.key.tag] ?: listedAtCancel[missing.key.tag]
                 rows.any { it.listDateMs < missing.listDateMs && (then == null || it.key.tag in then) }
             }.forEach { fault(5, "${it.key.tag} is newer than a code listed and missing", it.key.tag) }
     }

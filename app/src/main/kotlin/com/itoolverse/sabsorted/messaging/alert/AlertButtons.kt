@@ -36,7 +36,7 @@ object AlertButtons {
                 .orEmpty()
                 .mapNotNull { shown(it.value, CODE_CHARS) }
         val isHidden = facts.isContentHidden(alert)
-        val unlockFirst = isHidden || privacy.appLock || !privacy.copyCodesWhileLocked
+        val unlockFirst = privacy.appLock || !privacy.copyCodesWhileLocked
         val copy = tap(posting, TapKind.COPY).copy(unlockFirst = unlockFirst, asksApp = privacy.appLock)
         // Where content is hidden, neither the codes nor how many there are is told: one button, which under app
         // lock has the app find the code, and on a locked phone carries the first one where no one can read it.

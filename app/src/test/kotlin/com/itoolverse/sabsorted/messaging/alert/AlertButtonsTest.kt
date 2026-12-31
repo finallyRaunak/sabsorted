@@ -104,6 +104,24 @@ class AlertButtonsTest {
     }
 
     @Test
+    fun `whether copy asks to unlock is the setting's and app lock's alone, on a locked phone too`() {
+        val code = made(codes = codes("1111"))
+
+        listOf(false, true).forEach { isLocked ->
+            listOf(false, true).forEach { appLock ->
+                listOf(false, true).forEach { allowed ->
+                    val privacy = AlertPrivacy(appLock = appLock, copyCodesWhileLocked = allowed)
+
+                    val tap = buttons(code, privacy, isLocked = isLocked).first()
+
+                    val case = "locked $isLocked, app lock $appLock, allowed $allowed"
+                    assertEquals(case, appLock || !allowed, tap.unlockFirst)
+                }
+            }
+        }
+    }
+
+    @Test
     fun `only app lock sends copy through the app`() {
         val code = made(codes = codes("1111"))
 

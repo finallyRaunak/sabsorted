@@ -2,12 +2,23 @@ package com.itoolverse.sabsorted.messaging.alert
 
 import com.itoolverse.sabsorted.messaging.fake.made
 import com.itoolverse.sabsorted.messaging.fake.madeKey
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import java.util.concurrent.CyclicBarrier
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
 
 private const val APART_MS = 250L
 
 class LockWatchTest {
+    private val pool = Executors.newSingleThreadExecutor()
+
+    @After
+    fun close() {
+        pool.shutdownNow()
+    }
+
     private val showing = mutableSetOf<String>()
     private val updated = mutableListOf<NewAlert>()
     private val waits = ArrayDeque<Pair<Long, () -> Unit>>()
@@ -134,6 +145,45 @@ class LockWatchTest {
         runAll()
 
         assertEquals(0, updated.size)
+    }
+
+    @Test
+    fun `changes told from two threads at once keep one pace`() {
+        repeat(3_000) {
+            val scheduled = AtomicInteger()
+            val both = CyclicBarrier(2)
+            val raced = LockWatch({ true }, {}) { _, _ -> scheduled.incrementAndGet() }
+            raced.note(made(madeKey(1)))
+            raced.note(made(madeKey(2)))
+
+            val other = pool.submit { both.await().also { raced.changed() } }
+            both.await()
+            raced.changed()
+            other.get()
+
+            assertEquals(1, scheduled.get())
+        }
+    }
+
+    @Test
+    fun `an alert noted again while it is being looked for is kept`() {
+        lateinit var watched: LockWatch
+        var isListed = false
+        val seen = mutableListOf<NewAlert>()
+        val newer = made(madeKey(1), body = "newer")
+        var looks = 0
+        watched =
+            LockWatch(
+                { isListed.also { if (++looks == 2) watched.note(newer) } },
+                { seen.add(it) },
+            ) { _, work -> work() }
+        watched.note(made(madeKey(1), body = "older"))
+        watched.changed()
+        isListed = true
+
+        watched.changed()
+
+        assertEquals(listOf(newer), seen)
     }
 
     @Test
