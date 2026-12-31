@@ -18,7 +18,7 @@ import com.itoolverse.sabsorted.messaging.fake.MADE_NUMBER
 import com.itoolverse.sabsorted.messaging.fake.codes
 import com.itoolverse.sabsorted.messaging.fake.made
 import com.itoolverse.sabsorted.messaging.fake.posting
-import com.itoolverse.sabsorted.messaging.fake.rowKey
+import com.itoolverse.sabsorted.messaging.fake.madeKey
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -115,11 +115,11 @@ class AlertBuilderTest {
     fun `tap, swipe and buttons carry the tag and what was heard`() {
         val shown = build(made(codes = codes("1111")))
 
-        assertEquals(AlertTap(TapKind.MESSAGE, rowKey().tag, 40), intents.tapOf(shown.contentIntent))
-        assertEquals(AlertTap(TapKind.SWIPED, rowKey().tag, 40), intents.tapOf(shown.deleteIntent))
+        assertEquals(AlertTap(TapKind.MESSAGE, madeKey().tag, 40), intents.tapOf(shown.contentIntent))
+        assertEquals(AlertTap(TapKind.SWIPED, madeKey().tag, 40), intents.tapOf(shown.deleteIntent))
         val taps = shown.actions.map { intents.tapOf(it.actionIntent)!! }
         assertEquals(listOf(TapKind.COPY, TapKind.REPLY, TapKind.MARK_READ), taps.map { it.kind })
-        assertEquals(List(3) { rowKey().tag to 40L }, taps.map { it.tag to it.heard })
+        assertEquals(List(3) { madeKey().tag to 40L }, taps.map { it.tag to it.heard })
         assertEquals("1111", taps.first().code)
     }
 
@@ -165,7 +165,7 @@ class AlertBuilderTest {
         assertFalse("482913" in shown.readable() || "Secret" in shown.readable())
         assertTrue(shown.actions.mapNotNull { intents.tapOf(it.actionIntent) }.none { it.code != null })
         assertEquals(emptyList<String>(), asked)
-        assertEquals(listOf(rowKey().tag), dropped)
+        assertEquals(listOf(madeKey().tag), dropped)
     }
 
     @Test
@@ -180,10 +180,10 @@ class AlertBuilderTest {
     @Test
     fun `the SIM is asked only where there is a reply to name it on`() {
         build(made())
-        build(made(rowKey(2), sender = "AX-MADEBK-S"))
+        build(made(madeKey(2), sender = "AX-MADEBK-S"))
 
-        assertEquals(listOf(rowKey().tag), asked)
-        assertEquals(listOf(rowKey(2).tag), dropped)
+        assertEquals(listOf(madeKey().tag), asked)
+        assertEquals(listOf(madeKey(2).tag), dropped)
     }
 
     @Test
@@ -202,8 +202,8 @@ class AlertBuilderTest {
 
     @Test
     fun `two silent alerts of no chat do not fall into one group`() {
-        val first = builder.build(made(rowKey(1)).posting(sound = false, group = null))
-        val second = builder.build(made(rowKey(2)).posting(sound = false, group = null))
+        val first = builder.build(made(madeKey(1)).posting(sound = false, group = null))
+        val second = builder.build(made(madeKey(2)).posting(sound = false, group = null))
 
         assertTrue(first.group != second.group)
     }

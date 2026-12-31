@@ -6,7 +6,7 @@ import com.itoolverse.sabsorted.messaging.fake.MADE_NUMBER
 import com.itoolverse.sabsorted.messaging.fake.codes
 import com.itoolverse.sabsorted.messaging.fake.made
 import com.itoolverse.sabsorted.messaging.fake.posting
-import com.itoolverse.sabsorted.messaging.fake.rowKey
+import com.itoolverse.sabsorted.messaging.fake.madeKey
 import com.itoolverse.sabsorted.parser.AlertChannel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -228,8 +228,8 @@ class AlertTextsTest {
     fun `tap and swipe tell the tag and what was heard`() {
         val shown = of(made())
 
-        assertEquals(AlertTap(TapKind.MESSAGE, rowKey().tag, 40), shown.content)
-        assertEquals(AlertTap(TapKind.SWIPED, rowKey().tag, 40), shown.swiped)
+        assertEquals(AlertTap(TapKind.MESSAGE, madeKey().tag, 40), shown.content)
+        assertEquals(AlertTap(TapKind.SWIPED, madeKey().tag, 40), shown.swiped)
     }
 
     @Test

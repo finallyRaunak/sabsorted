@@ -3,7 +3,7 @@ package com.itoolverse.sabsorted.messaging.alert
 import com.itoolverse.sabsorted.messaging.fake.codes
 import com.itoolverse.sabsorted.messaging.fake.made
 import com.itoolverse.sabsorted.messaging.fake.posting
-import com.itoolverse.sabsorted.messaging.fake.rowKey
+import com.itoolverse.sabsorted.messaging.fake.madeKey
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -62,18 +62,18 @@ class AlertButtonsTest {
 
     @Test
     fun `two alerts never share a code`() {
-        val first = buttons(made(rowKey(1), codes = codes("1111", "2222"))).filter { it.kind == copy }
-        val second = buttons(made(rowKey(2), codes = codes("3333", "4444"))).filter { it.kind == copy }
+        val first = buttons(made(madeKey(1), codes = codes("1111", "2222"))).filter { it.kind == copy }
+        val second = buttons(made(madeKey(2), codes = codes("3333", "4444"))).filter { it.kind == copy }
 
-        assertEquals(listOf(rowKey(1).tag to "1111", rowKey(1).tag to "2222"), first.map { it.tag to it.code })
-        assertEquals(listOf(rowKey(2).tag to "3333", rowKey(2).tag to "4444"), second.map { it.tag to it.code })
+        assertEquals(listOf(madeKey(1).tag to "1111", madeKey(1).tag to "2222"), first.map { it.tag to it.code })
+        assertEquals(listOf(madeKey(2).tag to "3333", madeKey(2).tag to "4444"), second.map { it.tag to it.code })
     }
 
     @Test
     fun `every button says which alert it is and which posting was heard`() {
         val taps = buttons(made(codes = codes("1111")))
 
-        assertEquals(List(3) { rowKey().tag to 40L }, taps.map { it.tag to it.heard })
+        assertEquals(List(3) { madeKey().tag to 40L }, taps.map { it.tag to it.heard })
     }
 
     @Test

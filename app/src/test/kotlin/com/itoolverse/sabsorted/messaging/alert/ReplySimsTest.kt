@@ -1,7 +1,7 @@
 package com.itoolverse.sabsorted.messaging.alert
 
 import com.itoolverse.sabsorted.messaging.fake.made
-import com.itoolverse.sabsorted.messaging.fake.rowKey
+import com.itoolverse.sabsorted.messaging.fake.madeKey
 import com.itoolverse.sabsorted.messaging.send.SimAnswer
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -45,7 +45,7 @@ class ReplySimsTest {
     @Test
     fun `none settled and a SIM that is gone open the chat`() {
         listOf(SimAnswer.Ask, SimAnswer.Gone).forEachIndexed { index, answer ->
-            val alert = made(rowKey(index.toLong()))
+            val alert = made(madeKey(index.toLong()))
             replySims.of(alert)
             asked.last()(answer)
 
@@ -75,7 +75,7 @@ class ReplySimsTest {
     @Test
     fun `an alert that lost its reply button is not updated with an old one`() {
         replySims.of(made())
-        replySims.drop(rowKey().tag)
+        replySims.drop(madeKey().tag)
         asked.single()(SimAnswer.Use(1))
 
         assertEquals(emptyList<NewAlert>(), updated)

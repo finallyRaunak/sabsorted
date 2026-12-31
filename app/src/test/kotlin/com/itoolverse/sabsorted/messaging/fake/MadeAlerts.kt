@@ -17,7 +17,7 @@ import java.time.Instant
 
 const val MADE_NUMBER = "+91 00000 12345"
 
-fun rowKey(id: Long = 1) = AlertKey.Row(MessageRef(MessageKind.SMS, id), 1_000 + id)
+fun madeKey(id: Long = 1) = AlertKey.Row(MessageRef(MessageKind.SMS, id), 1_000 + id)
 
 fun codes(vararg values: String) =
     CodeResult(
@@ -28,7 +28,7 @@ fun codes(vararg values: String) =
 
 @Suppress("LongParameterList") // One for each thing an alert is made from.
 fun made(
-    key: AlertKey = rowKey(),
+    key: AlertKey = madeKey(),
     sender: String? = MADE_NUMBER,
     body: String? = "See you at six",
     codes: CodeResult? = null,
