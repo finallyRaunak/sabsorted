@@ -27,8 +27,9 @@ class MessageTest(unittest.TestCase):
         stored = (tests / "Vectors.kt").read_text(encoding="utf-8")
         flat = "".join(stored.replace('" +', "").split()).replace('"', "").lower()
 
-        # The send request the app is tested with is the one the app itself writes.
-        for name in ("RETRIEVED", "NOTIFY_RESPONSE", "ACKNOWLEDGEMENT"):
+        # The send request the app is tested with is the one the app itself writes. It never sends the
+        # acknowledgement, only the response to a notice.
+        for name in ("RETRIEVED", "NOTIFY_RESPONSE"):
             self.assertIn(mmsc.test_vectors()[name].hex(), flat, name)
 
     def test_a_send_request_tells_its_type_and_how_many_it_names(self):
