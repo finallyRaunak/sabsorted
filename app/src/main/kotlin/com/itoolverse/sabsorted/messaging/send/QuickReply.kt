@@ -45,7 +45,8 @@ fun replyCall(
             text?.take(MOST_TEXT + 1)?.toString().orEmpty()
         }
     val written = read.getOrDefault("")
-    val named = SIM_EXTRAS.mapNotNull { extra(it).getOrNull() as? Int }.distinct()
+    // Ids of SIMs count from zero: a negative one is Android's way of saying none.
+    val named = SIM_EXTRAS.mapNotNull { extra(it).getOrNull() as? Int }.filter { it >= 0 }.distinct()
     return ReplyCall(
         link = intent.link,
         text = written.take(MOST_TEXT),
@@ -105,8 +106,8 @@ class AlertReplyNotices(
 
 /**
  * "Reply with a message" on the call screen: the person's choice there is the tap on Send (SEND-15). It is
- * handed over at most once. With one SIM that one is used; with two, the one the call names; and where that
- * cannot be told, nothing is sent and the text waits in the chat. A request given again is only kept, and so
+ * handed over at most once. It goes on the SIM the call names; where it names none, on the only SIM; and where
+ * that SIM is not there or cannot be told, nothing is sent and the text waits in the chat. A request given again is only kept, and so
  * is every one while the app is in its reduced state.
  */
 class QuickReply(
@@ -192,9 +193,13 @@ class QuickReply(
         hasOthers: Boolean,
     ): Asked {
         val active = runCatching { sims() }.getOrNull()
+        // The SIM the call names, or none: only where it names none does the one SIM of the phone stand for it.
         val sim =
-            active?.singleOrNull()?.subId
-                ?: call.subId?.takeIf { named -> active.orEmpty().any { it.subId == named } }
+            if (call.subId == null) {
+                active?.singleOrNull()?.subId
+            } else {
+                call.subId.takeIf { named -> active.orEmpty().any { it.subId == named } }
+            }
         // Something is wrong with the app itself: it sends nothing, and asks for no SIM.
         val isShut = runCatching { isReduced() }.getOrDefault(true)
         // Part of a text, or of those it is for, is not sent.
