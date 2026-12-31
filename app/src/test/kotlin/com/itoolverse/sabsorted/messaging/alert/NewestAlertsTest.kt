@@ -5,6 +5,7 @@ import com.itoolverse.sabsorted.messaging.fake.FakeMessageAlerts
 import com.itoolverse.sabsorted.messaging.fake.codes
 import com.itoolverse.sabsorted.messaging.fake.made
 import com.itoolverse.sabsorted.messaging.fake.madeKey
+import com.itoolverse.sabsorted.parser.AlertChannel
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -180,6 +181,39 @@ class NewestAlertsTest {
 
         settle { again(plain) }
         assertEquals(listOf("1111"), shownCodes(plain.key))
+    }
+
+    private val scam = AlertMark.POSSIBLE_SCAM
+
+    private fun posted() = rig.android.posting(plain.key.tag) as Posting.Message
+
+    @Test
+    fun `a mark that comes without the codes goes on with what was kept, without a sound`() {
+        settle { post(coded) {} }
+        val sounds = rig.android.sounds.size
+
+        settle { update(made(body = "older", mark = scam, way = AlertWay.SILENT)) }
+
+        assertEquals(scam, posted().alert.mark)
+        assertEquals("Code 1111", posted().alert.body)
+        assertEquals(AlertChannel.CODES, posted().alert.channel)
+        val facts = AlertFacts(AlertPrivacy(), ReplySim.Direct(), isReduced = false, isLocked = false)
+        assertEquals("1111", AlertButtons.of(posted(), facts).single { it.kind == TapKind.COPY }.code)
+        assertEquals(sounds, rig.android.sounds.size)
+
+        settle { again(coded) }
+        assertEquals(scam, posted().alert.mark)
+        assertEquals(listOf("1111"), shownCodes(plain.key))
+    }
+
+    @Test
+    fun `a poorer one with another mark over a marked one is dropped`() {
+        settle { post(made(body = "Code 1111", codes = codes("1111"), mark = scam)) {} }
+        val posts = rig.android.posts.size
+
+        settle { update(made(body = "older", mark = AlertMark.MOVED_TO_SPAM)) }
+
+        assertEquals(posts, rig.android.posts.size)
     }
 
     @Test
