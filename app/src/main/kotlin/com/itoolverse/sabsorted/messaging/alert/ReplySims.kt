@@ -1,0 +1,124 @@
+package com.itoolverse.sabsorted.messaging.alert
+
+import com.itoolverse.sabsorted.messaging.send.SimAnswer
+
+/** What is known, at the building of an alert, of the SIM a Reply would go with. */
+sealed interface ReplySim {
+    /** Not known yet: no Reply for now. */
+    data object NotYet : ReplySim
+
+    /** None is settled: Reply opens the chat. */
+    data object OpenChat : ReplySim
+
+    /** [subId] and [slot] are null with one SIM, which needs no naming. */
+    data class Direct(
+        val subId: Int? = null,
+        val slot: Int? = null,
+    ) : ReplySim
+}
+
+interface ReplySims {
+    /** Never waits. */
+    fun of(alert: NewAlert): ReplySim
+
+    /** The alert of [tag] has no Reply button of this kind: a late answer changes nothing. */
+    fun drop(tag: String)
+}
+
+private const val REMEMBERED = 100
+
+// An answer can be quicker than the posting of the alert it is for, so it waits for the alert to be listed.
+private const val LOOKS = 20
+
+/**
+ * Asks for a chat's SIM once for each alert and updates the alert when the answer is in. [ask] must return at
+ * once and answer later, on any thread. [later] runs its work after a short wait.
+ */
+class AskedReplySims(
+    private val simCount: () -> Int,
+    private val ask: (chatKey: String, answer: (SimAnswer) -> Unit) -> Unit,
+    private val slotOf: (subId: Int) -> Int?,
+    private val isShowing: (AlertKey) -> Boolean,
+    private val update: (NewAlert) -> Unit,
+    private val later: (() -> Unit) -> Unit,
+) : ReplySims {
+    /** [alert] is the newest built under the tag, or null once it has no use for the answer. */
+    private class Question(
+        var alert: NewAlert?,
+    ) {
+        var answer: ReplySim? = null
+
+        /** Whether the building that asked has gone on without the answer. */
+        var isLeft = false
+    }
+
+    private val questions =
+        object : LinkedHashMap<String, Question>() {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Question>) = size > REMEMBERED
+        }
+
+    override fun of(alert: NewAlert): ReplySim {
+        val chatKey = alert.chatKey
+        return when {
+            chatKey == null -> ReplySim.OpenChat
+            simCount() == 1 -> ReplySim.Direct()
+            else -> asked(alert, chatKey)
+        }
+    }
+
+    private fun asked(
+        alert: NewAlert,
+        chatKey: String,
+    ): ReplySim {
+        val tag = alert.key.tag
+        val (question, isNew) =
+            synchronized(questions) {
+                val known = questions[tag]
+                known?.alert = alert
+                (known ?: Question(alert).also { questions[tag] = it }) to (known == null)
+            }
+        if (isNew) {
+            val isAsked = runCatching { ask(chatKey) { answered(question, named(it)) } }.isSuccess
+            if (!isAsked) synchronized(questions) { question.answer = ReplySim.OpenChat }
+        }
+        return synchronized(questions) {
+            question.answer ?: ReplySim.NotYet.also { question.isLeft = true }
+        }
+    }
+
+    override fun drop(tag: String) = synchronized(questions) { questions[tag]?.alert = null }
+
+    // A SIM that cannot be named is not used unnamed.
+    private fun named(answer: SimAnswer): ReplySim {
+        val subId = (answer as? SimAnswer.Use)?.subId
+        val slot = subId?.let { runCatching { slotOf(it) }.getOrNull() }
+        return if (slot == null) ReplySim.OpenChat else ReplySim.Direct(subId, slot)
+    }
+
+    private fun answered(
+        question: Question,
+        answer: ReplySim,
+    ) {
+        val isLeft =
+            synchronized(questions) {
+                question.answer = answer
+                question.isLeft
+            }
+        if (isLeft) deliver(question, looks = 1)
+    }
+
+    // Nothing that fails here is anyone's to hear: the alert stays as it is, and its tap still opens the message.
+    private fun deliver(
+        question: Question,
+        looks: Int,
+    ) {
+        val alert = synchronized(questions) { question.alert } ?: return
+        runCatching {
+            if (isShowing(alert.key)) {
+                update(alert)
+            } else if (looks < LOOKS) {
+                later { deliver(question, looks + 1) }
+            }
+        }
+    }
+}
