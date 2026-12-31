@@ -70,6 +70,9 @@ private class Tools(
     context: Context,
 ) {
     val app = context.applicationContext as SabSortedApplication
+
+    /** There once the text is saved as a draft: before that there is no message that could be lost. */
+    val typed = partsAnswer(context, "msg-typed")
     val entry = EntryPointAccessors.fromApplication(app, SendEntryPoint::class.java)
     val sender = app.sender.get()
 
@@ -93,7 +96,10 @@ private class Tools(
     suspend fun type(
         ready: Ready,
         text: String,
-    ) = check(sender.drafts.appendFromOutside(ready.chatKey, ready.recipients, text, UUID.randomUUID().toString()))
+    ) {
+        check(sender.drafts.appendFromOutside(ready.chatKey, ready.recipients, text, UUID.randomUUID().toString()))
+        writeAtOnce(typed, json(mapOf("typed" to true)))
+    }
 }
 
 private fun command(

@@ -41,6 +41,14 @@ def send_right(found):
     return None if waiting or found["places"] is None else True
 
 
+def send_death(found, fired, typed):
+    """A death on the way of one tap. Before the text is typed there is no message yet, so nothing is shown."""
+    if not typed and not found["radio"] and not found["sends"] and found["places"] == 0:
+        return None
+    right = send_right(found)
+    return None if right and not fired else right
+
+
 def picture_send_right(found):
     handed, state = len(found["requests"]), found["state"]
     waiting = state == "SENDING" and bool(found.get("result_wait"))
