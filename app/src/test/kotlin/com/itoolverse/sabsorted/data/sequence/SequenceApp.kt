@@ -23,6 +23,7 @@ import com.itoolverse.sabsorted.data.repository.StoredMessageRepository
 import com.itoolverse.sabsorted.data.repository.StoredSearchRepository
 import com.itoolverse.sabsorted.data.search.IndexCleaner
 import com.itoolverse.sabsorted.data.sync.Arrivals
+import com.itoolverse.sabsorted.data.sync.CodeRing
 import com.itoolverse.sabsorted.data.sync.ContactChanges
 import com.itoolverse.sabsorted.data.sync.Countries
 import com.itoolverse.sabsorted.data.sync.DataStartup
@@ -94,6 +95,14 @@ internal class SequenceApp(
     var contents = 0
     var nameNumber = 0
     var isImported = false
+
+    /** The rows as they stood after the last step, for the alerted marks. */
+    val seenRows = mutableMapOf<MessageRef, SeenRow>()
+    var isImportOpen = true
+    var alertedRef: MessageRef? = null
+
+    /** Messages listed before it do not ring; null until one is set. */
+    var floorMs: Long? = null
     var isIndexClean = false
 
     /** The most copies of one content that were there at once since one of them was binned. */
@@ -135,8 +144,22 @@ internal class SequenceApp(
         val decisions = DecisionWriter(access, store, countries, phone, own, phone)
         repo = StoredDecisionRepository(access, decisions, catchUp) {}
         val sorting = MessageSorting(SenderFactsReader(phone, store, phone, own), countries, own, phone)
+        val ring = CodeRing({ floorMs }, { live[it]?.uid?.isOthers == true }, phone::nowMs)
         val writer =
-            MessageWriter(access, store, phone, lock, catchUp, decisions, sorting, countries, phone, own, phone)
+            MessageWriter(
+                access,
+                store,
+                phone,
+                lock,
+                catchUp,
+                decisions,
+                sorting,
+                countries,
+                phone,
+                own,
+                phone,
+                codeRing = ring,
+            )
         import = FirstImport(store, access, writer, phone, pageSize = 7)
         val contacts = ContactChanges(phone, access, lock, phone, own)
         val rebuild = Rebuild(store, access, writer)

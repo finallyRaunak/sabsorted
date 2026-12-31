@@ -17,6 +17,14 @@ import com.itoolverse.sabsorted.data.repository.Undo
 import com.itoolverse.sabsorted.parser.Category
 import java.io.File
 
+/** A row as last seen to change, the message that was at its id then, and what could be read of it. */
+internal data class SeenRow(
+    val exactPrint: String,
+    val isAlerted: Boolean,
+    val of: Live?,
+    val read: StoredMessage?,
+)
+
 /** What the person decided on one message, whatever id it has. */
 internal class Dec {
     var starred = false

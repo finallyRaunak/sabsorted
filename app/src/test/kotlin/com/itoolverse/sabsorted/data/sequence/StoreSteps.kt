@@ -116,6 +116,8 @@ internal suspend fun SequenceApp.stepOfTheStore(op: Op) {
 
         OpKind.CLOCK -> {
             phone.now += listOf(MINUTE_MS, DAY_MS, 8 * DAY_MS).pick(op.b)!!
+            // Now and then the alert floor is set, as when the app becomes the SMS app.
+            if (op.c % 3 == 0) floorMs = phone.now - MINUTE_MS * (op.c % 5)
         }
 
         else -> {
