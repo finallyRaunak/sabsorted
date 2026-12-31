@@ -71,6 +71,9 @@ internal class DownloadWorld(
     var choices: DownloadChoices? = DownloadChoices(isAutomatic = true, isAllowedRoaming = false)
     var deleting = emptySet<Long>()
 
+    /** This phone's numbers, as far as they are known. */
+    var own = OwnNumbers()
+
     /** Files whose name starts with this cannot be written; no name starts with a space. */
     var refusedFiles = " "
 
@@ -186,7 +189,7 @@ internal class DownloadWorld(
                 receiving = receiving,
                 choices = { choices },
                 writerLock = WriterLock(),
-                ownNumbers = { OwnNumbers() },
+                ownNumbers = { own },
                 work = work,
                 clock = { now },
                 stored = { stored += it },

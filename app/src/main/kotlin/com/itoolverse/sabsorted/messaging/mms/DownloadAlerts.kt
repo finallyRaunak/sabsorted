@@ -5,6 +5,7 @@ package com.itoolverse.sabsorted.messaging.mms
 import com.itoolverse.sabsorted.data.identity.listDateOf
 import com.itoolverse.sabsorted.data.model.MessageKind
 import com.itoolverse.sabsorted.data.model.MessageRef
+import com.itoolverse.sabsorted.data.model.StoredMessage
 import com.itoolverse.sabsorted.data.store.WaitingNotice
 import com.itoolverse.sabsorted.messaging.alert.AlertContent
 import com.itoolverse.sabsorted.messaging.alert.AlertEnd
@@ -15,6 +16,7 @@ import com.itoolverse.sabsorted.messaging.receive.Judged
 import com.itoolverse.sabsorted.messaging.receive.Kept
 import com.itoolverse.sabsorted.messaging.receive.SavedMessage
 import com.itoolverse.sabsorted.messaging.receive.judge
+import com.itoolverse.sabsorted.messaging.receive.wholeChat
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -28,6 +30,8 @@ internal class Told(
     val subId: Int?,
     val dateMs: Long,
     val sentAtMs: Long?,
+    /** The message with everyone in it, for the chat its alert belongs to. */
+    val whole: StoredMessage? = null,
 ) {
     override fun toString() = "Told(content hidden)"
 }
@@ -39,23 +43,33 @@ internal class DownloadAlerts(
 
     private fun keyOf(notice: WaitingNotice) = AlertKey.Row(MessageRef(MessageKind.MMS, notice.id), notice.dateMs)
 
-    private fun judged(
+    private suspend fun judged(
         ref: MessageRef,
         told: Told,
     ): Judged {
+        val chat = told.whole?.let { wholeChat(it, parts.receiving, parts.ownNumbers) }
         val saved =
-            SavedMessage(Kept.Row(ref), told.sender, told.body, told.subId, told.dateMs, null, AlertContent.TEXT)
+            SavedMessage(
+                Kept.Row(ref),
+                told.sender,
+                told.body,
+                told.subId,
+                told.dateMs,
+                null,
+                AlertContent.TEXT,
+                chat,
+            )
         return judge(saved, parts.receiving, parts.checks)
     }
 
     /** Whether the alert of the notice made a sound. One that was never confirmed did not, as far as is known. */
-    private fun didSound(notice: WaitingNotice): Boolean {
+    private suspend fun didSound(notice: WaitingNotice): Boolean {
         val told = Told(notice.sender, null, notice.subId, notice.dateMs, null)
         return notice.isSeen && judged(keyOf(notice).ref, told).way == AlertWay.SOUND
     }
 
     /** A code that nothing has sounded for yet, from a sender who is not blocked. */
-    private fun needsSound(
+    private suspend fun needsSound(
         judged: Judged,
         notice: WaitingNotice,
         download: Download,

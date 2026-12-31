@@ -1,7 +1,11 @@
 package com.itoolverse.sabsorted.messaging.receive
 
+import com.itoolverse.sabsorted.data.fake.storedMms
+import com.itoolverse.sabsorted.data.identity.isGroupChat
 import com.itoolverse.sabsorted.data.model.MessageKind
 import com.itoolverse.sabsorted.data.model.MessageRef
+import com.itoolverse.sabsorted.data.model.Party
+import com.itoolverse.sabsorted.data.model.PartyRole
 import com.itoolverse.sabsorted.data.settings.ClockStep
 import com.itoolverse.sabsorted.messaging.alert.AlertContent
 import com.itoolverse.sabsorted.messaging.alert.AlertEnd
@@ -262,6 +266,30 @@ class MissedAlertsTest {
         world.missed()
 
         assertEquals(listOf("MMS:${picture.id}:${NOW - 2_000}"), world.alerted)
+    }
+
+    @Test
+    fun aMissedGroupMessageAlertsUnderTheKeyOfTheWholeChat() {
+        val picture = world.mms(at = NOW - 2_000)
+        val parties = listOf(
+            Party(PartyRole.FROM, "+915550000001"),
+            Party(PartyRole.TO, "+915550000002"),
+            Party(PartyRole.TO, "+915550000003"),
+        )
+        world.stored += storedMms(id = picture.id, parties = parties, dateMs = (NOW - 2_000) / 1_000 * 1_000)
+
+        world.missed()
+
+        assertEquals(true, isGroupChat(world.alerts.posted.single().chatKey.orEmpty()))
+    }
+
+    @Test
+    fun aMissedPictureMessageWhosePeopleCannotBeReadHasNoChatKey() {
+        world.mms(at = NOW - 2_000)
+
+        world.missed()
+
+        assertEquals(null, world.alerts.posted.single().chatKey)
     }
 
     @Test

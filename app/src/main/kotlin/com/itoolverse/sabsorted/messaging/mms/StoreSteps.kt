@@ -2,8 +2,12 @@
 
 package com.itoolverse.sabsorted.messaging.mms
 
+import com.itoolverse.sabsorted.data.model.MessageBox
 import com.itoolverse.sabsorted.data.model.MessageKind
 import com.itoolverse.sabsorted.data.model.MessageRef
+import com.itoolverse.sabsorted.data.model.Party
+import com.itoolverse.sabsorted.data.model.PartyRole
+import com.itoolverse.sabsorted.data.model.StoredMessage
 import com.itoolverse.sabsorted.data.store.FetchedContent
 import com.itoolverse.sabsorted.data.store.NoticeOrigin
 import com.itoolverse.sabsorted.data.store.StoreAnswer
@@ -117,8 +121,26 @@ internal class StoreSteps(
             content.subId,
             notice?.dateMs ?: (content.dateSeconds * MILLIS_IN_SECOND),
             content.sentAtSeconds?.times(MILLIS_IN_SECOND),
+            wholeOf(content),
         )
     }
+
+    // As the store would give it back: who it is from and to is all that its chat is made of.
+    private fun wholeOf(content: FetchedContent) =
+        StoredMessage(
+            ref = MessageRef(MessageKind.MMS, 0),
+            box = MessageBox.INBOX,
+            parties =
+                listOfNotNull(content.sender?.let { Party(PartyRole.FROM, it) }) +
+                    content.to.map { Party(PartyRole.TO, it) } +
+                    content.cc.map { Party(PartyRole.CC, it) },
+            body = "",
+            dateMs = 0,
+            dateSentMs = null,
+            isRead = false,
+            subId = content.subId,
+            threadId = null,
+        )
 
     private suspend fun contentOfFile(
         download: Download,
@@ -171,7 +193,7 @@ internal class StoreSteps(
         val told =
             message?.let {
                 val body = it.body.ifEmpty { it.subject.orEmpty() }.ifEmpty { null }
-                Told(it.sender, body, it.subId, it.dateMs, it.dateSentMs)
+                Told(it.sender, body, it.subId, it.dateMs, it.dateSentMs, it)
             } ?: written
                 // After a restart there is only the fetched file to tell from.
                 ?: best(download, allowCut = true)?.let { toldOf(contentOfFile(download, notice, it), notice) }

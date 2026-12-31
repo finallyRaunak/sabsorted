@@ -2,6 +2,7 @@ package com.itoolverse.sabsorted.messaging.receive
 
 import com.itoolverse.sabsorted.data.model.MessageKind
 import com.itoolverse.sabsorted.data.model.MessageRef
+import com.itoolverse.sabsorted.data.model.StoredMessage
 import com.itoolverse.sabsorted.data.settings.PhoneState
 import com.itoolverse.sabsorted.data.store.NumberFormatter
 import com.itoolverse.sabsorted.data.store.SmsAccess
@@ -73,6 +74,9 @@ internal class CheckWorld(
         }
     val phone = CheckedPhone(access, phoneState, OWN_PACKAGE, { now }, { elapsed }, { 1 })
 
+    /** What a full read of the store gives. */
+    val stored = mutableListOf<StoredMessage>()
+
     /** The look-up of what is in Spam fails. */
     var isSpamUnknown = false
 
@@ -97,6 +101,7 @@ internal class CheckWorld(
                 },
                 memory = memory,
                 unsavedWaitMs = 0,
+                read = { asked -> stored.filter { it.ref in asked } },
             ).run()
         }
 

@@ -1,5 +1,8 @@
 package com.itoolverse.sabsorted.messaging.mms
 
+import com.itoolverse.sabsorted.data.identity.KeyMaker
+import com.itoolverse.sabsorted.data.identity.OwnNumbers
+import com.itoolverse.sabsorted.data.identity.isGroupChat
 import com.itoolverse.sabsorted.data.model.MessageKind
 import com.itoolverse.sabsorted.data.model.MessageRef
 import com.itoolverse.sabsorted.messaging.alert.AlertContent
@@ -10,6 +13,7 @@ import com.itoolverse.sabsorted.messaging.alert.NewAlert
 import com.itoolverse.sabsorted.parser.AlertChannel
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -138,6 +142,50 @@ class DownloadAlertTest {
                 .single()
         assertEquals(AlertWay.SILENT, alert.way)
         assertEquals(AlertChannel.CODES, alert.channel)
+    }
+
+    // To two numbers beside this phone's, which is not known here: three people.
+    private fun groupMessage(text: String) =
+        retrievedMessage(PLAIN to text.toByteArray(), to = listOf("+915550000009", "+915550000008"))
+
+    private fun assertKeyOfTheWholeChat(alert: NewAlert) {
+        val key = alert.chatKey.orEmpty()
+        assertTrue("a group's key", isGroupChat(key))
+        assertTrue("the sender is in it", SENDER_KEY_PART in key)
+    }
+
+    @Test
+    fun theAlertOfAGroupMessageCarriesTheKeyOfTheWholeChat() {
+        shownNotice()
+
+        world.answer(groupMessage("Hello"))
+
+        val alert = world.alerts.posted.last()
+        assertKeyOfTheWholeChat(alert)
+        assertEquals(KeyMaker(NoNumbers, OwnNumbers()).chatKey(world.inbox().single(), null), alert.chatKey)
+    }
+
+    @Test
+    fun aGroupMessageThatCannotBeStoredAlertsUnderTheKeyOfTheWholeChat() {
+        world.state.state = mutedSender()
+        shownNotice()
+        world.tables.refusedMessages = 2
+
+        world.answer(groupMessage(CODE))
+
+        assertKeyOfTheWholeChat(world.alerts.posted.last())
+    }
+
+    @Test
+    fun aDirectMessageKeepsTheKeyOfTheSendersChat() {
+        world.own = OwnNumbers(listOf("+915550000009"))
+        shownNotice()
+
+        world.answer(textMessage("Hello"))
+
+        val key = world.alerts.posted.last().chatKey.orEmpty()
+        assertEquals(KeyMaker(NoNumbers, world.own).chatKey(world.inbox().single(), null), key)
+        assertFalse(isGroupChat(key))
     }
 
     @Test

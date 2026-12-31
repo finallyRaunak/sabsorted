@@ -24,6 +24,13 @@ class Delivered(
     val lastCopy: List<AlertKey.LastCopy>,
 )
 
+/** The chat of a message with several people in it. [key] is null where the people cannot be read. */
+class Chat(
+    val key: String?,
+) {
+    override fun toString() = "Chat(content hidden)"
+}
+
 /**
  * What an alert is made from, once a message has been saved, held or given up. [arrivedAtMs] of a saved one is
  * the date of its row. [body] is null for a picture message and for one that cannot be read.
@@ -37,6 +44,8 @@ class SavedMessage(
     val arrivedAtMs: Long,
     val sentAtMs: Long?,
     val content: AlertContent,
+    /** Of a downloaded picture message; null where the sender alone says which chat it is. */
+    val chat: Chat? = null,
 ) {
     override fun toString() = "SavedMessage($content, content hidden)"
 }

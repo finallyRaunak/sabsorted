@@ -3,6 +3,7 @@ package com.itoolverse.sabsorted.messaging.receive
 import com.itoolverse.sabsorted.data.fake.storedMms
 import com.itoolverse.sabsorted.data.fake.storedSms
 import com.itoolverse.sabsorted.data.fake.textPart
+import com.itoolverse.sabsorted.data.identity.isGroupChat
 import com.itoolverse.sabsorted.data.model.MessageBox
 import com.itoolverse.sabsorted.data.model.MessageKind
 import com.itoolverse.sabsorted.data.model.MessageRef
@@ -99,6 +100,24 @@ class LateCodesTest {
         ref: MessageRef,
         at: Long = AT,
     ) = AlertKey.Row(ref, at)
+
+    @Test
+    fun aLateCodeInAGroupMessageAlertsUnderTheKeyOfTheWholeChat() {
+        val ref = world.mms(AT)
+        val date = AT / 1_000 * 1_000
+        val parties = listOf(
+            Party(PartyRole.FROM, "+915550000001"),
+            Party(PartyRole.TO, "+915550000002"),
+            Party(PartyRole.TO, "+915550000003"),
+        )
+        messages[ref] = storedMms(id = ref.id, parties = parties, dateMs = date, parts = listOf(textPart(0, OTP)))
+        rows.refs.add(ref)
+        rows.dates[ref] = date
+
+        run()
+
+        assertEquals(true, isGroupChat(world.alerts.posted.single().chatKey.orEmpty()))
+    }
 
     @Test
     fun aCodeWhoseFirstAlertMadeNoSoundSoundsOnceOnTheCodesChannel() {
