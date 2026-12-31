@@ -96,16 +96,11 @@ class MessagingStart(
         reason: StartReason,
         tell: () -> Unit,
     ) {
-        val isOpening = reason == StartReason.APP_OPENED
         val isFirst = begun.compareAndSet(false, true)
         when {
-            isFirst -> {
-                all(onAlerted = tell)
-                if (isOpening) steps(listOf(StartStepName.APP_OPENED))
-            }
-
-            // What was paused or left unsettled without the role goes on again.
-            reason == StartReason.ROLE_REGAINED -> {
+            // Also for an opening: the data layer's start does what an opening does. And what was paused or left
+            // unsettled without the role goes on again.
+            isFirst || reason == StartReason.ROLE_REGAINED -> {
                 all(onAlerted = tell)
             }
 
@@ -113,7 +108,7 @@ class MessagingStart(
                 steps(CHECKS, tell)
             }
 
-            isOpening -> {
+            reason == StartReason.APP_OPENED -> {
                 steps(OPENING, tell)
             }
         }

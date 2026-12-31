@@ -250,8 +250,9 @@ class MessagingStartTest {
 
     @Test
     fun anOpeningRunsItsStepsEachTime() {
+        // An opening that starts the process: the data layer's start has done what an opening does.
         run(StartReason.APP_OPENED)
-        assertEquals(whole + "app-opened", done)
+        assertEquals(whole, done)
         done.clear()
 
         run(StartReason.APP_OPENED)
