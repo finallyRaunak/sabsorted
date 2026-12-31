@@ -67,9 +67,23 @@ internal class Phone(
     var dieAt = Int.MAX_VALUE
     val isDead get() = points >= dieAt
 
+    private var isUnmarked = false
+
     fun point() {
-        if (++points >= dieAt) throw Killed()
+        if (!isUnmarked && ++points >= dieAt) throw Killed()
     }
+
+    /** What the test itself reads is no place where the app can end. */
+    fun <T> unmarked(read: () -> T): T {
+        isUnmarked = true
+        return try {
+            read()
+        } finally {
+            isUnmarked = false
+        }
+    }
+
+    var generations = 0
 
     val tables = FakeReceiveTables().also { it.change("ALTER TABLE sms ADD COLUMN thread_id INTEGER") }
     val fetched = FakeFetchedTables(tables)

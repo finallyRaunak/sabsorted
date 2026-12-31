@@ -18,6 +18,7 @@ internal fun World.act(step: Step) {
         note("  the process ended")
         model.deaths++
         restart()
+        model.redeliver?.also { model.redeliver = null }?.invoke()
     }
 }
 
@@ -62,6 +63,7 @@ private fun World.storage() {
 internal fun World.time(ms: Long) {
     phone.passes(ms)
     entry { passes(ms) }
+    undoTimeIsOver(ms)
 }
 
 private fun World.clockSet(step: Step) {

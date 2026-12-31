@@ -54,6 +54,7 @@ private fun World.isSilenced(
     isCode: Boolean,
 ): Boolean {
     val state = process.receive.state.read() ?: return false
+
     // A change that only quiets reaches the database first: a process that ends between leaves the file as it was.
     fun holds(
         list: SenderList,
@@ -73,6 +74,7 @@ internal fun World.firstDelivery(sms: Arrived) {
     if (!sms.toAnnounce) sms.isReversed = true
     sms.deliveredAt = phone.now
     if (deliver(sms)) sms.isTaken = true else sms.deaths++
+    smsDoneAtOnce(sms)
 }
 
 internal fun World.secondAnnouncement(sms: Arrived) {
@@ -115,6 +117,7 @@ private fun World.push(noticed: Noticed) {
             receiver.notice({ receiveNotices }, noticed.bytes, 1, receive.inHand.take())
         }
     if (lived) noticed.isTaken = true
+    if (lived) noticeDoneAtOnce(noticed)
 }
 
 internal fun World.answerFetch(
@@ -143,6 +146,9 @@ internal fun World.answerFetch(
         bytes?.let(file::writeBytes)
         send.downloader.result(call.address, MmsResult(isSent = how != 3, httpStatus = if (how == 4) 404 else 0))
     }
+    // An answer to an earlier fetch of the same notice may rightly be let go by.
+    val isLast = phone.mms.fetches.indexOfLast { it.location == call.location } == index
+    if (how <= 1 && isLast) pictureDoneAtOnce(noticed)
 }
 
 private fun World.answerAcknowledge(step: Step) {

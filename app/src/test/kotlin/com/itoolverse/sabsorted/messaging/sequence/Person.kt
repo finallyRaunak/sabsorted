@@ -21,7 +21,6 @@ import com.itoolverse.sabsorted.messaging.mms.photo
 import com.itoolverse.sabsorted.messaging.send.BoxText
 import com.itoolverse.sabsorted.messaging.send.OutsideIntent
 import com.itoolverse.sabsorted.messaging.send.replyCall
-import kotlinx.coroutines.runBlocking
 
 private fun World.tapped(
     way: Way,
@@ -29,6 +28,7 @@ private fun World.tapped(
 ): Tapped {
     val n = ++model.made
     return Tapped("made-up ${way.name.lowercase()} m$n.", way, chat).also {
+        it.tappedIn = process
         model.taps += it
         note("  taps $way m$n to ${chat.takeLast(1)}")
     }
@@ -47,12 +47,7 @@ private fun World.ran(
 
 // What has come back to the box goes when the person writes something else there.
 private fun World.overwrite(chat: String) {
-    val draft =
-        runBlocking {
-            process.databases.userNow
-                .sends()
-                .draft(keyOf(chat))
-        } ?: return
+    val draft = process.databases.userNow { it.sends().draft(keyOf(chat)) } ?: return
     model.taps.filter { it.text in draft.body }.forEach { it.isOverwritten = true }
 }
 
@@ -88,12 +83,7 @@ internal fun World.sendPicture(step: Step) {
     }
 }
 
-private fun World.sends() =
-    runBlocking {
-        process.databases.userNow
-            .sends()
-            .unsettled(SendState.entries, emptyList())
-    }
+private fun World.sends() = process.databases.userNow { it.sends().unsettled(SendState.entries, emptyList()) }
 
 internal fun World.undo(step: Step) {
     val waiting = sends().filter { it.state == SendState.UNDO_WAIT }
@@ -154,7 +144,12 @@ internal fun World.callReply(step: Step) {
             { name -> tap.text.takeIf { name == Intent.EXTRA_TEXT } },
             { null },
         )
-    ran(tap) { send.quickReply.handle(replyCall(intent, false, phone.clock.now())) {} }
+    val call = replyCall(intent, false, phone.clock.now())
+    ran(tap) { send.quickReply.handle(call) {} }
+    // Android gives the intent again to the process that comes after one which ended with it.
+    if (phone.isDead) {
+        model.redeliver = { ran(tap) { send.quickReply.handle(replyCall(intent, true, phone.clock.now())) {} } }
+    }
 }
 
 internal fun World.rule(step: Step) {
@@ -168,9 +163,13 @@ internal fun World.rule(step: Step) {
     if (on) (if (list == SenderList.BLOCKED) model.everBlocked else model.everMuted) += sender
     background {
         val decided = data.decisions.setOnList(keyOf(sender), list, on)
-        if (decided.outcome == DecisionOutcome.DONE && on) {
+        if (decided.outcome != DecisionOutcome.DONE) return@background
+        if (on) {
             saved += sender
             model.savedAtDeath["$list $sender"] = model.deaths
+        } else {
+            // One asked for earlier, which waited for the database, has been saved before this one.
+            saved -= sender
         }
     }
 }

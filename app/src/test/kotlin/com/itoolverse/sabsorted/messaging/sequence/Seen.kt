@@ -9,7 +9,6 @@ import com.itoolverse.sabsorted.data.user.SendRow
 import com.itoolverse.sabsorted.data.user.SendState
 import com.itoolverse.sabsorted.messaging.alert.Posting
 import com.itoolverse.sabsorted.messaging.receive.HeldMessage
-import kotlinx.coroutines.runBlocking
 
 internal class Seen(
     private val world: World,
@@ -34,23 +33,9 @@ internal class Seen(
             .map { it.tag }
 
     val sends: List<SendRow> get() =
-        runBlocking {
-            world.process.databases.userNow
-                .sends()
-                .unsettled(SendState.entries, emptyList())
-        }
+        world.process.databases.userNow { it.sends().unsettled(SendState.entries, emptyList()) }
 
-    val drafts get() =
-        runBlocking {
-            world.process.databases.userNow
-                .sends()
-                .drafts()
-        }
+    val drafts get() = world.process.databases.userNow { it.sends().drafts() }
 
-    val downloads: List<DownloadRow> get() =
-        runBlocking {
-            world.process.databases.userNow
-                .downloads()
-                .all()
-        }
+    val downloads: List<DownloadRow> get() = world.process.databases.userNow { it.downloads().all() }
 }

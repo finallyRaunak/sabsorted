@@ -65,6 +65,9 @@ internal class Tapped(
     var isDone = false
     var deaths = 0
 
+    /** The process that was tapped in. */
+    var tappedIn: Any? = null
+
     /** The person wrote over the box it had come back to. */
     var isOverwritten = false
 }
@@ -87,6 +90,9 @@ internal class Model {
     /** Picture calls to Android that were answered. */
     val answeredFetches = mutableSetOf<Int>()
     var deaths = 0
+
+    /** What Android will give again to the next process. */
+    var redeliver: (() -> Unit)? = null
 
     /** How often the process had ended when the newest block or mute was saved, per list and sender. */
     val savedAtDeath = mutableMapOf<String, Int>()
