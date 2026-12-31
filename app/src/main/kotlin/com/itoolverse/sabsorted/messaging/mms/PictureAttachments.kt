@@ -1,0 +1,220 @@
+// The files of a draft: copied in once, at attaching, and from then on the copy is what counts, whatever becomes
+// of what was picked.
+
+package com.itoolverse.sabsorted.messaging.mms
+
+import com.itoolverse.sabsorted.data.db.DatabaseAccess
+import com.itoolverse.sabsorted.data.db.orNull
+import com.itoolverse.sabsorted.data.user.DraftRow
+import com.itoolverse.sabsorted.messaging.send.SendRecords
+import com.itoolverse.sabsorted.messaging.send.Sender
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import java.io.InputStream
+
+/** A picture that is made smaller may be large as picked; beyond this it is not copied at all. */
+private const val MAX_SOURCE_BYTES = 64L * 1024 * 1024
+private const val MAX_FILES = 10
+private const val PREVIEW_ID = "preview"
+
+/** What the person picked or another app shared. [type] and [name] are claims. */
+interface Picked {
+    val type: String?
+    val name: String?
+
+    /** Null when it is gone or may not be read. */
+    fun open(): InputStream?
+}
+
+sealed interface AttachEnd {
+    data class Added(
+        val file: String,
+    ) : AttachEnd
+
+    /** Too large to send as it is, and not a picture that can be made smaller. */
+    data class TooLarge(
+        val limitBytes: Long,
+    ) : AttachEnd
+
+    data class TooMany(
+        val limit: Int,
+    ) : AttachEnd
+
+    data object Unreadable : AttachEnd
+
+    data object NotSaved : AttachEnd
+}
+
+sealed interface Preview {
+    /** [messageBytes] of the whole message, of [limitBytes] at most. */
+    class Ready(
+        val items: List<PreviewItem>,
+        val messageBytes: Int,
+        val limitBytes: Int,
+    ) : Preview
+
+    class Refused(
+        val reason: PictureRefusal,
+    ) : Preview
+}
+
+@Suppress("LongParameterList") // Each is one thing from outside.
+class PictureAttachments(
+    databases: DatabaseAccess,
+    private val sender: Sender,
+    private val files: SendFiles,
+    private val composer: PictureCompose,
+    private val limits: CarrierLimits,
+    private val choices: suspend () -> PictureChoices,
+    private val clock: () -> Long,
+    private val io: CoroutineDispatcher,
+) {
+    private val records = SendRecords(databases)
+
+    /** [subId] is the chat's SIM, null when none is settled. [recipients] is kept for a chat with no message. */
+    suspend fun attach(
+        chatKey: String,
+        recipients: List<String>,
+        picked: Picked,
+        subId: Int?,
+    ): AttachEnd =
+        withContext(io) {
+            val name = files.newName(ATTACHMENT_PREFIX)
+            try {
+                copyAndAdd(name, chatKey, recipients, picked, subId)
+            } finally {
+                files.made(name)
+            }
+        }
+
+    @Suppress("ReturnCount") // One for each way of not being taken.
+    private suspend fun copyAndAdd(
+        name: String,
+        chatKey: String,
+        recipients: List<String>,
+        picked: Picked,
+        subId: Int?,
+    ): AttachEnd {
+        when (copy(name, picked)) {
+            Copied.TOO_LARGE -> return AttachEnd.TooLarge(largest(picked, subId))
+            Copied.FAILED -> return AttachEnd.Unreadable
+            Copied.WHOLE -> Unit
+        }
+        val size = files.size(name)
+        val type = typeOf(headOf(files, name), orNull { picked.type })
+        val one = Attachment(name, type, safeName(orNull { picked.name }).orEmpty())
+        val limit = limitFor(subId).toLong()
+        val refusal =
+            when {
+                size <= 0 -> AttachEnd.Unreadable
+                !one.isStill && size > limit -> AttachEnd.TooLarge(limit)
+                else -> add(chatKey, recipients, one)
+            }
+        if (refusal != null) files.delete(name)
+        return refusal ?: AttachEnd.Added(name)
+    }
+
+    // Never copied to its end, so its bytes cannot say what it is: the claim is taken for the answer alone.
+    private suspend fun largest(
+        picked: Picked,
+        subId: Int?,
+    ): Long {
+        val isPicture = orNull { picked.type }?.startsWith("image/") == true
+        return if (isPicture) MAX_SOURCE_BYTES else limitFor(subId).toLong()
+    }
+
+    @Suppress("TooGenericExceptionCaught", "SwallowedException") // Another app's answer; it could name the file.
+    private fun copy(
+        name: String,
+        picked: Picked,
+    ): Copied =
+        try {
+            picked.open()?.use { files.copy(name, it, MAX_SOURCE_BYTES) } ?: Copied.FAILED
+        } catch (e: Exception) {
+            Copied.FAILED
+        }
+
+    /** Null when added. */
+    private suspend fun add(
+        chatKey: String,
+        recipients: List<String>,
+        one: Attachment,
+    ): AttachEnd? =
+        sender.lock.withLock {
+            var isFull = false
+            val saved =
+                records.change { dao ->
+                    val draft = dao.draft(chatKey)
+                    val all = attachmentsOf(draft?.attachmentFiles)
+                    isFull = all.size >= MAX_FILES
+                    if (isFull) return@change null
+                    dao.putDraft(
+                        DraftRow(
+                            chatKey = chatKey,
+                            recipients = draft?.recipients ?: recipients.joinToString("\n"),
+                            body = draft?.body.orEmpty(),
+                            attachmentFiles = storedAttachments(all + one),
+                            simSlot = draft?.simSlot,
+                            updatedAt = clock(),
+                        ),
+                    )
+                }
+            when {
+                saved != null -> null
+                isFull -> AttachEnd.TooMany(MAX_FILES)
+                else -> AttachEnd.NotSaved
+            }
+        }
+
+    /** False when it could not be taken out of the draft. */
+    suspend fun remove(
+        chatKey: String,
+        file: String,
+    ): Boolean =
+        withContext(io) {
+            sender.lock.withLock {
+                val saved =
+                    records.change { dao ->
+                        val draft = dao.draft(chatKey) ?: return@change Unit
+                        val kept = storedAttachments(attachmentsOf(draft.attachmentFiles).filterNot { it.file == file })
+                        if (kept == null && draft.body.isEmpty()) {
+                            dao.deleteDraft(chatKey)
+                        } else {
+                            dao.putDraft(
+                                DraftRow(chatKey, draft.recipients, draft.body, kept, draft.simSlot, clock()),
+                            )
+                        }
+                    }
+                if (saved != null) files.delete(file)
+                saved != null
+            }
+        }
+
+    /** Null when the draft cannot be read. */
+    suspend fun attachments(chatKey: String): List<Attachment>? =
+        withContext(io) {
+            records.read { dao -> attachmentsOf(dao.draft(chatKey)?.attachmentFiles) }
+        }
+
+    /** The files of the draft as they would be sent to [recipients] now. */
+    suspend fun preview(
+        chatKey: String,
+        recipients: List<String>,
+        subId: Int,
+    ): Preview? =
+        withContext(io) {
+            val draft = records.read { it.draft(chatKey) } ?: return@withContext null
+            val limit = limitFor(subId)
+            val attached = attachmentsOf(draft.attachmentFiles)
+            when (val made = composer.compose(PREVIEW_ID, recipients, draft.body, attached, limit)) {
+                is Composition.Made -> Preview.Ready(made.items, made.pdu.size, limit)
+                is Composition.Refused -> Preview.Refused(made.reason)
+            }
+        }
+
+    private suspend fun limitFor(subId: Int?): Int {
+        val network = subId?.let(limits::of) ?: PictureLimits()
+        return network.withLimit(orNull { choices() }?.limitKb)
+    }
+}

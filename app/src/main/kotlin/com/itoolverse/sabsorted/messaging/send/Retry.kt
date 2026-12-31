@@ -1,5 +1,6 @@
 package com.itoolverse.sabsorted.messaging.send
 
+import com.itoolverse.sabsorted.data.model.MessageKind
 import com.itoolverse.sabsorted.data.user.SendRow
 import com.itoolverse.sabsorted.data.user.SendState
 
@@ -31,9 +32,10 @@ internal class Retry(
         sendId: Long,
         waiting: Set<Long>,
     ): SendRow? {
-        val send = records.send(sendId)
+        // A picture message is tried again by what sends it.
+        val send = records.send(sendId)?.takeIf { it.kind == MessageKind.SMS } ?: return null
         // Left waiting by a commit that failed.
-        if (send?.state == SendState.UNDO_WAIT && send.operationId !in waiting) {
+        if (send.state == SendState.UNDO_WAIT && send.operationId !in waiting) {
             records.move(sendId, SendState.UNDO_WAIT, SendState.FAILED)
         }
         return records.send(sendId)?.takeIf { it.state == SendState.FAILED || it.state == SendState.UNKNOWN }

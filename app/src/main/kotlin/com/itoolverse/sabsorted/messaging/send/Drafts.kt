@@ -48,7 +48,14 @@ internal class Drafts(
         val missed = givenBack[draft.chatKey].orEmpty().filter { mark < it.mark }
         val row = draft.withBody(missed.fold(draft.body) { newer, back -> joined(back.text, newer) })
         return records.change { dao ->
-            if (row.body.isEmpty() && row.attachmentFiles == null) dao.deleteDraft(row.chatKey) else dao.putDraft(row)
+            // Files are added and removed by what sends them, never by a save of the box.
+            val kept = dao.draft(row.chatKey)
+            val saved = if (kept == null) row else row.withFiles(kept.attachmentFiles)
+            if (saved.body.isEmpty() && saved.attachmentFiles == null) {
+                dao.deleteDraft(row.chatKey)
+            } else {
+                dao.putDraft(saved)
+            }
         } != null
     }
 
@@ -64,7 +71,8 @@ internal class Drafts(
                 chatKey = first.chatKey,
                 recipients = newer?.recipients ?: sends.joinToString("\n") { it.recipient },
                 body = joined(first.body.orEmpty(), newer?.body.orEmpty()),
-                attachmentFiles = newer?.attachmentFiles,
+                attachmentFiles =
+                    listOfNotNull(first.attachmentFiles, newer?.attachmentFiles).joinToString("\n").ifEmpty { null },
                 simSlot = newer?.simSlot ?: first.simSlot,
                 updatedAt = clock(),
             ),
@@ -82,7 +90,9 @@ internal class Drafts(
     private fun joined(
         returned: String,
         newer: String,
-    ) = if (newer.isEmpty()) returned else "$returned\n$newer"
+    ) = listOf(returned, newer).filter { it.isNotEmpty() }.joinToString("\n")
+
+    private fun DraftRow.withFiles(files: String?) = DraftRow(chatKey, recipients, body, files, simSlot, updatedAt)
 
     private fun DraftRow.withBody(body: String) =
         DraftRow(chatKey, recipients, body, attachmentFiles, simSlot, updatedAt)

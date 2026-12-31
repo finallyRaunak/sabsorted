@@ -2,6 +2,7 @@ package com.itoolverse.sabsorted.messaging.send
 
 import com.itoolverse.sabsorted.data.db.DatabaseAccess
 import com.itoolverse.sabsorted.data.model.MessageBox
+import com.itoolverse.sabsorted.data.model.MessageKind
 import com.itoolverse.sabsorted.data.store.MessageStore
 import com.itoolverse.sabsorted.data.store.SendStore
 import com.itoolverse.sabsorted.data.user.DeliveryResult
@@ -40,6 +41,7 @@ class ResultBook(
     private val clock: () -> Long,
     private val io: CoroutineDispatcher,
     private val lock: Mutex,
+    private val pictures: PictureBoxes? = null,
 ) : ResultRecorder {
     private val records = SendRecords(databases)
     private val rows = StoreRows(store, records, messages)
@@ -178,6 +180,7 @@ class ResultBook(
     }
 
     private suspend fun isInItsBox(send: SendRow): Boolean {
+        if (send.kind == MessageKind.MMS) return pictures?.isInItsBox(send) == true
         val box =
             when (send.state) {
                 SendState.SENT, SendState.DELIVERED -> MessageBox.SENT

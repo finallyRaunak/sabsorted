@@ -111,7 +111,12 @@ internal class SendWorld : Closeable {
     var book = newBook()
         private set
 
-    private val results =
+    /** What moves the rows of picture messages. */
+    var pictureBoxes: PictureBoxes? = null
+
+    val recorder: ResultRecorder get() = results
+
+    private val results: ResultRecorder =
         object : ResultRecorder {
             override suspend fun result(
                 address: ResultAddress,
@@ -169,6 +174,7 @@ internal class SendWorld : Closeable {
             clock = { now },
             io = Dispatchers.Unconfined,
             lock = lock,
+            pictures = PictureBoxes { pictureBoxes?.isInItsBox(it) == true },
         )
 
     private fun newSender() =

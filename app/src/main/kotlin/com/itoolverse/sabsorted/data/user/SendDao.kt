@@ -126,7 +126,10 @@ interface SendDao {
             "OR (state = 'FAILED' AND EXISTS (SELECT 1 FROM send_part WHERE send_id = send.id " +
             "AND (sent_result = -1 OR delivery_result = 'DELIVERED'))) " +
             "OR (state = 'SENT' AND EXISTS (SELECT 1 FROM send_part WHERE send_id = send.id " +
-            "AND delivery_result = 'DELIVERED'))",
+            "AND delivery_result = 'DELIVERED')) " +
+            // An unclear result of a picture message, beside a state that says it surely did not go.
+            "OR (state = 'FAILED' AND EXISTS (SELECT 1 FROM send_part WHERE send_id = send.id " +
+            "AND sent_result BETWEEN -3999 AND -3000))",
     )
     suspend fun unsettledResults(): List<Long>
 
@@ -152,4 +155,11 @@ interface SendDao {
         id: Long,
         errorCode: String?,
     )
+
+    @Query("SELECT * FROM send WHERE kind = 'MMS'")
+    suspend fun pictureSends(): List<SendRow>
+
+    /** The files of every draft that has some. */
+    @Query("SELECT attachment_files FROM draft WHERE attachment_files IS NOT NULL")
+    suspend fun draftFiles(): List<String>
 }

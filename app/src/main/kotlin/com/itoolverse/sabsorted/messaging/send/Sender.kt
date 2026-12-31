@@ -39,11 +39,13 @@ class Sender(
     private val timer: UndoTimer,
     private val clock: () -> Long,
     private val io: CoroutineDispatcher,
-    private val lock: Mutex = Mutex(),
+    internal val lock: Mutex = Mutex(),
 ) : Sending {
     private val records = SendRecords(databases)
     private val rows = StoreRows(store, records, messages)
-    private val drafts = Drafts(records, clock)
+
+    /** Shared with what sends picture messages, which takes the same [lock]. */
+    internal val drafts = Drafts(records, clock)
     private val undoing = Undo(records, rows, drafts)
     private val handOver = HandOver(records, store, port, access, results, choices, clock)
     private val batch = Batch(records, rows, handOver, undoing)
