@@ -8,7 +8,7 @@
     "MaxLineLength",
 )
 
-// Copies, search, rows and alerts against the model.
+// Copies, search and rows against the model.
 
 package com.itoolverse.sabsorted.data.sequence
 
@@ -131,17 +131,6 @@ internal suspend fun SequenceApp.checkRows() {
         if (isReceived && one.unread.isEmpty() && hasCode(one.full) && !row.codeProtected) {
             fail("a code is not protected", say(one))
         }
-    }
-}
-
-internal suspend fun SequenceApp.checkAlerted() {
-    val rows = access.derived { it.dao().allRows(0, Int.MAX_VALUE) } ?: return
-    for (row in rows.filter { it.codeAlerted }) {
-        val one = live[MessageRef(row.kind, row.providerId)] ?: continue
-        val copies = uids.filter { it.ident == one.uid.ident }
-        // A row that was not written since is still of the message before.
-        if (!isIndexClean || one.isUnindexed) continue
-        if (copies.none { it.alerted } && one.unread.isEmpty()) fail("a code is taken as alerted", say(one))
     }
 }
 

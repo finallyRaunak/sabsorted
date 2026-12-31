@@ -43,6 +43,7 @@ internal suspend fun SequenceApp.stepOfTheApp(op: Op) {
 
         OpKind.ALERTED -> {
             val one = live.values.filter { hasCode(it.full) && it.full.box.isIncoming }.pick(op.a) ?: return
+            alertedRef = one.ref
             if (sync.onMessageStored(one.ref) != PassEnd.CLEAN) return
             access.derived { derived ->
                 derived.useWriterConnection { connection ->
