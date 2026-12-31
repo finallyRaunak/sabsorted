@@ -1,5 +1,6 @@
 package com.itoolverse.sabsorted
 
+import android.annotation.SuppressLint
 import android.app.Application
 import android.content.Context
 import android.content.Intent
@@ -86,7 +87,9 @@ class SabSortedApplication :
     // Apart from the threads of the app's other work, and one thing at a time.
     private val aside = Executors.newSingleThreadExecutor { work -> Thread(work, "aside").apply { isDaemon = true } }
 
-    // Before any other code of the app: from here on an error leaves a message in hand its time.
+    // Before any other code of the app: from here on an error leaves a message in hand its time. The handler that
+    // was there is left out on purpose: Android skips an app that crashed when it announces the message again.
+    @SuppressLint("DefaultUncaughtExceptionDelegation")
     override fun attachBaseContext(base: Context) {
         super.attachBaseContext(base)
         processEnd = ProcessEnd(this)
