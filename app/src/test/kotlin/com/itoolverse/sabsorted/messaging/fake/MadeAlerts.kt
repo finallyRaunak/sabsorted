@@ -37,7 +37,8 @@ fun made(
     mark: AlertMark = AlertMark.NONE,
     chatKey: String? = "chat",
     way: AlertWay = AlertWay.SOUND,
-) = NewAlert(key, chatKey, sender, body, codes, channel, way, LIST_DATE, null, 1, content, mark)
+    listDateMs: Long = LIST_DATE,
+) = NewAlert(key, chatKey, sender, body, codes, channel, way, listDateMs, null, 1, content, mark)
 
 const val LIST_DATE = 1_700_000_000_000L
 
