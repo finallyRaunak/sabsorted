@@ -103,11 +103,10 @@ internal class StoreSteps(
             finish(current, notice, id, told)
             return
         }
-        var unsaved = later(current) ?: return
-        if (notice == null) return
-        if (alerts.unsaved(unsaved, notice, told)) {
-            records.save(unsaved, unsaved.change(row = { copy(codeAlerted = true) }))?.let { unsaved = it }
-        }
+        // The alert first, as in [finish].
+        val hasSounded = notice != null && alerts.unsaved(current, notice, told)
+        val unsaved = later(current) ?: return
+        if (hasSounded) records.save(unsaved, unsaved.change(row = { copy(codeAlerted = true) }))
     }
 
     private fun toldOf(
@@ -175,9 +174,9 @@ internal class StoreSteps(
     }
 
     /**
-     * Step 6, for the complete message at [newId]. A code does not wait: the alert is seen to even where the
-     * message cannot be read, from what was [written] or is in the fetched file, or its notes cannot move.
-     * Only the notice's delete waits.
+     * Step 6, for the complete message at [newId]. A code does not wait: the alert comes first, also where the
+     * message cannot be read, from what was [written] or is in the fetched file. The person's notes move after
+     * it, and only the notice's delete waits for them.
      */
     private suspend fun finish(
         download: Download,
@@ -186,10 +185,7 @@ internal class StoreSteps(
         written: Told? = null,
     ) {
         val ref = MessageRef(MessageKind.MMS, newId)
-        var current =
-            records.save(download, download.change(row = { copy(newProviderId = newId) })) ?: return
         val message = (parts.messages.read(listOf(ref)) as? StoreAnswer.Rows)?.value?.singleOrNull()
-        val isMoved = message != null && (notice == null || parts.moveNotes(notice.id, notice.dateMs, message))
         val told =
             message?.let {
                 val body = it.body.ifEmpty { it.subject.orEmpty() }.ifEmpty { null }
@@ -197,9 +193,12 @@ internal class StoreSteps(
             } ?: written
                 // After a restart there is only the fetched file to tell from.
                 ?: best(download, allowCut = true)?.let { toldOf(contentOfFile(download, notice, it), notice) }
-        if (told != null && alerts.stored(current, notice, ref, told)) {
-            records.save(current, current.change(row = { copy(codeAlerted = true) }))?.let { current = it }
-        }
+        // The alert first: what follows may wait long for user.db and the writer lock.
+        val hasSounded = told != null && alerts.stored(download, notice, ref, told)
+        val after = download.change(row = { copy(newProviderId = newId, codeAlerted = codeAlerted || hasSounded) })
+        val current = records.save(download, after) ?: return
+        // A death before this leaves the notice and the person's notes on it, and all of this is done again.
+        val isMoved = message != null && (notice == null || parts.moveNotes(notice.id, notice.dateMs, message))
         if (!isMoved) {
             later(current)
             return

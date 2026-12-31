@@ -74,6 +74,9 @@ internal class DownloadWorld(
     var choices: DownloadChoices? = DownloadChoices(isAutomatic = true, isAllowedRoaming = false)
     var deleting = emptySet<Long>()
 
+    /** The lock that a placing of every row holds for long. */
+    val writerLock = WriterLock()
+
     /** This phone's numbers, as far as they are known. */
     var own = OwnNumbers()
 
@@ -194,7 +197,7 @@ internal class DownloadWorld(
                     },
                 receiving = receiving,
                 choices = { choices },
-                writerLock = WriterLock(),
+                writerLock = writerLock,
                 ownNumbers = { own },
                 work = work,
                 clock = { now },
