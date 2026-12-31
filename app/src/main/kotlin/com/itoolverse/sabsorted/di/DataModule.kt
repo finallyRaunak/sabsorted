@@ -21,6 +21,7 @@ import com.itoolverse.sabsorted.data.settings.SettingsStore
 import com.itoolverse.sabsorted.data.store.AndroidMessageStore
 import com.itoolverse.sabsorted.data.store.AndroidPhoneFacts
 import com.itoolverse.sabsorted.data.store.MessageStore
+import com.itoolverse.sabsorted.data.store.ReceiveStore
 import com.itoolverse.sabsorted.data.sync.Countries
 import com.itoolverse.sabsorted.data.sync.FirstImport
 import com.itoolverse.sabsorted.data.sync.ManagedWork
@@ -29,6 +30,10 @@ import com.itoolverse.sabsorted.data.sync.MessageWriter
 import com.itoolverse.sabsorted.data.sync.Rebuild
 import com.itoolverse.sabsorted.data.sync.SenderFactsReader
 import com.itoolverse.sabsorted.data.sync.WorkImportController
+import com.itoolverse.sabsorted.messaging.receive.AfterSync
+import com.itoolverse.sabsorted.messaging.receive.AlertFloor
+import com.itoolverse.sabsorted.messaging.receive.syncCodeRing
+import dagger.Lazy
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -153,6 +158,11 @@ object DataModule {
         countries: Countries,
         phone: AndroidPhoneFacts,
         numbers: KnownNumbers,
+        phoneState: PhoneStateRepository,
+        floor: Lazy<AlertFloor>,
+        received: Lazy<ReceiveStore>,
+        after: AfterSync,
+        @ApplicationContext context: Context,
     ) = MessageWriter(
         databases = databases,
         store = store,
@@ -165,6 +175,8 @@ object DataModule {
         formatter = phone,
         ownNumbers = numbers::now,
         clock = phone,
+        sortedRows = after,
+        codeRing = syncCodeRing(floor::get, received::get, phoneState, context.packageName),
     )
 
     @Provides

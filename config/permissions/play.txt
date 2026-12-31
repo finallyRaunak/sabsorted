@@ -15,6 +15,13 @@ android.permission.READ_SMS
 android.permission.READ_CONTACTS
 android.permission.READ_PHONE_STATE
 
-# Added by WorkManager, which goes on with the first import.
+# Receiving and sending messages, and an alert for each.
+android.permission.RECEIVE_SMS
+android.permission.SEND_SMS
+android.permission.RECEIVE_MMS
+android.permission.RECEIVE_WAP_PUSH
+android.permission.POST_NOTIFICATIONS
+
+# Added by WorkManager, which goes on with the first import. A restart of the phone is also heard by the app itself.
 android.permission.RECEIVE_BOOT_COMPLETED
 android.permission.FOREGROUND_SERVICE

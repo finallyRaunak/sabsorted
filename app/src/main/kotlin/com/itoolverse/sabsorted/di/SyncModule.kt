@@ -20,6 +20,8 @@ import com.itoolverse.sabsorted.data.sync.MessageSync
 import com.itoolverse.sabsorted.data.sync.MessageWriter
 import com.itoolverse.sabsorted.data.sync.OwnNumberChange
 import com.itoolverse.sabsorted.data.sync.Rebuild
+import com.itoolverse.sabsorted.messaging.receive.MessagingStart
+import com.itoolverse.sabsorted.messaging.receive.StartReason
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -126,7 +128,7 @@ object SyncModule {
     @Suppress("LongParameterList") // What it calls and watches.
     fun keepingUp(
         app: CoroutineScope,
-        startup: DataStartup,
+        start: MessagingStart,
         sync: MessageSync,
         store: MessageStore,
         cleaner: IndexCleaner,
@@ -134,7 +136,7 @@ object SyncModule {
         firstImport: FirstImport,
     ) = KeepingUp(
         app = app,
-        opened = { startup.run() },
+        opened = { start.run(StartReason.APP_OPENED) },
         changed = {
             sync.onStoreChanged()
             lock.withLock { cleaner.run() }

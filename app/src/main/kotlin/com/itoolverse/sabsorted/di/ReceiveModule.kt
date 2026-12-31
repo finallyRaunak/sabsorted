@@ -31,6 +31,7 @@ import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import java.io.File
+import java.util.Optional
 import javax.inject.Singleton
 
 /** What a receiver may ask for. Made of [ReceiveModule] and [AlertModule] alone. */
@@ -80,14 +81,16 @@ object ReceiveModule {
     fun receiveStore(
         @ApplicationContext context: Context,
         access: SmsAccess,
-    ): ReceiveStore = AndroidReceiveStore(context, access)
+        wrapper: Optional<PartsWrapper>,
+    ): ReceiveStore = wrapper.around<ReceiveStore>(AndroidReceiveStore(context, access))
 
     @Provides
     @Singleton
     fun pictureStore(
         @ApplicationContext context: Context,
         access: SmsAccess,
-    ): PictureStore = AndroidPictureStore(context, access)
+        wrapper: Optional<PartsWrapper>,
+    ): PictureStore = wrapper.around<PictureStore>(AndroidPictureStore(context, access))
 
     @Provides
     @Singleton
@@ -101,13 +104,18 @@ object ReceiveModule {
         @ApplicationContext context: Context,
         reserve: ReserveFile,
         end: ProcessEnd,
-    ): HeldFiles = StoredHeldFiles(File(context.filesDir, "incoming_hold"), reserve, end.appVersion)
+        wrapper: Optional<PartsWrapper>,
+    ): HeldFiles =
+        wrapper.around<HeldFiles>(
+            StoredHeldFiles(File(context.filesDir, "incoming_hold"), reserve, end.appVersion),
+        )
 
     @Provides
     @Singleton
     fun alertFloor(
         @ApplicationContext context: Context,
-    ): AlertFloor = FileAlertFloor(File(context.filesDir, "alert_floor"))
+        wrapper: Optional<PartsWrapper>,
+    ): AlertFloor = wrapper.around<AlertFloor>(FileAlertFloor(File(context.filesDir, "alert_floor")))
 
     /** The one that all write through: it remembers what it has read. */
     @Provides
