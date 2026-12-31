@@ -33,6 +33,7 @@ class Sender(
     notes: DraftNotes,
     draftKeys: DraftKeys,
     internal val lock: Mutex = Mutex(),
+    internal val departures: Departures = Departures(),
 ) : Sending {
     private val records = SendRecords(databases)
     private val rows = StoreRows(store, records, messages)
@@ -61,7 +62,7 @@ class Sender(
             nextDateMs = ::nextDateMs,
         )
 
-    private val undoWaits = UndoWaits(records, undoing, batch, port, timer, choices, sendLock)
+    private val undoWaits = UndoWaits(records, undoing, batch, port, timer, choices, sendLock, departures)
     private var lastDateMs = 0L
 
     /** What a tap saw, taken before it waits for the lock. */
@@ -109,7 +110,13 @@ class Sender(
     suspend fun undo(sendId: Long): Boolean = undoWaits.undo(sendId)
 
     /** The whole app went off screen: nothing that still waits is sent. */
-    suspend fun leftTheApp() = undoWaits.leftTheApp()
+    suspend fun leftTheApp() {
+        departures.count()
+        giveBackLeft()
+    }
+
+    /** What waited when the app was left, as [Departures] has counted, goes back to the box. */
+    suspend fun giveBackLeft() = undoWaits.giveBackLeft()
 
     suspend fun timeUp(sendId: Long) = undoWaits.timeUp(sendId)
 

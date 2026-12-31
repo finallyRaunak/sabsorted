@@ -3,14 +3,18 @@ package com.itoolverse.sabsorted
 import android.app.Activity
 import com.itoolverse.sabsorted.di.SendModule
 import com.itoolverse.sabsorted.messaging.mms.PictureChoices
+import com.itoolverse.sabsorted.messaging.mms.PictureSender
 import com.itoolverse.sabsorted.messaging.mms.PictureWorld
 import com.itoolverse.sabsorted.messaging.mms.attachmentsOf
 import com.itoolverse.sabsorted.messaging.send.CHAT
+import com.itoolverse.sabsorted.messaging.send.Departures
 import com.itoolverse.sabsorted.messaging.send.SendWorld
 import com.itoolverse.sabsorted.messaging.send.TEXT
 import com.itoolverse.sabsorted.messaging.send.UNDO_MS
 import com.itoolverse.sabsorted.messaging.send.fromBox
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -23,6 +27,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import kotlin.coroutines.CoroutineContext
 
 private class Screen(
     private val isTurning: Boolean = false,
@@ -129,6 +134,73 @@ class AppWatchTest {
                 assertEquals(1, world.radio.handOvers.size)
             }
         }
+
+    // Holds back what is handed to it until [open].
+    private class Held : CoroutineDispatcher() {
+        private val queued = ArrayDeque<Runnable>()
+        private var isOpen = false
+
+        @Synchronized
+        override fun dispatch(
+            context: CoroutineContext,
+            block: Runnable,
+        ) {
+            if (isOpen) Dispatchers.Default.dispatch(context, block) else queued += block
+        }
+
+        @Synchronized
+        fun open() {
+            isOpen = true
+            while (queued.isNotEmpty()) Dispatchers.Default.dispatch(Dispatchers.Default, queued.removeFirst())
+        }
+    }
+
+    // The last screen stops, the undo time ends, and only then does the giving back get to run.
+    private fun leftJustBeforeTheTimerEnds(
+        world: SendWorld,
+        departures: Departures,
+        pictures: () -> PictureSender,
+    ) {
+        val held = Held()
+        val cleanup = SupervisorJob()
+        val screens =
+            ScreensWatch {
+                leaveTheApp(departures, CoroutineScope(held + cleanup), { world.sender }, pictures)
+            }
+        val screen = Screen()
+        screens.onActivityStarted(screen)
+        screens.onActivityStopped(screen)
+
+        world.fire()
+        held.open()
+        runBlocking { cleanup.children.toList().joinAll() }
+    }
+
+    @Test
+    fun anSmsIsNotSentByATimerThatEndsBeforeTheCleanupRuns() {
+        SendWorld().use { world ->
+            smsInUndo(world)
+
+            leftJustBeforeTheTimerEnds(world, world.sender.departures) { error("no pictures") }
+
+            assertEquals(0, world.radio.handOvers.size)
+            assertEquals(TEXT, world.draftText())
+            assertEquals(emptyList<Any>(), world.states())
+        }
+    }
+
+    @Test
+    fun aPictureMessageIsNotSentByATimerThatEndsBeforeTheCleanupRuns() {
+        PictureWorld().use { phone ->
+            pictureInUndo(phone)
+
+            leftJustBeforeTheTimerEnds(phone.world, phone.world.sender.departures) { phone.sender }
+
+            assertEquals(emptyList<Any>(), phone.given)
+            assertEquals("made up words", phone.draftRow()?.body)
+            assertEquals(emptyList<Any>(), phone.sends())
+        }
+    }
 
     private fun pictureInUndo(phone: PictureWorld) {
         phone.choices = PictureChoices(undoMs = UNDO_MS)

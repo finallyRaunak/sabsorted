@@ -14,7 +14,6 @@ import com.itoolverse.sabsorted.messaging.send.SendLock
 import com.itoolverse.sabsorted.messaging.send.SendRecords
 import com.itoolverse.sabsorted.messaging.send.follow
 import com.itoolverse.sabsorted.messaging.send.untilWritten
-import java.util.concurrent.atomic.AtomicLong
 
 private const val LATE_LIMIT_MS = 30_000L
 
@@ -32,16 +31,11 @@ internal class PictureWaiting(
 
     /** The sends whose undo time is counted here, with the leaves their tap saw. Under the lock alone. */
     private val waiting = LinkedHashMap<Long, Long>()
-    private val leaves = AtomicLong()
+    private val departures = parts.sender.departures
 
     val ids: Set<Long> get() = waiting.keys
 
-    fun leaves() = leaves.get()
-
-    /** Without the lock: a timer that gets the lock first sees it. */
-    fun countLeaving() {
-        leaves.incrementAndGet()
-    }
+    fun leaves() = departures.now()
 
     /** Step 2, then the wait or the hand-over. */
     suspend fun begin(
@@ -72,7 +66,7 @@ internal class PictureWaiting(
         val until = parts.port.elapsedMs() + undoMs
         val isSaved = records.change { it.setUndo(send.operationId, until, parts.port.bootCount()) } != null
         // Left since the tap: there is nobody to see the wait, or to undo.
-        if (!isSaved || leaves.get() != seenLeaves) return giveBackOrFail(send)
+        if (!isSaved || departures.now() != seenLeaves) return giveBackOrFail(send)
         waiting[send.id] = seenLeaves
         parts.timer.start(undoMs) { onTimer(send.id) }
         return PictureStart.Waiting(send.id, undoMs)
@@ -91,7 +85,7 @@ internal class PictureWaiting(
         when {
             tapped == null -> {}
 
-            tapped != leaves.get() -> {
+            tapped != departures.now() -> {
                 takeBackLeft()
             }
 
@@ -102,7 +96,7 @@ internal class PictureWaiting(
     }
 
     suspend fun takeBackLeft() {
-        val now = leaves.get()
+        val now = departures.now()
         waiting.keys.reversed().filter { waiting.getValue(it) != now }.forEach { id ->
             // Out first, so that whatever fails after this the timer cannot send it.
             waiting.remove(id)

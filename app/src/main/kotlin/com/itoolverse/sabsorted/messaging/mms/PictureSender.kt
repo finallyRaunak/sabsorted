@@ -237,7 +237,12 @@ class PictureSender(
 
     /** The whole app went off screen: nothing that still waits is sent. */
     suspend fun leftTheApp() {
-        waits.countLeaving()
+        parts.sender.departures.count()
+        giveBackLeft()
+    }
+
+    /** What waited when the app was left, as `Departures` has counted, goes back to the box. */
+    suspend fun giveBackLeft() {
         locked { waits.takeBackLeft() }
     }
 

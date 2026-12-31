@@ -8,6 +8,11 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.os.Bundle
 import androidx.core.content.ContextCompat
+import com.itoolverse.sabsorted.messaging.mms.PictureSender
+import com.itoolverse.sabsorted.messaging.send.Departures
+import com.itoolverse.sabsorted.messaging.send.Sender
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 
 /** Calls [left] when the last screen of the app goes away, which turning the phone does not count as. */
 class ScreensWatch(
@@ -39,6 +44,22 @@ class ScreensWatch(
     ) = Unit
 
     override fun onActivityDestroyed(activity: Activity) = Unit
+}
+
+/**
+ * What leaving the app does. It is counted here and now, on the thread that learns of it, so that an undo time that
+ * ends next sends nothing. The giving back waits for the database, and is left to [scope], where [sender] and
+ * [pictures] are made if they were not: one made only now has nothing that waits.
+ */
+internal fun leaveTheApp(
+    departures: Departures,
+    scope: CoroutineScope,
+    sender: () -> Sender,
+    pictures: () -> PictureSender,
+) {
+    departures.count()
+    scope.launch { runCatching { sender().giveBackLeft() } }
+    scope.launch { runCatching { pictures().giveBackLeft() } }
 }
 
 /** Heard only while the process lives, so nothing may depend on it. Both are called on the main thread. */
