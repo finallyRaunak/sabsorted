@@ -16,7 +16,6 @@ import com.itoolverse.sabsorted.messaging.mms.pdu.readSendRequest
 import com.itoolverse.sabsorted.messaging.send.ResultAddress
 import com.itoolverse.sabsorted.messaging.send.ResultRecorder
 import com.itoolverse.sabsorted.messaging.send.SendWorld
-import com.itoolverse.sabsorted.messaging.send.UndoTimer
 import com.itoolverse.sabsorted.messaging.send.attempts
 import com.itoolverse.sabsorted.messaging.send.boxRead
 import com.itoolverse.sabsorted.messaging.send.problemOf
@@ -318,7 +317,7 @@ internal class PictureWorld : Closeable {
                         },
                     choices = { checkNotNull(choices) },
                     ownNumbers = { own },
-                    timer = UndoTimer { delayMs, work -> world.timers += delayMs to work },
+                    timer = { delayMs, work -> world.undoTimer.start(delayMs, work) },
                     formatter = FakePhone(),
                     clock = {
                         clock += 1_000L
