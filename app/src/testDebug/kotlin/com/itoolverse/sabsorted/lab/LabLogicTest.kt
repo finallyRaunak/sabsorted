@@ -2,7 +2,6 @@ package com.itoolverse.sabsorted.lab
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -27,7 +26,6 @@ class LabLogicTest {
         assertEquals(listOf(LabStep.RESULT to 0L), outcomeOf { })
         assertEquals(listOf(LabStep.ERROR to 1L), outcomeOf(command = null))
         assertEquals(listOf(LabStep.ERROR to 2L), outcomeOf { error("not to be logged") })
-        assertEquals(listOf(LabStep.ERROR to 3L), outcomeOf { throw LabCrash() })
     }
 
     @Test
@@ -43,17 +41,10 @@ class LabLogicTest {
     fun `a failure before the command ends in an error too`() {
         val log = testLog(File(folder.root, "events.csv"))
 
-        runLabCommand(log, { error("switching the parts on") }) { null }
+        runLabCommand(log, { error("asking about the device") }) { null }
         runLabCommand(log, { true }) { error("finding the command") }
 
         assertEquals(List(2) { LabStep.ERROR to 2L }, log.read().map { it.step to it.value })
-    }
-
-    @Test
-    fun `an asked-for crash still crashes`() {
-        val log = testLog(File(folder.root, "events.csv"))
-
-        assertThrows(LabCrash::class.java) { runLabCommand(log, { true }) { { throw LabCrash() } } }
     }
 
     private fun record(id: Long) = LabRecord(id, 0, 1, LabArea.PROBE, LabStep.RESULT, id, 0)

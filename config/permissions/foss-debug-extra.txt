@@ -2,7 +2,6 @@
 # None of these may reach a release build: that is checked against foss.txt alone.
 
 # The Lab's own experiments.
-android.permission.READ_PHONE_NUMBERS
 android.permission.INTERNET
 # Only up to Android 9.
 android.permission.WRITE_EXTERNAL_STORAGE

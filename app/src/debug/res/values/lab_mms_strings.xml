@@ -1,7 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="lab_mms_channel">Lab picture messages</string>
-    <string name="lab_mms_waiting">Picture message waiting</string>
-    <string name="lab_mms_received">Picture message received</string>
-    <string name="lab_mms_unreadable">A picture message could not be read</string>
-</resources>

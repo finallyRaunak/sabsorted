@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="lab_app_label">SabSorted लैब</string>
-    <string name="lab_home_not_emulator">यह एम्युलेटर नहीं है, इसलिए लैब के SMS हिस्से बंद हैं।</string>
+    <string name="lab_home_not_emulator">यह एम्युलेटर नहीं है, इसलिए लैब यहाँ कुछ नहीं करती।</string>
     <string name="lab_home_role_held">SabSorted ही SMS ऐप है।</string>
     <string name="lab_home_role_not_held">SabSorted SMS ऐप नहीं है।</string>
     <string name="lab_home_role_button">इसे SMS ऐप बनाएँ</string>

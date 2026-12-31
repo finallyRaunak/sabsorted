@@ -276,7 +276,7 @@ class RoleTest(unittest.TestCase):
     priority=0 preferredOrder=0 match=0x108000 specificIndex=-1 isDefault=false
     %s
 """
-    OURS = labkit.PACKAGE + "/.lab.receive.LabSmsDeliverReceiver"
+    OURS = labkit.PACKAGE + "/.messaging.receive.SmsDeliverReceiver"
 
     def test_the_other_sms_app_is_found_wherever_it_stands(self):
         other = "com.example.texts/.shared.DeliverReceiver"

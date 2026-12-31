@@ -6,10 +6,9 @@ import android.content.Intent
 import android.os.Bundle
 import com.itoolverse.sabsorted.lab.backup.backupCommands
 import com.itoolverse.sabsorted.lab.data.dataCommands
-import com.itoolverse.sabsorted.lab.mms.mmsCommands
 import com.itoolverse.sabsorted.lab.nav.navCommands
-import com.itoolverse.sabsorted.lab.receive.receiveCommands
-import com.itoolverse.sabsorted.lab.send.sendCommands
+import com.itoolverse.sabsorted.lab.parts.partsCommands
+import com.itoolverse.sabsorted.lab.parts.sendCommands
 import com.itoolverse.sabsorted.lab.storage.storageCommands
 import kotlin.concurrent.thread
 
@@ -27,13 +26,11 @@ interface LabCommand {
 
 val labCommands: List<LabCommand>
     get() =
-        componentCommands + receiveCommands + sendCommands + mmsCommands + backupCommands + storageCommands +
-            navCommands + dataCommands
+        backupCommands + storageCommands + navCommands + dataCommands + partsCommands + sendCommands
 
 private const val DONE = 0L
 private const val UNKNOWN_COMMAND = 1L
 private const val FAILED = 2L
-private const val CRASH_ASKED_FOR = 3L
 private const val NOT_AN_EMULATOR = 4L
 
 /**
@@ -55,11 +52,8 @@ internal fun runLabCommand(
             } ?: UNKNOWN_COMMAND
         }
     }.onSuccess { log.add(LabArea.PROBE, if (it == DONE) LabStep.RESULT else LabStep.ERROR, value = it) }
-        .onFailure {
-            // The exception's message is not logged: it could quote content.
-            log.add(LabArea.PROBE, LabStep.ERROR, value = if (it is LabCrash) CRASH_ASKED_FOR else FAILED)
-            if (it is LabCrash) throw it
-        }
+        // The exception's message is not logged: it could quote content.
+        .onFailure { log.add(LabArea.PROBE, LabStep.ERROR, value = FAILED) }
 }
 
 /** Takes commands from the shell alone: the manifest asks the sender for the DUMP permission. */
@@ -74,7 +68,7 @@ class LabCommandReceiver : BroadcastReceiver() {
         thread {
             try {
                 val log = labLog(app)
-                runLabCommand(log, { LabComponents.enableOnEmulator(app) }) {
+                runLabCommand(log, { isLabEmulator() }) {
                     labCommands.firstOrNull { it.name == args.getString("cmd") }?.let { { it.run(app, args, log) } }
                 }
             } finally {

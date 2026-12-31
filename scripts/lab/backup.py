@@ -93,7 +93,6 @@ def command(device, name, **args):
 
 
 def prepare(device, grant=True):
-    device.command("enable")
     if grant and device.api <= 28:
         for permission in ("READ_EXTERNAL_STORAGE", "WRITE_EXTERNAL_STORAGE"):
             device.shell("pm grant %s android.permission.%s" % (PACKAGE, permission))
