@@ -8,9 +8,13 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.concurrent.thread
 
 private const val NO_ANSWER = PICTURE_UNCLEAR - 4
 private const val SENT_BOX = 2L
+
+/** Long enough for the result to be written and to wait for the send lock, which the retry holds. */
+private const val LOCK_WAIT_MS = 500L
 
 /** The success of the first try arrives when the repair of the damaged row was cut short. */
 class PictureLateSuccessTest {
@@ -150,6 +154,29 @@ class PictureLateSuccessTest {
             phone.keepsRows = false
             phone.restart()
             assertEquals(null, problemOf(phone))
+        }
+
+    @Test
+    fun aSuccessThatIsStoredBeforeTheCommitStopsTheRetry() =
+        PictureWorld().use { phone ->
+            phone.draft("made up words")
+            phone.attach()
+            phone.send()
+            phone.answer(0, NO_ANSWER)
+            var late: Thread? = null
+            phone.atCutOffAsked = {
+                phone.atCutOffAsked = {}
+                val result = thread { phone.answer(0, RESULT_ACCEPTED) }
+                result.join(LOCK_WAIT_MS)
+                late = result
+            }
+            val send = phone.sends().single()
+
+            runBlocking { phone.sender.retry(send.id, null, send.attempt) }
+
+            assertEquals(1, phone.given.size)
+            late?.join()
+            assertEquals(SendState.SENT, phone.state())
         }
 
     private fun damagedThenSent(

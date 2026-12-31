@@ -71,7 +71,7 @@ class AlertSet(
     private val state: AlertStateFile,
     private val marks: SeenMarks,
     private val memory: AlertMemory,
-    private val isReduced: () -> Boolean,
+    internal val isReduced: () -> Boolean,
     private val sims: () -> List<Sim>?,
     private val questions: AlertQuestions,
     private val scope: CoroutineScope,

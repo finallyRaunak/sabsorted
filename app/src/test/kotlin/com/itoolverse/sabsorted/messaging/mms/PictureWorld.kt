@@ -178,6 +178,9 @@ internal class PictureWorld : Closeable {
     /** Flight mode on and Wi-Fi off. */
     var isCutOff = false
 
+    /** Run when a hand-over asks that, after every check of a try and before its commit. */
+    var atCutOffAsked: () -> Unit = {}
+
     /** The query for the rows of this transaction id throws. */
     var throwsFor: String? = null
 
@@ -264,7 +267,7 @@ internal class PictureWorld : Closeable {
                     port = world.radio,
                     sendPort =
                         object : PictureSendPort {
-                            override fun isCutOff() = this@PictureWorld.isCutOff
+                            override fun isCutOff() = this@PictureWorld.isCutOff.also { atCutOffAsked() }
 
                             override fun send(
                                 file: String,
