@@ -75,6 +75,7 @@ internal fun World.checkEnd() {
     notices(seen)
     oneTextPlace(seen)
     nothingWaits(seen)
+    everyNoticeAsked(seen)
 }
 
 private fun World.savedSms(seen: Seen) {
@@ -161,4 +162,13 @@ private fun World.nothingWaits(seen: Seen) {
         model.blocked.map(::keyOf) - state?.blocked.orEmpty() +
             (model.muted.map(::keyOf) - state?.muted.orEmpty())
     check(lacking.isEmpty(), "5 not in the file") { "$lacking" }
+}
+
+// A notice that is still only a notice has its download row: it is fetched, waits for the person, or is gone.
+private fun World.everyNoticeAsked(seen: Seen) {
+    val asked = seen.downloads.map { it.providerId }.toSet()
+    model.notices.filter { it.isTaken }.forEach { noticed ->
+        val never = noticeRows(noticed.transactionId).mapNotNull { it.number("_id") }.filter { it !in asked }
+        check(never.isEmpty(), "6 notice never fetched") { "m${noticed.n}: $never" }
+    }
 }

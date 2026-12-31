@@ -87,4 +87,7 @@ internal class Model {
     /** Picture calls to Android that were answered. */
     val answeredFetches = mutableSetOf<Int>()
     var deaths = 0
+
+    /** How often the process had ended when the newest block or mute was saved, per list and sender. */
+    val savedAtDeath = mutableMapOf<String, Int>()
 }

@@ -168,7 +168,10 @@ internal fun World.rule(step: Step) {
     if (on) (if (list == SenderList.BLOCKED) model.everBlocked else model.everMuted) += sender
     background {
         val decided = data.decisions.setOnList(keyOf(sender), list, on)
-        if (decided.outcome == DecisionOutcome.DONE && on) saved += sender
+        if (decided.outcome == DecisionOutcome.DONE && on) {
+            saved += sender
+            model.savedAtDeath["$list $sender"] = model.deaths
+        }
     }
 }
 

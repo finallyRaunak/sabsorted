@@ -2,6 +2,7 @@
 
 package com.itoolverse.sabsorted.messaging.sequence
 
+import com.itoolverse.sabsorted.data.user.SenderList
 import com.itoolverse.sabsorted.messaging.fake.MmsCall
 import com.itoolverse.sabsorted.messaging.mms.Bytes
 import com.itoolverse.sabsorted.messaging.mms.MmsResult
@@ -53,8 +54,14 @@ private fun World.isSilenced(
     isCode: Boolean,
 ): Boolean {
     val state = process.receive.state.read() ?: return false
-    val blocked = sender in model.blocked && keyOf(sender) in state.blocked
-    val muted = sender in model.muted && keyOf(sender) in state.muted
+    // A change that only quiets reaches the database first: a process that ends between leaves the file as it was.
+    fun holds(
+        list: SenderList,
+        saved: Set<String>,
+        inFile: Set<String>,
+    ) = sender in saved && (keyOf(sender) in inFile || model.savedAtDeath["$list $sender"] == model.deaths)
+    val blocked = holds(SenderList.BLOCKED, model.blocked, state.blocked)
+    val muted = holds(SenderList.MUTED, model.muted, state.muted)
     return blocked || (muted && !isCode)
 }
 
