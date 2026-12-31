@@ -45,7 +45,7 @@ class ReplyActionTest {
         rig.add()
         rig.world.draft("made-up draft", ASKED_BY)
 
-        rig.reply(rig.want(subId = 2))
+        rig.reply(rig.want(subId = 2, isSimShown = true))
 
         assertEquals(listOf(ASKED_BY), rig.addresses())
         assertEquals(listOf(2), sims())
@@ -55,13 +55,13 @@ class ReplyActionTest {
     }
 
     @Test
-    fun oneSimNeedsNoName() {
+    fun anAlertThatNamesNoSimSendsNothingEvenWithOne() {
         rig.add()
         rig.world.radio.takeOut(2)
 
         rig.reply(rig.want(subId = null))
 
-        assertEquals(listOf(1), sims())
+        assertNotSent(Said.CHOOSE_SIM)
     }
 
     @Test

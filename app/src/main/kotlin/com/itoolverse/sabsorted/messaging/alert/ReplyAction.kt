@@ -110,7 +110,7 @@ class ReplyAction(
         val isFirst = noted == null && taken.dateOf(what) == reply.dateMs
         val found = answers.find(row)
         val message = found.answerable()
-        val (chatKey, answered) = answers.typed(reply, want.subId, found, noted, isFirst)
+        val (chatKey, answered) = answers.typed(reply, NamedSim(want.subId, want.isSimShown), found, noted, isFirst)
         // An answer that an ended process left, with nothing to say of it here, may still have to be kept.
         val isOpen = answered == Answered.Unknown || (isLeft && answered == Answered.Nothing)
         val isDealtWith = !isOpen && conclude(what, chatKey, answered)

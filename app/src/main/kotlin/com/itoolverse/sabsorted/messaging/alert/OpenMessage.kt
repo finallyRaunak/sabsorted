@@ -25,6 +25,7 @@ class AlertWant(
     val code: String?,
     val unlockFirst: Boolean,
     val subId: Int?,
+    val isSimShown: Boolean,
     val chatKey: String?,
     val text: String?,
 ) {
@@ -112,6 +113,7 @@ fun alertWant(
         code = (read(EXTRA_CODE) as? String)?.takeIf { it.isNotEmpty() && it.length <= CODE_CHARS },
         unlockFirst = read(EXTRA_UNLOCK) == true,
         subId = read(EXTRA_SUB) as? Int,
+        isSimShown = read(EXTRA_SIM_SHOWN) == true,
         chatKey = (read(EXTRA_CHAT) as? String)?.takeIf { it.isNotEmpty() && it.length <= MOST_CHAT_KEY },
         text = runCatching { reply()?.take(MOST_REPLY + 1)?.toString() }.getOrNull(),
     )
