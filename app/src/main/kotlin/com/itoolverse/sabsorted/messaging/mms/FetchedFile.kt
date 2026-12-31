@@ -5,6 +5,7 @@ package com.itoolverse.sabsorted.messaging.mms
 
 import com.itoolverse.sabsorted.data.identity.OwnNumbers
 import com.itoolverse.sabsorted.data.store.FetchedContent
+import com.itoolverse.sabsorted.data.store.NoticeOrigin
 import com.itoolverse.sabsorted.data.store.WaitingNotice
 import com.itoolverse.sabsorted.messaging.mms.pdu.MmsRead
 import com.itoolverse.sabsorted.messaging.mms.pdu.readMms
@@ -78,12 +79,14 @@ private fun judged(
     }
 
 /** [notice] is null once it has gone; the time and SIM are then taken from what else is known. */
+@Suppress("LongParameterList") // What the message is put together from.
 internal fun contentOf(
     read: MmsRead.Retrieved,
     notice: WaitingNotice?,
     subId: Int?,
     nowSeconds: Long,
     own: OwnNumbers,
+    origin: NoticeOrigin? = null,
 ): FetchedContent {
     val sender = (read.sender ?: notice?.sender)?.let(::fitAddress)
     val to = read.to.map(::fitAddress)
@@ -101,5 +104,6 @@ internal fun contentOf(
         subId = subId,
         parts = fetchedParts(read.parts),
         chat = chat.filterNot { it != sender && own.isOwn(it) }.toSet(),
+        origin = origin,
     )
 }

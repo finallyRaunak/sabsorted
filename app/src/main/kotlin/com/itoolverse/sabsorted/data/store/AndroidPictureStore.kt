@@ -7,6 +7,7 @@ import com.itoolverse.sabsorted.data.model.MessageRef
 
 private const val MILLIS_IN_SECOND = 1_000L
 private const val NOTIFICATION = 130
+private const val RETRIEVED = 132
 private const val INBOX = 1
 private const val VERSION_1_2 = 18
 private const val FROM = 137
@@ -14,6 +15,7 @@ private const val UTF_8_NUMBER = 106
 private const val NOTICES = "m_type=$NOTIFICATION AND msg_box=$INBOX"
 
 private val NOTICE_COLUMNS = arrayOf("_id", "tr_id", "ct_l", "sub_id")
+private val ARRIVED_COLUMNS = NOTICE_COLUMNS + arrayOf("m_type", "resp_txt")
 private val THREAD_COLUMNS = arrayOf("_id", "thread_id", "creator")
 
 /** [PictureStore] over Android's telephony provider. */
@@ -95,13 +97,32 @@ class AndroidPictureStore internal constructor(
             tables
                 .messages()
                 .rows(NOTICE_COLUMNS, "$NOTICES AND $condition", "_id", Int.MAX_VALUE) { row ->
-                    val isSame =
-                        row.text("tr_id") == notice.transactionId &&
-                            row.text("ct_l") == notice.contentLocation &&
-                            (notice.subId == null || row.subId == null || row.subId == notice.subId)
-                    row.id.takeIf { isSame }
+                    row.id.takeIf { notice.isOn(row, row.text("tr_id")) }
                 }.filterNotNull()
         }
+
+    override fun findArrived(
+        notice: Notice,
+        sinceMs: Long,
+    ): StoreAnswer<List<Long>> =
+        answer {
+            val condition =
+                "m_type IN ($NOTIFICATION, $RETRIEVED) AND msg_box=$INBOX AND date>=${sinceMs / MILLIS_IN_SECOND}"
+            tables
+                .messages()
+                .rows(ARRIVED_COLUMNS, condition, "_id", Int.MAX_VALUE) { row ->
+                    // A fetched message has an id of our own where a notice has its transaction id.
+                    val isNotice = row.number("m_type") == NOTIFICATION.toLong()
+                    row.id.takeIf { notice.isOn(row, row.text(if (isNotice) "tr_id" else "resp_txt")) }
+                }.filterNotNull()
+        }
+
+    private fun Notice.isOn(
+        row: Row,
+        rowTransactionId: String?,
+    ) = rowTransactionId == transactionId &&
+        row.text("ct_l") == contentLocation &&
+        (subId == null || row.subId == null || row.subId == subId)
 
     override fun setSeen(
         ref: MessageRef,

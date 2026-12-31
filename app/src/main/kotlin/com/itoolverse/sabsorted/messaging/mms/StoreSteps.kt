@@ -5,6 +5,7 @@ package com.itoolverse.sabsorted.messaging.mms
 import com.itoolverse.sabsorted.data.model.MessageKind
 import com.itoolverse.sabsorted.data.model.MessageRef
 import com.itoolverse.sabsorted.data.store.FetchedContent
+import com.itoolverse.sabsorted.data.store.NoticeOrigin
 import com.itoolverse.sabsorted.data.store.StoreAnswer
 import com.itoolverse.sabsorted.data.store.WaitingNotice
 import com.itoolverse.sabsorted.data.user.AckState
@@ -123,7 +124,14 @@ internal class StoreSteps(
         download: Download,
         notice: WaitingNotice?,
         read: MmsRead.Retrieved,
-    ) = contentOf(read, notice, download.row.simSubId, parts.clock() / MILLIS_IN_SECOND, parts.ownNumbers())
+    ) = contentOf(
+        read,
+        notice,
+        download.row.simSubId,
+        parts.clock() / MILLIS_IN_SECOND,
+        parts.ownNumbers(),
+        NoticeOrigin(download.row.transactionId, download.row.contentLocation),
+    )
 
     /** Something of the store is left to do: tried again on a growing delay, and nothing is fetched. */
     private suspend fun later(download: Download): Download? {

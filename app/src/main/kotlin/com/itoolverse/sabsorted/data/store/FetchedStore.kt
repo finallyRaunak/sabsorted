@@ -32,6 +32,17 @@ class FetchedPart(
     override fun toString() = "FetchedPart(${data.size} bytes)"
 }
 
+/**
+ * What the notice of a fetched message said of it. It is written on the message's row, as `ct_l` and
+ * `resp_txt`, and is then all that shows that this notice has arrived before, once its own row is gone.
+ */
+class NoticeOrigin(
+    val transactionId: String,
+    val contentLocation: String,
+) {
+    override fun toString() = "NoticeOrigin(content hidden)"
+}
+
 /** What is written of a fetched message. [chat] is who its thread is with, this phone left out. */
 @Suppress("LongParameterList") // What a message says.
 class FetchedContent(
@@ -44,6 +55,7 @@ class FetchedContent(
     val subId: Int?,
     val parts: List<FetchedPart>,
     val chat: Set<String>,
+    val origin: NoticeOrigin? = null,
 ) {
     override fun toString() = "FetchedContent(${parts.size} parts)"
 }

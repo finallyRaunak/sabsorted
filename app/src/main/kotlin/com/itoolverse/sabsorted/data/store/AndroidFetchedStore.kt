@@ -73,6 +73,10 @@ class AndroidFetchedStore internal constructor(
             put("msg_box", DRAFTS)
             put("v", VERSION_1_2)
             put("tr_id", writeId)
+            content.origin?.let {
+                put("ct_l", it.contentLocation)
+                put("resp_txt", it.transactionId)
+            }
             put("ct_t", if (content.parts.any { it.contentType == LAYOUT }) MULTIPART_RELATED else MULTIPART_MIXED)
             put("date", content.dateSeconds)
             content.sentAtSeconds?.let { put("date_sent", it) }

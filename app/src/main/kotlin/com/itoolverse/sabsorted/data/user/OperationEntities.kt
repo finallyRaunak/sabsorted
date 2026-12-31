@@ -140,4 +140,6 @@ data class ChatSimRow(
     @PrimaryKey @ColumnInfo(name = "chat_key") val chatKey: String,
     @ColumnInfo(name = "sim_slot") val simSlot: Int,
     @ColumnInfo(name = "sim_sub_id") val simSubId: Int,
-)
+) {
+    override fun toString() = "ChatSimRow($simSubId)"
+}

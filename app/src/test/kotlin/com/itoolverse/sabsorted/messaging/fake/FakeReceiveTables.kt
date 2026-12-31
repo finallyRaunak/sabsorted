@@ -20,7 +20,8 @@ private val SCHEMA =
             "seen INTEGER DEFAULT 0, creator TEXT)",
         "CREATE TABLE pdu (_id INTEGER PRIMARY KEY AUTOINCREMENT, date INTEGER, date_sent INTEGER DEFAULT 0, " +
             "sub_id INTEGER DEFAULT -1, msg_box INTEGER, m_type INTEGER, read INTEGER DEFAULT 0, " +
-            "seen INTEGER DEFAULT 0, creator TEXT, tr_id TEXT, ct_l TEXT, exp INTEGER, m_size INTEGER, " +
+            "seen INTEGER DEFAULT 0, creator TEXT, tr_id TEXT, ct_l TEXT, resp_txt TEXT, exp INTEGER, " +
+            "m_size INTEGER, " +
             "sub TEXT, sub_cs INTEGER, v INTEGER, thread_id INTEGER, ct_t TEXT)",
         "CREATE TABLE part (_id INTEGER PRIMARY KEY, mid INTEGER, seq INTEGER, ct TEXT, cid TEXT, cl TEXT, " +
             "name TEXT, chset INTEGER, text TEXT, data BLOB)",

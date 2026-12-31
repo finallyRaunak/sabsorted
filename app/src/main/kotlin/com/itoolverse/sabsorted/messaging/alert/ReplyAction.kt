@@ -49,7 +49,7 @@ class ReplyAction(
     /** What this process has handed over. */
     private val done = HashSet<String>()
 
-    /** The dates of the answers this process took: [recover] leaves them alone. */
+    /** The dates of the answers claimed by [reply] or [recover]: whoever adds a date has it, the other leaves it. */
     private val begun: MutableSet<Long> = ConcurrentHashMap.newKeySet()
 
     /** The dates this process gave out. An open answer with another date is one that an ended process left. */
@@ -60,8 +60,11 @@ class ReplyAction(
         val text = want.text
         if (row == null || text.isNullOrBlank()) return show(want.tag)
         val left = leftOf(want, text)
-        val date = left?.dateMs ?: replies.date().also { given += it }
-        begun += date
+        val date =
+            left?.dateMs ?: replies.date().also {
+                given += it
+                begun += it
+            }
         val asTyped = left ?: OpenReply(date, want.tag, want.heard, want.chatKey, text)
         if (left == null) open.add(asTyped)
         order.withLock { answer(want, row, asTyped, isLeft = left != null) }
@@ -78,13 +81,15 @@ class ReplyAction(
                 it.dateMs !in given && it.tag == want.tag && it.heard == want.heard && it.text == text
             } ?: return null
         val isSame = taken.dateOf(whatOf(left)) != null || replies.look(left.dateMs) == Looked.Nothing
-        return left.takeIf { isSame }
+        // Claimed last: [recover] may have come to it during the look.
+        return left.takeIf { isSame && begun.add(it.dateMs) }
     }
 
     /** At the start of a process: keeps and tells each answer that an ended one did not finish. Sends nothing. */
     suspend fun recover() =
         order.withLock {
-            open.all().filterNot { it.dateMs in begun }.forEach { restore(it) }
+            // Claimed one at a time: a [reply] may take up a later one while an earlier one is restored.
+            open.all().forEach { if (begun.add(it.dateMs)) restore(it) }
         }
 
     private suspend fun answer(
@@ -120,7 +125,8 @@ class ReplyAction(
         val what = whatOf(reply)
         val date = taken.dateOf(what) ?: reply.dateMs
         val (chatKey, answered) = answers.left(reply, date)
-        if (answered != Answered.Unknown && conclude(what, chatKey, answered)) open.remove(reply.dateMs)
+        val isDealtWith = answered != Answered.Unknown && conclude(what, chatKey, answered)
+        if (isDealtWith) open.remove(reply.dateMs) else begun -= reply.dateMs
     }
 
     // What is noted of an answer, and what the person is told. False where the telling failed.
