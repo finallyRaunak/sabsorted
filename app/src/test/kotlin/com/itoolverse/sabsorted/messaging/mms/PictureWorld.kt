@@ -176,6 +176,9 @@ internal class PictureWorld : Closeable {
     /** Flight mode on and Wi-Fi off. */
     var isCutOff = false
 
+    /** The query for the rows of this transaction id throws. */
+    var throwsFor: String? = null
+
     /** The store deletes nothing. */
     var keepsRows = false
 
@@ -186,7 +189,11 @@ internal class PictureWorld : Closeable {
     private val whole = AndroidPictureSendStore(access, tables)
     val store: PictureSendStore =
         object : PictureSendStore by whole {
-            override fun rows(transactionId: String) = also { world.point() }.let { whole.rows(transactionId) }
+            override fun rows(transactionId: String) =
+                also { world.point() }.let {
+                    check(transactionId != throwsFor) { "made up failure" }
+                    whole.rows(transactionId)
+                }
 
             override fun insertDraft(message: OutgoingPicture): Long {
                 world.point()

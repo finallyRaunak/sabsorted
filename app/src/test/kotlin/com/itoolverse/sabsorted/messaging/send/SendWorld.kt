@@ -250,9 +250,13 @@ internal class SendWorld : Closeable {
     val dao get() = database.sends()
     val databasesThere get() = databases
 
+    /** What goes on beside the process at any of its places. */
+    var meanwhile: () -> Unit = {}
+
     fun point() {
         // Everything after that point fails too: what catches the end of the process does not carry on.
         if (++points >= dieAt) throw Killed()
+        meanwhile()
     }
 
     private fun open() = openUser(folder.root.resolve("user.db").path, driver)

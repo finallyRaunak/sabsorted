@@ -24,22 +24,27 @@ internal class PictureRecovery(
     /** Under the send lock. [waiting] are the sends whose undo time this process is counting. */
     suspend fun run(waiting: Set<Long>) {
         val sends = records.read { it.openPictureSends() } ?: return
-        sends.forEach { send ->
-            when (send.state) {
-                SendState.DRAFT -> rows.drop(send)
+        sends.forEach { send -> alone { recover(send, waiting) } }
+        alone { settleOutbox() }
+        alone { clearFiles() }
+    }
 
-                SendState.UNDO_WAIT -> if (send.id !in waiting) notSent(send)
+    private suspend fun recover(
+        send: SendRow,
+        waiting: Set<Long>,
+    ) {
+        when (send.state) {
+            SendState.DRAFT -> rows.drop(send)
 
-                SendState.FAILED, SendState.UNKNOWN -> settle(send)
+            SendState.UNDO_WAIT -> if (send.id !in waiting) notSent(send)
 
-                // Only those whose row or files are not yet seen to are read.
-                SendState.SENT, SendState.DELIVERED -> rows.isInItsBox(send)
+            SendState.FAILED, SendState.UNKNOWN -> settle(send)
 
-                SendState.SENDING -> Unit
-            }
+            // Only those whose row or files are not yet seen to are read.
+            SendState.SENT, SendState.DELIVERED -> rows.isInItsBox(send)
+
+            SendState.SENDING -> Unit
         }
-        settleOutbox()
-        clearFiles()
     }
 
     private suspend fun notSent(send: SendRow) {
@@ -68,7 +73,7 @@ internal class PictureRecovery(
     /** A row in the outbox looks as if it is being sent: only a send in SENDING may have one. */
     private suspend fun settleOutbox() {
         val outbox = (store.outboxRows() as? StoreAnswer.Rows)?.value.orEmpty()
-        outbox.forEach { settle(it) }
+        outbox.forEach { alone { settle(it) } }
     }
 
     private suspend fun settle(row: PictureOutboxRow) {

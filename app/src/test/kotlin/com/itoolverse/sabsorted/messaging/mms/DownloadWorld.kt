@@ -12,6 +12,7 @@ import com.itoolverse.sabsorted.data.model.MessageKind
 import com.itoolverse.sabsorted.data.model.MessageRef
 import com.itoolverse.sabsorted.data.model.StoredMessage
 import com.itoolverse.sabsorted.data.store.Notice
+import com.itoolverse.sabsorted.data.store.PictureStore
 import com.itoolverse.sabsorted.data.store.ReceiveStore
 import com.itoolverse.sabsorted.data.store.SmsAccess
 import com.itoolverse.sabsorted.data.user.DownloadRow
@@ -128,6 +129,18 @@ internal class DownloadWorld : Closeable {
             override fun update(alert: NewAlert) = around { alerts.update(alert) }
         }
 
+    /** Giving notices their senders throws. */
+    var failsSenders = false
+
+    private val watchedPictures: PictureStore by lazy {
+        object : PictureStore by pictures {
+            override fun finishSenders(): Int {
+                check(!failsSenders) { "made up failure" }
+                return pictures.finishSenders()
+            }
+        }
+    }
+
     var downloader = newDownloader()
         private set
 
@@ -155,7 +168,7 @@ internal class DownloadWorld : Closeable {
             DownloadParts(
                 databases = databases,
                 store = watched(fakeFetchedStore(tables, phone)),
-                pictures = pictures,
+                pictures = watchedPictures,
                 messages = messages,
                 port = watchedPort(),
                 files = watched(files),
