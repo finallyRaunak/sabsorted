@@ -8,6 +8,7 @@ import com.itoolverse.sabsorted.lab.backup.backupCommands
 import com.itoolverse.sabsorted.lab.data.dataCommands
 import com.itoolverse.sabsorted.lab.mms.mmsCommands
 import com.itoolverse.sabsorted.lab.nav.navCommands
+import com.itoolverse.sabsorted.lab.parts.partsCommands
 import com.itoolverse.sabsorted.lab.receive.receiveCommands
 import com.itoolverse.sabsorted.lab.send.sendCommands
 import com.itoolverse.sabsorted.lab.storage.storageCommands
@@ -28,7 +29,7 @@ interface LabCommand {
 val labCommands: List<LabCommand>
     get() =
         componentCommands + receiveCommands + sendCommands + mmsCommands + backupCommands + storageCommands +
-            navCommands + dataCommands
+            navCommands + dataCommands + partsCommands
 
 private const val DONE = 0L
 private const val UNKNOWN_COMMAND = 1L
