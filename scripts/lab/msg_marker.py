@@ -12,6 +12,7 @@ from msg_pictures import _until_fetched, AllowPictures
 from msgdevice import PKG, SENDER
 
 MARK = "zq7marker"
+OTHER_APPS = ("com.google.android.apps.messaging", "com.android.messaging")
 # Where the app keeps content on purpose.
 OWN = ("databases/", "files/incoming_hold/")
 
@@ -140,6 +141,17 @@ def marker(run, bench, args, server):
             passed = False
         return dict(found, ran=ran, missing=missing, calls=calls, crashes=bench.crashes(), **{"pass": passed})
 
+    # Another messages app reads every SMS too and logs it by itself. Off, no line but ours is left.
+    for app in OTHER_APPS:
+        bench.shell("pm disable-user --user 0 %s >/dev/null 2>&1 || true" % app)
+    try:
+        _marker(run, bench, server, flows, paths)
+    finally:
+        for app in OTHER_APPS:
+            bench.shell("pm enable %s >/dev/null 2>&1 || true" % app)
+
+
+def _marker(run, bench, server, flows, paths):
     with AllowPictures(bench, server):
         learnt = run.case("marker through every path", paths, always=True)
         # Every part that was called is made to fail once, under each flow that calls it.
