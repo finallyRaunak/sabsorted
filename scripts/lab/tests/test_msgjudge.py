@@ -161,12 +161,15 @@ class SendTest(unittest.TestCase):
         self.assertFalse(msgjudge.send_right(sent_send(parts=3, radio=1)))
         self.assertTrue(msgjudge.send_right(sent_send(parts=3, radio=3)))
 
-    def test_sending_needs_the_job_that_ends_the_wait_and_no_hand_over(self):
+    def test_sending_is_never_a_pass_and_needs_the_job_that_ends_the_wait(self):
         waiting = sent_send(radio=0, state="SENDING")
 
         self.assertFalse(msgjudge.send_right(waiting))
         self.assertIsNone(msgjudge.send_right(dict(waiting, result_wait=True)))
-        self.assertFalse(msgjudge.send_right(dict(waiting, result_wait=True, radio=1)))
+        # Handed over, and the process ended before all of what Android tells of it was written.
+        self.assertIsNone(msgjudge.send_right(dict(waiting, result_wait=True, radio=1)))
+        self.assertFalse(msgjudge.send_right(dict(waiting, radio=1)))
+        self.assertFalse(msgjudge.send_right(dict(waiting, result_wait=True, radio=2)))
 
 
     def test_a_place_that_cannot_be_read_shows_nothing(self):

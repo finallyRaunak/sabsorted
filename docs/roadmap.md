@@ -11,7 +11,7 @@ SabSorted is built in small phases. Each phase ends with something that can be c
 | 2 | Proving the risky parts | In progress: tried on emulators, real phones still to come |
 | 3 | Parser | Built and measured on made-up messages; used by the data layer |
 | 4 | Data layer | Built and tested on emulators; no screen shows it yet |
-| 5 | SMS, MMS and notifications | Not started |
+| 5 | SMS, MMS and notifications | Built and tried on emulators with made-up messages; no screen shows it yet, real networks and phones still to come |
 | 6 | Backup engine | Not started |
 | 7 | Design system | Not started |
 | 8 | Inbox, chat and compose | Not started |

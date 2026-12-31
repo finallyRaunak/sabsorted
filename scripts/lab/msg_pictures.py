@@ -164,30 +164,34 @@ def disk_full(run, bench, args, server):
     run.case("fetch: the result comes while the disk is full", once)
 
 
-def _judge_send(bench, server, number, before):
+def _judge_send(bench, server, number, before, people=1):
     listing = bench.listing()
     sends = [s for s in listing.get("sends", ()) if s["msg"] == number]
     drafts = [d for d in listing.get("drafts", ()) if d["msg"] == number]
     requests = server.sends[before:]
     state = sends[0]["state"] if sends else ("DRAFT" if drafts else None)
-    content = [mmsc.carries(body, text(number)) for body in server.bodies[before:]]
+    content = [mmsc.carries(body, text(number), _people(number, people)) for body in server.bodies[before:]]
     return {"requests": requests, "content": content, "state": state, "sends": len(sends), "drafts": len(drafts),
             "result_wait": result_wait(listing),
             "rows_sent": sum(r["msg_box"] == "2" for r in _rows(bench))}
 
 
+def _people(number, people):
+    return [number_of(number + n) for n in range(people)]
+
+
 def _picture(bench, number, people):
-    to = ";".join(number_of(number + n) for n in range(people))
+    to = ";".join(_people(number, people))
     return bench.ask_lab("msg-picture", seconds=60, to=to, text=text(number))
 
 
-def _until_sent(bench, server, number, before, seconds=60):
+def _until_sent(bench, server, number, before, people, seconds=60):
     end = bench.clock() + seconds
     while True:
-        found = _judge_send(bench, server, number, before)
+        found = _judge_send(bench, server, number, before, people)
         if found["state"] in msgjudge.SENT:
             bench.sleep(QUIET)
-            return _judge_send(bench, server, number, before)
+            return _judge_send(bench, server, number, before, people)
         if bench.clock() >= end:
             return found
         bench.sleep(3)
@@ -202,7 +206,7 @@ def sending(run, bench, args, server):
             before = len(server.sends)
             number = bench.number(people)
             answer = _picture(bench, number, people) or {}
-            found = _until_sent(bench, server, number, before)
+            found = _until_sent(bench, server, number, before, people)
             calls = bench.calls()
             bench.record(False)
             passed = found["requests"] == [people] and found["state"] in msgjudge.SENT \
