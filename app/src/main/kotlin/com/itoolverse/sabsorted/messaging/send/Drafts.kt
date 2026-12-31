@@ -10,6 +10,9 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import java.util.concurrent.atomic.AtomicLong
 
+/** [FULL] where no more files are taken. */
+internal enum class Attached { SAVED, FULL, NOT_SAVED }
+
 /**
  * The drafts, one for each chat. Ours is the main copy: in user.db, so that it needs neither the SMS role nor
  * Android's store.
@@ -46,6 +49,9 @@ class Drafts internal constructor(
     private val ended = HashMap<String, End>()
     private val saved = HashMap<String, Long>()
     private val unshown = Unshown()
+
+    // When a file of a draft was last added or taken away.
+    private val refiled = HashMap<String, Long>()
 
     /** Take it when the text is read from the box, and give it to [save] with that text. */
     fun boxRead(): Long = order.incrementAndGet()
@@ -124,11 +130,50 @@ class Drafts internal constructor(
             }
         }
 
-    /** Whether the draft of [chatKey] holds text that a box which has [seen] does not show. Under the lock. */
+    /**
+     * Whether the draft of [chatKey] holds what a box which has [seen] does not show, or not a file that it does.
+     * Under the lock.
+     */
     internal fun isNewerThan(
         chatKey: String,
         seen: Long,
-    ) = unshown.isNewerThan(chatKey, seen)
+    ) = unshown.isNewerThan(chatKey, seen) || (refiled[chatKey] ?: 0) > seen
+
+    /** A file of the draft of [chatKey] was added or taken away. Under the lock. */
+    internal fun refiled(chatKey: String) {
+        refiled[chatKey] = boxRead()
+    }
+
+    /**
+     * Saves the draft of [chatKey] with the files that [add] makes of its own. With none of ours, the draft of
+     * another app, which the box shows, is taken into it first. Under the lock.
+     */
+    @Suppress("ReturnCount") // Each thing that keeps the file out.
+    internal suspend fun attach(
+        chatKey: String,
+        recipients: List<String>,
+        threadIds: Set<Long>,
+        add: (String?) -> String?,
+    ): Attached {
+        val gathered = gather(chatKey)
+        val own = own(chatKey)
+        if (own == null || (own.row == null && gathered?.isLeft != false)) return Attached.NOT_SAVED
+        val old = own.row
+        val files = add(old?.attachmentFiles) ?: return Attached.FULL
+        if (old == null && !store.isReadable()) return Attached.NOT_SAVED
+        val from = if (old == null) store.find(chatKey, threadIds) else null
+        if (from != null && !store.note(chatKey, from, from.body)) return Attached.NOT_SAVED
+        val to = old?.recipients?.takeIf { it.isNotEmpty() } ?: lines(recipients)
+        val body = old?.body ?: from?.body.orEmpty()
+        val row = DraftRow(chatKey, to, body, files, old?.simSlot, clock())
+        if (records.change { it.putDraft(row) } == null) return Attached.NOT_SAVED
+        if (from != null) {
+            store.settle(chatKey, body)
+            unshown.add(chatKey, boxRead(), body, isBefore = true, from = from)
+        }
+        refiled(chatKey)
+        return Attached.SAVED
+    }
 
     /** Before the draft of [chatKey] goes into a message dated [dateMs]. Under the lock. */
     internal suspend fun sending(
@@ -278,6 +323,8 @@ class Drafts internal constructor(
             store.removeDone()
             ended[box.chatKey] = End(boxRead(), by = box.seen)
         }
+        // What this box was not shown of the files stays untold to others.
+        if (left != null && unshown.isNewerThan(box.chatKey, box.seen)) refiled(box.chatKey)
         // What was added to it went with it, and is not to be added again.
         unshown.remove(box.chatKey)
         return answer(SaveEnd.SAVED, left?.let { shown(it) })

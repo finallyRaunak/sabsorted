@@ -6,6 +6,8 @@ package com.itoolverse.sabsorted.messaging.mms
 import com.itoolverse.sabsorted.data.db.DatabaseAccess
 import com.itoolverse.sabsorted.data.db.orNull
 import com.itoolverse.sabsorted.data.user.DraftRow
+import com.itoolverse.sabsorted.messaging.send.Attached
+import com.itoolverse.sabsorted.messaging.send.Drafts
 import com.itoolverse.sabsorted.messaging.send.SendRecords
 import com.itoolverse.sabsorted.messaging.send.Sender
 import kotlinx.coroutines.CoroutineDispatcher
@@ -62,6 +64,12 @@ sealed interface Preview {
     ) : Preview
 }
 
+private class Chat(
+    val key: String,
+    val recipients: List<String>,
+    val threadIds: Set<Long>,
+)
+
 @Suppress("LongParameterList") // Each is one thing from outside.
 class PictureAttachments(
     databases: DatabaseAccess,
@@ -75,17 +83,22 @@ class PictureAttachments(
 ) {
     private val records = SendRecords(databases)
 
-    /** [subId] is the chat's SIM, null when none is settled. [recipients] is kept for a chat with no message. */
+    /**
+     * [subId] is the chat's SIM, null when none is settled. [recipients] is kept for a chat with no message.
+     * [threadIds] are the threads of the chat, as for [Drafts.open]: a draft of another app that names no address
+     * is found by them alone, and is what the file goes into.
+     */
     suspend fun attach(
         chatKey: String,
         recipients: List<String>,
         picked: Picked,
         subId: Int?,
+        threadIds: Set<Long>,
     ): AttachEnd =
         withContext(io) {
             val name = files.newName(ATTACHMENT_PREFIX)
             try {
-                copyAndAdd(name, chatKey, recipients, picked, subId)
+                copyAndAdd(name, Chat(chatKey, recipients, threadIds), picked, subId)
             } finally {
                 files.made(name)
             }
@@ -94,8 +107,7 @@ class PictureAttachments(
     @Suppress("ReturnCount") // One for each way of not being taken.
     private suspend fun copyAndAdd(
         name: String,
-        chatKey: String,
-        recipients: List<String>,
+        chat: Chat,
         picked: Picked,
         subId: Int?,
     ): AttachEnd {
@@ -116,7 +128,7 @@ class PictureAttachments(
             when {
                 size <= 0 -> AttachEnd.Unreadable
                 !one.isStill && size > limit -> AttachEnd.TooLarge(limit)
-                else -> add(chatKey, recipients, one)
+                else -> add(chat.key, chat.recipients, chat.threadIds, one)
             }
         if (refusal != null) files.delete(name)
         return refusal ?: AttachEnd.Added(name, hasPlace)
@@ -146,30 +158,20 @@ class PictureAttachments(
     private suspend fun add(
         chatKey: String,
         recipients: List<String>,
+        threadIds: Set<Long>,
         one: Attachment,
     ): AttachEnd? =
         sender.lock.withLock {
-            var isFull = false
-            val saved =
-                records.change { dao ->
-                    val draft = dao.draft(chatKey)
-                    val all = attachmentsOf(draft?.attachmentFiles)
-                    isFull = all.size >= MAX_FILES
-                    if (isFull) return@change null
-                    dao.putDraft(
-                        DraftRow(
-                            chatKey = chatKey,
-                            recipients = draft?.recipients ?: recipients.joinToString("\n"),
-                            body = draft?.body.orEmpty(),
-                            attachmentFiles = storedAttachments(all + one),
-                            simSlot = draft?.simSlot,
-                            updatedAt = clock(),
-                        ),
-                    )
+            val end =
+                orNull {
+                    sender.drafts.attach(chatKey, recipients, threadIds) { held ->
+                        val all = attachmentsOf(held)
+                        if (all.size >= MAX_FILES) null else storedAttachments(all + one)
+                    }
                 }
-            when {
-                saved != null -> null
-                isFull -> AttachEnd.TooMany(MAX_FILES)
+            when (end) {
+                Attached.SAVED -> null
+                Attached.FULL -> AttachEnd.TooMany(MAX_FILES)
                 else -> AttachEnd.NotSaved
             }
         }
@@ -197,7 +199,10 @@ class PictureAttachments(
                             )
                         }
                     }
-                if (saved != null && isTaken) files.delete(file)
+                if (saved != null && isTaken) {
+                    sender.drafts.refiled(chatKey)
+                    files.delete(file)
+                }
                 saved != null
             }
         }

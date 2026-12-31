@@ -50,6 +50,9 @@ internal class StoreDrafts(
         }
     }
 
+    /** False while the notes cannot be read, and so no draft of another app is told. */
+    fun isReadable() = notes.read() != null
+
     /** Noted before [body], which holds the copy, is saved. False when it could not be: then it is not to be. */
     fun note(
         chatKey: String,
@@ -79,7 +82,7 @@ internal class StoreDrafts(
         // Where it cannot be told whether the chat has a copy, it is cleared as any other.
         val chat = notes.hash(chatKey)
         val held = chat?.let { held(it) } ?: return true
-        val mark = old?.let(notes::hash) ?: NO_ROW
+        val mark = old?.takeIf { it.isNotEmpty() }?.let(notes::hash) ?: NO_ROW
         val print = shown?.let(::printOf).orEmpty()
         return notes.change { all ->
             val marked = all.copies.map { if (it in held) it.copy(clearing = mark) else it }
@@ -100,7 +103,8 @@ internal class StoreDrafts(
     }
 
     /**
-     * Brings the notes of [chatKey] in line with [body], its draft now or null for none. False when that could not
+     * Brings the notes of [chatKey] in line with [body], its draft now or null for none; a draft of files with no
+     * text holds none. False when that could not
      * be written: then a draft that holds a copy is not to be changed, and no text is appended or put back.
      */
     fun settle(
@@ -110,7 +114,7 @@ internal class StoreDrafts(
         // What cannot be read cannot be settled, and is not changed either.
         if (notes.read() == null) return true
         val chat = notes.hash(chatKey)
-        val print = body?.let { notes.hash(it) }
+        val print = body?.takeIf { it.isNotEmpty() }?.let(notes::hash)
         return notes.change { all ->
             Notes(
                 all.copies.mapNotNull { if (it.chat == chat) settled(it, print) else it },

@@ -96,6 +96,27 @@ class PictureStartTest {
     }
 
     @Test
+    fun anOutboxRowThatThrowsKeepsNoOtherInTheOutbox() {
+        phone.android.addMms("tr_id" to "stuck-1", "msg_box" to 4, "m_type" to 128)
+        phone.android.addMms("tr_id" to "stuck-2", "msg_box" to 4, "m_type" to 128)
+        phone.throwsFor = "stuck-1"
+
+        phone.recover()
+
+        assertEquals(listOf(4L, 5L), phone.boxes())
+    }
+
+    @Test
+    fun anOutboxThatCannotBeReadKeepsNoFileFromBeingSwept() {
+        phone.files.write("a-orphan", byteArrayOf(1))
+        phone.throwsOnOutbox = true
+
+        phone.recover()
+
+        assertEquals(emptySet<String>(), phone.fileNames())
+    }
+
+    @Test
     fun aResultThatArrivesWhileItRunsIsNotLost() {
         waiting()
         phone.world.fire()

@@ -43,7 +43,8 @@ class ShownDraft(
 
 /**
  * What the box holds. Empty [recipients] leave those of the draft. The files of a draft are not the box's to
- * save: a save keeps those there are, and an emptied text with files stays a draft.
+ * save: a save keeps those there are, and an emptied text with files stays a draft. A file added or taken away
+ * that the box has not taken an answer with makes a send from it answer "draft changed".
  */
 @Suppress("LongParameterList") // One value for each thing the box knows.
 class BoxText(

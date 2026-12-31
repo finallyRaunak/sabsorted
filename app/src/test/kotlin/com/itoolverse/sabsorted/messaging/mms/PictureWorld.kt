@@ -4,8 +4,10 @@ import com.itoolverse.sabsorted.data.fake.FakePhone
 import com.itoolverse.sabsorted.data.model.MessageKind
 import com.itoolverse.sabsorted.data.store.AndroidPictureSendStore
 import com.itoolverse.sabsorted.data.store.OutgoingPicture
+import com.itoolverse.sabsorted.data.store.PictureOutboxRow
 import com.itoolverse.sabsorted.data.store.PictureSendStore
 import com.itoolverse.sabsorted.data.store.SmsAccess
+import com.itoolverse.sabsorted.data.store.StoreAnswer
 import com.itoolverse.sabsorted.data.user.DraftRow
 import com.itoolverse.sabsorted.data.user.SendRow
 import com.itoolverse.sabsorted.messaging.fake.FakeFetchedTables
@@ -179,6 +181,9 @@ internal class PictureWorld : Closeable {
     /** The query for the rows of this transaction id throws. */
     var throwsFor: String? = null
 
+    /** The query for the outbox throws. */
+    var throwsOnOutbox = false
+
     /** The store deletes nothing. */
     var keepsRows = false
 
@@ -194,6 +199,11 @@ internal class PictureWorld : Closeable {
                     check(transactionId != throwsFor) { "made up failure" }
                     whole.rows(transactionId)
                 }
+
+            override fun outboxRows(): StoreAnswer<List<PictureOutboxRow>> {
+                check(!throwsOnOutbox) { "made up failure" }
+                return whole.outboxRows()
+            }
 
             override fun insertDraft(message: OutgoingPicture): Long {
                 world.point()
@@ -215,6 +225,7 @@ internal class PictureWorld : Closeable {
                 subId: Int?,
             ): Boolean {
                 world.point()
+                check(transactionId != throwsFor) { "made up failure" }
                 return !refusesRows && whole.setBox(id, transactionId, box, subId).also { world.point() }
             }
 
@@ -341,7 +352,7 @@ internal class PictureWorld : Closeable {
         type: String? = "image/jpeg",
         name: String? = "holiday.jpg",
         chat: String = GROUP,
-    ) = runBlocking { attachments.attach(chat, listOf(ASHA, RAVI), TextPick(bytes, type, name), 1) }
+    ) = runBlocking { attachments.attach(chat, listOf(ASHA, RAVI), TextPick(bytes, type, name), 1, emptySet()) }
 
     fun send(
         vararg to: String = arrayOf(ASHA, RAVI),
