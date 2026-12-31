@@ -59,6 +59,18 @@ class OpenRepliesTest {
     }
 
     @Test
+    fun anAnswerTakenOutBeforeItCouldBeWrittenNeverIs() {
+        val first = reply("made-up first")
+        world.failsFiles = true
+        open.add(first)
+        open.remove(first.dateMs)
+        world.failsFiles = false
+
+        assertEquals(emptyList<String>(), texts())
+        assertEquals(emptyList<String>(), texts(world.openReplies()))
+    }
+
+    @Test
     fun anAnswerThatExpiredIsNeitherGivenNorLeftInTheFile() {
         open.add(reply("made-up first"))
         world.now += KEPT_MS + 1
