@@ -262,6 +262,14 @@ internal class SendWorld : Closeable {
     /** What the person was told of a quick reply. */
     val told = mutableListOf<Told>()
 
+    val draftKeys: DraftKeys get() = keys
+
+    /** A journal over the files of this phone, as a new process opens it. */
+    fun journal(
+        name: String,
+        keptMs: Long = 3_600_000L,
+    ) = ReplyJournal(folder.root, DraftNotes(folder.root, files), files, name, keptMs) { now }
+
     fun newQuickReply(replies: ReplySends = sender.replies) =
         QuickReply(
             replies = replies,

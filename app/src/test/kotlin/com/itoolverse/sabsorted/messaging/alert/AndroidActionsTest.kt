@@ -1,6 +1,9 @@
 package com.itoolverse.sabsorted.messaging.alert
 
 import android.app.Application
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.app.RemoteInput
 import android.content.ClipboardManager
 import android.content.Context
@@ -49,5 +52,21 @@ class AndroidActionsTest {
     @Test
     fun aTextInTheExtrasIsNoAnswer() {
         assertNull(intent(TapKind.REPLY).putExtra(REPLY_TEXT, "made-up").alertWant()!!.text)
+    }
+
+    // Android keeps the spinner of a typed answer until the alert is posted again.
+    @Test
+    fun aListedAlertIsPostedAgainWithoutASound() {
+        val manager = context.getSystemService(NotificationManager::class.java)
+        manager.createNotificationChannel(NotificationChannel("made", "Made", NotificationManager.IMPORTANCE_HIGH))
+        val posted = Notification.Builder(context, "made").setSmallIcon(android.R.drawable.ic_dialog_info).build()
+        manager.notify("SMS:1:10", 1, posted)
+
+        AlertRefresh(context).again("SMS:1:10")
+        AlertRefresh(context).again("SMS:2:10")
+
+        val listed = manager.activeNotifications.single()
+        assertEquals("SMS:1:10", listed.tag)
+        assertTrue(listed.notification.flags and Notification.FLAG_ONLY_ALERT_ONCE != 0)
     }
 }

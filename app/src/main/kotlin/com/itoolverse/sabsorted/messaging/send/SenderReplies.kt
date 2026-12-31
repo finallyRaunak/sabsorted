@@ -36,6 +36,9 @@ interface ReplySends {
         reply: Reply,
         dateMs: Long,
     ): ReplyOutcome
+
+    /** How the reply saved with [dateMs] stands, changing nothing. Null where nothing is saved with that date. */
+    suspend fun look(dateMs: Long): ReplyOutcome? = null
 }
 
 /** The replies of [Sender], under its lock. */
@@ -86,6 +89,17 @@ internal class SenderReplies(
                 else -> settled(saved)
             }
         }
+
+    override suspend fun look(dateMs: Long): ReplyOutcome? {
+        val saved = lock.locked { records.read { it.sendsDated(dateMs) } }.orEmpty()
+        // Still being sent, it will be settled by its result, or by the wait for one.
+        val left = saved.firstOrNull { it.state !in GONE && it.state != SendState.SENDING }
+        return when {
+            saved.isEmpty() -> null
+            left == null -> ReplyOutcome(Replied.HANDED_ON)
+            else -> ReplyOutcome(Replied.KEPT, left.id)
+        }
+    }
 
     private suspend fun saveAndHandOver(message: Outgoing): ReplyOutcome {
         val sends = records.change { it.create(message, owner) }
