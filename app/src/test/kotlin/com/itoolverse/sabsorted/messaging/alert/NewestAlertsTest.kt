@@ -1,6 +1,8 @@
 package com.itoolverse.sabsorted.messaging.alert
 
+import com.itoolverse.sabsorted.messaging.fake.AlertRig
 import com.itoolverse.sabsorted.messaging.fake.FakeMessageAlerts
+import com.itoolverse.sabsorted.messaging.fake.codes
 import com.itoolverse.sabsorted.messaging.fake.made
 import com.itoolverse.sabsorted.messaging.fake.madeKey
 import org.junit.Assert.assertEquals
@@ -61,11 +63,87 @@ class NewestAlertsTest {
         newest.post(made(body = "posted")) {}
         assertEquals("update posted", again())
 
-        newest.postMissed(made(body = "missed")) {}
-        assertEquals("update missed", again())
-
         newest.replace(AlertKey.Held("f"), made(body = "replaced")) {}
         assertEquals("update replaced", again())
+    }
+
+    @Test
+    fun `a missed one is the newest where nothing is kept, or where it brings a code`() {
+        newest.postMissed(made(body = "first")) {}
+        assertEquals("update first", again())
+
+        newest.postMissed(made(body = "poorer")) {}
+        assertEquals("update first", again())
+
+        newest.postMissed(made(body = "coded", codes = codes("1111"))) {}
+        assertEquals("update coded", again())
+
+        newest.postMissed(made(body = "same code", codes = codes("1111"))) {}
+        assertEquals("update coded", again())
+    }
+
+    // With the poster itself: it only waits for a missed alert of one that is listed.
+    private val rig = AlertRig()
+    private val overPoster = NewestAlerts(rig.poster)
+
+    private fun onScreen() =
+        rig.android.posts
+            .filterIsInstance<Posting.Message>()
+            .last()
+            .alert
+
+    private fun settle(call: NewestAlerts.() -> Unit) {
+        overPoster.call()
+        rig.executor.runAll()
+    }
+
+    @Test
+    fun `a missed alert without the words does not take them from the one listed`() {
+        val good = made(body = "Code 1111", codes = codes("1111"))
+        settle { post(good) {} }
+
+        settle { postMissed(made(body = null)) {} }
+        settle { again(good) }
+
+        assertEquals("Code 1111", onScreen().body)
+        assertEquals(listOf("1111"), onScreen().codes?.codes?.map { it.value })
+    }
+
+    @Test
+    fun `a code that comes with a missed alert is kept`() {
+        val plain = made(body = "Code 1111")
+        settle { post(plain) {} }
+
+        settle { postMissed(made(body = "Code 1111", codes = codes("1111"))) {} }
+        settle { again(plain) }
+
+        assertEquals(listOf("1111"), onScreen().codes?.codes?.map { it.value })
+    }
+
+    @Test
+    fun `once forgotten, what was held is done again, and the poster still drops one swiped away`() {
+        val held = made(body = "held")
+        settle { post(held) {} }
+        settle { update(made(body = "newer")) }
+
+        overPoster.forget(held.key)
+        settle { again(held) }
+        assertEquals("held", onScreen().body)
+
+        val tag = held.key.tag
+        rig.poster.dismissed(
+            tag,
+            rig.android.posts
+                .last()
+                .stamp,
+        )
+        rig.executor.runAll()
+        val posted = rig.android.posts.size
+        overPoster.forget(held.key)
+        settle { again(held) }
+
+        assertEquals(posted, rig.android.posts.size)
+        assertEquals(false, tag in rig.android.tags)
     }
 
     @Test
