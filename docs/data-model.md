@@ -79,7 +79,7 @@ All are in the app's private storage and [in no backup](#updates-damage-and-andr
 | `alert_summary`, `chat_group_key` | Tags, dates and marks of what the summary counts, no text; a random key, so that alert groups do not name a chat |
 | `incoming_hold/`, `reserve` | Messages Android's store refused, with their text (`DATA-19`) |
 | `draft_notes`, `draft_notes_key` | Which drafts of other apps and handed-in texts were taken into ours, as keyed hashes and ids |
-| `quick_replies` | For each call screen reply in hand: a keyed print and its date, for an hour |
+| `quick_replies` | For each call screen reply or typed answer in hand: a keyed print and its date, for an hour. No text, no number |
 | `open_replies` | Answers typed into an alert that are not yet sent or kept, **with their text**, 7 days at most |
 | `failed_sends` | Ids, attempts and times of sends that are watched or were told as failed, 7 days at most |
 | `mms/`, `mms_send/` | Files of picture messages being fetched or sent |
