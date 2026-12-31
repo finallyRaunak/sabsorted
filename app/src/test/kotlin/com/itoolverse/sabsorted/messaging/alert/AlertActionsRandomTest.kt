@@ -84,6 +84,7 @@ class AlertActionsRandomTest {
                     EXTRA_TAG to "SMS:$id:$date",
                     EXTRA_HEARD to 7L,
                     EXTRA_SUB to 1 + random.nextInt(2),
+                    EXTRA_SIM_SHOWN to random.nextBoolean(),
                     EXTRA_CHAT to sender(id, date).takeIf { random.nextInt(4) != 0 },
                 )
             return alertWant(kind.name, extras::get) { text }!!.also { given += it }

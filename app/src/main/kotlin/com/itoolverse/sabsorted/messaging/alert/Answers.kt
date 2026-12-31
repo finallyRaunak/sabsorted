@@ -61,6 +61,12 @@ internal class Asked(
     val isToKeep: Boolean,
 )
 
+/** The SIM an alert names for its answer. [isShown] where its button showed which. */
+internal class NamedSim(
+    val subId: Int?,
+    val isShown: Boolean,
+)
+
 @Suppress("LongParameterList") // Each is a part of the phone or of the sender.
 internal class Answers(
     private val replies: ReplySends,
@@ -79,7 +85,7 @@ internal class Answers(
      */
     suspend fun typed(
         reply: OpenReply,
-        subId: Int?,
+        sim: NamedSim,
         found: Find,
         noted: Long?,
         isFirst: Boolean,
@@ -97,7 +103,7 @@ internal class Answers(
                         if (asked.isToKeep) {
                             keep(asked, handIn(reply, dateMs))
                         } else {
-                            keptBefore(asked, handIn(reply, dateMs)) ?: send(asked, subId, dateMs, isFirst)
+                            keptBefore(asked, handIn(reply, dateMs)) ?: send(asked, sim, dateMs, isFirst)
                         }
                     }
 
@@ -217,7 +223,7 @@ internal class Answers(
     /** Hands over where [isFirst]; else only settles what an earlier try of the same left. */
     suspend fun send(
         asked: Asked,
-        named: Int?,
+        named: NamedSim,
         dateMs: Long,
         isFirst: Boolean,
     ): Answered {
@@ -247,20 +253,17 @@ internal class Answers(
 }
 
 /*
- * The SIM the alert was built for, if it is still there. Where the phone has one SIM, or none is named, it must also
- * be the one the chat would use: an alert built with one SIM was no choice against the chat's. With two, what the
- * button named stands.
+ * The SIM the alert names, if it is still there. A SIM the button showed was chosen by the tap. Any other, such as
+ * that of an alert built with one SIM, must also be the one the chat would use now.
  */
 private suspend fun (suspend (String) -> SimAnswer).pick(
     chatKey: String,
-    named: Int?,
+    named: NamedSim,
     active: List<Sim>?,
 ): Int? {
-    val only = named ?: active?.singleOrNull()?.subId
-    val isThere = only != null && active.orEmpty().any { it.subId == only }
-    val isFromButton = named != null && active.orEmpty().size > 1
-    val isTheChats = isFromButton || (orNull { this(chatKey) } as? SimAnswer.Use)?.subId == only
-    return only.takeIf { isThere && isTheChats }
+    val subId = named.subId?.takeIf { id -> active.orEmpty().any { it.subId == id } } ?: return null
+    val isTheChats = named.isShown || (orNull { this(chatKey) } as? SimAnswer.Use)?.subId == subId
+    return subId.takeIf { isTheChats }
 }
 
 // Names one answer to the drafts, so that it is not added twice. By its date, not its text: the same words typed
