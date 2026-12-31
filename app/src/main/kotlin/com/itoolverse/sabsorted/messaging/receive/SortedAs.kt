@@ -1,0 +1,22 @@
+package com.itoolverse.sabsorted.messaging.receive
+
+import com.itoolverse.sabsorted.messaging.alert.AlertMark
+
+/** What derived.db says of a message, as far as an alert goes. */
+data class SortedAs(
+    val isSpam: Boolean = false,
+    /** In Spam by a word rule of the person. */
+    val isWordSpam: Boolean = false,
+    val isScam: Boolean = false,
+    val isCode: Boolean = false,
+) {
+    /** RULE-43 and RULE-60. A message with a code is never marked. */
+    val mark
+        get() =
+            when {
+                isCode -> AlertMark.NONE
+                isScam -> AlertMark.POSSIBLE_SCAM
+                isWordSpam -> AlertMark.MOVED_TO_SPAM
+                else -> AlertMark.NONE
+            }
+}

@@ -3,7 +3,10 @@ package com.itoolverse.sabsorted.messaging.receive
 import com.itoolverse.sabsorted.data.settings.ClockStep
 import com.itoolverse.sabsorted.data.store.HighestIds
 import com.itoolverse.sabsorted.data.sync.FakePhoneState
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -75,4 +78,23 @@ class ClockWatchTest {
         assertEquals(10L, state().clockStep?.highestSms)
         assertEquals(4L, state().clockStep?.highestMms)
     }
+
+    @Test
+    fun twoNotesAtOnceLoseNoIds() =
+        runBlocking {
+            note()
+            now = NOW - 2 * HOUR
+            val gate = CompletableDeferred<Unit>()
+            val noted = File(folder.root, "clock_note")
+            val slow = ClockWatch(phone, noted, { gate.await().let { HighestIds(12, 4) } }, { now }, { elapsed }, { 3 })
+            val fast = ClockWatch(phone, noted, { HighestIds(20, 4) }, { now }, { elapsed }, { 3 })
+
+            val first = launch(start = CoroutineStart.UNDISPATCHED) { slow.note() }
+            val second = launch(start = CoroutineStart.UNDISPATCHED) { fast.note() }
+            gate.complete(Unit)
+            first.join()
+            second.join()
+
+            assertEquals(10L, state().clockStep?.highestSms)
+        }
 }

@@ -179,7 +179,7 @@ class HoldRetry(
             val row = found.row
             if (row != null) {
                 val ref = entry.ref(row)
-                memory.rows[current.id] = HoldMemory.Row(ref, row.dateMs)
+                memory.rows[current.id] = HoldMemory.Row(ref, row.dateMs, current.isAlerted)
                 if (!current.isStored) held.markStored(current.id)
                 hand.savedAs(ref)
                 // Tried, and never a reason to keep the file: the row then rings at most once more.

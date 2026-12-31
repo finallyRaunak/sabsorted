@@ -137,4 +137,40 @@ class FloorKeeperTest {
         assertNull(floor.value)
         assertEquals(false, state().hadRole)
     }
+
+    @Test
+    fun atATrueFirstTimeWithAStoreThatCannotBeReadTheNextRunDecides() {
+        store.android.failsSmsQueries = true
+
+        keep()
+
+        assertNull(floor.value)
+        assertEquals(false, state().hadRole)
+
+        store.android.failsSmsQueries = false
+        unseen(NOW - 3 * HOUR, creator = "other.app")
+        keep()
+
+        assertEquals(NOW, floor.value)
+    }
+
+    @Test
+    fun afterTheFirstTimeAStoreThatCannotBeReadGivesTheStartOfTheWindow() {
+        set { copy(hadRole = true) }
+        store.android.failsSmsQueries = true
+
+        keep()
+
+        assertEquals(NOW - DAY, floor.value)
+    }
+
+    @Test
+    fun aFloorLaterThanNowStaysWhileTheStoreCannotBeRead() {
+        floor.value = NOW + HOUR
+        store.android.failsSmsQueries = true
+
+        keep()
+
+        assertEquals(NOW + HOUR, floor.value)
+    }
 }

@@ -7,6 +7,8 @@ import com.itoolverse.sabsorted.data.model.MessageBox
 import com.itoolverse.sabsorted.data.model.MessageKind
 import com.itoolverse.sabsorted.data.model.MessageRef
 import com.itoolverse.sabsorted.data.model.StoredMessage
+import com.itoolverse.sabsorted.data.store.NewSms
+import com.itoolverse.sabsorted.data.store.StoreAnswer
 import com.itoolverse.sabsorted.data.sync.textOf
 import com.itoolverse.sabsorted.messaging.alert.AlertContent
 import com.itoolverse.sabsorted.messaging.alert.AlertEnd
@@ -24,7 +26,10 @@ import kotlinx.coroutines.withTimeoutOrNull
 import java.time.Instant
 import java.time.ZoneId
 
-/** [read] gives those of the refs that Android's store has, and nothing when it gives no answer. */
+/**
+ * [again] looks at a message once more, when its hand is released. [read] gives those of the refs that
+ * Android's store has, and nothing when it gives no answer.
+ */
 @Suppress("LongParameterList") // What it reads, asks and alerts with.
 class LateCodes(
     private val parts: ReceiveParts,
@@ -33,46 +38,49 @@ class LateCodes(
     private val rows: CodeRows,
     private val read: suspend (List<MessageRef>) -> List<StoredMessage>,
     private val alerted: AlertMemory,
+    holdMemory: HoldMemory = HoldMemory.process,
     private val turn: Mutex = Mutex(),
     private val checks: BoundedCheck = BoundedCheck(),
     private val unsavedWaitMs: Long = 2_000,
+    /** Looks at these once more. It returns at once. */
+    private val again: (List<MessageRef>) -> Unit = {},
 ) : AfterSorting {
-    /** A message to alert, with what its alert is made from. */
-    private class Late(
-        val message: StoredMessage,
-        val saved: SavedMessage,
-        val heard: Heard?,
-    ) {
-        val ref get() = message.ref
-        val key get() = AlertKey.Row(message.ref, message.dateMs)
-    }
+    private val history = LateHistory(parts, alerted, holdMemory, checks)
 
     override suspend fun run(refs: Collection<MessageRef>?) {
         if (!phone.access.isReady()) return
         turn.withLock {
             if (inHand.hasUnsaved) inHand.awaitEmpty(unsavedWaitMs)
-            due(refs).forEach { alert(it) }
+            due(refs).forEach { alertOnce(it) }
         }
     }
 
-    // Oldest first. Of two copies of one delivery only the first rings.
-    private suspend fun due(refs: Collection<MessageRef>?): List<Late> {
+    // Oldest first, the copies of one delivery together.
+    private suspend fun due(refs: Collection<MessageRef>?): List<List<Late>> {
         val window = phone.window(parts.alertFloor().now())
         val asked = refs?.toSet()
-        val candidates =
+        val (sounded, others) =
             rows
                 .unalerted(
                     window.sinceMs,
                     window.aboveId(MessageKind.SMS) ?: Long.MAX_VALUE,
                     window.aboveId(MessageKind.MMS) ?: Long.MAX_VALUE,
-                ).filter { (asked == null || it in asked) && !inHand.holds(it) }
+                ).partition { alerted.of(AlertKey.Row(it.ref, it.dateMs)) == Heard.ON_CODES }
+        // Sounded before its row was there: written now, whether or not the message can be read.
+        sounded.forEach { rows.setAlerted(it.ref, it.dateMs) }
+        val candidates = others.filter { (asked == null || it.ref in asked) && !isStillInHand(it.ref) }
         if (candidates.isEmpty()) return emptyList()
-        return read(candidates)
-            .filter { isDue(it, window) }
-            .sortedBy { listDateOf(it.dateMs, it.dateSentMs) }
-            .distinctBy { deliveryOf(it) }
-            .mapNotNull { unheard(it) }
+        val dates = candidates.associate { it.ref to it.dateMs }
+        return read(candidates.map { it.ref })
+            // A row of another date is of a message that had this id before.
+            .filter { dates[it.ref] == it.dateMs && isDue(it, window) }
+            .sortedWith(compareBy({ listDateOf(it.dateMs, it.dateSentMs) }, { it.ref.id }))
+            .groupBy(::deliveryOf)
+            .values
+            .map { copies -> copies.map(history::of) }
     }
+
+    private fun isStillInHand(ref: MessageRef) = inHand.afterRelease(ref) { again(listOf(ref)) }
 
     private fun isDue(
         message: StoredMessage,
@@ -85,54 +93,47 @@ class LateCodes(
             !window.isOthers(ref.kind, parts.receiveStore().creatorOf(ref))
     }
 
-    // With no sent time two equal messages cannot be told from one delivered twice.
-    private fun deliveryOf(message: StoredMessage): Any {
-        val sent = message.dateSentMs?.takeIf { it > 0 } ?: return message.ref
-        return listOf(message.sender, textOf(message), sent)
+    // One alert for all the copies of a delivery, and none where one of them has sounded.
+    private suspend fun alertOnce(copies: List<Late>) {
+        val heard = copies.mapNotNull { it.heard }
+        val first = copies.firstOrNull { it.heard != Heard.HELD_BACK } ?: return
+        when {
+            Heard.ON_CODES in heard -> rows.note(copies)
+            Heard.SOUNDED in heard -> return
+            alert(first, copies.size == 1) -> rows.note(copies)
+        }
     }
 
-    // What this process has heard it do already is only noted.
-    private suspend fun unheard(message: StoredMessage): Late? {
-        val heard = alerted.of(AlertKey.Row(message.ref, message.dateMs))
-        if (heard == Heard.ON_CODES) rows.setAlerted(message.ref, message.dateMs)
-        if (heard != null && heard != Heard.SILENT) return null
-        val isSms = message.ref.kind == MessageKind.SMS
-        val saved =
-            SavedMessage(
-                Kept.Row(message.ref),
-                message.sender,
-                textOf(message),
-                message.subId,
-                message.dateMs,
-                message.dateSentMs.takeIf { isSms },
-                AlertContent.TEXT,
-            )
-        return Late(message, saved, heard)
+    /** True once there is nothing more to do about this delivery: it shows as a code. */
+    private suspend fun alert(
+        late: Late,
+        isAlone: Boolean,
+    ): Boolean {
+        if (isBlocked(late.saved)) return false
+        return hasShown(late, isAlone) || sound(late)
     }
 
-    private suspend fun alert(late: Late) {
-        if (isBlocked(late.saved)) return
+    // Where this process has heard nothing, an earlier one may have, or have held it back as a repeat.
+    private fun hasShown(
+        late: Late,
+        isAlone: Boolean,
+    ) = (late.heard == null && isAlone && receiving { parts.isEarlierCopySeen(late) } == true) ||
+        receiving { parts.messageAlerts().isShowingAsCode(late.key) } == true
+
+    private suspend fun sound(late: Late): Boolean {
         val hand = inHand.take()
         hand.savedAs(late.ref)
         val ended = CompletableDeferred<AlertEnd>()
         val alert = alertOf(late)
         val isTaken =
             receiving {
-                val alerts = parts.messageAlerts()
-                val done = { end: AlertEnd ->
+                parts.messageAlerts().post(alert) { end ->
                     ended.complete(end)
                     hand.release()
                 }
-                // Where this process does not know how it was alerted, one that still shows stays quiet.
-                if (late.heard == Heard.SILENT) alerts.post(alert, done) else alerts.postMissed(alert, done)
             } != null
-        if (!isTaken) {
-            hand.release()
-            return
-        }
-        if (withTimeoutOrNull(CONFIRM_MS) { ended.await() } == AlertEnd.SHOWING) {
-            rows.setAlerted(late.ref, late.message.dateMs)
-        }
+        if (!isTaken) hand.release()
+        return isTaken && withTimeoutOrNull(CONFIRM_MS) { ended.await() } == AlertEnd.SHOWING
     }
 
     private fun isBlocked(message: SavedMessage): Boolean {
@@ -161,4 +162,17 @@ class LateCodes(
     private companion object {
         const val CONFIRM_MS = 10_000L
     }
+}
+
+private suspend fun CodeRows.note(copies: List<Late>) = copies.forEach { setAlerted(it.ref, it.message.dateMs) }
+
+// The test of the receive steps for a repeat, asked of the later row alone: it holds of both rows of a pair, and
+// the first is the one that rings.
+private fun ReceiveParts.isEarlierCopySeen(late: Late): Boolean {
+    val saved = late.saved
+    val sent = saved.sentAtMs?.takeIf { it > 0 } ?: return false
+    // Whatever the SIM, as the receive steps have it.
+    val sms = NewSms(saved.sender, saved.body.orEmpty(), saved.arrivedAtMs, sent, null)
+    val found = receiveStore().findSms(sms, 0) as? StoreAnswer.Rows
+    return found?.value.orEmpty().any { it.id < late.ref.id && it.isSeen }
 }

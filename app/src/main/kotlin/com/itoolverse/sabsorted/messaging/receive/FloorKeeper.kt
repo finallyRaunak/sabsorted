@@ -24,7 +24,10 @@ class FloorKeeper(
         val phone = phoneState.readOrNull()
         val kept = floor()
         val nowMs = clock()
-        if (kept.now() == null) kept.startAt(phone?.alertFloorMs ?: firstFloor(phone, nowMs))
+        if (kept.now() == null) {
+            // The first time with a store that cannot be read, the next run decides.
+            kept.startAt(phone?.alertFloorMs ?: firstFloor(phone, nowMs) ?: return)
+        }
         lowerFromTheFuture(kept, phone, nowMs)
         val current = kept.now()
         phoneState.update { it.copy(hadRole = true, alertFloorMs = current ?: it.alertFloorMs) }
@@ -35,11 +38,12 @@ class FloorKeeper(
     private fun firstFloor(
         phone: PhoneState?,
         nowMs: Long,
-    ): Long {
-        val isFirst = phone != null && !phone.hadRole && !phone.phoneStateWasReset
-        if (!isFirst) return nowMs - MISSED_WINDOW_MS
-        val own = unseenSince(nowMs - MISSED_WINDOW_MS).filter { it.creator == ownPackage }
-        return minOf(nowMs, own.minOfOrNull { it.dateMs } ?: nowMs)
+    ): Long? {
+        if (!isFirstTime(phone)) return nowMs - MISSED_WINDOW_MS
+        return unseenSince(nowMs - MISSED_WINDOW_MS)?.let { unseen ->
+            val own = unseen.filter { it.creator == ownPackage }
+            minOf(nowMs, own.minOfOrNull { it.dateMs } ?: nowMs)
+        }
     }
 
     // After the clock went back. Never past a message that may still be owed its alert.
@@ -49,16 +53,29 @@ class FloorKeeper(
         nowMs: Long,
     ) {
         if ((kept.now() ?: return) <= nowMs) return
+        lowerTo(kept, phone, nowMs)
+    }
+
+    private fun lowerTo(
+        kept: AlertFloor,
+        phone: PhoneState?,
+        nowMs: Long,
+    ) {
         val window = AlertWindow(phone, null, ownPackage, nowMs, 0, 0)
+        val unseen = unseenSince(window.sinceMs) ?: return
         val owed =
-            unseenSince(window.sinceMs)
+            unseen
                 .filterNot { window.isOthers(it.ref.kind, it.creator) }
                 .minOfOrNull { it.dateMs }
         kept.lowerTo(minOf(nowMs, owed ?: nowMs))
     }
 
-    private fun unseenSince(sinceMs: Long): List<UnseenRow> =
+    /** Null when the store gives no answer for a kind, which is not the same as none. */
+    private fun unseenSince(sinceMs: Long): List<UnseenRow>? =
         MessageKind.entries.flatMap {
-            (store().unseen(it, sinceMs) as? StoreAnswer.Rows)?.value.orEmpty()
+            (store().unseen(it, sinceMs) as? StoreAnswer.Rows)?.value ?: return null
         }
 }
+
+/** The app has never yet been the SMS app, as far as is known for sure. */
+internal fun isFirstTime(phone: PhoneState?) = phone != null && !phone.hadRole && !phone.phoneStateWasReset

@@ -4,6 +4,7 @@ package com.itoolverse.sabsorted.messaging.receive
 
 import com.itoolverse.sabsorted.data.identity.listDateOf
 import com.itoolverse.sabsorted.messaging.alert.AlertKey
+import com.itoolverse.sabsorted.messaging.alert.AlertMark
 import com.itoolverse.sabsorted.messaging.alert.AlertWay
 import com.itoolverse.sabsorted.messaging.alert.NewAlert
 import com.itoolverse.sabsorted.parser.AlertChannel
@@ -19,9 +20,15 @@ internal class Judged(
     val channel: AlertChannel = AlertChannel.OTHER,
     val codes: CodeResult? = null,
     val chatKey: String? = null,
+    val mark: AlertMark = AlertMark.NONE,
 ) {
     /** Without a sound; what is held back stays held back. */
-    fun quietened() = if (way == AlertWay.SOUND) Judged(AlertWay.SILENT, channel, codes, chatKey) else this
+    fun quietened() = if (way == AlertWay.SOUND) with(AlertWay.SILENT) else this
+
+    fun with(
+        way: AlertWay = this.way,
+        mark: AlertMark = this.mark,
+    ) = Judged(way, channel, codes, chatKey, mark)
 }
 
 /** [copyId] tells apart the last copies of different messages. */
@@ -47,6 +54,7 @@ internal fun alertsOf(
         receivedElapsedMs = receivedElapsedMs,
         subId = message.subId,
         content = message.content,
+        mark = judged.mark,
     )
 
     return when (val kept = message.kept) {

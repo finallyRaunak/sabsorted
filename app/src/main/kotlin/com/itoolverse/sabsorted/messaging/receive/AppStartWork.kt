@@ -12,6 +12,8 @@ class StartCalls(
     /** The data layer's start. */
     val data: suspend () -> Unit,
     val snapshot: suspend () -> Unit,
+    /** The data layer's work at an opening of the app. */
+    val appOpened: suspend () -> Unit = {},
 )
 
 /** Each part is asked for only when its step comes, so that none is made before an alert is posted. */
@@ -26,18 +28,24 @@ class AppStartWork(
     private val afterSorting: () -> AfterSorting,
     private val storage: () -> StorageWatch,
 ) {
-    suspend fun run(step: StartStepName) =
+    /** Of the last check for missed alerts. */
+    var isMissedWhole = true
+        private set
+
+    suspend fun run(step: StartStepName) {
         when (step) {
             StartStepName.HELD -> calls.heldRetries()
             StartStepName.RESERVE -> calls.reserve()
             StartStepName.CLOCK -> clock().note()
             StartStepName.FLOOR -> floor().keep()
-            StartStepName.MISSED -> missed().run()
+            StartStepName.MISSED -> isMissedWhole = missed().run()
             StartStepName.SENDS -> sending().recover()
             StartStepName.DOWNLOADS -> pictures().recover()
             StartStepName.DATA -> calls.data()
             StartStepName.SNAPSHOT -> calls.snapshot()
+            StartStepName.APP_OPENED -> calls.appOpened()
             StartStepName.AFTER_SORTING -> afterSorting().run(null)
             StartStepName.STORAGE -> storage().check()
         }
+    }
 }

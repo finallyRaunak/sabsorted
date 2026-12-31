@@ -8,6 +8,7 @@ import com.itoolverse.sabsorted.messaging.send.finishing
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import java.util.concurrent.atomic.AtomicBoolean
 
 private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -27,6 +28,9 @@ class SystemReceiver : BroadcastReceiver() {
         val extra = Telephony.Sms.Intents.EXTRA_IS_DEFAULT_SMS_APP
         val isSmsApp = if (intent.hasExtra(extra)) intent.getBooleanExtra(extra, false) else null
         val pending = goAsync()
-        scope.finishing(pending::finish) { source.systemEvents().on(action, isSmsApp) }
+        // A message can queue behind this broadcast: it is let go once the missed alerts are out.
+        val isFinished = AtomicBoolean()
+        val finish = { if (isFinished.compareAndSet(false, true)) pending.finish() }
+        scope.finishing(finish) { source.systemEvents().on(action, isSmsApp, finish) }
     }
 }

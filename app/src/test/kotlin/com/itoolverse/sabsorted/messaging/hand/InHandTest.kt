@@ -2,6 +2,7 @@ package com.itoolverse.sabsorted.messaging.hand
 
 import com.itoolverse.sabsorted.data.model.MessageKind
 import com.itoolverse.sabsorted.data.model.MessageRef
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -83,5 +84,23 @@ class InHandTest {
     private companion object {
         const val SHORT_MS = 50L
         const val LONG_MS = 4_000L
+    }
+
+    @Test
+    fun whatWaitsForARefIsCalledOnceNoHandHoldsIt() {
+        val inHand = InHand()
+        val ref = MessageRef(MessageKind.SMS, 1)
+        var calls = 0
+        assertFalse(inHand.afterRelease(ref) { calls++ })
+
+        val first = inHand.take().apply { savedAs(ref) }
+        val second = inHand.take().apply { savedAs(ref) }
+        assertTrue(inHand.afterRelease(ref) { calls++ })
+        first.release()
+        assertEquals(0, calls)
+        second.release()
+        second.release()
+
+        assertEquals(1, calls)
     }
 }

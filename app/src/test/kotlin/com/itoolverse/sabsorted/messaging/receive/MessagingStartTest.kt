@@ -9,6 +9,8 @@ import com.itoolverse.sabsorted.messaging.hand.Step
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -47,7 +49,9 @@ class MessagingStartTest {
 
     private fun received(ref: MessageRef? = REF) = runBlocking { start.received(ref) }
 
-    private val whole = StartStepName.entries.map { it.word }
+    private val whole = StartStepName.entries.filter { it != StartStepName.APP_OPENED }.map { it.word }
+    private val opening =
+        listOf("held", "reserve", "clock", "floor", "missed", "app-opened", "after-sorting")
 
     @Test
     fun aStartTakesTheStepsInOrder() {
@@ -165,5 +169,94 @@ class MessagingStartTest {
         received()
 
         assertEquals(listOf("held", "reserve", "clock", "floor", "missed", "sends", "storage"), done)
+    }
+
+    @Test
+    fun anOpeningRunsItsStepsEachTime() {
+        run(StartReason.APP_OPENED)
+        assertEquals(whole + "app-opened", done)
+        done.clear()
+
+        run(StartReason.APP_OPENED)
+        run(StartReason.APP_OPENED)
+
+        assertEquals(opening + opening, done)
+    }
+
+    @Test
+    fun openingsWhileAStartRunsFollowItOnce() =
+        runTest {
+            val gate = CompletableDeferred<Unit>()
+            val reduced = ReducedState(record, { NOW }, 7, { 1 }, { 1_000 })
+            val slow =
+                MessagingStart(reduced, {}) {
+                    done.add(it.word)
+                    if (it == StartStepName.SENDS) gate.await()
+                }
+            launch { slow.run(StartReason.PROCESS) }
+            runCurrent()
+
+            repeat(3) { launch { slow.run(StartReason.APP_OPENED) } }
+            runCurrent()
+            gate.complete(Unit)
+            advanceUntilIdle()
+
+            assertEquals(whole + opening, done)
+        }
+
+    private var isWhole = false
+
+    private fun TestScope.owing() =
+        MessagingStart(
+            ReducedState(record, { NOW }, 7, { 1 }, { 1_000 }),
+            { done.add("sort") },
+            { isWhole },
+            backgroundScope,
+        ) { done.add(it.word) }
+
+    @Test
+    fun aCheckThatIsNotWholeComesAgainOnceByItself() =
+        runTest {
+            val owing = owing()
+            owing.run(StartReason.PROCESS)
+            done.clear()
+
+            advanceTimeBy(29_000)
+            assertEquals(emptyList<String>(), done)
+            advanceTimeBy(2_000)
+            assertEquals(listOf("floor", "missed"), done)
+            done.clear()
+            advanceTimeBy(300_000)
+
+            assertEquals(emptyList<String>(), done)
+        }
+
+    @Test
+    fun aCheckThatIsNotWholeComesAgainAtTheNextMessageUntilItIs() =
+        runTest {
+            val owing = owing()
+            owing.run(StartReason.PROCESS)
+            done.clear()
+
+            owing.received(REF)
+            assertEquals(listOf("floor", "missed", "sort", "clock", "storage"), done)
+            isWhole = true
+            owing.received(REF)
+            done.clear()
+            owing.received(REF)
+            advanceTimeBy(60_000)
+
+            assertEquals(listOf("sort", "clock", "storage"), done)
+        }
+
+    @Test
+    fun whoWaitsForTheAlertsIsToldAfterThem() {
+        runBlocking { start.run(StartReason.PROCESS) { done.add("told") } }
+        assertEquals("told", done[whole.indexOf("missed") + 1])
+        done.clear()
+
+        runBlocking { start.run(StartReason.PROCESS) { done.add("told") } }
+
+        assertEquals(listOf("told"), done)
     }
 }

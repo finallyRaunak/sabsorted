@@ -1,5 +1,7 @@
 package com.itoolverse.sabsorted.messaging.receive
 
+import com.itoolverse.sabsorted.messaging.alert.AlertContent
+import com.itoolverse.sabsorted.messaging.alert.AlertKey
 import com.itoolverse.sabsorted.parser.MessageSorter
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -108,6 +110,59 @@ class AlertDeathTest {
             check(life, step, bodies)
             life
         }
+    }
+
+    @Test
+    fun atEveryStepOfACodeFoundLate() {
+        val body = "made up LATE 1"
+        everyStep { step ->
+            val life = life("late$step")
+            life.muteSender()
+            life.start()
+            life.stepsLeft = step
+
+            life.deliver(body)
+
+            val saved =
+                life.world.highestSms() > 0 ||
+                    life.world.held
+                        .list()
+                        .isNotEmpty()
+            check(life, step, listOfNotNull(body.takeIf { saved }))
+            life
+        }
+    }
+
+    @Test
+    fun oneDeliveryInTwoRowsRingsOnceAlsoAfterARestart() {
+        val life = life("copies")
+        life.start()
+        life.restart()
+        life.world.floor.value = NOW - HOUR_MS
+        repeat(2) { life.world.sms(body = OTP) }
+
+        life.start()
+        life.restart()
+        life.dismiss()
+        life.start()
+
+        assertEquals(1, life.world.sounds(OTP))
+    }
+
+    @Test
+    fun aDownloadedPictureMessageIsNotAlertedAsWaiting() {
+        val life = life("picture")
+        life.start()
+        life.restart()
+        life.world.floor.value = NOW - HOUR_MS
+        val ref = life.world.mms(NOW - 1_000)
+
+        life.start()
+
+        val alert =
+            life.world.alerts.posted
+                .single { (it.key as AlertKey.Row).ref == ref }
+        assertEquals(AlertContent.TEXT, alert.content)
     }
 
     @Test

@@ -37,8 +37,8 @@ internal class IndexAtStart(
 internal class Saved(
     val state: Map<SyncKey, String>,
     private val from: Map<SyncKey, String?>,
-    /** The page is read in by an import, whose codes never ring (DATA-16). */
-    val isImport: Boolean = false,
+    /** Those whose code may still be owed its sound: none of an import's (DATA-16). */
+    val mayRing: Set<MessageRef> = emptySet(),
 ) {
     suspend fun follows(derived: DerivedDatabase) = from.all { (key, value) -> derived.dao().state(key) == value }
 }

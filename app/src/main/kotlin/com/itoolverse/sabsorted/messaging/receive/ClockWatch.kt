@@ -6,6 +6,8 @@ import com.itoolverse.sabsorted.data.db.SafeFiles
 import com.itoolverse.sabsorted.data.settings.ClockStep
 import com.itoolverse.sabsorted.data.settings.PhoneStateRepository
 import com.itoolverse.sabsorted.data.store.HighestIds
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.io.File
 
 /**
@@ -22,7 +24,10 @@ class ClockWatch(
     private val bootCount: () -> Int,
     private val files: SafeFiles = SafeFiles(),
 ) {
-    suspend fun note() {
+    // One note at a time, in all of the process: of two at once one would take the other's ids for the old ones.
+    suspend fun note() = turn.withLock { noteNow() }
+
+    private suspend fun noteNow() {
         val phone = phoneState.readOrNull() ?: return
         val nowMs = clock()
         val highest = highestIds()
@@ -65,5 +70,6 @@ class ClockWatch(
 
     private companion object {
         const val STEP_MS = 60 * 60 * 1_000L
+        val turn = Mutex()
     }
 }

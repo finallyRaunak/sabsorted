@@ -44,7 +44,28 @@ internal class CheckWorld(
     val phoneState = FakePhoneState()
     val notices = FakeHeldNotices()
     val spam = mutableSetOf<MessageRef>()
+
+    /** What rows say, by message and date. */
+    val marks = mutableMapOf<Pair<MessageRef, Long>, SortedAs>()
+
+    fun sortedAs(messages: Map<MessageRef, Long>) =
+        messages
+            .mapNotNull { (ref, date) ->
+                val says = marks[ref to date] ?: SortedAs(isSpam = true).takeIf { ref in spam }
+                says?.let { ref to it }
+            }.toMap()
+
     var memory = HoldMemory()
+
+    /** The sender of each SMS row, by id, for a full read. */
+    val senders
+        get() =
+            buildMap {
+                store.android.tables
+                    .messages(MessageKind.SMS)
+                    .open(arrayOf("_id", "address"), null, null)
+                    .use { while (it.next()) put(it.row.number("_id"), it.row.text("address")) }
+            }
 
     val access =
         object : SmsAccess {
@@ -55,16 +76,20 @@ internal class CheckWorld(
     /** The look-up of what is in Spam fails. */
     var isSpamUnknown = false
 
+    /** The app has not yet been the SMS app before this check. */
+    var isTrueFirstTime = false
+
     fun missed() =
         runBlocking {
+            if (!isTrueFirstTime) phoneState.update { it.copy(hadRole = true) }
             MissedAlerts(
                 this@CheckWorld,
                 inHand,
                 phone,
                 { notices },
-                { refs ->
+                { messages ->
                     check(!isSpamUnknown) { "made-up failure" }
-                    refs.filter { it in spam }.toSet()
+                    sortedAs(messages)
                 },
                 memory = memory,
                 unsavedWaitMs = 0,
@@ -127,7 +152,7 @@ internal class CheckWorld(
 
     fun heldBodies() = held.list().mapNotNull { (it.message as? HeldMessage.Sms)?.sms?.body }.toSet()
 
-    fun bodyOf(key: AlertKey.Row) = smsBodies()[key.ref.id]
+    fun bodyOf(key: AlertKey.Row) = smsBodies()[key.ref.id].takeIf { key.ref.kind == MessageKind.SMS }
 
     fun highestSms(): Long =
         (store.android.tables.messages(MessageKind.SMS))

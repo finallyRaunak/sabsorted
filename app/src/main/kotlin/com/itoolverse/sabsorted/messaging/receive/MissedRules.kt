@@ -23,6 +23,11 @@ internal class AlertWindow(
     /** The start of the 24 hours a missed alert counts for. */
     val sinceMs = nowMs - MISSED_WINDOW_MS
 
+    /** No floor yet, the first time as SMS app: only what names this app, or no app, is looked at. */
+    val isUndecided = floorMs == null && isFirstTime(phone)
+
+    fun isUnclear(creator: String?) = isUndecided && creator != null && creator != ownPackage
+
     /** True only where `creator` is known to work and names another app: in doubt the message is ours. */
     fun isOthers(
         kind: MessageKind,

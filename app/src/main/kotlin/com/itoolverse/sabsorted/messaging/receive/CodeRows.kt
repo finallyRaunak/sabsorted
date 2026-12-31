@@ -5,6 +5,12 @@ package com.itoolverse.sabsorted.messaging.receive
 import com.itoolverse.sabsorted.data.db.DatabaseAccess
 import com.itoolverse.sabsorted.data.model.MessageRef
 
+/** A row by its message and the date of that message. */
+data class CodeRow(
+    val ref: MessageRef,
+    val dateMs: Long,
+)
+
 /** Nothing here throws. */
 interface CodeRows {
     /**
@@ -15,7 +21,7 @@ interface CodeRows {
         sinceMs: Long,
         aboveSms: Long,
         aboveMms: Long,
-    ): List<MessageRef>
+    ): List<CodeRow>
 
     /** Sets `code_alerted` of the message with this id and date, if it has a row. */
     suspend fun setAlerted(
@@ -31,11 +37,11 @@ class DerivedCodeRows(
         sinceMs: Long,
         aboveSms: Long,
         aboveMms: Long,
-    ): List<MessageRef> =
+    ): List<CodeRow> =
         databases
             .derived { it.dao().unalertedCodes(sinceMs, aboveSms, aboveMms) }
             .orEmpty()
-            .map { MessageRef(it.kind, it.providerId) }
+            .map { CodeRow(MessageRef(it.kind, it.providerId), it.dateMs) }
 
     override suspend fun setAlerted(
         ref: MessageRef,

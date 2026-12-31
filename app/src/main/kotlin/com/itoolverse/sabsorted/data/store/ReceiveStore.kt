@@ -25,6 +25,8 @@ class UnseenRow(
     val subId: Int?,
     /** The app that inserted the row, as Android tells it. */
     val creator: String?,
+    /** A picture message that is not downloaded yet. */
+    val isNotice: Boolean = false,
 )
 
 /**

@@ -84,6 +84,9 @@ interface MessageAlerts {
 
     fun isShowing(key: AlertKey): Boolean
 
+    /** It is showing, and as a code, on the codes channel. False also when that cannot be asked. */
+    fun isShowingAsCode(key: AlertKey): Boolean
+
     /** The alerts of held messages that are showing. Empty also when that cannot be asked. */
     fun heldShowing(): List<AlertKey.Held>
 }

@@ -5,6 +5,9 @@ package com.itoolverse.sabsorted.messaging.receive
 import com.itoolverse.sabsorted.data.model.MessageRef
 import com.itoolverse.sabsorted.messaging.hand.ReducedState
 import com.itoolverse.sabsorted.messaging.hand.Step
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.util.concurrent.atomic.AtomicBoolean
@@ -15,6 +18,9 @@ enum class StartReason {
     PROCESS,
     ROLE_REGAINED,
     TIME_SET,
+
+    /** A screen of the app was opened. */
+    APP_OPENED,
 }
 
 /** The steps of a start, in the order they are taken. [word] is what an end by an error is noted under. */
@@ -31,6 +37,7 @@ enum class StartStepName(
     DOWNLOADS("downloads"),
     DATA("data-start", needsDatabase = true),
     SNAPSHOT("snapshot", needsDatabase = true),
+    APP_OPENED("app-opened", needsDatabase = true),
     AFTER_SORTING("after-sorting", needsDatabase = true),
     STORAGE("storage"),
 }
@@ -42,22 +49,56 @@ enum class StartStepName(
 class MessagingStart(
     private val reduced: ReducedState,
     private val sort: suspend (MessageRef) -> Unit,
+    private val isMissedWhole: () -> Boolean = { true },
+    /** The application's, for the one repeat that comes by itself. */
+    private val scope: CoroutineScope? = null,
     private val work: suspend (StartStepName) -> Unit,
 ) {
     private val begun = AtomicBoolean()
+    private val openingWaits = AtomicBoolean()
     private val turn = Mutex()
 
-    /** The whole start, once in a process. Later, what the reason asks for. */
-    suspend fun run(reason: StartReason) {
+    /** The last check for missed alerts could not finish. */
+    private val isOwed = AtomicBoolean()
+    private val repeatAsked = AtomicBoolean()
+
+    /**
+     * The whole start, once in a process; later, what the reason asks for. [onAlerted] is called once the
+     * missed alerts are out, or at the end where they are not looked for.
+     */
+    suspend fun run(
+        reason: StartReason,
+        onAlerted: () -> Unit = {},
+    ) {
+        val told = AtomicBoolean()
+        val tell = { if (told.compareAndSet(false, true)) onAlerted() }
+        val isOpening = reason == StartReason.APP_OPENED
+        // Openings while a start runs follow it once.
+        if (isOpening && !openingWaits.compareAndSet(false, true)) return tell()
         turn.withLock {
+            if (isOpening) openingWaits.set(false)
             val isFirst = begun.compareAndSet(false, true)
             when {
-                // What was paused or left unsettled without the role goes on again.
-                isFirst || reason == StartReason.ROLE_REGAINED -> all()
+                isFirst -> {
+                    all(onAlerted = tell)
+                    if (isOpening) steps(listOf(StartStepName.APP_OPENED))
+                }
 
-                reason == StartReason.TIME_SET -> steps(CHECKS)
+                // What was paused or left unsettled without the role goes on again.
+                reason == StartReason.ROLE_REGAINED -> {
+                    all(onAlerted = tell)
+                }
+
+                reason == StartReason.TIME_SET -> {
+                    steps(CHECKS, tell)
+                }
+
+                isOpening -> {
+                    steps(OPENING, tell)
+                }
             }
         }
+        tell()
     }
 
     /**
@@ -69,24 +110,50 @@ class MessagingStart(
             turn.withLock { all(ref) }
             return
         }
+        // Before the sorting, so that no alert waits for a database.
+        if (isOwed.get()) steps(OWED)
         ref?.let { sorted(it) }
         // A held one is tried at once. The last time seen is noted once a message is in the store.
         steps(listOfNotNull(StartStepName.HELD.takeIf { ref == null }, StartStepName.CLOCK, StartStepName.STORAGE))
     }
 
     // The message the process started for is sorted once no alert is owed, as sorting may wait for a database.
-    private suspend fun all(ref: MessageRef? = null) {
-        val (first, rest) = StartStepName.entries.partition { it <= StartStepName.MISSED }
-        steps(first)
+    private suspend fun all(
+        ref: MessageRef? = null,
+        onAlerted: () -> Unit = {},
+    ) {
+        val (first, rest) =
+            (StartStepName.entries - StartStepName.APP_OPENED).partition { it <= StartStepName.MISSED }
+        steps(first, onAlerted)
         ref?.let { sorted(it) }
         steps(rest)
     }
 
-    private suspend fun steps(names: List<StartStepName>) =
-        names.forEach { name ->
-            val isLeftOut = (reduced.isOn && name.needsDatabase) || reduced.leavesOut(name.word)
-            if (!isLeftOut) quietly(name.word) { work(name) }
+    private suspend fun steps(
+        names: List<StartStepName>,
+        onAlerted: () -> Unit = {},
+    ) = names.forEach { name ->
+        val isLeftOut = (reduced.isOn && name.needsDatabase) || reduced.leavesOut(name.word)
+        val isDone = !isLeftOut && quietly(name.word) { work(name) }
+        if (name == StartStepName.MISSED) {
+            if (!isLeftOut) checked(isDone && isMissedWhole())
+            onAlerted()
         }
+    }
+
+    // A check that could not finish is made again at the next message, opening or return of the role, and once
+    // by itself while the process lives.
+    private fun checked(isWhole: Boolean) {
+        isOwed.set(!isWhole)
+        if (isWhole) {
+            repeatAsked.set(false)
+        } else if (scope != null && repeatAsked.compareAndSet(false, true)) {
+            scope.launch {
+                delay(REPEAT_MS)
+                turn.withLock { if (isOwed.get()) steps(OWED) }
+            }
+        }
+    }
 
     private suspend fun sorted(ref: MessageRef) {
         if (!reduced.isOn) quietly(SORT) { sort(ref) }
@@ -97,18 +164,23 @@ class MessagingStart(
     private suspend fun quietly(
         step: String,
         work: suspend () -> Unit,
-    ) {
+    ): Boolean =
         try {
             Step.running(step) { work() }
+            true
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failed: Exception) {
-            return
+            false
         }
-    }
 
     private companion object {
         const val SORT = "sort"
-        val CHECKS = listOf(StartStepName.CLOCK, StartStepName.FLOOR, StartStepName.MISSED)
+        const val REPEAT_MS = 30_000L
+        val OWED = listOf(StartStepName.FLOOR, StartStepName.MISSED)
+        val CHECKS = listOf(StartStepName.CLOCK) + OWED
+        val OPENING =
+            listOf(StartStepName.HELD, StartStepName.RESERVE) + CHECKS +
+                listOf(StartStepName.APP_OPENED, StartStepName.AFTER_SORTING)
     }
 }

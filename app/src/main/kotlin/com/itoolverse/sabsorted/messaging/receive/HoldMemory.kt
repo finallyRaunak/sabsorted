@@ -7,6 +7,8 @@ class HoldMemory {
     internal class Row(
         val ref: MessageRef,
         val dateMs: Long,
+        /** Its alert showed while it was still held. */
+        val wasAlerted: Boolean = false,
     )
 
     /** Files that count as tried although that could not be written in them. */

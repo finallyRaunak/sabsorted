@@ -12,40 +12,49 @@ import org.junit.Test
 
 private val REF = MessageRef(MessageKind.SMS, 1)
 
-class LateCodesAfterSyncTest {
+class AfterSyncTest {
     private val scheduler = TestCoroutineScheduler()
-    private val asked = mutableListOf<Collection<MessageRef>?>()
+    private val asked = mutableListOf<String>()
     private val thrown = mutableListOf<Throwable>()
     private var fails = false
 
-    private val hook =
-        LateCodesAfterSync(
-            CoroutineScope(SupervisorJob() + CoroutineExceptionHandler { _, failed -> thrown.add(failed) }),
-            StandardTestDispatcher(scheduler),
-        ) {
-            object : AfterSorting {
-                override suspend fun run(refs: Collection<MessageRef>?) {
-                    check(!fails) { "made-up failure" }
-                    asked.add(refs)
-                }
-            }
+    private fun step(name: String) =
+        AfterSorting { refs ->
+            check(!fails) { "made-up failure" }
+            asked.add("$name $refs")
         }
 
+    private val hook =
+        AfterSync(
+            CoroutineScope(SupervisorJob() + CoroutineExceptionHandler { _, failed -> thrown.add(failed) }),
+            StandardTestDispatcher(scheduler),
+            { step("codes") },
+            { step("updates") },
+        )
+
     @Test
-    fun itReturnsAtOnceAndPassesTheRefsOn() {
-        hook.sorted(listOf(REF))
-        assertEquals(emptyList<Any>(), asked)
+    fun itReturnsAtOnceAndPassesAnArrivalToBoth() {
+        hook.sorted(listOf(REF), false)
+        assertEquals(emptyList<String>(), asked)
 
         scheduler.advanceUntilIdle()
 
-        assertEquals(listOf<Collection<MessageRef>?>(listOf(REF)), asked)
+        assertEquals(listOf("codes ${listOf(REF)}", "updates ${listOf(REF)}"), asked)
+    }
+
+    @Test
+    fun aRebuildChangesNoAlert() {
+        hook.sorted(listOf(REF), true)
+        scheduler.advanceUntilIdle()
+
+        assertEquals(listOf("codes ${listOf(REF)}"), asked)
     }
 
     @Test
     fun aCheckThatFailsThrowsNothing() {
         fails = true
 
-        hook.sorted(listOf(REF))
+        hook.sorted(listOf(REF), false)
         scheduler.advanceUntilIdle()
 
         assertEquals(emptyList<Throwable>(), thrown)

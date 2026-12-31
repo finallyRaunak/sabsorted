@@ -40,11 +40,18 @@ class SystemEventsTest {
     @Test
     fun aStartOfThePhoneOrAnUpdateStartsTheApp() {
         on(Intent.ACTION_BOOT_COMPLETED)
-        assertEquals(StartStepName.entries.size, done.size)
+        assertEquals(StartStepName.entries.size - 1, done.size)
 
         done.clear()
         on(Intent.ACTION_MY_PACKAGE_REPLACED)
         assertEquals(emptyList<String>(), done)
+    }
+
+    @Test
+    fun theReceiverIsToldOnceTheMissedAlertsAreOut() {
+        runBlocking { events.on(Intent.ACTION_BOOT_COMPLETED, null) { done.add("told") } }
+
+        assertEquals("told", done[done.indexOf("missed") + 1])
     }
 
     @Test
@@ -79,7 +86,7 @@ class SystemEventsTest {
         on(CHANGED, true)
 
         assertEquals(listOf<AlertKey>(lost), alerts.removed)
-        assertEquals(StartStepName.entries.size, done.size)
+        assertEquals(StartStepName.entries.size - 1, done.size)
     }
 
     @Test

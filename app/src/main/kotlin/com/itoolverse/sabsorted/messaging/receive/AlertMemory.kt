@@ -16,14 +16,14 @@ enum class Heard { SILENT, HELD_BACK, SOUNDED, ON_CODES }
 class AlertMemory(
     private val most: Int = 500,
 ) {
-    private val heard = LinkedHashMap<AlertKey.Row, Heard>()
+    private val heard = LinkedHashMap<AlertKey, Heard>()
 
     @Synchronized
-    fun of(key: AlertKey.Row): Heard? = heard[key]
+    fun of(key: AlertKey): Heard? = heard[key]
 
     @Synchronized
     fun note(
-        key: AlertKey.Row,
+        key: AlertKey,
         heard: Heard,
     ) {
         this.heard[key] = maxOf(heard, this.heard[key] ?: heard)
@@ -62,11 +62,10 @@ class RecordedAlerts(
         done: (AlertEnd) -> Unit,
     ): (AlertEnd) -> Unit =
         { end ->
-            val key = alert.key as? AlertKey.Row
-            val heard = heardOf(alert, end)
-            if (key != null && heard != null) {
+            val key = alert.key
+            heardOf(alert, end)?.let { heard ->
                 memory.note(key, heard)
-                if (heard == Heard.ON_CODES) receiving { onCodes(key) }
+                if (heard == Heard.ON_CODES && key is AlertKey.Row) receiving { onCodes(key) }
             }
             done(end)
         }

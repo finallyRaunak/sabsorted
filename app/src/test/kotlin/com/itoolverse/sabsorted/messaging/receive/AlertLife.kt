@@ -4,7 +4,9 @@ import com.itoolverse.sabsorted.data.model.MessageRef
 import com.itoolverse.sabsorted.data.store.HighestIds
 import com.itoolverse.sabsorted.data.store.NewSms
 import com.itoolverse.sabsorted.data.store.ReceiveStore
+import com.itoolverse.sabsorted.messaging.alert.AlertState
 import com.itoolverse.sabsorted.messaging.alert.MessageAlerts
+import com.itoolverse.sabsorted.messaging.alert.senderKeyOf
 import com.itoolverse.sabsorted.messaging.hand.EndRecordFile
 import com.itoolverse.sabsorted.messaging.hand.InHand
 import com.itoolverse.sabsorted.messaging.hand.ReducedState
@@ -62,6 +64,7 @@ internal class AlertLife(
     var deaths = 0
         private set
 
+    val index = FakeIndex(world)
     private var process = Process()
 
     init {
@@ -109,7 +112,10 @@ internal class AlertLife(
         val inHand = InHand()
         private val holdMemory = HoldMemory()
         private val alertMemory = AlertMemory()
-        private val alerts = RecordedAlerts(world.alerts, alertMemory) {}
+        private val alerts: MessageAlerts =
+            RecordedAlerts(world.alerts, alertMemory) { key ->
+                runBlocking { index.setAlerted(key.ref, key.arrivedMs) }
+            }
         private val reduced = ReducedState(EndRecordFile(File(folder, "ends")), { world.now }, 7, { 1 }, { 1 })
         val receiver =
             Receiver(
@@ -137,19 +143,23 @@ internal class AlertLife(
         private val checked =
             CheckedPhone(world.access, world.phoneState, OWN_PACKAGE, { world.now }, { world.elapsed }, { 1 })
 
-        private val codeRows =
-            object : CodeRows {
-                override suspend fun unalerted(
-                    sinceMs: Long,
-                    aboveSms: Long,
-                    aboveMms: Long,
-                ) = emptyList<MessageRef>()
+        private val lateCodes: LateCodes =
+            LateCodes(
+                this,
+                inHand,
+                checked,
+                index,
+                index::read,
+                alertMemory,
+                holdMemory = holdMemory,
+                unsavedWaitMs = 0,
+            )
 
-                override suspend fun setAlerted(
-                    ref: MessageRef,
-                    dateMs: Long,
-                ) = Unit
-            }
+        private val updates = AlertUpdates(this, inHand, checked, { index.sortedAs(it) }, index::read)
+
+        suspend fun sorted(refs: List<MessageRef>) {
+            if (refs.isNotEmpty()) SortingSteps(lateCodes, updates).run(refs)
+        }
 
         private val retries = {
             HoldRetry(
@@ -167,7 +177,7 @@ internal class AlertLife(
 
         private val work =
             AppStartWork(
-                StartCalls(retries, {}, {}, {}),
+                StartCalls(retries, {}, { sorted(index.sort()) }, {}, { sorted(index.sort()) }),
                 {
                     ClockWatch(
                         world.phoneState,
@@ -187,19 +197,19 @@ internal class AlertLife(
                         inHand,
                         checked,
                         { world.notices },
-                        { emptySet() },
+                        { index.sortedAs(it) },
                         memory = holdMemory,
                         unsavedWaitMs = 0,
                     )
                 },
                 { NoSending },
                 { NoPictures },
-                { LateCodes(this, inHand, checked, codeRows, { emptyList() }, alertMemory, unsavedWaitMs = 0) },
+                { lateCodes },
                 { StorageWatch({ Long.MAX_VALUE }, File(folder, "low"), { alerts }, world.access) },
             )
 
         val start =
-            MessagingStart(reduced, {}) {
+            MessagingStart(reduced, { sorted(index.sort(listOf(it))) }) {
                 step()
                 work.run(it)
             }
@@ -243,6 +253,17 @@ internal class AlertLife(
     fun start(reason: StartReason = StartReason.PROCESS) = inProcess { runBlocking { start.run(reason) } }
 
     fun isFirstTimeOver() = runBlocking { world.phoneState.state.first() }.hadRole
+
+    fun muteSender() {
+        val key = AlertState().senderKeyOf(SENDER, null, world.numberFormatter())!!
+        world.state.state = AlertState(muted = setOf(key))
+    }
+
+    /** The data layer sees what is in the store, as it does soon after a change. */
+    fun sync() = inProcess { runBlocking { sorted(index.sort()) } }
+
+    /** The person swipes every alert away. */
+    fun dismiss() = world.alerts.listed.clear()
 
     fun heldNotAlerted(sms: NewSms) = world.held.hold(HeldMessage.Sms(sms))
 }

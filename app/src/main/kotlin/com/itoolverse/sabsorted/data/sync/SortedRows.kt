@@ -7,5 +7,8 @@ import com.itoolverse.sabsorted.data.model.MessageRef
  * waits for it.
  */
 fun interface SortedRows {
-    fun sorted(refs: List<MessageRef>)
+    fun sorted(
+        refs: List<MessageRef>,
+        isRebuild: Boolean,
+    )
 }

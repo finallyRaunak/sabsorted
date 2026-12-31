@@ -3,7 +3,9 @@ package com.itoolverse.sabsorted.messaging.receive
 import com.itoolverse.sabsorted.data.model.MessageKind
 import com.itoolverse.sabsorted.data.model.MessageRef
 import com.itoolverse.sabsorted.data.settings.ClockStep
+import com.itoolverse.sabsorted.messaging.alert.AlertContent
 import com.itoolverse.sabsorted.messaging.alert.AlertEnd
+import com.itoolverse.sabsorted.messaging.alert.AlertMark
 import com.itoolverse.sabsorted.messaging.alert.AlertState
 import com.itoolverse.sabsorted.messaging.alert.AlertWay
 import com.itoolverse.sabsorted.messaging.alert.senderKeyOf
@@ -260,5 +262,95 @@ class MissedAlertsTest {
         world.missed()
 
         assertEquals(listOf("MMS:${picture.id}:${NOW - 2_000}"), world.alerted)
+    }
+
+    @Test
+    fun thePostCarriesTheMarkOfItsRowOfThisDate() {
+        val marked = world.sms(at = NOW - 2_000)
+        val reused = world.sms(at = NOW - 1_000)
+        world.marks[marked to NOW - 2_000] = SortedAs(isScam = true)
+        world.marks[reused to NOW - 9_000] = SortedAs(isSpam = true, isScam = true)
+
+        world.missed()
+
+        assertEquals(listOf(AlertMark.POSSIBLE_SCAM, AlertMark.NONE), world.alerts.posted.map { it.mark })
+        assertEquals(listOf(AlertWay.SOUND, AlertWay.SOUND), world.alerts.posted.map { it.way })
+    }
+
+    @Test
+    fun twoCopiesOfOneDeliveryGetOneAlertAndBothAreMarked() {
+        val first = world.sms(at = NOW - 5_000, sentAt = NOW - 9_000)
+        val second = world.sms(at = NOW - 4_000, sentAt = NOW - 9_000)
+
+        world.missed()
+
+        assertEquals(listOf(tag(first)), world.alerts.sounds)
+        assertTrue(isSeen(first) && isSeen(second))
+    }
+
+    @Test
+    fun copiesStayUnseenWhileNoAlertOfTheirsShows() {
+        val first = world.sms(at = NOW - 5_000, sentAt = NOW - 9_000)
+        val second = world.sms(at = NOW - 4_000, sentAt = NOW - 9_000)
+        world.alerts.end = AlertEnd.NOT_ALLOWED
+
+        world.missed()
+
+        assertFalse(isSeen(first) || isSeen(second))
+        assertFalse(world.inHand.holds(second))
+    }
+
+    @Test
+    fun aCheckThatCouldNotFinishSaysSo() {
+        world.sms()
+        assertTrue(world.missed())
+
+        world.store.android.failsSmsQueries = true
+        assertFalse(world.missed())
+
+        world.store.android.failsSmsQueries = false
+        world.inHand.take()
+        assertFalse(world.missed())
+    }
+
+    @Test
+    fun aDownloadedPictureMessageAlertsAsAMessage() {
+        world.mms(NOW - 1_000)
+
+        world.missed()
+
+        val alert = world.alerts.posted.single()
+        assertEquals(AlertContent.TEXT to null, alert.content to alert.body)
+    }
+
+    @Test
+    fun atATrueFirstTimeWithNoFloorYetAnotherAppsMessagesStayUntouched() {
+        world.isTrueFirstTime = true
+        val theirs = world.sms(creator = OTHER_APP)
+        val ours = world.sms()
+
+        assertFalse(world.missed())
+
+        assertEquals(listOf(tag(ours)), world.alerted)
+        assertFalse(isSeen(theirs))
+    }
+
+    @Test
+    fun aPictureMessageThatIsNotDownloadedAlertsAsWaiting() {
+        world.store.android.addMms(
+            "date" to (NOW - 1_000) / 1_000,
+            "creator" to OWN_PACKAGE,
+            "m_type" to 130,
+            from = SENDER,
+        )
+
+        world.missed()
+
+        assertEquals(
+            AlertContent.PICTURE_WAITING,
+            world.alerts.posted
+                .single()
+                .content,
+        )
     }
 }

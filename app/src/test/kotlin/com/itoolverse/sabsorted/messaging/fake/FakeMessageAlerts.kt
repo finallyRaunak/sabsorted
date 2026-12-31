@@ -6,6 +6,7 @@ import com.itoolverse.sabsorted.messaging.alert.AlertWay
 import com.itoolverse.sabsorted.messaging.alert.MessageAlerts
 import com.itoolverse.sabsorted.messaging.alert.NewAlert
 import com.itoolverse.sabsorted.messaging.alert.SeenMarks
+import com.itoolverse.sabsorted.parser.AlertChannel
 
 /**
  * Alerts that only take notes. A post is confirmed at once, and writes its mark through [marks], unless
@@ -59,6 +60,7 @@ class FakeMessageAlerts(
             if (ended == AlertEnd.SHOWING) {
                 if (!isQuiet) sounds.add(alert.key.tag)
                 listed.add(alert.key.tag)
+                if (alert.channel == AlertChannel.CODES) asCode.add(alert.key.tag)
             }
             if (ended != AlertEnd.NOT_SHOWING && ended != AlertEnd.NOT_ALLOWED) marks?.set(alert.key, true)
             done(ended)
@@ -94,8 +96,16 @@ class FakeMessageAlerts(
         done(if (isAllowed) AlertEnd.COUNTED else end)
     }
 
+    /** What was updated, and how often one was that showed nowhere. */
+    val updated = mutableListOf<NewAlert>()
+    var updatedUnlisted = 0
+
+    /** The tags that are listed on the codes channel. */
+    private val asCode = mutableSetOf<String>()
+
     override fun update(alert: NewAlert) {
-        posted.add(alert)
+        updated.add(alert)
+        if (alert.key.tag !in listed) updatedUnlisted++
     }
 
     override fun replace(
@@ -121,7 +131,9 @@ class FakeMessageAlerts(
         listed.remove(key.tag)
     }
 
-    override fun isShowing(key: AlertKey): Boolean = posted.any { it.key == key } && key !in removed
+    override fun isShowing(key: AlertKey): Boolean = key.tag in listed
+
+    override fun isShowingAsCode(key: AlertKey): Boolean = key.tag in listed && key.tag in asCode
 
     override fun heldShowing(): List<AlertKey.Held> =
         listed.filter { it.startsWith("HELD:") }.map { AlertKey.Held(it.removePrefix("HELD:")) }
