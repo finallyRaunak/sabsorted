@@ -2,6 +2,9 @@
 """Picture messages against the lab's server: fetched, sent to one and to a group, ended at each step,
 tried again, and fetched while the disk is full."""
 
+import re
+
+import labkit
 import mmsc
 import msgjudge
 import msgmarks
@@ -234,15 +237,44 @@ def sending(run, bench, args, server):
                 run.case("send: %s" % rule, death)
 
 
-def allow_pictures(bench):
-    bench.shell("svc data enable")
-    # Some emulator SIMs say their network takes no picture messages, and the app then refuses to send one.
-    root = "su 0 " if bench.rooted else ""
-    bench.shell("%scmd phone cc set-value -p enabledMMS true >/dev/null 2>&1 || true" % root)
+CARRIERS = "content://telephony/carriers"
+
+
+class AllowPictures:
+    """Picture messages go to the server of these scripts and nowhere else, as long as this is entered: the
+    emulator's own settings name the address of a real network."""
+
+    def __init__(self, bench, server):
+        self.bench, self.url, self.before = bench, server.send_url, {}
+
+    def _set(self, row, url):
+        self.bench.shell("su 0 content update --uri %s --bind mmsc:s:'%s' --where '_id=%s'" % (CARRIERS, url, row))
+
+    def _now(self):
+        found = self.bench.ask("su 0 content query --uri %s --projection _id:mmsc --where 'current=1'" % CARRIERS)
+        return dict(re.findall(r"_id=(\d+), mmsc=(\S*)", found))
+
+    def __enter__(self):
+        if not self.bench.rooted:
+            raise labkit.LabError("Where pictures are sent to can be set only as root")
+        self.before = self._now()
+        for row in self.before:
+            self._set(row, self.url)
+        now = self._now()
+        if not now or set(now.values()) != {self.url}:
+            raise labkit.LabError("Where pictures are sent to could not be set")
+        self.bench.shell("svc data enable")
+        # Some emulator SIMs say their network takes no picture messages, and the app then refuses to send one.
+        self.bench.shell("su 0 cmd phone cc set-value -p enabledMMS true >/dev/null 2>&1 || true")
+        return self
+
+    def __exit__(self, *_):
+        for row, url in self.before.items():
+            self._set(row, url)
 
 
 def pictures(run, bench, args, server):
-    allow_pictures(bench)
-    fetching(run, bench, args, server)
-    sending(run, bench, args, server)
-    disk_full(run, bench, args, server)
+    with AllowPictures(bench, server):
+        fetching(run, bench, args, server)
+        sending(run, bench, args, server)
+        disk_full(run, bench, args, server)

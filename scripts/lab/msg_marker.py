@@ -8,7 +8,7 @@ import mmsc
 import msg_send
 import msgjudge
 import msgparse
-from msg_pictures import _until_fetched, allow_pictures
+from msg_pictures import _until_fetched, AllowPictures
 from msgdevice import PKG, SENDER
 
 MARK = "zq7marker"
@@ -140,25 +140,25 @@ def marker(run, bench, args, server):
             passed = False
         return dict(found, ran=ran, missing=missing, calls=calls, crashes=bench.crashes(), **{"pass": passed})
 
-    allow_pictures(bench)
-    learnt = run.case("marker through every path", paths, always=True)
-    # Every part that was called is made to fail once, under each flow that calls it.
-    for call in sorted(set(learnt["calls"])):
+    with AllowPictures(bench, server):
+        learnt = run.case("marker through every path", paths, always=True)
+        # Every part that was called is made to fail once, under each flow that calls it.
+        for call in sorted(set(learnt["calls"])):
 
-        def failing(call=call):
-            app, lines = _fresh(bench)
-            bench.plan("fail %s 1" % call)
-            for flow in flows.values():
-                flow(bench, bench.number())
-                bench.sleep(3)
-                if not bench.pid():
-                    break
-            met = bool(bench.done_rules())
-            _log(bench, app, lines)
-            found = _search(bench, lines)
-            passed = msgjudge.marker(found, rule_met=met)
-            if passed and not found["log_lines_of_the_app"]:
-                passed = False
-            return dict(found, failure_met=met, crashes=bench.crashes(), **{"pass": passed})
+            def failing(call=call):
+                app, lines = _fresh(bench)
+                bench.plan("fail %s 1" % call)
+                for flow in flows.values():
+                    flow(bench, bench.number())
+                    bench.sleep(3)
+                    if not bench.pid():
+                        break
+                met = bool(bench.done_rules())
+                _log(bench, app, lines)
+                found = _search(bench, lines)
+                passed = msgjudge.marker(found, rule_met=met)
+                if passed and not found["log_lines_of_the_app"]:
+                    passed = False
+                return dict(found, failure_met=met, crashes=bench.crashes(), **{"pass": passed})
 
-        run.case("marker with %s failing" % call, failing)
+            run.case("marker with %s failing" % call, failing)
