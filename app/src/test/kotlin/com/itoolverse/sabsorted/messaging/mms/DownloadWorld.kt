@@ -79,6 +79,9 @@ internal class DownloadWorld : Closeable {
         private set
     var dieAt = Int.MAX_VALUE
 
+    /** Where user.db and the fetched files are. */
+    val userFolder get() = folder.root
+
     val alerts =
         FakeMessageAlerts(
             object : SeenMarks {

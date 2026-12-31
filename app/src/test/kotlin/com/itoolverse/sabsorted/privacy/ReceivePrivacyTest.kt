@@ -4,6 +4,7 @@ package com.itoolverse.sabsorted.privacy
 
 import com.itoolverse.sabsorted.data.store.SmsAccess
 import com.itoolverse.sabsorted.messaging.fake.FakeHeldNotices
+import com.itoolverse.sabsorted.messaging.fake.FakeUniqueWork
 import com.itoolverse.sabsorted.messaging.fake.fakePictureStore
 import com.itoolverse.sabsorted.messaging.mms.Notices
 import com.itoolverse.sabsorted.messaging.mms.notice
@@ -11,6 +12,7 @@ import com.itoolverse.sabsorted.messaging.receive.AfterReceive
 import com.itoolverse.sabsorted.messaging.receive.ArrivalClock
 import com.itoolverse.sabsorted.messaging.receive.BoundedCheck
 import com.itoolverse.sabsorted.messaging.receive.Deliveries
+import com.itoolverse.sabsorted.messaging.receive.HeldRetries
 import com.itoolverse.sabsorted.messaging.receive.HoldMemory
 import com.itoolverse.sabsorted.messaging.receive.HoldRetry
 import com.itoolverse.sabsorted.messaging.receive.IncomingSms
@@ -99,10 +101,12 @@ private class Phone(
 
     fun notice(bytes: ByteArray) = receiver.notice({ notices }, bytes, 2, harness.inHand.take())
 
-    /** As a new process: what is held is put into the store. */
+    val work = FakeUniqueWork()
+
+    /** As a new process: what is held is put into the store, and the job for what still waits is set. */
     fun retry() {
         receiver = newReceiver()
-        HoldRetry(
+        val held = HoldRetry(
             parts = harness,
             receiver = receiver,
             inHand = harness.inHand,
@@ -114,7 +118,8 @@ private class Phone(
                     override fun isReady() = true
                 },
             memory = HoldMemory(),
-        ).run()
+        )
+        HeldRetries(held::waitingSince, work, clock = { NOW }).now()
     }
 }
 
@@ -144,6 +149,7 @@ class ReceivePrivacyTest {
         phone.harness.disk.isFull = false
         watch.leaving("$name, held retry") { phone.retry() }
         watch.files("$name, retried", phone.folder, ::mayHold)
+        phone.work.jobs.forEach { (job, request) -> watch.work(name, job, request) }
         watch.alerts(name, phone.harness.alerts.posted, problems = phone.harness.alerts.problems)
     }
 

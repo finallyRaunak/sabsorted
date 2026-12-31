@@ -99,6 +99,15 @@ internal class Trip(
     }
 }
 
+/**
+ * Whether the call that is about to fail is one of [methods] in [file]: a made-up part that throws where the app's
+ * own never does, as that catches all that Android or a disk throws (see AdapterPrivacyTest).
+ */
+internal fun isStandInFor(
+    file: String,
+    methods: Set<String>,
+): Boolean = Throwable().stackTrace.any { it.fileName == file && it.methodName in methods }
+
 /** [run] once with each call that can fail failing, the kinds of error in turn, and once with none. */
 internal fun sweep(run: (Trip) -> Unit) {
     var at = 0
