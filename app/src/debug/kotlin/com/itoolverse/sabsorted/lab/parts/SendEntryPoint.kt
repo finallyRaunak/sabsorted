@@ -1,5 +1,5 @@
-// `msg-send`, `msg-picture`, `msg-retry`, `msg-fetch` and `msg-sims`: what a person's tap would do, asked by a
-// script through the app's own instances, as there is no screen for it yet. Each writes `<command>.json`.
+// `msg-send`, `msg-picture`, `msg-retry`, `msg-fetch`, `msg-undo` and `msg-sims`: what a person's tap would do,
+// asked by a script through the app's own instances, as there is no screen for it yet. Each writes `<command>.json`.
 
 package com.itoolverse.sabsorted.lab.parts
 
@@ -9,6 +9,8 @@ import android.os.Bundle
 import com.itoolverse.sabsorted.SabSortedApplication
 import com.itoolverse.sabsorted.data.model.MessageKind
 import com.itoolverse.sabsorted.data.model.MessageRef
+import com.itoolverse.sabsorted.data.settings.SettingsRepository
+import com.itoolverse.sabsorted.data.settings.UndoTime
 import com.itoolverse.sabsorted.lab.LabCommand
 import com.itoolverse.sabsorted.lab.LabLog
 import com.itoolverse.sabsorted.lab.data.json
@@ -35,6 +37,8 @@ internal interface SendEntryPoint {
     fun port(): SmsPort
 
     fun attachments(): PictureAttachments
+
+    fun settings(): SettingsRepository
 }
 
 private const val SIDE = 320
@@ -66,6 +70,9 @@ private class Tools(
     context: Context,
 ) {
     val app = context.applicationContext as SabSortedApplication
+
+    /** There once the text is saved as a draft: before that there is no message that could be lost. */
+    val typed = partsAnswer(context, "msg-typed")
     val entry = EntryPointAccessors.fromApplication(app, SendEntryPoint::class.java)
     val sender = app.sender.get()
 
@@ -89,7 +96,10 @@ private class Tools(
     suspend fun type(
         ready: Ready,
         text: String,
-    ) = check(sender.drafts.appendFromOutside(ready.chatKey, ready.recipients, text, UUID.randomUUID().toString()))
+    ) {
+        check(sender.drafts.appendFromOutside(ready.chatKey, ready.recipients, text, UUID.randomUUID().toString()))
+        writeAtOnce(typed, json(mapOf("typed" to true)))
+    }
 }
 
 private fun command(
@@ -163,12 +173,19 @@ private suspend fun Tools.fetch(args: Bundle): Map<String, Any?> {
     return mapOf("asked" to true)
 }
 
+private suspend fun Tools.undo(args: Bundle): Map<String, Any?> {
+    val time = UndoTime.entries.first { it.seconds == args.getInt("seconds") }
+    entry.settings().update { it.copy(undoTime = time) }
+    return mapOf("seconds" to time.seconds)
+}
+
 internal val sendCommands: List<LabCommand> =
     listOf(
         command("msg-send") { send(it) },
         command("msg-picture") { picture(it) },
         command("msg-retry") { retry(it) },
         command("msg-fetch") { fetch(it) },
+        command("msg-undo") { undo(it) },
         command("msg-sims") { _ ->
             mapOf("sims" to entry.port().sims()?.map { it.subId }, "default" to entry.port().defaultSmsSim())
         },

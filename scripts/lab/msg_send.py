@@ -3,7 +3,7 @@
 
 import msgjudge
 import msgmarks
-from msgdevice import QUIET, SENDER, text
+from msgdevice import PARTS, QUIET, SENDER, text
 
 FLOWS = ("sms1", "sms3")
 # A subscription no emulator has, as a SIM that was taken out looks to the app.
@@ -94,16 +94,16 @@ def send_deaths(run, bench, args, server):
                     clear_radio(bench)
                     number = bench.number()
                     bench.plan(rule)
+                    bench.as_app("rm -f %s/msg-typed.json" % PARTS)
                     tap(bench, number, long)
                     fired = bench.fired()
                     bench.sleep(3)
                     bench.next_start()
                     bench.sleep(5)
                     found = judge_send(bench, number, parts, bench.listing())
-                    verdict = msgjudge.send_right(found)
-                    if not fired and verdict:
-                        verdict = None
-                    return dict(found, fired=fired, **{"pass": verdict})
+                    typed = bool(bench.app_file("%s/msg-typed.json" % PARTS).strip())
+                    verdict = msgjudge.send_death(found, bool(fired), typed)
+                    return dict(found, fired=fired, typed=typed, **{"pass": verdict})
 
                 run.case("%s %s" % (flow, rule), death)
 

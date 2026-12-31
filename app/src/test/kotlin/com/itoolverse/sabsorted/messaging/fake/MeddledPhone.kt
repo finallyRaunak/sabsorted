@@ -21,6 +21,10 @@ private const val STEP_MS = 100L
 /** A summary not listed for this long may have been given up. */
 private const val GIVEN_UP_MS = 2_500L
 
+/** Or this many posts of it, fewer than that apart when the count changes, the last of them left this long. */
+private const val GIVEN_UP_POSTS = 5
+private const val GIVEN_UP_REST_MS = 500L
+
 class MeddledPhone(
     private val random: Random,
     seed: Int,
@@ -65,6 +69,8 @@ class MeddledPhone(
 
     /** Since when a summary has been posted that no list has shown. */
     private var unlistedSince: Long? = null
+    private var unlistedPosts = 0
+    private var lastTryAt = 0L
     private var lastSummary = 0L
 
     /** Android added a header of its own and the poster has not looked since. */
@@ -96,7 +102,11 @@ class MeddledPhone(
                     if (posting is Posting.Summary) {
                         book.summaryPosted(posting)
                         lastSummary = posting.stamp
-                        if (unlistedSince == null) unlistedSince = clock.now()
+                        if (unlistedSince == null) {
+                            unlistedSince = clock.now()
+                            unlistedPosts = 0
+                        }
+                        if (++unlistedPosts == GIVEN_UP_POSTS) lastTryAt = clock.now()
                     }
                     if (!android.holds(posting.tag)) looked.remove(posting.tag)
                     android.post(posting)
@@ -137,7 +147,11 @@ class MeddledPhone(
                 }
         }
 
-    private fun isSummaryStuck() = unlistedSince?.let { clock.now() - it >= GIVEN_UP_MS } == true
+    private fun isSummaryStuck(): Boolean {
+        val since = unlistedSince ?: return false
+        val isTried = unlistedPosts >= GIVEN_UP_POSTS && clock.now() - lastTryAt >= GIVEN_UP_REST_MS
+        return isTried || clock.now() - since >= GIVEN_UP_MS
+    }
 
     private fun isTheWorkersLook() = isWorking && depth == 0 && !isHearing
 

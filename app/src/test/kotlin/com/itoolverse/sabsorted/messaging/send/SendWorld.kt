@@ -176,6 +176,9 @@ internal class SendWorld : Closeable {
     var reports = false
     var now = 1_000_000L
     var timers = mutableListOf<Pair<Long, suspend () -> Unit>>()
+
+    /** Keeps each wait for [fire]; a test may put the app's own timer in its place. */
+    var undoTimer = UndoTimer { delayMs, work -> timers += delayMs to work }
     val handedOverSeen = mutableListOf<Long>()
     var isSettled = false
 
@@ -387,7 +390,7 @@ internal class SendWorld : Closeable {
                 check(!choicesFail) { "made up failure" }
                 SendChoices(undoMs, reports, newChatSim)
             },
-            timer = { delayMs, work -> timers += delayMs to work },
+            timer = { delayMs, work -> undoTimer.start(delayMs, work) },
             clock = { now },
             io = Dispatchers.Unconfined,
             notes =

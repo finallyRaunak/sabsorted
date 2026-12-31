@@ -6,7 +6,7 @@ import msg_send
 import msgjudge
 import msgparse
 from msg_pictures import _received, _until_fetched
-from msgdevice import PKG, text
+from msgdevice import PKG, QUIET, text
 
 # What the shade says when another app is the SMS app: the tag of that alert.
 WARNING = "ROLE_LOST"
@@ -87,6 +87,7 @@ def _case(bench, what, flow, server):
         found = msg_send.judge_send(bench, number, 1, bench.listing())
         result.update(radio_after=found["radio"], own_after=found["radio_own"], places=found["places"], state=found["state"], cut=found["cut"])
     else:
+        bench.sleep(QUIET)  # A second copy may come late.
         rows = bench.rows_of(number)
         length = len(text(number))
         result.update(rows_after=len(rows), cut=[number] if any(r["length"] != length for r in rows) else [])

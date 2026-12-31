@@ -361,7 +361,7 @@ Until that check, an older one whose parties another app changed, with all light
 | Moment | What happens |
 |--------|--------------|
 | Role lost | Android may [stop the app](https://android.googlesource.com/platform/packages/modules/Permission/+/refs/heads/android17-release/PermissionController/role-controller/java/com/android/role/controller/model/Role.java). Nothing is sent, fetched or written to Android's store, and no message is alerted; the app tries to alert once that it lost the role. Unfinished work stays as it is. Purging, restoring and backing up (not built) become `PAUSED` |
-| Role regained | Change no floor. Run the missed-alert check (`DATA-18`), which keeps what the other app saved silent where `creator` is known to work, and a full light pass, and do the whole [start](#operations) again, which goes on with unfinished work. Paused operations resume through their workers. If anything was read while we were not the default, read it again once the three hours have passed |
+| Role regained | Change no floor. Run the missed-alert check (`DATA-18`), which keeps what the other app saved silent where `creator` is known to work, and a full light pass, and do the whole [start](#operations) again, which goes on with unfinished work. Paused operations resume through their workers. If anything was read while we were not the default, read it again once the three hours have passed (this last reading is not built yet, `ROLE-6`) |
 
 ## Operations
 

@@ -27,8 +27,9 @@ class MessageTest(unittest.TestCase):
         stored = (tests / "Vectors.kt").read_text(encoding="utf-8")
         flat = "".join(stored.replace('" +', "").split()).replace('"', "").lower()
 
-        # The send request the app is tested with is the one the app itself writes.
-        for name in ("RETRIEVED", "NOTIFY_RESPONSE", "ACKNOWLEDGEMENT"):
+        # The send request the app is tested with is the one the app itself writes. It never sends the
+        # acknowledgement, only the response to a notice.
+        for name in ("RETRIEVED", "NOTIFY_RESPONSE"):
             self.assertIn(mmsc.test_vectors()[name].hex(), flat, name)
 
     def test_a_send_request_tells_its_type_and_how_many_it_names(self):
@@ -122,6 +123,13 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(mmsc.SEND_CONF, mmsc.message_type(answer))
         self.assertEqual([3], self.server.sends)
         self.assertEqual(0, self.server.acknowledgements)
+
+    def test_a_send_carries_its_text_and_its_whole_picture(self):
+        picture = b"\xff\xd8\xff\xe0 made up \xff\xd9"
+        self.assertTrue(mmsc.carries(b"..made up 1.." + picture, "made up 1"))
+        self.assertFalse(mmsc.carries(b"..made up 1..", "made up 1"))
+        self.assertFalse(mmsc.carries(b"..made up 1.." + picture[:-2], "made up 1"))
+        self.assertFalse(mmsc.carries(picture, "made up 1"))
 
     def test_an_acknowledgement_is_counted_apart(self):
         for kind in (mmsc.NOTIFY_RESP, mmsc.ACKNOWLEDGE):
