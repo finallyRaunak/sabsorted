@@ -50,12 +50,15 @@ class CheckedPoster(
         done: (AlertEnd) -> Unit,
     ): Boolean {
         val tag = alert.key.tag
+        // A code to be heard, found in what was swiped away as something else: it was never told.
+        if (alert.way == AlertWay.SOUND && isLateCode(alert)) board.forgetDismissed(tag)
         val end =
             when {
                 // A last copy is posted for a blocked sender too, without a sound: it is all there is.
                 alert.way == AlertWay.HOLD_BACK && alert.kind() != Kind.LAST_COPY -> AlertEnd.HELD_BACK
 
-                board.isDismissed(tag) -> AlertEnd.SHOWING
+                // Not posted and not listed, so not to be taken for heard.
+                board.isDismissed(tag) -> AlertEnd.HELD_BACK
 
                 else -> return false
             }
@@ -209,7 +212,8 @@ class CheckedPoster(
 
     /**
      * The person swiped or tapped the alert with this tag away, the summary's included; [stamp] is the one that
-     * alert was posted with ([Posting.heard]). It is settled as seen, and in this process never posted again.
+     * alert was posted with ([Posting.heard]). It is settled as seen, and in this process posted again only for a
+     * code found since.
      * The word of an alert that a newer one has since replaced changes nothing.
      */
     fun dismissed(

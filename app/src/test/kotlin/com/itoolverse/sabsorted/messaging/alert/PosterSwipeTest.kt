@@ -2,7 +2,10 @@ package com.itoolverse.sabsorted.messaging.alert
 
 import com.itoolverse.sabsorted.messaging.fake.AlertRig
 import com.itoolverse.sabsorted.messaging.fake.alert
+import com.itoolverse.sabsorted.messaging.fake.codes
 import com.itoolverse.sabsorted.messaging.fake.dismissed
+import com.itoolverse.sabsorted.messaging.fake.made
+import com.itoolverse.sabsorted.messaging.fake.madeKey
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -66,6 +69,38 @@ class PosterSwipeTest {
 
         assertTrue(isPosted)
         assertEquals(1, sounds(first))
+    }
+
+    // A picture message's notice, swiped away, then a code in the message under the same tag.
+    @Test
+    fun aCodeFoundAfterTheSilentAlertWasSwipedIsPostedAndSounds() {
+        val notice = made(madeKey(1), way = AlertWay.SILENT)
+        rig.post(notice)
+        rig.android.dismiss(notice.key.tag)
+        rig.poster.dismissed(notice.key.tag)
+        rig.executor.runAll()
+        val code = made(madeKey(1), codes = codes("482913"))
+
+        rig.post(code)
+
+        assertEquals(1, sounds(code))
+        assertTrue(rig.isShown(code))
+        assertEquals(AlertEnd.SHOWING, rig.ends.getValue(code.key.tag).last())
+    }
+
+    // Answered as showing, it would be taken for heard.
+    @Test
+    fun whatIsNotPostedOverASwipedAlertIsNotAnsweredAsShowing() {
+        val notice = made(madeKey(1), way = AlertWay.SILENT)
+        rig.post(notice)
+        rig.android.dismiss(notice.key.tag)
+        rig.poster.dismissed(notice.key.tag)
+        rig.executor.runAll()
+
+        rig.post(made(madeKey(1)))
+
+        assertEquals(AlertEnd.HELD_BACK, rig.ends.getValue(notice.key.tag).last())
+        assertFalse(rig.isShown(notice))
     }
 
     @Test
