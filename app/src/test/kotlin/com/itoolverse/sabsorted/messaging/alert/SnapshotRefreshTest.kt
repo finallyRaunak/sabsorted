@@ -27,6 +27,8 @@ private const val LIMIT = 10_000L
 
 /** The file is brought up to what was replaced or renamed, by whoever finds it, without ever waiting for it. */
 class SnapshotRefreshTest {
+    private val owing = CoroutineScope(SupervisorJob())
+
     @get:Rule
     val folder = TemporaryFolder()
 
@@ -53,7 +55,7 @@ class SnapshotRefreshTest {
         }
 
     private val keeper: SnapshotKeeper by lazy {
-        SnapshotKeeper(file, databases, settings, FakePhoneState()) { emptyMap() }
+        SnapshotKeeper(file, databases, settings, FakePhoneState(), owing) { emptyMap() }
     }
 
     @After
