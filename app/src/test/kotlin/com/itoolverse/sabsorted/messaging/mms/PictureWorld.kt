@@ -352,7 +352,8 @@ internal class PictureWorld : Closeable {
         type: String? = "image/jpeg",
         name: String? = "holiday.jpg",
         chat: String = GROUP,
-    ) = runBlocking { attachments.attach(chat, listOf(ASHA, RAVI), TextPick(bytes, type, name), 1, emptySet()) }
+        threads: Set<Long> = emptySet(),
+    ) = runBlocking { attachments.attach(chat, listOf(ASHA, RAVI), TextPick(bytes, type, name), 1, threads) }
 
     fun send(
         vararg to: String = arrayOf(ASHA, RAVI),

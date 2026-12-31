@@ -7,21 +7,24 @@ import com.itoolverse.sabsorted.messaging.send.PICTURE_FAILED
 import com.itoolverse.sabsorted.messaging.send.PICTURE_UNCLEAR
 import com.itoolverse.sabsorted.messaging.send.RESULT_ACCEPTED
 import com.itoolverse.sabsorted.messaging.send.ResultAddress
+import com.itoolverse.sabsorted.messaging.send.SendStart
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import kotlin.random.Random
 
-private const val ACTS = 14
+private const val ACTS = 20
 private const val SENT_BOX = 2L
 private const val DEFINITE = PICTURE_FAILED - 11
 private const val UNCLEAR = PICTURE_UNCLEAR - 4
 
 /**
- * One group chat, in a random order: typing, attaching, taps to one and to the group, undo, timers, leaving,
+ * One group chat, in a random order: a box that may be behind, drafts left by another app, text shared into the
+ * chat, typing, emptying, attaching, removing, taps to one and to the group, undo, timers, leaving,
  * other tries, results that are lost, late, doubled or contradict, and deaths, files, database, store, radio,
- * role and SIM that fail. A tap hands over once at most; every text and file stays in one place; no state says
- * more than the results; no send that may be tried again is without its file.
+ * role and SIM that fail. A tap hands over once at most; every text and file stays in one place, or is sent
+ * once; nothing is sent that the box did not show; a draft of another app does not come back; no state says more
+ * than the results; no send that may be tried again is without its file.
  */
 internal class RandomRun(
     private val phone: PictureWorld,
@@ -31,9 +34,14 @@ internal class RandomRun(
     private var acts = ""
     private var made = 0
 
-    /** Texts and file names that were saved in the draft. */
-    private val texts = mutableListOf<String>()
+    /** Texts and file names that have been in the draft or in a message. */
+    private val texts = mutableSetOf<String>()
     private val files = mutableListOf<String>()
+
+    /** Texts the person cleared, or was clearing when the process ended, and drafts of another app. */
+    private val cleared = mutableSetOf<String>()
+    private val maybeGone = mutableSetOf<String>()
+    private val box = RandomBox(phone)
 
     private val given = HashMap<ResultAddress, MutableSet<Int>>()
     private val retries = HashMap<Long, Int>()
@@ -58,10 +66,20 @@ internal class RandomRun(
 
     private val choices: List<Pair<String, () -> Unit>> =
         listOf(
+            "open" to ::open,
+            "open" to ::open,
             "type" to ::type,
             "type" to ::type,
+            "type" to ::type,
+            "save" to ::save,
+            "save" to ::save,
+            "empty" to ::empty,
+            "theirs" to ::theirs,
+            "shared" to ::shared,
             "attach" to ::attach,
             "attach" to ::attach,
+            "remove" to ::remove,
+            "send" to ::send,
             "send" to ::send,
             "send" to ::send,
             "send" to ::send,
@@ -95,6 +113,8 @@ internal class RandomRun(
         heal()
         if (isDead) {
             acts += "+dead"
+            maybeGone += box.emptied
+            box.close()
             handsNothingOver { phone.restart() }
         }
     }
@@ -178,27 +198,115 @@ internal class RandomRun(
         }
     }
 
+    private fun open() {
+        val theirs = box.open()
+        assertTrue("${where()}: $theirs came back", theirs == null || (theirs !in texts && theirs !in cleared))
+    }
+
     private fun type() {
-        val text = "t${made++}"
-        val old = phone.draftRow()?.body.orEmpty()
-        if (phone.draft(listOf(old, text).filter { it.isNotEmpty() }.joinToString("\n"))) texts += text
+        box.type("t${made++}")
+        if (random.nextBoolean()) save()
+    }
+
+    private fun empty() {
+        box.empty()
+        save()
+    }
+
+    private fun save() {
+        // Noted before, as a clear that dies may have been made.
+        maybeGone += box.emptied
+        forget(box.save())
+    }
+
+    private fun forget(lines: List<String>) {
+        cleared += lines
+        texts -= lines.toSet()
+    }
+
+    // Another app leaves a draft in the chat, with its address or in its thread only.
+    private fun theirs() {
+        val address = if (random.nextBoolean()) GROUP else ""
+        phone.world.store.leaveDraft(address, "o${made++}", made.toLong(), THREAD)
+    }
+
+    private fun shared() {
+        runBlocking {
+            phone.world.sender.drafts
+                .appendFromOutside(GROUP, listOf(ASHA, RAVI), "s${made++}", "hand-in $made")
+        }
     }
 
     private fun attach() {
         val name = "f${made++}.jpg"
-        if (phone.attach(photo(1 + random.nextInt(3_000)), name = name) is AttachEnd.Added) files += name
+        val bytes = photo(1 + random.nextInt(3_000))
+        // What a chat with no draft of ours shows now, which the file is to go into.
+        val shown = if (phone.draftRow() == null) theirsShown() else null
+        val end = phone.attach(bytes, name = name, threads = setOf(THREAD))
+        if (end !is AttachEnd.Added) return
+        files += name
+        if (shown != null) {
+            assertTrue("${where()}: $shown left behind", shown in linesOf(phone.draftRow()?.body))
+        }
+    }
+
+    private fun theirsShown() =
+        runCatching {
+            runBlocking {
+                phone.world.sender.drafts
+                    .open(GROUP, setOf(THREAD))
+                    ?.fromStore
+                    ?.body
+            }
+        }.getOrNull()
+
+    private fun remove() {
+        val one = attachmentsOf(phone.draftRow()?.attachmentFiles).randomOrNull(random) ?: return
+        maybeGone += one.label
+        if (runBlocking { phone.attachments.remove(GROUP, one.file) }) files -= one.label
     }
 
     private fun send() {
         phone.choices = PictureChoices(undoMs = if (random.nextBoolean()) 5_000 else 0)
+        phone.world.undoMs = if (random.nextBoolean()) 5_000 else 0
         sendTaps++
         val before = phone.given.size
         val to = if (random.nextInt(3) == 0) arrayOf(ASHA) else arrayOf(ASHA, RAVI)
-        if (random.nextInt(4) == 0) type()
-        // A message with no file to one person is not a picture message.
-        phone.send(*to)
+        if (random.nextInt(4) == 0) box.type("t${made++}")
+        val view = box.view()
+        val known =
+            phone.world
+                .sends()
+                .map { it.id }
+                .toSet()
+        maybeGone += box.emptied
+        box.tap { seen, tappedAt -> tapped(to, seen, tappedAt) }
         assertTrue(where(), phone.given.size - before <= 1)
+        phone.world.sends().filterNot { it.id in known }.forEach { send ->
+            val unseen = linesOf(send.body) - view.lines.toSet()
+            assertEquals("${where()}: sent unseen", emptyList<String>(), unseen)
+            val files = attachmentsOf(send.attachmentFiles).map { it.label } - view.files.toSet()
+            assertEquals("${where()}: sent unseen", emptyList<String>(), files)
+        }
     }
+
+    // A message with no file to one person is not a picture message, and goes as an SMS.
+    private fun tapped(
+        to: Array<String>,
+        seen: Long,
+        tappedAt: Long,
+    ): Boolean =
+        runBlocking {
+            val start = phone.sender.fromBox(GROUP, to.toList(), 1, seen, tappedAt)
+            if (start is PictureStart.UseSms) {
+                val sms = phone.world.sender.fromBox(GROUP, start.recipients, 1, seen, tappedAt)
+                sms is SendStart.Waiting || sms is SendStart.HandedOver || sms is SendStart.NotSent ||
+                    sms is SendStart.GivenBack
+            } else {
+                start is PictureStart.Waiting || start is PictureStart.HandedOver ||
+                    start is PictureStart.NotSent || start == PictureStart.GivenBack
+            }
+        }
 
     private fun waiting() = phone.sends().filter { it.state == SendState.UNDO_WAIT }
 
@@ -260,7 +368,11 @@ internal class RandomRun(
 
     private fun waitOut() = handsNothingOver { phone.world.waitRunsOut(LONG_AFTER_MS) }
 
-    private fun start() = handsNothingOver { phone.restart() }
+    private fun start() {
+        maybeGone += box.emptied
+        box.close()
+        handsNothingOver { phone.restart() }
+    }
 
     private fun handsNothingOver(work: () -> Unit) {
         val before = phone.given.size
@@ -270,12 +382,16 @@ internal class RandomRun(
 
     private fun check() {
         val sends = phone.sends()
-        val kept = sends.filter { it.state != SendState.DRAFT }
+        val kept = phone.world.sends().filter { it.state != SendState.DRAFT }
         val draft = phone.draftRow()
         val inDraft = attachmentsOf(draft?.attachmentFiles)
-        val lines = draft?.body.orEmpty().split("\n") + kept.flatMap { it.body.orEmpty().split("\n") }
+        val lines = linesOf(draft?.body) + kept.flatMap { linesOf(it.body) }
+        assertEquals("${where()}: cleared and back", emptySet<String>(), cleared.intersect(lines.toSet()))
+        texts += lines
+        forget(texts.filter { it in maybeGone && it !in lines })
         texts.forEach { text -> assertEquals("${where()}: places of $text", 1, lines.count { it == text }) }
         val labels = (inDraft + kept.flatMap { attachmentsOf(it.attachmentFiles) }).map { it.label }
+        files.removeAll { it in maybeGone && it !in labels }
         files.forEach { name -> assertEquals("${where()}: places of $name", 1, labels.count { it == name }) }
         val there = phone.fileNames()
         assertTrue("${where()}: a drafted file is gone", inDraft.all { it.file in there })

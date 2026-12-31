@@ -15,7 +15,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 private const val THEIRS = "made up elsewhere"
-private const val THREAD = 7L
 
 /** Files attached where another app left a draft, and what a box with an old view may do then. */
 class PictureTheirDraftTest {

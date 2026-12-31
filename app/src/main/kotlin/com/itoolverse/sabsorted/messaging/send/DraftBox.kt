@@ -7,7 +7,8 @@ import com.itoolverse.sabsorted.data.store.StoreDraft
  *
  * 1. Before Drafts.open, take Drafts.boxRead as what the box has seen. The box saves nothing until open has
  *    answered; where it shows a draft, keep that one's seen and fromStore instead. open throws where our draft
- *    cannot be read, or is under an old key of the chat and cannot be moved: that is not an empty box.
+ *    cannot be read, or is under an old key of the chat and cannot be moved: that is not an empty box. seen
+ *    means nothing in another process: a box that is restored after one ended opens anew.
  * 2. Save only a box the person has changed since it last took an answer, with a version from Drafts.boxRead
  *    taken as the box is read, and the seen and fromStore it holds.
  * 3. A save answers with the draft as it is after it.
