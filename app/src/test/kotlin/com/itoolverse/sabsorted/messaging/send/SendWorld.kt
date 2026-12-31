@@ -153,6 +153,11 @@ internal class SendWorld : Closeable {
 
             override suspend fun chatKeyNow(recipients: List<String>) =
                 if (isKeyOfASim) null else recipients.map(keyRule).sorted().joinToString(",")
+
+            override suspend fun chatKeyOn(
+                recipients: List<String>,
+                subId: Int?,
+            ) = recipients.map(keyRule).sorted().joinToString(",")
         }
 
     /** Every file of the folder but the database, as one text. */

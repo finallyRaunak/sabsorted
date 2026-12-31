@@ -278,12 +278,20 @@ class QuickReplyTest {
     @Test
     fun anUnexpectedFailureKeepsTheTextTellsAndEnds() {
         oneSim()
-        world.atParts = { error("made-up") }
+        quick =
+            world.newQuickReply(
+                object : ReplySends by world.sender.replies {
+                    override suspend fun send(
+                        reply: Reply,
+                        dateMs: Long,
+                    ): ReplyOutcome = error("made-up")
+                },
+            )
 
         deliver()
 
-        assertEquals(emptyList<Int>(), sims())
-        assertFalse(world.told.isEmpty())
+        assertEquals(listOf(Told.UNSENT), world.told)
+        assertKept()
         assertNull(world.draftText())
         assertEquals(1, ends)
     }
@@ -474,13 +482,14 @@ class QuickReplyTest {
     }
 
     @Test
-    fun severalLocalNumbersTakeTheChatOfTheFirst() {
+    fun severalNumbersInLocalFormAreNotFiledUnderTheFirstPersonsChat() {
         oneSim()
         world.isKeyOfASim = true
 
         deliver(call("smsto:$CALLER,+910000000002"))
 
-        assertEquals(listOf(CALLER, CALLER), world.sends().map { it.chatKey })
+        val own = "$CALLER,+910000000002"
+        assertEquals(listOf(own, own), world.sends().map { it.chatKey })
     }
 
     // As the data layer leaves a message that was sent: the text is in Android's store alone.
@@ -520,6 +529,21 @@ class QuickReplyTest {
 
         assertEquals(Replied.KEPT, other.end)
         assertTrue(world.sends().any { it.recipient == "+910000000003" })
+    }
+
+    @Test
+    fun aSendOfAnotherTextOfTheSameDateIsNotTakenForIt() {
+        oneSim()
+        world.atSend = { world.dieAt = world.points + 3 }
+        runCatching { deliver() }
+        world.atSend = {}
+
+        world.restart()
+        val date = world.sends().first().messageDateMs
+        val other = runBlocking { world.sender.replies.settle(Reply("x", listOf(CALLER), "another text", 1), date) }
+
+        assertEquals(Replied.KEPT, other.end)
+        assertTrue(world.sends().any { it.body == "another text" })
     }
 
     // The first delivery had no database, so a row of Android's store holds the text; then the process ends.

@@ -188,9 +188,14 @@ class QuickReply(
         // A number in local form is keyed by the country of a SIM, also where none is chosen to send on.
         val keySim = sim ?: active?.firstOrNull()?.subId
         val chatKey =
-            orNull { if (numbers.size > 1) keys.chatKeyNow(numbers) else null }
-                ?: orNull { keys.chatKey(numbers.first(), keySim) }
-                ?: numbers.first()
+            if (numbers.size > 1) {
+                // Several people are a chat of their own, never that of the first of them.
+                orNull { keys.chatKeyNow(numbers) }
+                    ?: orNull { keys.chatKeyOn(numbers, keySim) }
+                    ?: numbers.sorted().joinToString(",")
+            } else {
+                orNull { keys.chatKey(numbers.first(), keySim) } ?: numbers.first()
+            }
         val isToChoose = isWhole && subId == null && active?.isEmpty() != true
         return Asked(Reply(chatKey, numbers, call.text, subId), isToChoose, hasOthers)
     }
