@@ -56,7 +56,11 @@ class DownloadCodeTest {
             world.alerts.posted
                 .single()
                 .key
-        world.alerts.onPost = { throw Killed() }
+        // The new alert is up as the process ends.
+        world.alerts.onPost = {
+            world.alerts.listed.add(it.key.tag)
+            throw Killed()
+        }
         runCatching { world.answer(textMessage(OTP)) }
         world.alerts.onPost = {}
         val new =

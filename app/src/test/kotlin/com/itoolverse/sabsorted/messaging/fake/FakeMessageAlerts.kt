@@ -114,7 +114,10 @@ class FakeMessageAlerts(
         done: (AlertEnd) -> Unit,
     ) {
         post(new) {
-            if (it == AlertEnd.SHOWING || it == AlertEnd.COUNTED) removed.add(old)
+            if (it == AlertEnd.SHOWING || it == AlertEnd.COUNTED) {
+                removed.add(old)
+                listed.remove(old.tag)
+            }
             done(it)
         }
     }
