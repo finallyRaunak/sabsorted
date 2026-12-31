@@ -29,6 +29,7 @@ private fun World.tapped(
     val n = ++model.made
     return Tapped("made-up ${way.name.lowercase()} m$n.", way, chat).also {
         it.tappedIn = process
+        it.troublesAtTap = model.troubles
         model.taps += it
         note("  taps $way m$n to ${chat.takeLast(1)}")
     }

@@ -49,7 +49,12 @@ internal fun World.pictureDoneAtOnce(noticed: Noticed) {
 /** A message tapped in this process, after the longest time to undo it, is no longer waiting for that. */
 internal fun World.undoTimeIsOver(ms: Long) {
     if (!isWell() || ms < LONGEST_UNDO_MS) return
-    val mine = model.taps.filter { it.way == Way.BOX && it.tappedIn === process && it.isDone }.map { it.text }
+    val mine =
+        model.taps
+            .filter { it.way == Way.BOX && it.tappedIn === process && it.isDone }
+            // One whose time ended while the database was not to be had waits for the next start.
+            .filter { it.troublesAtTap == model.troubles }
+            .map { it.text }
     val still = Seen(this).sends.filter { it.state == SendState.UNDO_WAIT && it.body in mine }
     if (still.isNotEmpty()) throw Fault("6 undo time over", still.joinToString { "${it.body}" })
 }

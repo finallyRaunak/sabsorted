@@ -68,6 +68,9 @@ internal class Tapped(
     /** The process that was tapped in. */
     var tappedIn: Any? = null
 
+    /** How often a database had been made to fail or wait by the time of the tap. */
+    var troublesAtTap = 0
+
     /** The person wrote over the box it had come back to. */
     var isOverwritten = false
 }
@@ -90,6 +93,7 @@ internal class Model {
     /** Picture calls to Android that were answered. */
     val answeredFetches = mutableSetOf<Int>()
     var deaths = 0
+    var troubles = 0
 
     /** What Android will give again to the next process. */
     var redeliver: (() -> Unit)? = null

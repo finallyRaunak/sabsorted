@@ -78,6 +78,7 @@ internal fun World.open() {
 }
 
 private fun World.database(step: Step) {
+    model.troubles++
     val gate = if (step.a % 3 == 0) phone.derived else phone.user
     note("  ${if (step.a % 3 == 0) "derived" else "user"} ${step.b % 3}")
     when (step.b % 3) {

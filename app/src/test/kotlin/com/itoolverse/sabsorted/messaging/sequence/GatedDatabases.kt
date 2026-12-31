@@ -13,6 +13,7 @@ import com.itoolverse.sabsorted.data.derived.DerivedDatabase
 import com.itoolverse.sabsorted.data.fake.CrashingDriver
 import com.itoolverse.sabsorted.data.user.UserDatabase
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -77,6 +78,8 @@ internal class GatedDatabases(
         val isInside = held != null && currentCoroutineContext()[Inside] != null
         if (!isInside) {
             held?.await()
+            // A process that has ended does nothing more, also when what it waited for is let go.
+            if (isEnded) awaitCancellation()
             phone.point()
         }
         return if (isInside || gate.isUnreadable) {
@@ -103,5 +106,10 @@ internal class GatedDatabases(
     override fun <T> observeUser(query: (UserDatabase) -> Flow<T>): Flow<T?> =
         answering(phone.user) { keeper.observeUser(query) }
 
-    override fun close() = keeper.close()
+    private var isEnded = false
+
+    override fun close() {
+        isEnded = true
+        keeper.close()
+    }
 }
