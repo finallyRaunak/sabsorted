@@ -197,10 +197,8 @@ object PictureModule {
             // The person's notes went to the new message: they show once they are caught up with. What fails here
             // is done by the next sync, and must not keep the network from its answer.
             stored = { ref ->
-                quietly(Unit) {
-                    catchUp.get().run()
-                    sync.get().onMessageStored(ref)
-                }
+                quietly(Unit) { catchUp.get().run() }
+                quietly(Unit) { sync.get().onMessageStored(ref) }
             },
         ),
     )
