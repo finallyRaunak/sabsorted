@@ -246,7 +246,11 @@ internal class Answers(
         }
 }
 
-// The SIM of the button, if it is still there. With none named, only the one SIM that the chat would use.
+/*
+ * The SIM the alert was built for, if it is still there. Where the phone has one SIM, or none is named, it must also
+ * be the one the chat would use: an alert built with one SIM was no choice against the chat's. With two, what the
+ * button named stands.
+ */
 private suspend fun (suspend (String) -> SimAnswer).pick(
     chatKey: String,
     named: Int?,
@@ -254,7 +258,8 @@ private suspend fun (suspend (String) -> SimAnswer).pick(
 ): Int? {
     val only = named ?: active?.singleOrNull()?.subId
     val isThere = only != null && active.orEmpty().any { it.subId == only }
-    val isTheChats = named != null || (orNull { this(chatKey) } as? SimAnswer.Use)?.subId == only
+    val isFromButton = named != null && active.orEmpty().size > 1
+    val isTheChats = isFromButton || (orNull { this(chatKey) } as? SimAnswer.Use)?.subId == only
     return only.takeIf { isThere && isTheChats }
 }
 

@@ -6,6 +6,7 @@ import com.itoolverse.sabsorted.messaging.fake.StoreCall
 import com.itoolverse.sabsorted.messaging.send.Reply
 import com.itoolverse.sabsorted.messaging.send.ReplyOutcome
 import com.itoolverse.sabsorted.messaging.send.ReplySends
+import com.itoolverse.sabsorted.messaging.send.Sim
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -79,6 +80,33 @@ class ReplyActionTest {
         rig.add()
 
         rig.reply(rig.want(subId = null))
+
+        assertNotSent(Said.CHOOSE_SIM)
+    }
+
+    // An alert built with one SIM names it: that is not a choice against the one of the chat.
+    @Test
+    fun theSimOfAnAlertBuiltWithOneDoesNotOutweighTheOneChosenForTheChat() {
+        rig.add()
+        runBlocking {
+            rig.world.sender.sims
+                .remember(ASKED_BY, 2)
+        }
+        rig.world.radio.takeOut(2)
+
+        rig.reply(rig.want(subId = 1))
+
+        assertNotSent(Said.CHOOSE_SIM)
+    }
+
+    @Test
+    fun aCardChangedSinceTheAlertWasBuiltSendsNothing() {
+        rig.add()
+        rig.world.radio.takeOut(2)
+        rig.world.radio.takeOut(1)
+        rig.world.radio.active += Sim(3, 0, "made up")
+
+        rig.reply(rig.want(subId = 1))
 
         assertNotSent(Said.CHOOSE_SIM)
     }
