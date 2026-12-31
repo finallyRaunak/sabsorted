@@ -6,9 +6,11 @@ import androidx.sqlite.SQLiteException
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
 import com.itoolverse.sabsorted.data.db.GuardedDriver
+import com.itoolverse.sabsorted.data.db.SafeFiles
 import com.itoolverse.sabsorted.data.db.openUser
 import com.itoolverse.sabsorted.data.fake.CrashingDriver
 import com.itoolverse.sabsorted.data.fake.OpenDatabases
+import com.itoolverse.sabsorted.data.settings.NewChatSim
 import com.itoolverse.sabsorted.data.store.SmsAccess
 import com.itoolverse.sabsorted.data.user.DraftRow
 import com.itoolverse.sabsorted.data.user.SendRow
@@ -23,11 +25,30 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import org.junit.rules.TemporaryFolder
 import java.io.Closeable
+import java.io.File
 import java.util.concurrent.Executor
 
 internal const val CHAT = "+910000000001"
 internal const val TEXT = "made-up text"
 internal const val UNDO_MS = 5_000L
+
+// The box as these tests use it: it has seen whatever there was when it was read.
+internal fun Sender.boxRead() = drafts.boxRead()
+
+internal suspend fun Sender.saveDraft(
+    mark: Long,
+    draft: DraftRow,
+): Boolean {
+    val recipients = draft.recipients.split('\n')
+    val box = BoxText(draft.chatKey, recipients, draft.body, draft.attachmentFiles, seen = mark)
+    return drafts.save(box, mark) == SaveEnd.SAVED
+}
+
+internal suspend fun Sender.fromBox(
+    chatKey: String,
+    recipients: List<String>,
+    subId: Int,
+) = fromBox(chatKey, recipients, subId, seen = Long.MAX_VALUE)
 
 /** Ends the process. An Error, so that nothing of ours takes it for a failure to handle. */
 internal class Killed : Error("made-up death")
@@ -71,6 +92,28 @@ internal class SendWorld : Closeable {
     /** True for a call of user.db that is to fail. */
     var failsDatabaseCall: () -> Boolean = { false }
     var choicesFail = false
+    var newChatSim = NewChatSim.PHONE_DEFAULT
+
+    /** A write of the file of copied drafts throws while this is true. */
+    var failsFiles = false
+
+    /** The process ends at this write of that file, counted from 1. */
+    var diesAtFileWrite = 0
+
+    private val files =
+        object : SafeFiles() {
+            override fun write(
+                file: File,
+                text: String,
+            ) {
+                point()
+                if (diesAtFileWrite > 0 && --diesAtFileWrite == 0) throw Killed()
+                check(!failsFiles) { "made up failure" }
+                super.write(file, text)
+            }
+
+            override fun sync(path: File) = Unit
+        }
     val lock = Mutex()
 
     var undoMs = 0L
@@ -194,11 +237,14 @@ internal class SendWorld : Closeable {
             results = results,
             choices = {
                 check(!choicesFail) { "made up failure" }
-                SendChoices(undoMs, reports)
+                SendChoices(undoMs, reports, newChatSim)
             },
             timer = { delayMs, work -> timers += delayMs to work },
             clock = { now },
             io = Dispatchers.Unconfined,
+            copied = CopiedDrafts(folder.root.resolve("copied_drafts"), files),
+            // In these tests the key of a chat is its number.
+            draftKeys = { address, _ -> address },
             lock = lock,
         )
 
