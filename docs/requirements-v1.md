@@ -70,6 +70,7 @@ In version 1, with their requirements still to be written before the screens the
   - A message that was in the undo time becomes "Not sent". A message already handed to Android may still go out.
 - **ROLE-5** When the role comes back, the app picks up every message that arrived or was deleted in between. Messages the other app saved do not ring again where the phone reliably says who saved them; elsewhere, one from the last 24 hours may ring once. Messages SabSorted saved before losing the role, and never alerted, still ring. **(Proposed)**
 - **ROLE-6** On Android 17, some codes less than 3 hours old are hidden from apps that are not the SMS app ([Android 17 changes](https://developer.android.com/about/versions/17/behavior-changes-17)). After regaining the role, the app reads again once they are older, so none stay missing. The reading 3 hours later is not built yet: until then these codes are expected to show when the app is next opened, which has not been tried on Android 17.
+- **ROLE-7** If only the permission to receive SMS is taken away while SabSorted is still the SMS app, Android does not hand new messages over. The app never sees them, so it can neither save them nor find them later. It must say so clearly when it starts without that permission. The warning is not built yet. **(Proposed)**
 
 ## RECV: receiving
 
