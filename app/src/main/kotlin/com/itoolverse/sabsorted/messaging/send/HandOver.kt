@@ -121,6 +121,8 @@ internal class HandOver(
                     bootCount = port.bootCount(),
                     simSlot = sim.slot,
                     simSubId = sim.subId,
+                    // Kept for picture messages alone.
+                    handedUptime = null,
                 )
             if (changed != 1) return@change null
             dao.insertParts(List(partCount) { SendPartRow(send.id, attempt, it) })

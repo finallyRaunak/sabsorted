@@ -2,8 +2,6 @@
 // network, runs four requests of one SIM at once, and holds those of the other SIM until they are done. A wait
 // that ended before Android's would call "may not have gone" what is still to go, and another try would send it
 // twice. So the wait counts the time the phone is awake, up to a longest time of any kind.
-//
-// The time awake at the hand-over, in seconds, is kept in `sent_error` of the part while it has no answer.
 
 package com.itoolverse.sabsorted.messaging.send
 
@@ -20,9 +18,6 @@ private const val LONGEST_MS = 6 * 60 * 60_000L
 private const val AGAIN_AWAKE_MS = 15 * 60_000L
 
 private const val AT_ONCE = 4
-private const val MILLIS_IN_SECOND = 1_000L
-
-internal fun awakeSeconds(uptimeMs: Long) = (uptimeMs / MILLIS_IN_SECOND).toInt()
 
 /** One request in Android's queue for picture messages, a send or a download. */
 internal class Queued(
@@ -33,7 +28,7 @@ internal class Queued(
     /** The time awake at the hand-over; null for a download, where it is not kept. */
     val handedUptime: Long?,
     val isAnswered: Boolean = false,
-    /** The time awake at which the answer came, where this process saw it. */
+    /** The time awake at which the answer came, or a later one; null where no time was stored. */
     val answeredUptime: Long? = null,
 )
 
@@ -66,6 +61,23 @@ internal fun pictureWaitEnds(queue: List<Queued>): Map<Long, Long> {
     return ends
 }
 
+/**
+ * The time awake when the time since boot was [at], or a little later, never earlier: by then the phone had
+ * slept at least as long as at any hand-over before.
+ */
+private fun awakeAt(
+    at: Long,
+    handedIn: List<SendRow>,
+): Long {
+    val slept =
+        handedIn.maxOfOrNull {
+            val elapsed = it.handedElapsed
+            val awake = it.handedUptime
+            if (elapsed == null || awake == null || elapsed > at) 0 else elapsed - awake
+        } ?: 0
+    return at - slept
+}
+
 /** [left] of the wait, 0 when it is over, and the [delay] after which to look again. */
 internal class PictureWait(
     val left: Long,
@@ -74,24 +86,24 @@ internal class PictureWait(
 
 /**
  * The wait for [send], handed over [passed] milliseconds ago within the start [bootCount] of the phone.
- * [uptimeMs] is the time awake now, [answered] the time awake at each answer this process saw.
+ * [uptimeMs] is the time awake now.
  */
 internal suspend fun SendDao.pictureWait(
     send: SendRow,
     passed: Long,
     bootCount: Int,
     uptimeMs: Long,
-    answered: Map<Long, Long>,
 ): PictureWait {
     val parts = picturePartsOf(bootCount).associateBy { it.sendId }
+    val handedIn = picturesHandedIn(bootCount)
     val sends =
-        picturesHandedIn(bootCount).mapNotNull {
+        handedIn.mapNotNull {
             val part = parts[it.id] ?: return@mapNotNull null
             val asked = it.handedElapsed ?: 0
             // Where the time awake is not kept, the time since the start is no less: the wait is only longer.
-            val handed = part.sentError?.times(MILLIS_IN_SECOND) ?: asked
-            val isAnswered = part.sentResult != null
-            Queued(it.id, it.simSubId, asked, handed, isAnswered, answered[it.id])
+            val handed = it.handedUptime ?: asked
+            val answeredAwake = it.answeredElapsed?.let { at -> awakeAt(at, handedIn) }
+            Queued(it.id, it.simSubId, asked, handed, part.sentResult != null, answeredAwake)
         }
     val downloads = downloadsAskedIn(bootCount).map { Queued(null, it.simSubId, it.askedElapsed ?: 0, null) }
     val own = sends.firstOrNull { it.sendId == send.id }?.handedUptime

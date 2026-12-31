@@ -16,7 +16,6 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
 
 private const val STEP = "send-results"
@@ -53,6 +52,8 @@ class ResultBook(
     private class Report(
         val address: ResultAddress,
         val isSuccess: Boolean,
+        /** When an answer of the hand-over came, in time since boot; null for a delivery report. */
+        val answeredAt: Long?,
         val change: (PartResult) -> PartResult,
     )
 
@@ -64,17 +65,13 @@ class ResultBook(
     /** Reports that could not be written, for the next chance. They are lost with the process. */
     private val unwritten = ConcurrentLinkedQueue<Report>()
 
-    /** The time awake at each answer this process has had, by send. */
-    private val answered = ConcurrentHashMap<Long, Long>()
-
     override suspend fun result(
         address: ResultAddress,
         code: Int,
         error: Int?,
     ) {
         if (address.isDelivery) return
-        answered[address.send] = uptimeMs()
-        take(Report(address, code == RESULT_ACCEPTED) { it.withSent(code, error) })
+        take(Report(address, code == RESULT_ACCEPTED, elapsedMs()) { it.withSent(code, error) })
     }
 
     override suspend fun delivery(
@@ -84,7 +81,7 @@ class ResultBook(
         val result = deliveryOf(status)
         if (!address.isDelivery || result == null) return
         val isSuccess = result == DeliveryResult.DELIVERED
-        take(Report(address, isSuccess) { it.withDelivery(result) })
+        take(Report(address, isSuccess, answeredAt = null) { it.withDelivery(result) })
     }
 
     override fun handingOver() = wait.unlessThere(RESULT_WAIT_MS)
@@ -134,6 +131,8 @@ class ResultBook(
                 val old = row.result()
                 val new = report.change(old)
                 if (new != old) dao.setPart(row.with(new))
+                // With the answer, so that a new process knows from when those behind are no longer held up.
+                report.answeredAt?.let { dao.setAnswered(row.sendId, row.attempt, it, bootCount()) }
             }
             true
         } == true
@@ -214,7 +213,7 @@ class ResultBook(
         val passed = if (since == null || send.bootCount != bootCount()) -1 else elapsedMs() - since
         return when {
             passed < 0 -> PictureWait(0, 0)
-            send.kind == MessageKind.MMS -> dao.pictureWait(send, passed, bootCount(), uptimeMs(), answered)
+            send.kind == MessageKind.MMS -> dao.pictureWait(send, passed, bootCount(), uptimeMs())
             else -> (RESULT_WAIT_MS - passed).coerceAtLeast(0).let { PictureWait(it, it) }
         }
     }

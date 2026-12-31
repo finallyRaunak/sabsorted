@@ -65,7 +65,8 @@ interface SendDao {
     @Query(
         "UPDATE send SET state = 'SENDING', attempt = :attempt, part_count = :partCount, handed_at = :handedAt, " +
             "handed_elapsed = :handedElapsed, boot_count = :bootCount, sim_slot = :simSlot, " +
-            "sim_sub_id = :simSubId WHERE id = :id AND state = :from",
+            "sim_sub_id = :simSubId, handed_uptime = :handedUptime, answered_elapsed = NULL " +
+            "WHERE id = :id AND state = :from",
     )
     @Suppress("LongParameterList") // One value for each column.
     suspend fun toSending(
@@ -78,7 +79,20 @@ interface SendDao {
         bootCount: Int,
         simSlot: Int,
         simSubId: Int,
+        handedUptime: Long?,
     ): Int
+
+    /** The time of the first answer of a picture message's latest try, within the start it was handed over in. */
+    @Query(
+        "UPDATE send SET answered_elapsed = :elapsed WHERE id = :id AND kind = 'MMS' AND attempt = :attempt " +
+            "AND boot_count = :bootCount AND answered_elapsed IS NULL",
+    )
+    suspend fun setAnswered(
+        id: Long,
+        attempt: Int,
+        elapsed: Long,
+        bootCount: Int,
+    )
 
     @Query("SELECT * FROM send_part WHERE send_id = :sendId ORDER BY attempt, part_index")
     suspend fun parts(sendId: Long): List<SendPartRow>

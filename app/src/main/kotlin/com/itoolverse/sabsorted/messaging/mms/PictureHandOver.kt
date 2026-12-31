@@ -16,7 +16,6 @@ import com.itoolverse.sabsorted.messaging.send.SendRecords
 import com.itoolverse.sabsorted.messaging.send.Sim
 import com.itoolverse.sabsorted.messaging.send.SmsPort
 import com.itoolverse.sabsorted.messaging.send.attempts
-import com.itoolverse.sabsorted.messaging.send.awakeSeconds
 import com.itoolverse.sabsorted.messaging.send.follow
 import com.itoolverse.sabsorted.messaging.send.stateOf
 
@@ -85,10 +84,10 @@ internal class PictureHandOver(
                     bootCount = port.bootCount(),
                     simSlot = ready.sim.slot,
                     simSubId = ready.sim.subId,
+                    handedUptime = port.uptimeMs(),
                 )
             if (changed != 1) return@change null
-            val awake = awakeSeconds(port.uptimeMs())
-            dao.insertParts(listOf(SendPartRow(send.id, ready.attempt, 0, sentError = awake)))
+            dao.insertParts(listOf(SendPartRow(send.id, ready.attempt, 0)))
             true
         } == true
 
