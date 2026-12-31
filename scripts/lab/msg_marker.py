@@ -3,11 +3,12 @@
 
 import shlex
 
+import labkit
 import mmsc
 import msg_send
-import msgmarks
+import msgjudge
 import msgparse
-from msg_pictures import _until_fetched
+from msg_pictures import _until_fetched, allow_pictures
 from msgdevice import PKG, SENDER
 
 MARK = "zq7marker"
@@ -34,58 +35,92 @@ def _files(bench):
     return sorted(name[2:] for name in bench.ask_app("sh -c %s" % shlex.quote(script), 600).split())
 
 
-def _search(bench):
-    log = bench.shell("logcat -b all -v uid -d", 600)
+def _app_ids(bench):
+    """The app's user as the log may name it."""
     uid = bench.shell("stat -c %%u /data/data/%s 2>/dev/null || cmd package list packages -U %s" % (PKG, PKG)).strip()
     uid = uid.rsplit(":", 1)[-1]
-    name = "u0_a%d" % (int(uid) - 10000) if uid.isdigit() else uid
-    ours = [line for line in log.splitlines() if {uid, name} & set(line.split()[2:3])]
+    if not uid.isdigit():
+        raise labkit.LabError("The app's user id could not be read")
+    return {uid, "u0_a%d" % (int(uid) - 10000)}
+
+
+def _log(bench, app, lines):
+    """Adds what the logs hold of the marker and of a made-up number to `lines`, and the alerts' tags, and
+    empties them, so that a round is searched before the next can push it out. The crash log is kept."""
+    log = bench.shell("logcat -b all -v uid -d", 600)
+    names = dict(line.split(None, 1) for line in bench.shell("ps -A -o PID,NAME").splitlines()[1:])
+    lines["ours"] += sum(bool(app & set(line.split()[2:3])) for line in log.splitlines())
+    for kind, marker_ in (("marker", MARK), ("number", SENDER)):
+        lines[kind] += msgjudge.log_lines(log, marker_, app, names)
+    lines["tags"] += [post.tag for post in msgparse.enqueued(bench.events())]
+    bench.shell("logcat -b main,system,events,radio -c")
+
+
+def _search(bench, lines):
     jobs = bench.shell("dumpsys jobscheduler", 300)
     dump = bench.dump()
-    tags = [post.tag for post in msgparse.enqueued(bench.events())] + list(msgparse.listed(dump))
+    tags = lines["tags"] + list(msgparse.listed(dump))
     files = _files(bench)
+    every = lines["marker"] + lines["number"]
+    jobs_hold = MARK in jobs or SENDER in jobs
+    tags_hold = any(MARK in tag or SENDER in tag for tag in tags)
+    outside = [f for f in files if not f.startswith(OWN)]
+    # A number is made up too, but it is not the marker: a line of another's that names one is only listed.
+    leaked = msgjudge.log_verdict(lines["marker"])["leaked"] or any(line["ours"] for line in lines["number"])
     return {
-        "log_lines_of_the_app": len(ours),
-        "marker_in_log": sum(MARK in line for line in ours),
-        "marker_in_others_log": sum(MARK in line for line in log.splitlines() if line not in ours),
-        "number_in_app_log": sum(SENDER in line for line in ours),
-        "marker_in_jobscheduler": MARK in jobs or SENDER in jobs,
-        "marker_in_tags": any(MARK in tag or SENDER in tag for tag in tags),
+        "log_lines_of_the_app": lines["ours"],
+        # By process and tag alone, each once.
+        "log_lines": sorted({(line["process"], line["tag"], line["ours"], line["not_ours"]) for line in every}),
+        "marker_in_jobscheduler": jobs_hold,
+        "marker_in_tags": tags_hold,
         "marker_in_alert_text": MARK in dump,
-        "files_outside": [f for f in files if not f.startswith(OWN)],
+        "files_outside": outside,
         "files_inside": [f for f in files if f.startswith(OWN)],
+        "unproven": bool(every),
+        "leaked": leaked or jobs_hold or tags_hold or bool(outside),
     }
+
+
+def _fresh(bench):
+    """An empty world and empty logs: (the app's ids, what is to be found)."""
+    bench.reset()
+    app = _app_ids(bench)
+    bench.shell("logcat -G 16M")
+    bench.shell("logcat -b main,system,events,radio -c")
+    return app, {"ours": 0, "marker": [], "number": [], "tags": []}
 
 
 def marker(run, bench, args, server):
     flows = {"receive": _receive, "send": _send, "picture": _picture}
 
     def paths():
-        bench.reset()
-        bench.shell("logcat -b all -c")
-        bench.shell("logcat -G 16M")
+        """Every path with nothing forced to fail but what needs no hook."""
+        app, lines = _fresh(bench)
+        ran = {"calls": {}, "picture_requests": 0, "send_state": None, "fetched": 0}
         calls = []
         for name, flow in flows.items():
             bench.record()
-            flow(bench, bench.number())
+            if bench.pid():
+                bench.kill()  # The record is read at a process's start.
+            before = len(server.sends)
+            number = bench.number()
+            flow(bench, number)
             bench.sleep(8)
-            calls += bench.calls()
+            made = bench.calls()
             bench.record(False)
+            ran["calls"][name] = len(made)
+            calls += made
+            if name == "send":
+                states = [s["state"] for s in bench.listing().get("sends", ()) if s["msg"] == number]
+                ran["send_state"] = states[0] if states else None
+            if name == "picture":
+                ran["picture_requests"] = len(server.sends) - before
+            _log(bench, app, lines)
         server.add("mk", "normal", mmsc.sample_message("mk")[0])
         bench.notice(bench.number(), server.url("mk"))
-        _until_fetched(bench, 45)
-        # Every part that was called is now made to fail once, under each flow that calls it.
-        for call in sorted(set(calls)):
-            bench.device.force_stop()
-            bench.next_start()
-            bench.kill()
-            bench.plan("fail %s 1" % call)
-            for flow in flows.values():
-                flow(bench, bench.number())
-                bench.sleep(3)
-                if not bench.pid():
-                    break
-        # A send the radio is never asked for, and a picture the server will not give.
+        ran["fetched"] = len(_until_fetched(bench, 45)["fetched"])
+        _log(bench, app, lines)
+        # A send the radio is never asked for, and databases that cannot be read.
         msg_send.tap(bench, bench.number(), sub=msg_send.GONE_SIM)
         bench.databases("unreadable")
         _receive(bench, bench.number())
@@ -95,12 +130,35 @@ def marker(run, bench, args, server):
         bench.sleep(5)
         number = bench.number()
         _receive(bench, number)
-        bench.settle_on([number], 30)
-        found = _search(bench)
-        passed = not (found["marker_in_log"] or found["number_in_app_log"] or found["marker_in_jobscheduler"]
-                      or found["marker_in_tags"] or found["files_outside"]) and found["marker_in_alert_text"] \
-            and bool(found["files_inside"]) and found["log_lines_of_the_app"] > 0
-        return dict(found, parts_failed=len(set(calls)), crashes=bench.crashes(), **{"pass": passed})
+        bench.settle_on([number], 30, quiet=0)
+        _log(bench, app, lines)
+        found = _search(bench, lines)
+        missing = msgjudge.paths_missing(ran)
+        passed = msgjudge.marker(found, rule_met=not missing)
+        # A search that cannot see what is there proves nothing.
+        if passed and not (found["marker_in_alert_text"] and found["files_inside"] and found["log_lines_of_the_app"]):
+            passed = False
+        return dict(found, ran=ran, missing=missing, calls=calls, crashes=bench.crashes(), **{"pass": passed})
 
-    bench.shell("svc data enable")
-    run.case("marker through every path", paths)
+    allow_pictures(bench)
+    learnt = run.case("marker through every path", paths, always=True)
+    # Every part that was called is made to fail once, under each flow that calls it.
+    for call in sorted(set(learnt["calls"])):
+
+        def failing(call=call):
+            app, lines = _fresh(bench)
+            bench.plan("fail %s 1" % call)
+            for flow in flows.values():
+                flow(bench, bench.number())
+                bench.sleep(3)
+                if not bench.pid():
+                    break
+            met = bool(bench.done_rules())
+            _log(bench, app, lines)
+            found = _search(bench, lines)
+            passed = msgjudge.marker(found, rule_met=met)
+            if passed and not found["log_lines_of_the_app"]:
+                passed = False
+            return dict(found, failure_met=met, crashes=bench.crashes(), **{"pass": passed})
+
+        run.case("marker with %s failing" % call, failing)

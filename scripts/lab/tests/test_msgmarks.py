@@ -16,26 +16,26 @@ PKG = labkit.PACKAGE
 
 class CensusTest(unittest.TestCase):
     def test_nothing_lost_doubled_or_silent(self):
-        found = msgmarks.census([1, 2], {10: 1, 11: 2}, alerted={10, 11})
+        found = msgmarks.census([1, 2], {10: 1, 11: 2}, posted={10, 11})
 
         self.assertEqual({"lost": [], "doubled": [], "silent": []}, found)
 
     def test_a_message_with_no_row_is_lost_unless_it_is_held(self):
-        self.assertEqual([2], msgmarks.census([1, 2], {10: 1}, alerted={10})["lost"])
-        self.assertEqual([], msgmarks.census([1, 2], {10: 1}, alerted={10}, held=1)["lost"])
+        self.assertEqual([2], msgmarks.census([1, 2], {10: 1}, posted={10})["lost"])
+        self.assertEqual([], msgmarks.census([1, 2], {10: 1}, posted={10}, held=1)["lost"])
 
     def test_two_rows_of_one_message_are_doubled(self):
-        self.assertEqual([1], msgmarks.census([1], {10: 1, 11: 1}, alerted={10, 11})["doubled"])
+        self.assertEqual([1], msgmarks.census([1], {10: 1, 11: 1}, posted={10, 11})["doubled"])
 
     def test_a_message_neither_alerted_nor_counted_is_silent(self):
         rows = {10: 1, 11: 2, 12: 3}
 
-        self.assertEqual([2, 3], msgmarks.census([1, 2, 3], rows, alerted={10})["silent"])
-        self.assertEqual([], msgmarks.census([1, 2, 3], rows, alerted={10}, counted=2)["silent"])
-        self.assertEqual([2, 3], msgmarks.census([1, 2, 3], rows, alerted={10}, counted=1)["silent"])
+        self.assertEqual([2, 3], msgmarks.census([1, 2, 3], rows, posted={10})["silent"])
+        self.assertEqual([], msgmarks.census([1, 2, 3], rows, posted={10}, counted=2)["silent"])
+        self.assertEqual([2, 3], msgmarks.census([1, 2, 3], rows, posted={10}, counted=1)["silent"])
 
     def test_the_rows_of_other_messages_are_not_counted(self):
-        found = msgmarks.census([1], {10: 1, 11: None, 12: 9}, alerted={10})
+        found = msgmarks.census([1], {10: 1, 11: None, 12: 9}, posted={10})
 
         self.assertEqual({"lost": [], "doubled": [], "silent": []}, found)
 
@@ -163,9 +163,9 @@ class RunTest(unittest.TestCase):
         run.case("a", self.work(True))
         run.case("b", self.work(None))
 
-        self.assertEqual(("1 passed, 0 failed, 1 not shown; complete", 1), run.summary(complete=True))
+        self.assertEqual(("1 passed, 0 failed, 1 not shown, 0 raised; complete", 1), run.summary(complete=True))
         run.case("c", self.work(False))
-        self.assertEqual(("1 passed, 1 failed, 1 not shown; more to do", 3), run.summary(complete=False))
+        self.assertEqual(("1 passed, 1 failed, 1 not shown, 0 raised; more to do", 3), run.summary(complete=False))
 
     def test_all_passed_and_complete_ends_with_zero(self):
         run = self.run_of()

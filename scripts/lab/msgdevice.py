@@ -9,18 +9,23 @@ import shlex
 import labkit
 import msgmarks
 import msgparse
+import mmsc
 import pdu
 from databench import Bench
 from datadevice import APK
 
 PKG = labkit.PACKAGE
 PARTS = "files/lab/parts"
-# Its visual voicemail sends SMS of its own, which the radio log does not tell apart from the app's.
-DIALER = "com.android.dialer"
+# Their visual voicemail sends SMS of its own, which the radio log counts with the app's.
+DIALERS = ("com.android.dialer", "com.google.android.dialer")
 # Where the store's database is: the first of these that is there. Android 8 keeps it in the second.
 STORES = tuple("%s/com.android.providers.telephony/databases/mmssms.db" % root
                for root in ("/data/data", "/data/user_de/0"))
 HELD = "files/incoming_hold"
+# After the first clean look, this long and one more: a second copy may come a while later.
+QUIET = 10
+# The parts of the server's sample picture message, as (content type, bytes).
+SAMPLE_PARTS = (("text/plain", len(mmsc.TEXT.encode())), ("image/png", len(mmsc.png())))
 # The first characters of every made-up sender. The last six digits are the message's number.
 SENDER = "+15550"
 
@@ -44,6 +49,7 @@ class MsgDevice(Bench):
         self.apk = apk
         self.base = None
         self.last = 0
+        self.lengths = {}  # {number: the length of the SMS sent with it}
 
     # Making ready.
 
@@ -61,7 +67,7 @@ class MsgDevice(Bench):
             # Uninstalled first: a part of the app switched on or off by an earlier build stays so otherwise.
             self.shell("pm uninstall %s >/dev/null 2>&1 || true" % PKG)
             self.device._adb("install", "-g", str(self.apk), timeout=600)
-        self.shell("pm disable-user --user 0 %s >/dev/null 2>&1 || true" % DIALER)
+        self.stop_dialers()
         self.shell("logcat -G 8M")
         self.shell("svc power stayon true")
         self.shell("appops set com.android.shell WRITE_SMS allow")
@@ -74,9 +80,19 @@ class MsgDevice(Bench):
                   "the app's first start")
         self.leave_app()
 
+    def stop_dialers(self):
+        """Switches off every dialer that is installed, and stops the proof where one stays on."""
+        for dialer in DIALERS:
+            if not self.ask("pm path %s || true" % dialer).strip():
+                continue
+            self.shell("pm disable-user --user 0 %s >/dev/null 2>&1 || true" % dialer)
+            if "package:" + dialer not in self.ask("pm list packages -d").split():
+                raise labkit.LabError("A dialer could not be switched off")
+
     def finish(self):
-        """Leaves the device's own dialer on."""
-        self.shell("pm enable %s >/dev/null 2>&1 || true" % DIALER)
+        """Leaves the device's own dialers on."""
+        for dialer in DIALERS:
+            self.shell("pm enable %s >/dev/null 2>&1 || true" % dialer)
 
     def unlock(self):
         self.wake()
@@ -165,7 +181,9 @@ class MsgDevice(Bench):
     # Messages in.
 
     def sms(self, number, code=False, long=False):
-        self.device.console("sms send %s%06d %s" % (SENDER, number, text(number, code, long)))
+        body = text(number, code, long)
+        self.lengths[number] = len(body)
+        self.device.console("sms send %s%06d %s" % (SENDER, number, body))
 
     def notice(self, number, url):
         # The notice builder takes only numbers of this other made-up form.
@@ -189,6 +207,21 @@ class MsgDevice(Bench):
 
     def mms_rows(self):
         return self.store("mms", "_id:m_type:msg_box:seen:tr_id")
+
+    def parts_of(self, mms_id):
+        """[(content type, bytes)] of a picture message's row, or None where the store cannot be read."""
+        if not self.rooted:
+            return None
+        query = ("select ct || '|' || ifnull(length(cast(text as blob)), -1) || '|' || ifnull(_data, '') "
+                 "from part where mid=%d" % int(mms_id))
+        out = self.ask("su 0 sqlite3 -cmd '.timeout 8000' %s %s" % (self.store_path, shlex.quote(query)), 600)
+        found = []
+        for line in out.splitlines():
+            kind, size, path = line.split("|", 2)
+            if path:
+                size = self.ask("su 0 stat -c %%s %s 2>/dev/null || echo 0" % shlex.quote(path)).strip()
+            found.append((kind, int(size)))
+        return found
 
     def top(self, kind):
         return max((int(row["_id"]) for row in self.store(kind, "_id")), default=0)
@@ -276,22 +309,23 @@ class MsgDevice(Bench):
     def census(self, sent):
         """What became of the SMS numbered `sent`, from the store, the held files, the event log and the
         listed summary."""
-        rows = self.stored(set(sent))
+        wanted = set(sent)
+        kept = [row for row in self.sms_rows("type=1") if row["msg"] in wanted]
+        rows = {int(row["_id"]): row["msg"] for row in kept}
+        lengths = {int(row["_id"]): (row["msg"], row["length"]) for row in kept}
         dump = self.dump()
         posted = [post.tag for post in msgparse.enqueued(self.events())] + list(msgparse.listed(dump))
         alerted = {row for kind, row in filter(None, map(msgparse.tag_row, posted)) if kind == "sms"}
         held = len(self.held_files())
         found = msgmarks.census(sent, rows, alerted, held, msgparse.counted(dump))
-        return dict(found, rows=len(rows), held=held)
+        return dict(found, cut=msgmarks.cut(lengths, self.lengths), rows=len(rows), held=held)
 
-    def settle_on(self, sent, seconds=30):
-        """The census once nothing is missing, or the last one after `seconds`."""
-        end = self.clock() + seconds
-        while True:
-            found = self.census(sent)
-            if not (found["lost"] or found["silent"] or found["held"]) or self.clock() >= end:
-                return found
-            self.sleep(2)
+    def settle_on(self, sent, seconds=30, quiet=QUIET):
+        """The census once nothing is missing, taken again `quiet` seconds later, or the last one after
+        `seconds`."""
+        return msgmarks.settled(lambda: self.census(sent),
+                                lambda f: not (f["lost"] or f["silent"] or f["held"]),
+                                seconds, quiet, self.clock, self.sleep)
 
     def alert_of(self, number):
         """The tags of the listed alerts that name the message `number`."""
@@ -347,7 +381,3 @@ class MsgDevice(Bench):
 
     def app_file_sum(self, path):
         return self.ask_app("sh -c %s" % shlex.quote("md5sum %s 2>/dev/null || true" % path)).strip()
-
-    def has_job(self):
-        """Whether Android holds a delayed job of the app."""
-        return any("JOB #" in line and PKG in line for line in self.shell("dumpsys jobscheduler").splitlines())

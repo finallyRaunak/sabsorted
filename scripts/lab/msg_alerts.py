@@ -4,6 +4,7 @@
 import re
 
 import msg_send
+import msgjudge
 import msgparse
 from msgdevice import PKG, SENDER, code_of
 
@@ -13,7 +14,7 @@ PIN = "1234"
 def _arrived(bench, code=False):
     number = bench.number()
     bench.sms(number, code=code)
-    bench.settle_on([number], 30)
+    bench.settle_on([number], 30, quiet=0)
     bench.sleep(4)
     return number
 
@@ -73,10 +74,11 @@ def _reply(bench):
     bench.sleep(8)
     bench.shade(False)
     rows = bench.rows_of(answer)
-    radio = msg_send.radio(bench)
-    return {"button_tapped": tapped, "send_tapped": sent, "radio": radio, "rows": len(rows),
+    radio, own = msg_send.radio(bench)
+    return {"button_tapped": tapped, "send_tapped": sent, "radio": radio, "radio_own": own, "rows": len(rows),
             "boxes": [int(r["type"]) for r in rows], "crashes": bench.crashes(),
-            "pass": bool(sent) and radio == 1 and len(rows) == 1 and not bench.crashes()}
+            "pass": None if msgjudge.counts_differ((radio, own))
+            else bool(sent) and radio == 1 and len(rows) == 1 and not bench.crashes()}
 
 
 def _mark_read(bench):
@@ -122,12 +124,15 @@ def _locked(bench):
         bench.sleep(3)
         number = bench.number()
         bench.sms(number)
-        bench.settle_on([number], 30)
+        bench.settle_on([number], 30, quiet=0)
         bench.sleep(3)
         hidden_text = bool(bench.alert_of(number))
         bench.wake()
         bench.sleep(2)
-        shown = any("msg %06d" % number in n.text for n in bench.screen())
+        screen = bench.screen()
+        shown = any("msg %06d" % number in n.text for n in screen)
+        # A screen that could not be read, or that shows no alert, shows no text either.
+        sender = any(_title(number) in n.text for n in screen)
         process = bool(bench.pid())
         bench.shell("input keyevent 82; input swipe 500 1500 500 300 200")
         bench.sleep(1.5)
@@ -138,7 +143,8 @@ def _locked(bench):
         bench.shell("locksettings clear --old %s" % PIN)
         bench.shell("input keyevent 3")
     return {"text_on_lock_screen": shown, "text_in_alert_while_locked": hidden_text,
-            "process_alive": process, "text_after_unlock": named, "pass": not shown and named}
+            "sender_on_lock_screen": sender, "process_alive": process, "text_after_unlock": named,
+            "pass": False if shown or not named else (True if sender else None)}
 
 
 def _two_taps(bench):

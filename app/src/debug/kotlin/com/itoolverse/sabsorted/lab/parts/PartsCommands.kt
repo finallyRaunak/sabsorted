@@ -8,12 +8,14 @@ import android.os.SystemClock
 import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
+import androidx.work.WorkManager
 import com.itoolverse.sabsorted.lab.LabCommand
 import com.itoolverse.sabsorted.lab.LabLog
 import com.itoolverse.sabsorted.lab.data.json
 import com.itoolverse.sabsorted.lab.data.writeAtOnce
 import com.itoolverse.sabsorted.messaging.receive.ReserveFile
 import com.itoolverse.sabsorted.messaging.receive.StoredHeldFiles
+import com.itoolverse.sabsorted.messaging.send.RESULT_WAIT_WORK
 import java.io.File
 import kotlin.concurrent.thread
 
@@ -127,7 +129,10 @@ private fun list(context: Context) {
             ReserveFile(File(context.filesDir, "reserve")),
             0,
         )
-    writeAtOnce(partsAnswer(context, "list"), json(listing(held.list(), context.getDatabasePath("user.db"))))
+    // Whether the job that ends a wait for send results is there: a `SENDING` send is only right with it.
+    val wait = WorkManager.getInstance(context).getWorkInfosForUniqueWork(RESULT_WAIT_WORK).get()
+    val answer = listing(held.list(), context.getDatabasePath("user.db"))
+    writeAtOnce(partsAnswer(context, "list"), json(answer + ("resultWait" to wait.map { it.state.name })))
 }
 
 internal val partsCommands: List<LabCommand> =

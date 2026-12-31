@@ -4,10 +4,12 @@
 import re
 
 import mmsc
+import msgjudge
 import msgmarks
 import msgparse
 from databench import APP_DATA
-from msgdevice import PKG
+from msg_pictures import whole
+from msgdevice import PKG, QUIET
 
 FLOWS = ("sms1", "sms3", "notice")
 BURSTS = (30, 100)
@@ -41,6 +43,8 @@ def _notices(bench, number, ask=True):
         "lost": [] if waiting or fetched or held else [number],
         "doubled": [number] if len(waiting) + len(fetched) > 1 else [],
         "silent": [] if any(tag.startswith(("MMS:", "HELD:")) for tag in tags) else [number],
+        # A fetched row that lacks a part, or a byte of one.
+        "cut": [number] if whole(bench, [row["_id"] for row in fetched if "_id" in row]) is False else [],
         "rows": len(rows),
         "held": held,
     }
@@ -104,7 +108,8 @@ def _notice_cases(run, bench, server):
                        and d["state"] != "MMS_READY"]
         kept = [row for row in bench.store("mms", "_id:ct_l:%s" % NOTICE_ID_COLUMN) if row["_id"] in fetched]
         as_written = [(row["ct_l"] == url, row[NOTICE_ID_COLUMN] == "t%06d" % number) for row in kept]
-        passed = len(fetched) == 1 and not waiting and as_written == [(True, True)]
+        passed = len(fetched) == 1 and not waiting and as_written == [(True, True)] \
+            and whole(bench, fetched) is not False
         return {"fetched": len(fetched), "waiting": len(waiting), "url_and_id_as_written": as_written,
                 "pass": passed}
 
@@ -135,25 +140,23 @@ def _notice_cases(run, bench, server):
         bench.sleep(8)
         bench.record(False)
         rows = [r for r in bench.mms_rows() if int(r["_id"]) > bench.base[1]]
-        return dict(found, rows_after=len(rows),
-                    **{"pass": not any(found.values()) and len(rows) <= 1})
+        return dict(found, rows_after=len(rows), **{"pass": msgjudge.other_app_notice(found, len(rows))})
 
     run.case("notice: another app is the SMS app", away)
 
 
 def _census(bench, flow, number, seconds):
+    """`seconds` 0 looks once; else the look that counts is one a quiet time after the first clean one."""
+    quiet = QUIET if seconds else 0
     if flow != "notice":
-        return bench.settle_on([number], seconds)
-    end = bench.clock() + seconds
-    while True:
-        found = _notices(bench, number)
-        if not (found["lost"] or found["silent"]) or bench.clock() >= end:
-            return found
-        bench.sleep(2)
+        return bench.settle_on([number], seconds, quiet)
+    # A notice's second announcement and its fetch come later than a second SMS would.
+    return msgmarks.settled(lambda: _notices(bench, number), lambda f: not (f["lost"] or f["silent"]),
+                            seconds, 2 * quiet, bench.clock, bench.sleep)
 
 
 def _clean(found):
-    return not (found["lost"] or found["doubled"] or found["silent"])
+    return not (found["lost"] or found["doubled"] or found["silent"] or found["cut"])
 
 
 def receive_deaths(run, bench, args, server):
@@ -169,11 +172,12 @@ def receive_deaths(run, bench, args, server):
             calls = bench.calls()
             bench.record(False)
             found = _census(bench, flow, number, 0)
-            return dict(found, calls=calls, **{"pass": _clean(found) and bool(calls)})
+            saved = "PictureStore.insertNotice" if flow == "notice" else "ReceiveStore.insert"
+            return dict(found, calls=calls, **{"pass": _clean(found) and {saved, "ShownAlerts.post"} <= set(calls)})
 
         if flow == "notice":
             _notice_cases(run, bench, server)
-        steps = msgmarks.occurrences(run.case("learn " + flow, learn)["calls"])
+        steps = msgmarks.occurrences(run.case("learn " + flow, learn, always=True)["calls"])
         if args.trial and flow == "notice":
             # Every step up to the alert.
             steps = steps[: [s[0] for s in steps].index("ShownAlerts.post") + 1]
@@ -216,7 +220,7 @@ def cold(run, bench, args, server):
 
         def once():
             bench.reset()
-            bench.can_sound()
+            able = bench.can_sound()
             bench.kill()
             bench.clear_events()
             number = bench.number()
@@ -233,6 +237,10 @@ def cold(run, bench, args, server):
             start = STARTED.search(bench.shell("logcat -b events -d -v epoch -s am_proc_start"))
             first = mine[0] if mine else None
             on_codes = next((p for p in mine if p.channel == "codes"), None)
+            rang = bool(on_codes) and any(s.at >= on_codes.at - 100 for s in sounds)
+            passed = _clean(found) and bool(on_codes)
+            if passed and not rang:
+                passed = False if able else None  # An emulator that sounds for nothing shows nothing.
             return dict(
                 found,
                 channels=[p.channel for p in mine],
@@ -240,7 +248,7 @@ def cold(run, bench, args, server):
                 ms_from_process_start_to_alert=first.at - round(float(start.group(1)) * 1000) if first and start else None,
                 ms_from_first_alert_to_codes=on_codes.at - first.at if on_codes else None,
                 sounded_ms_after_first=[s.at - first.at for s in sounds] if first else [],
-                **{"pass": _clean(found) and bool(on_codes)},
+                **{"pass": passed},
             )
 
         run.case("cold code %d" % (attempt + 1), once)
@@ -273,7 +281,8 @@ def _codes(bench, sent, codes):
             "sounded": len({("sms", row) for row in rows} & heard)}
 
 
-def _burst(bench, count, during=lambda: None, seconds=180):
+def _burst(bench, count, during=lambda: True, seconds=180, plain=False):
+    """`during` is called when the last is sent, and says whether what the case is about covered the sends."""
     first = bench.number(count)
     sent = list(range(first, first + count))
     codes = set(sent[::CODE_EVERY])
@@ -281,15 +290,17 @@ def _burst(bench, count, during=lambda: None, seconds=180):
     for number in sent:
         bench.sms(number, code=number in codes)
     took = round(bench.clock() - began, 1)
-    during()
-    bench.settle_on(sent, seconds)
-    bench.sleep(3)
-    found = bench.census(sent)
+    covered = during()
+    found = bench.settle_on(sent, seconds)
     marks = _codes(bench, sent, codes)
-    # Android rations sounds that come close together, so not every code of a burst is heard.
-    passed = _clean(found) and not found["held"] and marks["on_codes_channel"] == len(codes) and marks["sounded"] > 0
+    spread = msgmarks.spread(_latencies(bench, set(sent)))
+    judged = dict(marks, clean=_clean(found) and not found["held"], covered=covered, crashes=bench.crashes(),
+                  median=spread.get("median"))
+    if plain is not False:
+        judged["plain_median"] = plain
     return dict({k: len(v) if isinstance(v, list) else v for k, v in found.items()}, send_seconds=took,
-                arrival_to_alert_ms=msgmarks.spread(_latencies(bench, set(sent))), **marks, **{"pass": passed})
+                arrival_to_alert_ms=spread, covered=covered, crashes=judged["crashes"], **marks,
+                **{"pass": msgjudge.burst(judged)})
 
 
 def _ready(bench):
@@ -299,6 +310,10 @@ def _ready(bench):
     bench.shell("logcat -G 8M")
 
 
+def _plain_median(run, count):
+    return (run.cases.get("plain %d" % count) or {}).get("arrival_to_alert_ms", {}).get("median")
+
+
 def burst(run, bench, args, server):
     for count in (10,) if args.trial else BURSTS:
 
@@ -306,7 +321,7 @@ def burst(run, bench, args, server):
             _ready(bench)
             return _burst(bench, count)
 
-        run.case("plain %d" % count, plain)
+        run.case("plain %d" % count, plain, always=True)
 
         def held(count=count):
             _ready(bench)
@@ -317,10 +332,12 @@ def burst(run, bench, args, server):
             released = []
 
             def after_release():
+                early = bench.hold_over()
                 bench.wait(lambda: bench.hold_over() or not bench.pid(), HOLD_SECONDS + 30, "the hold to end")
                 released.append(bench.hold_over())
+                return not early and released[0]
 
-            result = _burst(bench, count, during=after_release)
+            result = _burst(bench, count, during=after_release, plain=_plain_median(run, count))
             return dict(result, held_to_the_end=released == [True])
 
         run.case("databases held %d" % count, held)
@@ -339,8 +356,9 @@ def burst(run, bench, args, server):
             bench.open_lab()
             bench.send("data-start")
             try:
-                result = _burst(bench, count)
-                result["import_over_before_the_end"] = bench.read("data-start.json") is not None
+                result = _burst(bench, count, during=lambda: bench.read("data-start.json") is None,
+                                plain=_plain_median(run, count))
+                result["import_over_before_the_end"] = not result["covered"]
                 bench.answer("data-start", 3600)
             finally:
                 bench.run("data-empty", 3600)

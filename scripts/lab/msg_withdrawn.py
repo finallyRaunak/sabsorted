@@ -3,9 +3,10 @@
 
 import mmsc
 import msg_send
+import msgjudge
 import msgparse
 from msg_pictures import _received, _until_fetched
-from msgdevice import PKG
+from msgdevice import PKG, text
 
 # What the shade says when another app is the SMS app: the tag of that alert.
 WARNING = "ROLE_LOST"
@@ -34,7 +35,7 @@ def _goes_on(bench):
     number = bench.number()
     bench.sms(number)
     found = bench.settle_on([number], 45)
-    return not (found["lost"] or found["doubled"] or found["silent"])
+    return not (found["lost"] or found["doubled"] or found["silent"] or found["cut"])
 
 
 def _warned(bench):
@@ -58,8 +59,9 @@ def _case(bench, what, flow, server):
             _take(bench, what)
             answer = msg_send.tap(bench, number) or {}
             bench.sleep(5)
-            result.update(end=answer.get("end") or answer.get("thrown"), radio=msg_send.radio(bench),
+            result.update(end=answer.get("end") or answer.get("thrown"), answered=bool(answer),
                           rows_while_away=len(bench.rows_of(number)))
+            result["radio_away"], result["own_away"] = msg_send.radio(bench)
         else:
             key = "w%d" % number
             server.add(key, "slow", mmsc.sample_message(key)[0])
@@ -79,21 +81,23 @@ def _case(bench, what, flow, server):
         if found["waiting"] and not found["fetched"]:
             bench.ask_lab("msg-fetch", id=found["waiting"][0])
             found = _until_fetched(bench, 45)
-        result["fetched_after"] = len(found["fetched"])
+        result.update(fetched_after=len(found["fetched"]), whole=found["whole"])
+    elif flow == "send":
+        bench.sleep(8)  # What would go by itself once all is back has had its time.
+        found = msg_send.judge_send(bench, number, 1, bench.listing())
+        result.update(radio_after=found["radio"], own_after=found["radio_own"], places=found["places"], state=found["state"], cut=found["cut"])
     else:
-        result["rows_after"] = len(bench.rows_of(number))
+        rows = bench.rows_of(number)
+        length = len(text(number))
+        result.update(rows_after=len(rows), cut=[number] if any(r["length"] != length for r in rows) else [])
     result["goes_on"] = _goes_on(bench)
     result["crashes"] = max(result["crashes"], bench.crashes())
-    passed = not result["crashes"] and result["goes_on"]
     if flow == "message":
-        # Without the role or the permission the row is another's or nobody's, but never two.
-        passed = passed and result["rows_after"] <= 1
+        passed = msgjudge.withdrawn_message(result)
     elif flow == "send":
-        passed = passed and result["radio"] <= 1
-        if what == "role":
-            passed = passed and result["rows_while_away"] == 0
+        passed = msgjudge.withdrawn_send(result, what)
     else:
-        passed = passed and result["fetched_after"] == 1
+        passed = msgjudge.withdrawn_download(result, what)
     return dict(result, **{"pass": passed})
 
 
@@ -157,8 +161,9 @@ def withdrawn(run, bench, args, server):
         still = _warned(bench)
         log = bench.shell("logcat -b all -d", 300)
         denials = sum("not exported" in line and PKG in line for line in log.splitlines())
-        return {"warning_came": warned, "warning_left": still, "not_exported_denials": denials,
-                "pass": warned and not still and not denials}
+        crashes = bench.crashes()
+        return {"warning_came": warned, "warning_left": still, "not_exported_denials": denials, "crashes": crashes,
+                "pass": warned and not still and not denials and not crashes}
 
     run.case("the SMS app changed away and back", away_and_back)
 
@@ -172,13 +177,15 @@ def withdrawn(run, bench, args, server):
         pid = bench.pid()
         ends = bench.app_file_sum("files/ends")
         root = "su 0 " if bench.rooted else ""
+        accepted = 0
         for _ in range(2):
-            bench.shell("%sam broadcast -n %s/.messaging.receive.SystemReceiver" % (root, PKG))
+            answer = bench.shell("%sam broadcast -n %s/.messaging.receive.SystemReceiver" % (root, PKG))
+            accepted += "Broadcast completed" in answer
             bench.sleep(5)
         stayed = bool(pid) and bench.pid() == pid
         unchanged = bench.app_file_sum("files/ends") == ends
         crashes = bench.crashes()
         return {"process_stayed": stayed, "end_record_unchanged": unchanged, "crashes": crashes,
-                "pass": stayed and unchanged and not crashes and _goes_on(bench)}
+                "accepted": accepted, "pass": accepted == 2 and stayed and unchanged and not crashes and _goes_on(bench)}
 
     run.case("a stray intent to the receiver of system events, twice", stray)
