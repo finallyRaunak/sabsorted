@@ -42,7 +42,10 @@ class ExplicitAlertIntents(
         val opensScreen =
             when (tap.kind) {
                 TapKind.MESSAGE, TapKind.CHAT, TapKind.APP -> true
-                TapKind.COPY -> tap.asksApp
+
+                // Before Android 12 a button cannot ask to unlock; Android does so before it opens a screen.
+                TapKind.COPY -> tap.asksApp || (tap.unlockFirst && Build.VERSION.SDK_INT < Build.VERSION_CODES.S)
+
                 TapKind.SWIPED, TapKind.MARK_READ, TapKind.REPLY -> false
             }
         val intent =

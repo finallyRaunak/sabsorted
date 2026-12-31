@@ -103,4 +103,22 @@ class AlertIntentsTest {
         assertEquals(3, sent.getIntExtra(EXTRA_SUB, -1))
         assertEquals(1, sent.getIntExtra(EXTRA_INDEX, -1))
     }
+
+    @Test
+    fun `from Android 12 on the receiver copies, as Android asks to unlock itself`() {
+        val pending = intents.of(AlertTap(TapKind.COPY, "SMS:1:10", 40, code = "1111", unlockFirst = true))
+
+        assertEquals(MadeReceiver::class.java.name, pending.sent().component?.className)
+    }
+
+    @Test
+    @Config(sdk = [30])
+    fun `before Android 12 Android unlocks first for a copy that opens our screen`() {
+        val asks = intents.of(AlertTap(TapKind.COPY, "SMS:1:10", 40, code = "1111", unlockFirst = true))
+        val asksNot = intents.of(AlertTap(TapKind.COPY, "SMS:2:10", 40, code = "1111"))
+
+        assertEquals(MadeScreen::class.java.name, asks.sent().component?.className)
+        assertEquals("1111", asks.sent().getStringExtra(EXTRA_CODE))
+        assertEquals(MadeReceiver::class.java.name, asksNot.sent().component?.className)
+    }
 }

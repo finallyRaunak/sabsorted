@@ -51,6 +51,9 @@
     <string name="alert_storage_low">स्टोरेज लगभग भर गई है</string>
     <string name="alert_storage_low_text">नए संदेश सहेजे जा सकें, इसलिए जगह खाली करें।</string>
     <string name="alert_role_lost">SabSorted अब आपका SMS ऐप नहीं है। इसकी सूचनाएँ बंद हैं।</string>
+    <string name="alert_code_copied">कोड कॉपी हो गया</string>
+    <string name="alert_copy_unlock">फ़ोन अनलॉक करें, फिर दोबारा कॉपी पर टैप करें</string>
+    <string name="alert_copy_in_app">कोड कॉपी करने के लिए SabSorted खोलें</string>
     <string name="alert_reply_lost">आपका जवाब न भेजा गया, न रखा जा सका</string>
     <plurals name="alert_summary">
         <item quantity="one">%1$d और संदेश</item>

@@ -52,6 +52,9 @@
     <string name="alert_storage_low">Storage is almost full</string>
     <string name="alert_storage_low_text">Free up space so that new messages can be saved.</string>
     <string name="alert_role_lost">SabSorted is no longer your SMS app. Its alerts are off.</string>
+    <string name="alert_code_copied">Code copied</string>
+    <string name="alert_copy_unlock">Unlock your phone, then tap Copy again</string>
+    <string name="alert_copy_in_app">Open SabSorted to copy the code</string>
     <string name="alert_reply_lost">Your reply was not sent and could not be kept</string>
     <plurals name="alert_summary">
         <item quantity="one">%1$d more message</item>
