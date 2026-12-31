@@ -61,11 +61,14 @@ interface PictureSendStore {
         message: OutgoingPicture,
     ): Boolean
 
-    /** Whether the row [id] has every address and every part of [message] at its full length. */
+    /**
+     * Whether the row [id] has every address and every part of [message] at its full length. Null when that cannot
+     * be told just now.
+     */
     fun isWhole(
         id: Long,
         message: OutgoingPicture,
-    ): Boolean
+    ): Boolean?
 
     /**
      * Moves the send request [id] of [transactionId] to [box], which is sent, outbox or failed. A [subId] is

@@ -164,7 +164,7 @@ class ResultBook(
         val attempts = dao.parts(send.id).attempts()
         // With no part nothing was handed over: there is nothing to be in doubt about.
         if (attempts.isEmpty()) return false
-        val to = stateOf(attempts, isWaitOver = send.state != SendState.SENDING || leftToWait(send) == 0L)
+        val to = stateOf(attempts, isWaitOver = send.state != SendState.SENDING || leftToWait(dao, send) == 0L)
         // A message is delivered only once it is sent.
         val isThroughSent = send.state == SendState.SENDING && to == SendState.DELIVERED
         if (isThroughSent) dao.move(send.id, SendState.SENDING, SendState.SENT)
@@ -193,19 +193,29 @@ class ResultBook(
     }
 
     /** The running time still to be waited for a result; 0 after another start of the phone. */
-    private fun leftToWait(send: SendRow): Long {
+    private suspend fun leftToWait(
+        dao: SendDao,
+        send: SendRow,
+    ): Long {
         val since = send.handedElapsed
         val passed = if (since == null || send.bootCount != bootCount()) -1 else elapsedMs() - since
-        return if (passed < 0) 0 else (RESULT_WAIT_MS - passed).coerceAtLeast(0)
+        if (since == null || passed < 0) return 0
+        val whole =
+            if (send.kind == MessageKind.MMS) {
+                pictureWaitEnds(dao.picturesHandedIn(bootCount()))[send.id]?.minus(since) ?: PICTURE_WAIT_MS
+            } else {
+                RESULT_WAIT_MS
+            }
+        return (whole - passed).coerceAtLeast(0)
     }
 
     /** The one job, for the send that has waited longest; none when nothing waits. */
     private suspend fun arrange() {
-        val sending = records.read { it.sending() }
+        val left = records.read { dao -> dao.sending().map { leftToWait(dao, it) } }
         when {
-            sending == null -> wait.after(RESULT_WAIT_MS)
-            sending.isEmpty() -> wait.none()
-            else -> wait.after(sending.minOf { leftToWait(it) }.takeIf { it > 0 } ?: AGAIN_MS)
+            left == null -> wait.after(RESULT_WAIT_MS)
+            left.isEmpty() -> wait.none()
+            else -> wait.after(left.min().takeIf { it > 0 } ?: AGAIN_MS)
         }
     }
 

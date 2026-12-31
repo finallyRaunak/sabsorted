@@ -5,15 +5,26 @@ package com.itoolverse.sabsorted.messaging.mms.pdu
 private val PHONE_NUMBER = Regex("\\+?[0-9.\\-]+")
 private const val BETWEEN_DIGITS = " \u00A0()"
 
-/** An m-send-req. The server fills in who it is from. With a layout part, it comes first and names the whole. */
+/** How long the server keeps trying, as Android's own app asks: 7 days, in seconds. */
+private const val KEEP_FOR_SECONDS = 7 * 24 * 60 * 60L
+
+/**
+ * An m-send-req. The server fills in who it is from. With a layout part, it comes first and names the whole.
+ * [dateSeconds] is left out when null.
+ */
 fun writeSendRequest(
     transactionId: String,
     to: List<String>,
     parts: List<OutgoingPart>,
     subject: String? = null,
+    dateSeconds: Long? = null,
 ): ByteArray =
     start(MessageType.SEND_REQUEST, transactionId)
         .apply {
+            dateSeconds?.let {
+                octets(Header.DATE)
+                longInteger(it)
+            }
             octets(Header.FROM, 1, INSERT_ADDRESS)
             to.forEach {
                 octets(Header.TO)
@@ -29,11 +40,27 @@ fun writeSendRequest(
                 octets(Header.SUBJECT)
                 encodedString(it)
             }
+            howToDeliver()
             octets(Header.CONTENT_TYPE)
             bodyType(parts)
             uintvar(parts.size)
             parts.forEach { part(it) }
         }.toByteArray()
+
+// In the order and the encodings of PduComposer: what Android's own app says of every message it sends.
+private fun WspOutput.howToDeliver() {
+    octets(Header.MESSAGE_CLASS, CLASS_PERSONAL)
+    octets(Header.EXPIRY)
+    val expiry =
+        WspOutput().apply {
+            octets(EXPIRY_RELATIVE)
+            longInteger(KEEP_FOR_SECONDS)
+        }
+    lengthAndValue(expiry.toByteArray())
+    octets(Header.PRIORITY, PRIORITY_NORMAL)
+    octets(Header.DELIVERY_REPORT, VALUE_NO)
+    octets(Header.READ_REPORT, VALUE_NO)
+}
 
 // The suffix is for numbers alone, as PduComposer's rule has it. What people put between digits goes first.
 private fun addressOf(recipient: String): String {

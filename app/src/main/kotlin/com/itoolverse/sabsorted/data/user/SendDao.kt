@@ -52,6 +52,9 @@ interface SendDao {
         providerId: Long,
     ): Int
 
+    @Query("UPDATE send SET provider_id = NULL WHERE id = :id")
+    suspend fun clearRow(id: Long): Int
+
     @Query("UPDATE send SET undo_until = :until, boot_count = :bootCount WHERE operation_id = :operationId")
     suspend fun setUndo(
         operationId: Long,
@@ -156,8 +159,20 @@ interface SendDao {
         errorCode: String?,
     )
 
-    @Query("SELECT * FROM send WHERE kind = 'MMS'")
-    suspend fun pictureSends(): List<SendRow>
+    /** The picture messages with something left to do: a sent one has none. */
+    @Query("SELECT * FROM send WHERE kind = 'MMS' AND state NOT IN ('SENT', 'DELIVERED')")
+    suspend fun openPictureSends(): List<SendRow>
+
+    /** The state of every send of one picture message. */
+    @Query("SELECT state FROM send WHERE transaction_id = :transactionId")
+    suspend fun statesOf(transactionId: String): List<SendState>
+
+    /** Those handed over since the start [bootCount] of the phone, in that order. */
+    @Query(
+        "SELECT * FROM send WHERE kind = 'MMS' AND boot_count = :bootCount AND handed_elapsed IS NOT NULL " +
+            "ORDER BY handed_elapsed, id",
+    )
+    suspend fun picturesHandedIn(bootCount: Int): List<SendRow>
 
     /** The files of every draft that has some. */
     @Query("SELECT attachment_files FROM draft WHERE attachment_files IS NOT NULL")

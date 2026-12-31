@@ -57,6 +57,7 @@ internal class PictureHandOver(
         subId: Int?,
     ): Ready? {
         val sim = port.sims()?.firstOrNull { it.subId == subId }?.takeIf { access.isReady() } ?: return null
+        if (sendPort.isCutOff()) return null
         val row = send.providerId ?: return null
         val transactionId = send.transactionId ?: return null
         val file = send.pduFile?.takeIf { files.size(it) > 0 } ?: return null

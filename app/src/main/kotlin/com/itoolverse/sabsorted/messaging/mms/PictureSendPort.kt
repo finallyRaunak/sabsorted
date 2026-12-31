@@ -5,6 +5,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.provider.Settings
 import android.telephony.SmsManager
 import androidx.core.content.FileProvider
 import com.itoolverse.sabsorted.messaging.send.ResultAddress
@@ -13,6 +14,10 @@ import java.io.File
 
 /** The process Android's MMS service runs in. */
 private const val PHONE_PACKAGE = "com.android.phone"
+
+// The values of Settings.Global.WIFI_ON in which Wi-Fi is on, as Android's Wi-Fi service writes them.
+private const val WIFI_ON = 1
+private const val WIFI_ON_IN_FLIGHT_MODE = 2
 
 /** Android's side of handing a picture message over. */
 fun interface PictureSendPort {
@@ -26,7 +31,16 @@ fun interface PictureSendPort {
         subId: Int,
         address: ResultAddress,
     )
+
+    /** Flight mode is on and Wi-Fi off: nothing can carry a picture message. */
+    fun isCutOff(): Boolean = false
 }
+
+/** [airplane] and [wifi] are the values of Settings.Global. */
+internal fun isCutOffBy(
+    airplane: Int,
+    wifi: Int,
+): Boolean = airplane != 0 && wifi != WIFI_ON && wifi != WIFI_ON_IN_FLIGHT_MODE
 
 /** [PictureSendPort] over Android's SmsManager. [folder] is where [SendFiles] keeps its files. */
 class AndroidPictureSendPort(
@@ -34,6 +48,15 @@ class AndroidPictureSendPort(
     private val folder: File,
 ) : PictureSendPort {
     private val context = context.applicationContext
+
+    // A setting that cannot be found is taken as one that lets the message be handed over.
+    override fun isCutOff(): Boolean {
+        val resolver = context.contentResolver
+        return isCutOffBy(
+            Settings.Global.getInt(resolver, Settings.Global.AIRPLANE_MODE_ON, 0),
+            Settings.Global.getInt(resolver, Settings.Global.WIFI_ON, WIFI_ON),
+        )
+    }
 
     // The send permission is held with the role; without it the call throws.
     @SuppressLint("MissingPermission")

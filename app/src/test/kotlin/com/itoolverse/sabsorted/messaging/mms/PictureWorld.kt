@@ -1,5 +1,7 @@
 package com.itoolverse.sabsorted.messaging.mms
 
+import com.itoolverse.sabsorted.data.fake.FakePhone
+import com.itoolverse.sabsorted.data.model.MessageKind
 import com.itoolverse.sabsorted.data.store.AndroidPictureSendStore
 import com.itoolverse.sabsorted.data.store.OutgoingPicture
 import com.itoolverse.sabsorted.data.store.PictureSendStore
@@ -10,14 +12,19 @@ import com.itoolverse.sabsorted.messaging.fake.FakeFetchedTables
 import com.itoolverse.sabsorted.messaging.fake.FakeReceiveTables
 import com.itoolverse.sabsorted.messaging.mms.pdu.readSendRequest
 import com.itoolverse.sabsorted.messaging.send.ResultAddress
+import com.itoolverse.sabsorted.messaging.send.ResultRecorder
 import com.itoolverse.sabsorted.messaging.send.SendWorld
 import com.itoolverse.sabsorted.messaging.send.UndoTimer
+import com.itoolverse.sabsorted.messaging.send.attempts
+import com.itoolverse.sabsorted.messaging.send.problemOf
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.junit.rules.TemporaryFolder
 import java.io.ByteArrayInputStream
 import java.io.Closeable
 import java.io.File
+import java.io.FileOutputStream
+import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 
@@ -25,6 +32,9 @@ internal const val ME = "+910000000009"
 internal const val ASHA = "+910000000001"
 internal const val RAVI = "+910000000002"
 internal const val GROUP = "made-up group"
+
+/** Longer than any picture message of a test is waited for. */
+internal const val LONG_AFTER_MS = 40 * 60 * 60_000L
 
 /** A "photo" of the fake codec: the mark of a JPEG, then its long side in two bytes. */
 internal fun photo(
@@ -41,6 +51,10 @@ internal class FakeCodec : PictureCodec {
     val opened = mutableListOf<Int>()
     var encodes = 0
     var open = 0
+    val orientations = mutableListOf<Int>()
+
+    /** Runs once, as if it happened while the pictures are made smaller. */
+    var onOpen: () -> Unit = {}
 
     @Suppress("ReturnCount") // Each file it cannot decode.
     override fun open(
@@ -50,6 +64,8 @@ internal class FakeCodec : PictureCodec {
     ): Picture? {
         val head = runCatching { file.readBytes() }.getOrNull()?.takeIf { it.size > 5 } ?: return null
         val own = (head[4].toInt() and 0xFF) * 256 + (head[5].toInt() and 0xFF)
+        orientations += orientation
+        onOpen.also { onOpen = {} }.invoke()
         if (own == 0) return null
         opened += maxSide
         open++
@@ -81,6 +97,12 @@ internal class FaultyFiles(
     var failsWrites = false
     var failsReads = false
     var failsDeletes = false
+    var isFull = false
+
+    override fun output(file: File): FileOutputStream {
+        if (isFull) throw IOException("made-up full disk")
+        return super.output(file)
+    }
 
     override fun size(name: String): Long = if (failsReads) 0 else super.size(name)
 
@@ -132,10 +154,22 @@ internal class PictureWorld : Closeable {
         }
     val codec = FakeCodec()
     var limits = PictureLimits()
+
+    /** Runs once when the network's settings are asked for. */
+    var onLimits: () -> Unit = {}
+
+    /** As the hand-over of a picture message sees the role; the store is not told. */
+    var hasRole = true
+
+    /** What is stored cannot be worked into the state just now. */
+    var isBehind = false
     var choices: PictureChoices? = PictureChoices()
     var own: Map<Int, String>? = mapOf(1 to ME)
     val given = mutableListOf<Given>()
     var throwsOnSend = false
+
+    /** Flight mode on and Wi-Fi off. */
+    var isCutOff = false
 
     /** The store takes no call of sending. */
     var refusesRows = false
@@ -202,21 +236,41 @@ internal class PictureWorld : Closeable {
                     files = files,
                     composer = composer,
                     port = world.radio,
-                    sendPort = { file, subId, address ->
-                        world.point()
-                        check(!throwsOnSend) { "made up failure" }
-                        val bytes = checkNotNull(files.file(file).readBytes())
-                        val read = checkNotNull(readSendRequest(bytes))
-                        val texts = read.parts.filter { it.contentType == "text/plain" }.map { it.text }
-                        given += Given(read.to, texts, bytes.size, subId, address)
-                        world.point()
+                    sendPort =
+                        object : PictureSendPort {
+                            override fun isCutOff() = this@PictureWorld.isCutOff
+
+                            override fun send(
+                                file: String,
+                                subId: Int,
+                                address: ResultAddress,
+                            ) {
+                                world.point()
+                                check(!throwsOnSend) { "made up failure" }
+                                val bytes = checkNotNull(files.file(file).readBytes())
+                                val read = checkNotNull(readSendRequest(bytes))
+                                val texts = read.parts.filter { it.contentType == "text/plain" }.map { it.text }
+                                given += Given(read.to, texts, bytes.size, subId, address)
+                                world.point()
+                            }
+                        },
+                    limits = {
+                        onLimits.also { onLimits = {} }.invoke()
+                        limits
                     },
-                    limits = { limits },
-                    access = access,
-                    results = world.recorder,
+                    access =
+                        object : SmsAccess {
+                            override fun isReady() = hasRole && access.isReady()
+                        },
+                    results =
+                        object : ResultRecorder by world.recorder {
+                            override suspend fun bringUpToDate(sendId: Long) =
+                                !isBehind && world.recorder.bringUpToDate(sendId)
+                        },
                     choices = { checkNotNull(choices) },
                     ownNumbers = { own },
                     timer = UndoTimer { delayMs, work -> world.timers += delayMs to work },
+                    formatter = FakePhone(),
                     clock = {
                         clock += 1_000L
                         clock
@@ -253,9 +307,20 @@ internal class PictureWorld : Closeable {
     fun draft(
         text: String,
         chat: String = GROUP,
+        files: String? = null,
     ) = runBlocking {
-        world.sender.saveDraft(world.sender.boxRead(), DraftRow(chat, "$ASHA\n$RAVI", text, updatedAt = 0))
+        val row = DraftRow(chat, "$ASHA\n$RAVI", text, files, updatedAt = 0)
+        world.sender.saveDraft(world.sender.boxRead(), row)
     }
+
+    fun problem() =
+        runBlocking {
+            problemOf(
+                world.dao
+                    .parts(sends().single().id)
+                    .attempts(),
+            )?.reason
+        }
 
     fun attach(
         bytes: ByteArray? = photo(4000),
@@ -278,7 +343,7 @@ internal class PictureWorld : Closeable {
 
     fun draftRow(chat: String = GROUP) = runBlocking { world.dao.draft(chat) }
 
-    fun sends(): List<SendRow> = runBlocking { world.dao.pictureSends() }
+    fun sends(): List<SendRow> = world.sends().filter { it.kind == MessageKind.MMS }
 
     fun state() = sends().single().state
 

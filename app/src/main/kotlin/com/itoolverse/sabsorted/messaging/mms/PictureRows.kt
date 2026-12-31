@@ -5,6 +5,7 @@ package com.itoolverse.sabsorted.messaging.mms
 import com.itoolverse.sabsorted.data.db.DatabaseAccess
 import com.itoolverse.sabsorted.data.model.MessageBox
 import com.itoolverse.sabsorted.data.store.OutgoingPicture
+import com.itoolverse.sabsorted.data.store.PictureRow
 import com.itoolverse.sabsorted.data.store.PictureSendStore
 import com.itoolverse.sabsorted.data.store.StoreAnswer
 import com.itoolverse.sabsorted.data.user.SendRow
@@ -44,10 +45,12 @@ class PictureRows(
     internal suspend fun ensure(send: SendRow): Boolean {
         val message = message(send) ?: return false
         val found = (store.rows(message.transactionId) as? StoreAnswer.Rows)?.value ?: return false
-        val whole = found.firstOrNull { store.isWhole(it.id, message) }
-        val left = found.filter { it != whole }.filterNot { store.delete(it.id, message.transactionId) }
+        val whole = found.firstOrNull { isKept(it, message) }
+        val damaged = found.filter { it != whole }
+        // Forgotten before it goes: a row that is named and not there is taken as deleted by the person.
+        if (damaged.any { it.id == send.providerId } && records.change { it.clearRow(send.id) } != 1) return false
         // One that cannot be removed is not joined by another.
-        if (left.isNotEmpty()) return false
+        if (!damaged.map { store.delete(it.id, message.transactionId) }.all { it }) return false
         val id = whole?.id ?: write(message) ?: return false
         val isShown =
             (whole != null && whole.box != MessageBox.DRAFT) ||
@@ -55,9 +58,15 @@ class PictureRows(
         return isShown && records.change { it.setRow(send.id, id) } == 1
     }
 
+    // A row that was shown once was whole then, and one that cannot be read just now is left as it is.
+    private fun isKept(
+        row: PictureRow,
+        message: OutgoingPicture,
+    ) = store.isWhole(row.id, message) ?: (row.box != MessageBox.DRAFT)
+
     private fun write(message: OutgoingPicture): Long? {
         val id = store.insertDraft(message)
-        return id.takeIf { it > 0 && store.fill(it, message) && store.isWhole(it, message) }
+        return id.takeIf { it > 0 && store.fill(it, message) && store.isWhole(it, message) == true }
     }
 
     /**

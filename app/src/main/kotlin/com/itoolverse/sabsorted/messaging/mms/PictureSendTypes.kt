@@ -3,6 +3,7 @@
 package com.itoolverse.sabsorted.messaging.mms
 
 import com.itoolverse.sabsorted.data.db.DatabaseAccess
+import com.itoolverse.sabsorted.data.store.NumberFormatter
 import com.itoolverse.sabsorted.data.store.PictureSendStore
 import com.itoolverse.sabsorted.data.store.SmsAccess
 import com.itoolverse.sabsorted.messaging.send.ResultRecorder
@@ -74,6 +75,7 @@ class PictureSendParts(
     /** This phone's numbers by SIM, null when they cannot be asked about. */
     val ownNumbers: suspend () -> Map<Int, String>?,
     val timer: UndoTimer,
+    val formatter: NumberFormatter,
     val clock: () -> Long,
     val io: CoroutineDispatcher,
 )

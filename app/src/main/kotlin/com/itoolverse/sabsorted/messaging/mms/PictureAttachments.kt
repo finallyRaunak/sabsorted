@@ -16,6 +16,7 @@ import java.io.InputStream
 /** A picture that is made smaller may be large as picked; beyond this it is not copied at all. */
 private const val MAX_SOURCE_BYTES = 64L * 1024 * 1024
 private const val MAX_FILES = 10
+private const val MILLIS_IN_SECOND = 1_000L
 private const val PREVIEW_ID = "preview"
 
 /** What the person picked or another app shared. [type] and [name] are claims. */
@@ -30,6 +31,8 @@ interface Picked {
 sealed interface AttachEnd {
     data class Added(
         val file: String,
+        /** The file may still say where it was made. */
+        val hasPlace: Boolean = false,
     ) : AttachEnd
 
     /** Too large to send as it is, and not a picture that can be made smaller. */
@@ -99,11 +102,15 @@ class PictureAttachments(
         when (copy(name, picked)) {
             Copied.TOO_LARGE -> return AttachEnd.TooLarge(largest(picked, subId))
             Copied.FAILED -> return AttachEnd.Unreadable
+            Copied.NOT_WRITTEN -> return AttachEnd.NotSaved
             Copied.WHOLE -> Unit
         }
         val size = files.size(name)
         val type = typeOf(headOf(files, name), orNull { picked.type })
-        val one = Attachment(name, type, safeName(orNull { picked.name }).orEmpty())
+        var one = Attachment(name, type, safeName(orNull { picked.name }).orEmpty())
+        // A still picture is written anew without its data; any other file goes as it is, but for this.
+        val hasPlace = !one.isStill && size in 1..limitFor(subId) && stripPlace(files.file(name))
+        if (hasPlace) one = Attachment(name, type, one.label, mayHoldPlace = true)
         val limit = limitFor(subId).toLong()
         val refusal =
             when {
@@ -112,7 +119,7 @@ class PictureAttachments(
                 else -> add(chatKey, recipients, one)
             }
         if (refusal != null) files.delete(name)
-        return refusal ?: AttachEnd.Added(name)
+        return refusal ?: AttachEnd.Added(name, hasPlace)
     }
 
     // Never copied to its end, so its bytes cannot say what it is: the claim is taken for the answer alone.
@@ -174,10 +181,14 @@ class PictureAttachments(
     ): Boolean =
         withContext(io) {
             sender.lock.withLock {
+                // A send may have taken the draft, and with it the file, since the tap.
+                var isTaken = false
                 val saved =
                     records.change { dao ->
                         val draft = dao.draft(chatKey) ?: return@change Unit
-                        val kept = storedAttachments(attachmentsOf(draft.attachmentFiles).filterNot { it.file == file })
+                        val all = attachmentsOf(draft.attachmentFiles)
+                        isTaken = all.any { it.file == file }
+                        val kept = storedAttachments(all.filterNot { it.file == file })
                         if (kept == null && draft.body.isEmpty()) {
                             dao.deleteDraft(chatKey)
                         } else {
@@ -186,7 +197,7 @@ class PictureAttachments(
                             )
                         }
                     }
-                if (saved != null) files.delete(file)
+                if (saved != null && isTaken) files.delete(file)
                 saved != null
             }
         }
@@ -207,7 +218,17 @@ class PictureAttachments(
             val draft = records.read { it.draft(chatKey) } ?: return@withContext null
             val limit = limitFor(subId)
             val attached = attachmentsOf(draft.attachmentFiles)
-            when (val made = composer.compose(PREVIEW_ID, recipients, draft.body, attached, limit)) {
+            when (
+                val made =
+                    composer.compose(
+                        PREVIEW_ID,
+                        recipients,
+                        draft.body,
+                        attached,
+                        limit,
+                        clock() / MILLIS_IN_SECOND,
+                    )
+            ) {
                 is Composition.Made -> Preview.Ready(made.items, made.pdu.size, limit)
                 is Composition.Refused -> Preview.Refused(made.reason)
             }

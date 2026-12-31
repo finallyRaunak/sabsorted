@@ -32,7 +32,7 @@ class PictureContentTest {
         limit: Int,
         vararg attached: Attachment,
     ) = PictureCompose(files, Shrinker(FakeCodec()))
-        .compose("T1", listOf(ASHA), "made up words", attached.toList(), limit)
+        .compose("T1", listOf(ASHA), "made up words", attached.toList(), limit, dateSeconds = 1)
 
     @Test
     fun theWholeMessageIsAtOrUnderTheLimit() {
@@ -45,7 +45,7 @@ class PictureContentTest {
             assertTrue("$limit: ${made.pdu.size}", made.pdu.size <= limit)
             val read = checkNotNull(readSendRequest(made.pdu))
             assertEquals(
-                listOf("text/plain", "image/jpeg", "image/jpeg", "application/pdf"),
+                listOf("application/smil", "text/plain", "image/jpeg", "image/jpeg", "application/pdf"),
                 read.parts.map { it.contentType },
             )
             assertEquals(
@@ -78,7 +78,7 @@ class PictureContentTest {
         val read = readSendRequest((compose(100_000, one, two, three) as Composition.Made).pdu)!!
 
         val names = read.parts.map { it.contentLocation }
-        assertEquals(listOf("text_0.txt", "1-file.jpg", "2-file.jpg", "3-mybill2.pdf"), names)
+        assertEquals(listOf("smil.xml", "text_0.txt", "1-file.jpg", "2-file.jpg", "3-mybill2.pdf"), names)
     }
 
     @Test
@@ -95,8 +95,8 @@ class PictureContentTest {
         assertEquals("image/webp", type("RIFF0000WEBPVP8 ", null))
         assertEquals("image/webp-animated", type("RIFF0000WEBPVP8X0000\u0002", null))
         assertEquals("application/pdf", type("%PDF", "Application/PDF; x=1"))
-        // Claims that the bytes do not bear out, that Android keeps as text, or that are no type.
-        listOf("image/jpeg", "text/plain", "application/smil", "nonsense", "a/b\u0000", null).forEach {
+        // Claims that Android keeps as text, or that are no type.
+        listOf("text/plain", "application/smil", "nonsense", "a/b\u0000", null).forEach {
             assertEquals("application/octet-stream", type("made", it))
         }
     }

@@ -12,8 +12,11 @@ private const val FOLDER = "mms_send"
 private const val PART_WRITTEN = ".tmp"
 private const val BUFFER_BYTES = 64 * 1024
 
-/** What became of a copy. */
-enum class Copied { WHOLE, TOO_LARGE, FAILED }
+/**
+ * What became of a copy. [FAILED]: the source could not be read. [NOT_WRITTEN]: ours could not be written, as on a
+ * full disk.
+ */
+enum class Copied { WHOLE, TOO_LARGE, FAILED, NOT_WRITTEN }
 
 /** Where the files for sending are, apart from the folder of downloads, which removes what it does not know. */
 fun sendFolder(context: Context): File = File(context.filesDir, FOLDER).apply { mkdirs() }
@@ -67,19 +70,22 @@ open class SendFiles(
         val end =
             try {
                 folder.mkdirs()
-                FileOutputStream(written).use { out ->
+                output(written).use { out ->
                     val end = pour(from, out, limit)
                     if (end == Copied.WHOLE) out.fd.sync()
                     end
                 }
             } catch (ignored: IOException) {
-                Copied.FAILED
+                Copied.NOT_WRITTEN
             }
         val isThere = end == Copied.WHOLE && written.renameTo(file(name))
         if (!isThere) written.delete()
-        return if (end == Copied.WHOLE && !isThere) Copied.FAILED else end
+        return if (end == Copied.WHOLE && !isThere) Copied.NOT_WRITTEN else end
     }
 
+    internal open fun output(file: File): FileOutputStream = FileOutputStream(file)
+
+    @Suppress("ReturnCount") // One for each way of not being whole.
     private fun pour(
         from: InputStream,
         out: FileOutputStream,
@@ -87,15 +93,25 @@ open class SendFiles(
     ): Copied {
         val buffer = ByteArray(BUFFER_BYTES)
         var total = 0L
-        var read = from.read(buffer)
+        var read = next(from, buffer) ?: return Copied.FAILED
         while (read >= 0) {
             total += read
             if (total > limit) return Copied.TOO_LARGE
             out.write(buffer, 0, read)
-            read = from.read(buffer)
+            read = next(from, buffer) ?: return Copied.FAILED
         }
         return Copied.WHOLE
     }
+
+    private fun next(
+        from: InputStream,
+        buffer: ByteArray,
+    ): Int? =
+        try {
+            from.read(buffer)
+        } catch (ignored: IOException) {
+            null
+        }
 
     /** True when there is none afterwards. */
     open fun delete(name: String): Boolean = file(name).let { it.delete() || !it.exists() }

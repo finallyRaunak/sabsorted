@@ -6,8 +6,9 @@ import java.util.Locale
 
 private const val FIELD = '\t'
 private const val LINE = "\n"
-private const val HEAD_BYTES = 32
-private const val FIELDS = 3
+private const val HEAD_BYTES = 64
+private const val FIELDS = 4
+private const val PLACE = "place"
 
 internal const val ATTACHMENT_PREFIX = "a"
 
@@ -16,22 +17,28 @@ class Attachment(
     val file: String,
     val type: String,
     val label: String,
+    val mayHoldPlace: Boolean = false,
 ) {
     /** A picture that is made smaller, and written anew without its data. A moving one is left as it is. */
-    val isStill get() = type in STILLS
+    val isStill get() = type.startsWith("image/") && type !in MOVING
 
-    internal fun line() = "$file$FIELD$type$FIELD$label"
+    internal fun line() = "$file$FIELD$type$FIELD${if (mayHoldPlace) PLACE else ""}$FIELD$label"
 
     override fun toString() = "Attachment(content hidden)"
 }
 
-private val STILLS = setOf("image/jpeg", "image/png", "image/webp", "image/heic", "image/avif", "image/bmp")
+private val MOVING = setOf("image/gif", "image/webp-animated")
+
+/** A picture by what it says of itself, in a format not told by its bytes. It is decoded or refused. */
+private const val SOME_PICTURE = "image/x-unknown"
 
 /** As `attachment_files` holds them: one to a line. */
 internal fun attachmentsOf(stored: String?): List<Attachment> =
     stored.orEmpty().split(LINE).mapNotNull { line ->
         val fields = line.split(FIELD, limit = FIELDS)
-        if (fields.size == FIELDS) Attachment(fields[0], fields[1], fields[2]) else null
+        if (fields.size != FIELDS) return@mapNotNull null
+        val (file, type, place) = fields
+        Attachment(file, type, label = fields.last(), mayHoldPlace = place == PLACE)
     }
 
 internal fun storedAttachments(all: List<Attachment>): String? = all.joinToString(LINE) { it.line() }.ifEmpty { null }
@@ -53,9 +60,13 @@ private const val WEBP_AT = 8
 private const val BRAND_AT = 8
 private const val CHUNK_AT = 12
 private const val FLAGS_AT = 20
+private const val BRAND_BYTES = 4
+private const val OCTET = 0xFF
+private const val COMPATIBLE_AT = 16
 private const val ANIMATION = 0x02
 
-private val HEIC_BRANDS = setOf("heic", "heix", "heim", "heis", "mif1")
+private val HEIC_BRANDS = setOf("heic", "heix", "heim", "heis", "hevc", "hevx", "heif", "mif1", "msf1")
+private val AVIF_BRANDS = setOf("avif", "avis")
 
 /** The bytes a format starts with, [mark] at [at]. */
 private fun ByteArray.has(
@@ -64,8 +75,8 @@ private fun ByteArray.has(
 ) = size >= at + mark.length && mark.indices.all { this[at + it] == mark[it].code.toByte() }
 
 /**
- * The type by the first bytes of the file, which do not lie as a name or a claim can. A claim to be a picture
- * that the bytes do not bear out is dropped.
+ * The type by the first bytes of the file, which do not lie as a name or a claim can. A claim to be a picture is
+ * kept where the bytes show nothing else, so that such a file is decoded and written anew, or refused.
  */
 internal fun typeOf(
     head: ByteArray,
@@ -81,6 +92,7 @@ private fun pictureType(
         head.has(0, "\u0089PNG") -> "image/png"
         head.has(0, "GIF8") -> "image/gif"
         head.has(0, "BM") && claimed?.startsWith("image/") == true -> "image/bmp"
+        head.has(0, "II*\u0000") || head.has(0, "MM\u0000*") -> "image/tiff"
         head.has(0, "RIFF") && head.has(WEBP_AT, "WEBP") -> webpType(head)
         head.has(BOX_AT, "ftyp") -> boxedType(head)
         else -> null
@@ -93,17 +105,38 @@ private fun webpType(head: ByteArray): String {
     return if (isMoving) "image/webp-animated" else "image/webp"
 }
 
-private fun boxedType(head: ByteArray): String? =
-    when {
-        HEIC_BRANDS.any { head.has(BRAND_AT, it) } -> "image/heic"
-        head.has(BRAND_AT, "avif") -> "image/avif"
+// The brand a file names first, then those it says it can also be read as, to the end of that first box.
+private fun boxedType(head: ByteArray): String? {
+    val end =
+        minOf(
+            head.size,
+            head.take(BRAND_BYTES).fold(0) { all, byte ->
+                (all shl Byte.SIZE_BITS) or
+                    (byte.toInt() and OCTET)
+            },
+        )
+    val brands = listOf(BRAND_AT) + (COMPATIBLE_AT..end - BRAND_BYTES step BRAND_BYTES)
+
+    fun isAny(of: Set<String>) = brands.any { at -> of.any { head.has(at, it) } }
+
+    return when {
+        isAny(AVIF_BRANDS) -> "image/avif"
+        isAny(HEIC_BRANDS) -> "image/heic"
         else -> null
     }
+}
 
 private fun claimedType(claimed: String?): String {
     val type = claimed?.substringBefore(';')?.trim()?.lowercase(Locale.ROOT)
-    val isUsable = type != null && PLAIN_TYPE.matches(type) && type !in NOT_AS_FILE && !type.startsWith("image/")
-    return if (isUsable) type else OF_NO_TYPE
+    val isUsable = type != null && PLAIN_TYPE.matches(type) && type !in NOT_AS_FILE
+    return when {
+        !isUsable -> OF_NO_TYPE
+
+        // Its bytes are not those of a picture that moves, so it is not let through as one.
+        type in MOVING -> SOME_PICTURE
+
+        else -> type
+    }
 }
 
 internal fun headOf(

@@ -39,7 +39,7 @@ class PictureKillTest {
             }
         val where = "undo $undoMs, step $step"
         phone.restart()
-        phone.world.waitRunsOut()
+        phone.world.waitRunsOut(LONG_AFTER_MS)
         assertTrue("$where: ${phone.given.size} hand-overs", phone.given.size <= 1)
         phone.assertSettled(where)
         val send = phone.sends().singleOrNull()
@@ -73,7 +73,7 @@ internal fun PictureWorld.assertSettled(where: String) {
     sends.forEach { send ->
         if (send.state !in SENT_STATES) {
             val message = checkNotNull(rowsStore.message(send)) { "$where: no file to try again with" }
-            assertTrue("$where: row not whole", store.isWhole(send.providerId!!, message))
+            assertTrue("$where: row not whole", store.isWhole(send.providerId!!, message) == true)
         }
     }
     val drafted =

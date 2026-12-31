@@ -23,14 +23,17 @@ internal class PictureRecovery(
 ) {
     /** Under the send lock. [waiting] are the sends whose undo time this process is counting. */
     suspend fun run(waiting: Set<Long>) {
-        val sends = records.read { it.pictureSends() } ?: return
+        val sends = records.read { it.openPictureSends() } ?: return
         sends.forEach { send ->
             when (send.state) {
                 SendState.DRAFT -> rows.drop(send)
+
                 SendState.UNDO_WAIT -> if (send.id !in waiting) notSent(send)
+
                 SendState.FAILED, SendState.UNKNOWN -> settle(send)
-                SendState.SENT, SendState.DELIVERED -> rows.deleteFiles(send)
-                SendState.SENDING -> Unit
+
+                // Not read: the files of a sent one go with the others that nothing needs.
+                SendState.SENDING, SendState.SENT, SendState.DELIVERED -> Unit
             }
         }
         settleOutbox()
@@ -67,10 +70,7 @@ internal class PictureRecovery(
     }
 
     private suspend fun settle(row: PictureOutboxRow) {
-        val states =
-            records.read { dao ->
-                dao.pictureSends().filter { it.transactionId == row.transactionId }.map { it.state }
-            }
+        val states = records.read { it.statesOf(row.transactionId) }
         if (states == null || SendState.SENDING in states) return
         val box = if (states.any { it in SENT }) MessageBox.SENT else MessageBox.FAILED
         store.setBox(row.id, row.transactionId, box)
@@ -84,7 +84,7 @@ internal class PictureRecovery(
         val needed =
             records.change { dao ->
                 val drafts = dao.draftFiles().flatMap(::attachmentsOf).map { it.file }
-                val sends = dao.pictureSends().filterNot { it.state in SENT }.flatMap(::filesOf)
+                val sends = dao.openPictureSends().flatMap(::filesOf)
                 (drafts + sends).toSet()
             } ?: return
         names.filterNot { it in needed || it in making }.forEach { files.delete(it) }

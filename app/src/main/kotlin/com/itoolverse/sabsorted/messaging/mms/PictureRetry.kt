@@ -65,6 +65,7 @@ internal class PictureRetry(
         val size = send.pduFile?.let(parts.files::size) ?: 0
         return when {
             size <= 0 -> PictureRefusal.Unreadable
+            parts.sendPort.isCutOff() -> PictureRefusal.FlightMode
             !limits.isEnabled -> PictureRefusal.NoPictureMessages
             !limits.isGroupAllowed && '\n' in send.recipient -> PictureRefusal.NoGroupMessages
             size > limits.maxBytes -> PictureRefusal.TooLarge(limits.maxBytes)

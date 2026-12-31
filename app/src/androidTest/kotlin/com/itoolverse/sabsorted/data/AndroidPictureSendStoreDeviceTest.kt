@@ -20,6 +20,11 @@ import com.itoolverse.sabsorted.data.store.SmsAccess
 import com.itoolverse.sabsorted.data.store.StoreAnswer
 import com.itoolverse.sabsorted.lab.SmsRoleRule
 import com.itoolverse.sabsorted.messaging.mms.AndroidPictureCodec
+import com.itoolverse.sabsorted.messaging.mms.fetchedParts
+import com.itoolverse.sabsorted.messaging.mms.pdu.OutgoingPart
+import com.itoolverse.sabsorted.messaging.mms.pdu.readSendRequest
+import com.itoolverse.sabsorted.messaging.mms.pdu.writeSendRequest
+import com.itoolverse.sabsorted.messaging.mms.withLayout
 import com.itoolverse.sabsorted.parser.fixtures.phoneSender
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -102,12 +107,12 @@ class AndroidPictureSendStoreDeviceTest {
             val id = draft(message)
             assertEquals(listOf(PictureRow(id, MessageBox.DRAFT)), rows(message))
             assertTrue("parts refused", store.fill(id, message))
-            assertTrue("not read back whole", store.isWhole(id, message))
+            assertEquals("not read back whole", true, store.isWhole(id, message))
 
             listOf(MessageBox.FAILED, MessageBox.OUTBOX, MessageBox.SENT).forEach { box ->
                 assertTrue("not moved to $box", store.setBox(id, message.transactionId, box, sim))
                 assertEquals(listOf(PictureRow(id, box)), rows(message))
-                assertTrue("not whole in $box", store.isWhole(id, message))
+                assertEquals("not whole in $box", true, store.isWhole(id, message))
             }
             val row = read("content://mms/$id", arrayOf("m_type", "date", "thread_id")).single()
             assertEquals(listOf("128", "${message.dateSeconds}"), row.take(2))
@@ -129,8 +134,55 @@ class AndroidPictureSendStoreDeviceTest {
         val again = draft(message)
 
         assertTrue(store.fill(again, message))
-        assertTrue(store.isWhole(again, message))
+        assertEquals(true, store.isWhole(again, message))
         assertEquals(listOf(PictureRow(again, MessageBox.DRAFT)), rows(message))
+    }
+
+    @Test
+    fun theLayoutPartIsKeptWithTheRowAndReadBack() {
+        val parts =
+            listOf(
+                OutgoingPart("text/plain", "text_0.txt", TEXT.toByteArray()),
+                OutgoingPart("image/jpeg", "1-a.jpg", ByteArray(1_000) { it.toByte() }),
+            )
+        val pdu = writeSendRequest("T-made-up", listOf(phoneSender(2)), withLayout(parts))
+        val written = fetchedParts(checkNotNull(readSendRequest(pdu)).parts)
+        val message =
+            OutgoingPicture(
+                "T" + UUID.randomUUID().toString().take(16),
+                listOf(phoneSender(2)),
+                written,
+                BASE_SECONDS + 20,
+                sim,
+            )
+        val id = draft(message)
+
+        assertTrue("parts refused", store.fill(id, message))
+        assertEquals(true, store.isWhole(id, message))
+
+        val stored = read("content://mms/$id/part", arrayOf("ct", "cl", "text"))
+        val layout = stored.single { it[0] == "application/smil" }
+        assertTrue("the layout names the picture", "src=\"1-a.jpg\"" in layout[2].orEmpty())
+        assertEquals(setOf("smil.xml", "text_0.txt", "1-a.jpg"), stored.map { it[1] }.toSet())
+    }
+
+    @Test
+    fun aDamagedRowIsSeenAsSuchAndWrittenAnew() {
+        val message = message(BASE_SECONDS + 30, phoneSender(2))
+        val id = draft(message)
+        assertTrue(store.fill(id, message))
+        assertTrue(store.setBox(id, message.transactionId, MessageBox.FAILED, sim))
+        val picture = read("content://mms/$id/part", arrayOf("_id", "ct")).single { it[1] == "image/jpeg" }
+        assertEquals(1, resolver.delete("content://mms/part/${picture[0]}".toUri(), null, null))
+
+        assertEquals(false, store.isWhole(id, message))
+        assertTrue("not removed", store.delete(id, message.transactionId))
+        val again = draft(message)
+
+        assertTrue(store.fill(again, message))
+        assertEquals(true, store.isWhole(again, message))
+        assertTrue(store.setBox(again, message.transactionId, MessageBox.FAILED, sim))
+        assertEquals(listOf(PictureRow(again, MessageBox.FAILED)), rows(message))
     }
 
     @Test

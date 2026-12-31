@@ -18,6 +18,8 @@ class PreviewItem(
     val label: String,
     val type: String,
     val bytes: ByteArray,
+    /** The file may still say where it was made. */
+    val mayHoldPlace: Boolean,
 ) {
     override fun toString() = "PreviewItem(${bytes.size} bytes)"
 }
@@ -42,16 +44,18 @@ class PictureCompose(
     private val files: SendFiles,
     private val shrinker: Shrinker,
 ) {
-    @Suppress("SwallowedException") // It carries the answer and nothing else.
+    // The exception carries the answer and nothing else; the parameters are those of one message.
+    @Suppress("SwallowedException", "LongParameterList")
     internal fun compose(
         transactionId: String,
         to: List<String>,
         body: String,
         attached: List<Attachment>,
         maxBytes: Int,
+        dateSeconds: Long,
     ): Composition =
         try {
-            Composing(transactionId, to, body, attached, maxBytes).run()
+            Composing(transactionId, to, body, attached, maxBytes, dateSeconds).run()
         } catch (e: Refusal) {
             Composition.Refused(e.reason)
         }
@@ -62,6 +66,7 @@ class PictureCompose(
         body: String,
         private val attached: List<Attachment>,
         private val maxBytes: Int,
+        private val dateSeconds: Long,
     ) {
         private val text =
             listOfNotNull(
@@ -76,7 +81,10 @@ class PictureCompose(
             val pdu = write()
             if (pdu.size > maxBytes) tooLarge()
             val items =
-                attached.indices.map { PreviewItem(attached[it].label, typeSent(attached[it]), data[it]!!) }
+                attached.indices.map {
+                    val one = attached[it]
+                    PreviewItem(one.label, typeSent(one), data[it]!!, one.mayHoldPlace)
+                }
             return Composition.Made(pdu, items)
         }
 
@@ -124,10 +132,13 @@ class PictureCompose(
             writeSendRequest(
                 transactionId,
                 to,
-                text +
-                    attached.indices.map {
-                        OutgoingPart(typeSent(attached[it]), names[it], data[it] ?: ByteArray(0))
-                    },
+                withLayout(
+                    text +
+                        attached.indices.map {
+                            OutgoingPart(typeSent(attached[it]), names[it], data[it] ?: ByteArray(0))
+                        },
+                ),
+                dateSeconds = dateSeconds,
             )
     }
 }

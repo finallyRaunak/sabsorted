@@ -122,8 +122,14 @@ class AndroidFetchedStore internal constructor(
     override fun isWhole(
         id: Long,
         content: FetchedContent,
-    ): Boolean =
-        write(false) {
+    ): Boolean = wholeness(id, content) == true
+
+    /** As [isWhole], but null when the store did not answer or a part could not be opened. */
+    internal fun wholeness(
+        id: Long,
+        content: FetchedContent,
+    ): Boolean? =
+        write<Boolean?>(null) {
             val row = tables.messages(arrayOf("_id", "sub"), "_id=$id").singleOrNull()
             row != null &&
                 row.text("sub").orEmpty() == content.subject?.let(::asStored).orEmpty() &&
@@ -161,7 +167,7 @@ class AndroidFetchedStore internal constructor(
         tables.openPart(partId)?.use { stream ->
             val buffer = ByteArray(BUFFER_BYTES)
             generateSequence { stream.read(buffer).takeIf { it >= 0 } }.sumOf { it.toLong() }
-        } ?: -1
+        } ?: error("a part cannot be opened")
 
     override fun moveToInbox(
         id: Long,

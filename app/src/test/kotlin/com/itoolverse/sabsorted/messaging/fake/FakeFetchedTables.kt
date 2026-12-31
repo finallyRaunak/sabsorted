@@ -23,6 +23,7 @@ internal class FakeFetchedTables(
     var refusesUpdates = false
     var refusesDeletes = false
     var failsQueriesByTransaction = false
+    var failsPartReads = false
 
     override fun messages(
         columns: Array<String>,
@@ -100,7 +101,11 @@ internal class FakeFetchedTables(
     private fun hasFile(type: String) = type != "text/plain" && type != "application/smil"
 
     override fun openPart(partId: Long): InputStream? =
-        ByteArrayInputStream(android.bytes("SELECT data FROM part WHERE _id=$partId") ?: ByteArray(0))
+        if (failsPartReads) {
+            null
+        } else {
+            ByteArrayInputStream(android.bytes("SELECT data FROM part WHERE _id=$partId") ?: ByteArray(0))
+        }
 
     override fun update(
         values: Map<String, Any>,

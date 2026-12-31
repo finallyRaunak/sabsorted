@@ -50,7 +50,7 @@ internal class Drafts(
         return records.change { dao ->
             // Files are added and removed by what sends them, never by a save of the box.
             val kept = dao.draft(row.chatKey)
-            val saved = if (kept == null) row else row.withFiles(kept.attachmentFiles)
+            val saved = row.withFiles(kept?.attachmentFiles)
             if (saved.body.isEmpty() && saved.attachmentFiles == null) {
                 dao.deleteDraft(row.chatKey)
             } else {

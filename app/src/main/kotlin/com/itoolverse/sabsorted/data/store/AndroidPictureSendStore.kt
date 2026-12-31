@@ -61,7 +61,7 @@ class AndroidPictureSendStore internal constructor(
     override fun isWhole(
         id: Long,
         message: OutgoingPicture,
-    ): Boolean = whole.isWhole(id, message.content())
+    ): Boolean? = whole.wholeness(id, message.content())
 
     override fun setBox(
         id: Long,

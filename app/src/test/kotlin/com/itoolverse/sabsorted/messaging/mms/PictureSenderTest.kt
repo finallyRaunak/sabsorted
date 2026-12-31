@@ -61,7 +61,7 @@ class PictureSenderTest {
                 .size,
         )
         assertEquals(
-            2,
+            3,
             phone.android
                 .query("SELECT _id FROM part")
                 .size,

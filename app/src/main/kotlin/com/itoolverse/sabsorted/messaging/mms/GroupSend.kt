@@ -38,6 +38,9 @@ sealed interface PictureRefusal {
         val limitBytes: Int,
     ) : PictureRefusal
 
+    /** Flight mode is on and Wi-Fi off. */
+    data object FlightMode : PictureRefusal
+
     /** An attached file is gone or cannot be read. */
     data object Unreadable : PictureRefusal
 }
@@ -72,20 +75,34 @@ internal class Asked(
     override fun toString() = "Asked(content hidden)"
 }
 
-/** [own] are this phone's numbers by SIM, null when they cannot be asked about. */
+/** A number with fewer digits is not one, whatever a SIM says. */
+private const val OWN_DIGITS = 7
+
+/**
+ * [own] are this phone's numbers by SIM, null when they cannot be asked about. Two addresses with one [keyOf]
+ * are one person.
+ */
 internal fun planSend(
     asked: Asked,
     limits: PictureLimits,
     own: Map<Int, String>?,
+    keyOf: (String) -> String = { it },
 ): SendPlan {
-    val people = asked.recipients.filter { it.isNotBlank() }.distinct()
+    // Written in full where it was given so.
+    val people =
+        asked.recipients
+            .filter { it.isNotBlank() }
+            .groupBy(keyOf)
+            .values
+            .map { forms -> forms.firstOrNull { it.startsWith('+') } ?: forms.first() }
+    val usable = own?.filterValues { number -> number.count(Char::isDigit) >= OWN_DIGITS }
     return when {
         people.isEmpty() -> SendPlan.Refused(PictureRefusal.NoRecipient)
         people.size == 1 -> if (asked.hasFiles) picture(people, limits) else SendPlan.Sms(people)
         !asked.asGroup -> separately(people, asked.hasFiles)
         !limits.isGroupAllowed -> SendPlan.Refused(PictureRefusal.NoGroupMessages)
         asked.isListConfirmed -> picture(people, limits)
-        else -> group(people, asked, limits, own)
+        else -> group(people, asked, limits, usable)
     }
 }
 

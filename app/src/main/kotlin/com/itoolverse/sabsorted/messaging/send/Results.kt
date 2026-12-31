@@ -23,6 +23,9 @@ private const val CDMA_TEMPORARY = 2
  */
 internal const val RESULT_SIM_GONE = -1000
 
+/** Our own too: flight mode was on and Wi-Fi off, so a picture message was not handed over. */
+internal const val RESULT_CUT_OFF = -1001
+
 /*
  * The results of a picture message, stored apart from those of an SMS, where the same number means another thing:
  * one of these less Android's code. After an unclear one the message may have gone.
@@ -171,6 +174,7 @@ private const val MMS_DISABLED_BY_CARRIER = 12
 private val REASONS =
     mapOf(
         RESULT_SIM_GONE to SendReason.SIM_GONE,
+        RESULT_CUT_OFF to SendReason.FLIGHT_MODE,
         ERROR_RADIO_OFF to SendReason.FLIGHT_MODE,
         ERROR_NO_SERVICE to SendReason.NO_SIGNAL,
         RIL_NETWORK_NOT_READY to SendReason.NO_SIGNAL,
