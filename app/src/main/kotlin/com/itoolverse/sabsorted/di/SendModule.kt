@@ -248,6 +248,7 @@ object SendModule {
         taken = journal,
         open = OpenReplies(context.filesDir, clock = System::currentTimeMillis),
         keepDraft = sender.drafts::appendFromOutside,
+        isHandedIn = sender.drafts::hasTaken,
         notices = notices,
         read = read,
         settling = alerts.settling,

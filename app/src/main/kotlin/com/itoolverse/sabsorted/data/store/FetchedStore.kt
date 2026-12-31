@@ -34,7 +34,7 @@ class FetchedPart(
 
 /**
  * What the notice of a fetched message said of it. It is written on the message's row, as `ct_l` and
- * `resp_txt`, and is then all that shows that this notice has arrived before, once its own row is gone.
+ * `retr_txt`, and is then all that shows that this notice has arrived before, once its own row is gone.
  */
 class NoticeOrigin(
     val transactionId: String,
