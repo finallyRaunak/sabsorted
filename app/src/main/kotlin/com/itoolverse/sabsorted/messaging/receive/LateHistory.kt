@@ -2,6 +2,7 @@
 
 package com.itoolverse.sabsorted.messaging.receive
 
+import com.itoolverse.sabsorted.data.identity.OwnNumbers
 import com.itoolverse.sabsorted.data.model.MessageKind
 import com.itoolverse.sabsorted.data.model.StoredMessage
 import com.itoolverse.sabsorted.data.sync.textOf
@@ -30,8 +31,9 @@ internal class LateHistory(
     private val alerted: AlertMemory,
     private val holdMemory: HoldMemory,
     private val checks: BoundedCheck,
+    private val ownNumbers: suspend () -> OwnNumbers,
 ) {
-    fun of(message: StoredMessage): Late {
+    suspend fun of(message: StoredMessage): Late {
         val isSms = message.ref.kind == MessageKind.SMS
         val saved =
             SavedMessage(
@@ -42,6 +44,7 @@ internal class LateHistory(
                 message.dateMs,
                 message.dateSentMs.takeIf { isSms },
                 AlertContent.TEXT,
+                if (isSms) null else wholeChat(message, parts, ownNumbers),
             )
         return Late(message, saved, heardOf(message, saved))
     }

@@ -1,7 +1,11 @@
 package com.itoolverse.sabsorted.messaging.receive
 
+import com.itoolverse.sabsorted.data.fake.storedMms
+import com.itoolverse.sabsorted.data.identity.isGroupChat
 import com.itoolverse.sabsorted.data.model.MessageKind
 import com.itoolverse.sabsorted.data.model.MessageRef
+import com.itoolverse.sabsorted.data.model.Party
+import com.itoolverse.sabsorted.data.model.PartyRole
 import com.itoolverse.sabsorted.data.settings.ClockStep
 import com.itoolverse.sabsorted.messaging.alert.AlertContent
 import com.itoolverse.sabsorted.messaging.alert.AlertEnd
@@ -262,6 +266,72 @@ class MissedAlertsTest {
         world.missed()
 
         assertEquals(listOf("MMS:${picture.id}:${NOW - 2_000}"), world.alerted)
+    }
+
+    @Test
+    fun aMissedGroupMessageAlertsUnderTheKeyOfTheWholeChat() {
+        val picture = world.mms(at = NOW - 2_000)
+        val parties =
+            listOf(
+                Party(PartyRole.FROM, "+915550000001"),
+                Party(PartyRole.TO, "+915550000002"),
+                Party(PartyRole.TO, "+915550000003"),
+            )
+        world.stored += storedMms(id = picture.id, parties = parties, dateMs = (NOW - 2_000) / 1_000 * 1_000)
+
+        world.missed()
+
+        assertEquals(
+            true,
+            isGroupChat(
+                world.alerts.posted
+                    .single()
+                    .chatKey
+                    .orEmpty(),
+            ),
+        )
+    }
+
+    @Test
+    fun aMissedPictureMessageWhosePeopleCannotBeReadHasNoChatKey() {
+        world.mms(at = NOW - 2_000)
+
+        world.missed()
+
+        assertEquals(
+            null,
+            world.alerts.posted
+                .single()
+                .chatKey,
+        )
+    }
+
+    @Test
+    fun noSmsWaitsForWhatIsReadOfAPictureMessage() {
+        world.mms(at = NOW - 2_000)
+        world.sms(body = OTP, at = NOW - 1_000)
+        val postedAtTheRead = mutableListOf<Int>()
+        world.whileReading = { postedAtTheRead.add(world.alerts.posted.size) }
+
+        world.missed()
+
+        assertEquals(listOf(1), postedAtTheRead)
+        assertEquals(2, world.alerts.sounds.size)
+    }
+
+    // What is only counted says nothing of its chat, so nothing is read of it.
+    @Test
+    fun countedPictureMessagesAreNotReadAndTheCodeIsNotCounted() {
+        repeat(6) { world.mms(at = NOW - 10_000 + it * 1_000) }
+        world.sms(body = OTP, at = NOW - 1_000)
+        var reads = 0
+        world.whileReading = { reads++ }
+
+        world.missed()
+
+        assertEquals(0, reads)
+        assertEquals(6, world.alerts.counted.size)
+        assertEquals(1, world.alerts.sounds.size)
     }
 
     @Test

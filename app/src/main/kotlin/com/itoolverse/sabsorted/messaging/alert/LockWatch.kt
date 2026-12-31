@@ -3,7 +3,8 @@
 
 package com.itoolverse.sabsorted.messaging.alert
 
-private const val MOST_KEPT = 25
+// The most of one app that Android shows.
+private const val MOST_KEPT = 50
 
 // Android drops what one app updates faster than about five a second.
 private const val APART_MS = 250L
@@ -27,15 +28,36 @@ class LockWatch(
     private val kept = LinkedHashMap<String, NewAlert>()
     private val turns = ArrayDeque<Turn>()
     private var isWaiting = false
+    private var isTidyDue = false
 
-    fun note(alert: NewAlert) =
-        synchronized(kept) {
-            // The only copy shows its text either way.
-            if (alert.content != AlertContent.LAST_COPY) {
+    // On the thread that is about to post the alert, so Android is not asked anything here.
+    fun note(alert: NewAlert) {
+        if (alert.content == AlertContent.LAST_COPY) return
+        val isDue =
+            synchronized(kept) {
                 kept[alert.key.tag] = alert
-                if (kept.size > MOST_KEPT) kept.remove(kept.keys.first())
+                (kept.size > MOST_KEPT && !isTidyDue).also { if (it) isTidyDue = true }
             }
+        if (isDue) runCatching { later(APART_MS, ::tidy) }.onFailure { synchronized(kept) { isTidyDue = false } }
+    }
+
+    // One that is showing is never forgotten for another: with the bound passed, some are gone. Should every one
+    // be listed all the same, the oldest go.
+    private fun tidy() {
+        val noted =
+            synchronized(kept) {
+                isTidyDue = false
+                kept.values.toList()
+            }
+        for (alert in noted) {
+            if (synchronized(kept) { kept.size <= MOST_KEPT }) return
+            val isGone = runCatching { !isShowing(alert.key) }.getOrDefault(false)
+            if (isGone) synchronized(kept) { kept.remove(alert.key.tag, alert) }
         }
+        synchronized(kept) {
+            while (kept.size > MOST_KEPT) kept.remove(kept.keys.first())
+        }
+    }
 
     fun forget(key: AlertKey) {
         synchronized(kept) { kept.remove(key.tag) }
@@ -46,7 +68,9 @@ class LockWatch(
         val isIdle =
             synchronized(kept) {
                 turns.clear()
-                kept.keys.reversed().forEach { turns.add(Turn(it)) }
+                // Codes first, and among each the newest: text left on a locked screen is worse than a late unlock.
+                val inTurn = kept.values.reversed().sortedByDescending { it.isOfCode }
+                inTurn.forEach { turns.add(Turn(it.key.tag)) }
                 // Claimed here, under the lock, so that two threads never start two rounds.
                 (!isWaiting).also { isWaiting = true }
             }

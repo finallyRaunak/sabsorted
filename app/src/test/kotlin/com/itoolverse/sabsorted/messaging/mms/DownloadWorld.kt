@@ -21,6 +21,7 @@ import com.itoolverse.sabsorted.data.user.MessageDecisionRow
 import com.itoolverse.sabsorted.data.user.UserDatabase
 import com.itoolverse.sabsorted.messaging.alert.AlertKey
 import com.itoolverse.sabsorted.messaging.alert.AlertState
+import com.itoolverse.sabsorted.messaging.alert.AlertWay
 import com.itoolverse.sabsorted.messaging.alert.MessageAlerts
 import com.itoolverse.sabsorted.messaging.alert.NewAlert
 import com.itoolverse.sabsorted.messaging.alert.SeenMarks
@@ -36,9 +37,11 @@ import com.itoolverse.sabsorted.messaging.fake.TablesMessageStore
 import com.itoolverse.sabsorted.messaging.fake.fakeFetchedStore
 import com.itoolverse.sabsorted.messaging.fake.fakePictureStore
 import com.itoolverse.sabsorted.messaging.receive.AlertFloor
+import com.itoolverse.sabsorted.messaging.receive.AlertMemory
 import com.itoolverse.sabsorted.messaging.receive.BoundedCheck
 import com.itoolverse.sabsorted.messaging.receive.HeldFiles
 import com.itoolverse.sabsorted.messaging.receive.ReceiveParts
+import com.itoolverse.sabsorted.messaging.receive.RecordedAlerts
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import org.junit.Assert.assertEquals
@@ -71,6 +74,12 @@ internal class DownloadWorld(
     var choices: DownloadChoices? = DownloadChoices(isAutomatic = true, isAllowedRoaming = false)
     var deleting = emptySet<Long>()
 
+    /** The lock that a placing of every row holds for long. */
+    val writerLock = WriterLock()
+
+    /** This phone's numbers, as far as they are known. */
+    var own = OwnNumbers()
+
     /** Files whose name starts with this cannot be written; no name starts with a space. */
     var refusedFiles = " "
 
@@ -98,6 +107,9 @@ internal class DownloadWorld(
             },
         )
 
+    /** What this process has heard its alerts do. */
+    private var memory = AlertMemory()
+
     private val opened = mutableListOf<UserDatabase>()
     private var database: UserDatabase = open()
     private val databases =
@@ -113,7 +125,7 @@ internal class DownloadWorld(
 
             override fun alertStateFile() = state
 
-            override fun messageAlerts(): MessageAlerts = noted
+            override fun messageAlerts(): MessageAlerts = RecordedAlerts(noted, memory) {}
 
             override fun messageSorter() = SORTER
 
@@ -185,14 +197,15 @@ internal class DownloadWorld(
                     },
                 receiving = receiving,
                 choices = { choices },
-                writerLock = WriterLock(),
-                ownNumbers = { OwnNumbers() },
+                writerLock = writerLock,
+                ownNumbers = { own },
                 work = work,
                 clock = { now },
                 stored = { stored += it },
                 isBeingDeleted = { it in deleting },
                 lock = Mutex(),
                 checks = BoundedCheck(limitMs = 10_000),
+                heard = { memory.of(it) },
             ),
         )
 
@@ -200,6 +213,7 @@ internal class DownloadWorld(
     fun restart() {
         dieAt = Int.MAX_VALUE
         database = open()
+        memory = AlertMemory()
         downloader = newDownloader()
     }
 
@@ -219,6 +233,13 @@ internal class DownloadWorld(
         return ref
     }
 
+    /** The alert of a notice, posted as receiving posts it. */
+    fun alertNotice(
+        ref: MessageRef,
+        atMs: Long,
+        way: AlertWay = AlertWay.SOUND,
+    ) = RecordedAlerts(alerts, memory) {}.post(noticeAlert(ref, atMs, way)) {}
+
     fun fetch(
         notice: MessageRef,
         byPerson: Boolean = false,
@@ -227,7 +248,10 @@ internal class DownloadWorld(
     fun recover() = runBlocking { downloader.recover() }
 
     /** A run of the job. */
-    fun job() = runBlocking { downloader.due() }
+    fun job(
+        name: String = PICTURE_WORK,
+        isLocalOnly: Boolean = name == PICTURE_LOCAL_WORK,
+    ) = runBlocking { downloader.due(name, isLocalOnly) }
 
     /** Android writes [bytes] for [call] and says what came of it; null bytes for no file. */
     fun answer(

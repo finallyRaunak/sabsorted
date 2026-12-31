@@ -49,6 +49,9 @@ internal class NotedWork : UniqueWork {
     val policies = mutableListOf<ExistingWorkPolicy>()
     var cancels = 0
 
+    /** The job that stands under each name. */
+    val pending = mutableMapOf<String, OneTimeWorkRequest>()
+
     /** Every job that was asked for. */
     val asked = mutableListOf<Pair<String, OneTimeWorkRequest>>()
 
@@ -61,11 +64,13 @@ internal class NotedWork : UniqueWork {
         policies += policy
         asked += name to request
         this.request = request
+        pending[name] = request
     }
 
     override fun cancel(name: String) {
         cancels++
         request = null
+        pending.remove(name)
     }
 
     val delayMs get() = request?.workSpec?.initialDelay

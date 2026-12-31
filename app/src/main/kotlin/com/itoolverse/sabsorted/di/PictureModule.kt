@@ -41,6 +41,7 @@ import com.itoolverse.sabsorted.messaging.mms.SendFiles
 import com.itoolverse.sabsorted.messaging.mms.Shrinker
 import com.itoolverse.sabsorted.messaging.mms.mmsFolder
 import com.itoolverse.sabsorted.messaging.mms.sendFolder
+import com.itoolverse.sabsorted.messaging.receive.AlertMemory
 import com.itoolverse.sabsorted.messaging.receive.ReceiveParts
 import com.itoolverse.sabsorted.messaging.send.ResultRecorder
 import com.itoolverse.sabsorted.messaging.send.Sender
@@ -162,6 +163,7 @@ object PictureModule {
     @Singleton
     @Suppress("LongParameterList") // What it reads and writes.
     fun downloader(
+        memory: AlertMemory,
         @ApplicationContext context: Context,
         databases: DatabaseAccess,
         pictures: PictureStore,
@@ -193,6 +195,7 @@ object PictureModule {
             },
             writerLock = writerLock,
             ownNumbers = numbers::now,
+            heard = memory::of,
             work = ManagedWork { WorkManager.getInstance(context) },
             // The person's notes went to the new message: they show once they are caught up with. What fails here
             // is done by the next sync, and must not keep the network from its answer.

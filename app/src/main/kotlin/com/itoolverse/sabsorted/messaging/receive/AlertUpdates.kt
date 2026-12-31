@@ -2,6 +2,7 @@
 
 package com.itoolverse.sabsorted.messaging.receive
 
+import com.itoolverse.sabsorted.data.identity.OwnNumbers
 import com.itoolverse.sabsorted.data.model.MessageBox
 import com.itoolverse.sabsorted.data.model.MessageKind
 import com.itoolverse.sabsorted.data.model.MessageRef
@@ -24,6 +25,7 @@ class AlertUpdates(
     private val again: (List<MessageRef>) -> Unit = {},
     private val checks: BoundedCheck = BoundedCheck(),
     private val unsavedWaitMs: Long = 2_000,
+    private val ownNumbers: suspend () -> OwnNumbers = { OwnNumbers() },
 ) : AfterSorting {
     override suspend fun run(refs: Collection<MessageRef>?) {
         // A look at everything is after no sorting: only what was just sorted changes an alert.
@@ -35,7 +37,7 @@ class AlertUpdates(
         messages.forEach { message -> says[message.ref]?.let { update(message, it) } }
     }
 
-    private fun update(
+    private suspend fun update(
         message: StoredMessage,
         says: SortedAs,
     ) {
@@ -52,6 +54,7 @@ class AlertUpdates(
                 message.dateMs,
                 message.dateSentMs.takeIf { isSms },
                 AlertContent.TEXT,
+                if (isSms) null else wholeChat(message, parts, ownNumbers),
             )
         val judged = judge(saved, parts, checks)
         // A clear code word without a number is a code too.

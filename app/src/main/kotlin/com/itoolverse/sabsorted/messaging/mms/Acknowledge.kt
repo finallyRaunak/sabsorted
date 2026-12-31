@@ -31,6 +31,8 @@ internal fun answerFile(operationId: Long) = "a$operationId"
 internal class Acknowledge(
     private val parts: DownloadParts,
     private val records: DownloadRecords,
+    /** Nothing can be sent in this run. */
+    private val isOffline: () -> Boolean,
 ) {
     /** Sends what is due, or gives up once the notice has expired. The message is not touched. */
     suspend fun due(download: Download) {
@@ -39,7 +41,7 @@ internal class Acknowledge(
         val last = download.row.expiresAt ?: (download.operation.createdAt + GIVE_UP_AFTER_MS)
         when {
             now > last -> over(download, AckState.GIVEN_UP)
-            now >= (download.operation.nextTryAt ?: now) -> send(download, now)
+            !isOffline() && now >= (download.operation.nextTryAt ?: now) -> send(download, now)
         }
     }
 

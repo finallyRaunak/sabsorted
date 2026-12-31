@@ -16,6 +16,7 @@ import kotlin.coroutines.cancellation.CancellationException
 private const val SUMMARY_ABOVE = 5
 
 /** Judges what is owed an alert and hands it to the alerts, each delivery once. */
+@Suppress("TooManyFunctions") // One small step each, over the same messages.
 internal class MissedPosting(
     private val parts: ReceiveParts,
     private val inHand: InHand,
@@ -24,7 +25,7 @@ internal class MissedPosting(
 ) {
     /** A message to alert, in hand from before it is judged until its alert is settled. */
     class Missed(
-        val message: SavedMessage,
+        var message: SavedMessage,
         val hand: Hand,
     ) {
         var judged = Judged()
@@ -36,8 +37,14 @@ internal class MissedPosting(
         val isCode get() = judged.codes?.isProtected ?: (message.body != null)
     }
 
-    // Oldest first, so that the newest sounds last. False when one could not be handed to the alerts.
-    suspend fun alert(messages: List<SavedMessage>): Boolean {
+    /**
+     * Oldest first, so that the newest sounds last. False when one could not be handed to the alerts. A message
+     * whose chat is still unread gets it from [whole], after the others are posted and counted.
+     */
+    suspend fun alert(
+        messages: List<SavedMessage>,
+        whole: suspend (List<SavedMessage>) -> List<SavedMessage>,
+    ): Boolean {
         val owed =
             oneForEachDelivery(messages.sortedBy { listDateOf(it.arrivedAtMs, it.sentAtMs) }.map { it to take(it) })
         val says = rowsOf(owed)
@@ -45,9 +52,31 @@ internal class MissedPosting(
         val loud = owed.filter { it.judged.way != AlertWay.HOLD_BACK }
         val counted = if (loud.size > SUMMARY_ABOVE) loud.filterNot { it.isCode } else emptyList()
         // The codes first: none waits for what is read of the others.
-        val isPosted = (owed - counted.toSet()).map(::post).all { it }
+        val (unread, ready) = (owed - counted.toSet()).partition { it.message.chat != null }
+        val isPosted = ready.map(::post).all { it }
         val standing = stillOwed(counted, parts)
-        return (standing.isEmpty() || count(standing)) && isPosted
+        val isCounted = standing.isEmpty() || count(standing)
+        return postRead(unread, says, whole) && isPosted && isCounted
+    }
+
+    // Judged anew, as a muted group is only now known.
+    private suspend fun postRead(
+        unread: List<Missed>,
+        says: Map<MessageRef, SortedAs>,
+        whole: suspend (List<SavedMessage>) -> List<SavedMessage>,
+    ): Boolean {
+        if (unread.isEmpty()) return true
+        var isRead = false
+        try {
+            unread.zip(whole(unread.map { it.message })).forEach { (one, read) ->
+                one.message = read
+                judgeOne(one, says[(read.kept as? Kept.Row)?.ref])
+            }
+            isRead = true
+        } finally {
+            if (!isRead) unread.forEach(::release)
+        }
+        return unread.map(::post).all { it }
     }
 
     private fun take(message: SavedMessage): Hand {
