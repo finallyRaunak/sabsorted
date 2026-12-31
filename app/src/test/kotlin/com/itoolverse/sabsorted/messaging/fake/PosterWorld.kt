@@ -83,6 +83,8 @@ class PosterWorld(
         work()
         phone.advance(10_000)
         work()
+        // No process starts in the millisecond the last one ended, whose stamps may be a little ahead.
+        clock.advance(1_000)
         poster = phone.newPoster()
         calls.newProcess()
     }

@@ -28,7 +28,13 @@ internal class SummaryCount(
     /** What the last posting counted, and its stamp while it is not seen listed. */
     private var said = emptySet<String>()
     private var stamp: Long? = null
+
+    /** What the word of a tap or a swipe of the summary now out is told with: a loud one has a new one. */
+    private var heard: Long? = null
     private var postedAt = 0L
+
+    /** Since when no list could be had. */
+    private var blindSince: Long? = null
     private var tries = 0
     private var mustCancel = false
 
@@ -139,11 +145,26 @@ internal class SummaryCount(
         settled(tag, end)
     }
 
-    /** The person swiped or tapped the summary: what it had told is settled, the rest is told anew. */
-    fun dismissed() {
+    /** What was found of the phone when one would not show no longer holds. */
+    fun startAfresh() {
+        if (unshown == null) return
+        unshown = null
+        isGivenUp = false
+        tries = 0
+        forgetSounds()
+    }
+
+    /**
+     * The person swiped or tapped the summary stamped [word]: what it had told is settled. The rest is told anew,
+     * unless a newer one has rung since: that one stays.
+     */
+    fun dismissed(word: Long) {
         // They have seen one, so it does show.
         unshown = null
-        settleTold()
+        settleTold(word)
+        val newest = heard ?: desk.listed(SUMMARY_TAG)?.heard
+        if (newest != null && word < newest) return
+        heard = null
         said = emptySet()
         stamp = null
         tries = 0
@@ -151,8 +172,8 @@ internal class SummaryCount(
         desk.view.removeAll { it.tag == SUMMARY_TAG }
     }
 
-    private fun settleTold() {
-        counted.values.filter { it.isTold }.forEach {
+    private fun settleTold(word: Long = Long.MAX_VALUE) {
+        counted.values.filter { it.isTold && it.toldAs <= word }.forEach {
             drop(it.tag)
             note(it)
         }
@@ -173,7 +194,10 @@ internal class SummaryCount(
 
     /** Takes in what a look at the list says of the summary. */
     fun look() {
+        blindSince = null
         val shown = desk.listed(SUMMARY_TAG)
+        // After a process start the listed one says which it is.
+        if (heard == null) heard = shown?.heard
         if (isNew) {
             isNew = false
             // Gone while no process lived: the person has done with what it had told.
@@ -186,10 +210,10 @@ internal class SummaryCount(
         if (shown != null && unshown?.let { shown.stamp >= it } == true) unshown = null
         val wanted = stamp ?: return
         if (shown == null || shown.stamp < wanted) return
-        told()
+        told(shown.heard)
     }
 
-    private fun told() {
+    private fun told(toldAs: Long) {
         stamp = null
         isGivenUp = false
         unshown = null
@@ -201,7 +225,7 @@ internal class SummaryCount(
                 said = emptySet()
                 return@forEach
             }
-            val told = it.copy(isTold = true, isLoud = false)
+            val told = it.copy(isTold = true, isLoud = false, toldAs = toldAs)
             counted[it.tag] = told
             isUnsaved = true
             note(told)
@@ -215,7 +239,8 @@ internal class SummaryCount(
     }
 
     fun runBlind() {
-        if (stamp != null && desk.clock.now() - postedAt >= RETRY_MS * TRIES) giveUp(AlertEnd.NOT_SHOWING)
+        val since = blindSince ?: desk.clock.now().also { blindSince = it }
+        if (stamp != null && desk.clock.now() - since >= RETRY_MS * TRIES) giveUp(AlertEnd.NOT_SHOWING)
     }
 
     /** Writes the file if the count has changed. What is in memory stands whether or not that works. */
@@ -276,6 +301,7 @@ internal class SummaryCount(
         val posting = posting(sound = isLoudOut, again = isLoudOut)
         said = counted.keys.toSet()
         stamp = posting.stamp
+        heard = posting.heard
         postedAt = desk.clock.now()
         tries++
         desk.post(posting)
@@ -285,19 +311,24 @@ internal class SummaryCount(
     fun posting(
         sound: Boolean = false,
         again: Boolean = false,
-    ) = Posting.Summary(
-        count = counted.size,
-        listDateMs = counted.values.maxOfOrNull { it.listDateMs } ?: 0,
-        sound = sound,
-        stamp = desk.stamp(),
-        again = again,
-    )
+    ): Posting.Summary {
+        val stamp = desk.stamp()
+        return Posting.Summary(
+            count = counted.size,
+            listDateMs = counted.values.maxOfOrNull { it.listDateMs } ?: 0,
+            sound = sound,
+            stamp = stamp,
+            again = again,
+            heard = if (sound) stamp else heard ?: stamp,
+        )
+    }
 
     // Cancelled also when no look shows it: it may be on its way.
     private fun clear(): Boolean {
         val isThere = mustCancel || stamp != null || desk.listed(SUMMARY_TAG) != null
         mustCancel = false
         stamp = null
+        heard = null
         said = emptySet()
         forgetSounds()
         if (isThere) desk.cancel(SUMMARY_TAG)
@@ -313,6 +344,7 @@ internal class SummaryCount(
             settled(it.tag, AlertEnd.NOT_ALLOWED)
         }
         stamp = null
+        heard = null
         said = emptySet()
         forgetSounds()
         finishWaiting(AlertEnd.NOT_ALLOWED)

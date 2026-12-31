@@ -7,7 +7,7 @@ import java.io.File
 
 /**
  * [isTold]: a summary that counts it was listed. [isLoud]: the summary is still to sound for it. [wasShown]:
- * its own alert was listed.
+ * its own alert was listed. [toldAs]: the [Posting.heard] of the summary that told of it.
  */
 data class Counted(
     val tag: String,
@@ -15,6 +15,7 @@ data class Counted(
     val isTold: Boolean,
     val isLoud: Boolean = false,
     val wasShown: Boolean = false,
+    val toldAs: Long = 0,
 )
 
 data class SummaryState(
@@ -30,7 +31,7 @@ interface SummaryFile {
 }
 
 private const val VERSION = "1"
-private const val FIELDS = 5
+private const val FIELDS = 6
 
 class StoredSummaryFile(
     private val path: File,
@@ -44,8 +45,8 @@ class StoredSummaryFile(
                 lines.drop(1).map { line ->
                     val fields = line.split(' ')
                     require(fields.size == FIELDS)
-                    val (isTold, isLoud, wasShown) = fields.drop(2).map { it.toBooleanStrict() }
-                    Counted(fields[0], fields[1].toLong(), isTold, isLoud, wasShown)
+                    val (isTold, isLoud, wasShown) = fields.subList(2, FIELDS - 1).map { it.toBooleanStrict() }
+                    Counted(fields[0], fields[1].toLong(), isTold, isLoud, wasShown, fields.last().toLong())
                 },
             )
         }.getOrDefault(SummaryState())
@@ -55,7 +56,7 @@ class StoredSummaryFile(
             val lines =
                 listOf(VERSION) +
                     state.counted.map {
-                        "${it.tag} ${it.listDateMs} ${it.isTold} ${it.isLoud} ${it.wasShown}"
+                        "${it.tag} ${it.listDateMs} ${it.isTold} ${it.isLoud} ${it.wasShown} ${it.toldAs}"
                     }
             files.replace(path, lines.joinToString("\n"))
         }.isSuccess

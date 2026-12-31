@@ -10,6 +10,30 @@ import kotlin.random.Random
 private const val SEEDS = 300
 private const val MARK_MS = 2_000L
 
+/** Beyond those, the ones that once lost a code into a tray fuller than the poster knew. */
+private val SHOWED_A_FAULT =
+    listOf(
+        535,
+        684,
+        850,
+        981,
+        1283,
+        1291,
+        1298,
+        1528,
+        1607,
+        2289,
+        2297,
+        2627,
+        2630,
+        3069,
+        3217,
+        4303,
+        5129,
+        5417,
+        5515,
+    )
+
 /**
  * Every code is listed within its time, whatever notes are owed, each taking two seconds: trays with places, full
  * ones, ones fuller than the poster knows, and posts that Android loses once.
@@ -124,7 +148,10 @@ class PosterTimeTest {
 
     @Test
     fun everyCodeIsListedInItsTime() {
-        val faults = (0 until SEEDS).mapNotNull { seed -> Play(seed).found()?.let { "seed $seed: $it" } }
+        val faults =
+            ((0 until SEEDS) + SHOWED_A_FAULT).mapNotNull { seed ->
+                Play(seed).found()?.let { "seed $seed: $it" }
+            }
 
         assertEquals("${faults.size} seeds", emptyList<String>(), faults.take(5))
     }

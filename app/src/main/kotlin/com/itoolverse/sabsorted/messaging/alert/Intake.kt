@@ -19,7 +19,7 @@ internal class Intake(
             is Command.Posted -> posted(command.item)
             is Command.Updated -> updated(command)
             is Command.Removed -> removed(tag)
-            is Command.Dismissed -> dismissed(tag)
+            is Command.Dismissed -> dismissed(tag, command.stamp)
             is Command.Settled -> desk.notes.owe(tag, rankNow(), command.dones, command.end)
             is Command.Missed -> missed(tag, command.dones)
             is Command.Count -> count(command)
@@ -85,7 +85,12 @@ internal class Intake(
                     desk.waiting[posting.tag] = it
                 }
         item.posting = posting
+        item.kind = command.kind
         if (command.isHanded) {
+            // The worker took it down just then, and this may have brought it back: it is to be noted then.
+            val isCancelled = desk.cancelled.remove(posting.tag)
+            val isCrossed = desk.crossed.remove(posting.tag)
+            item.wasTakenDown = item.wasTakenDown || isCancelled || isCrossed
             item.posts = 1
             item.postedAt = desk.clock.now()
         } else if (desk.listed(posting.tag) != null) {
@@ -109,9 +114,12 @@ internal class Intake(
         desk.cancelled.add(tag)
     }
 
-    private fun dismissed(tag: String) {
+    private fun dismissed(
+        tag: String,
+        stamp: Long,
+    ) {
         if (tag == SUMMARY_TAG) {
-            summary.dismissed()
+            summary.dismissed(stamp)
             return
         }
         val item = desk.waiting.remove(tag)
@@ -120,6 +128,8 @@ internal class Intake(
         summary.remove(tag, AlertEnd.SHOWING)
         desk.notes.owe(tag, item?.rank ?: rankNow(), item?.dones.orEmpty())
         desk.view.removeAll { it.tag == tag }
+        // Nothing of the app's is left on the screen.
+        if (desk.isViewed && desk.view.none { it.tag?.startsWith(HEADER_PREFIX) == false }) summary.startAfresh()
     }
 
     private fun missed(

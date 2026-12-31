@@ -98,28 +98,52 @@ internal class AlertRoom(
         return next(all, newestCode(all))?.takeUnless(::isKept)
     }
 
+    // On the word of no number, only one that will not go untold: no problem, which no summary counts, and with no
+    // summary to take it over only one already noted as alerted.
+    private fun mayGoBlind(victim: Victim) =
+        victim.kind != Kind.PROBLEM &&
+            ((desk.isSummaryAllowed && !summary.isUnshown) || desk.notes.isWritten(victim.tag))
+
     // Only one that is listed frees a place. An older code never makes a newer one give way.
-    private fun victimFor(item: Item): Victim? {
-        val listed = candidates().filter { it.listed && it.tag != item.tag && !desk.board.isTouched(it.tag) }
+    private fun victimFor(
+        item: Item,
+        isBlind: Boolean,
+    ): Victim? {
+        val listed =
+            candidates().filter {
+                it.listed && it.tag != item.tag && !desk.board.isTouched(it.tag) && (!isBlind || mayGoBlind(it))
+            }
         val isOlder = { other: Victim -> item.kind != Kind.CODE || other.kind != Kind.CODE || other.rank < item.rank }
         val newest = if (item.kind == Kind.CODE) null else newestCode(listed)
-        return next(listed.filter(isOlder), newest)
+        val found = next(listed.filter(isOlder), newest)
+        return found?.takeUnless { isBlind && it.kind == Kind.CODE && passesOverAnOlder(it) }
     }
+
+    // Codes go oldest first: a newer one does not go while an older one has to stay.
+    private fun passesOverAnOlder(code: Victim) =
+        candidates().any { it.listed && it.kind == Kind.CODE && it.rank < code.rank && !mayGoBlind(it) }
 
     /** Whether one is on its way out that is listed, so that a place comes free. */
     fun isFreeing() = desk.leaving.keys.any { desk.listed(it) != null }
 
-    fun canMakeRoomFor(item: Item) = isFreeing() || victimFor(item) != null
+    /** [isBlind]: a place seems to be free, and [item] was lost all the same. */
+    fun canMakeRoomFor(
+        item: Item,
+        isBlind: Boolean,
+    ) = isFreeing() || victimFor(item, isBlind) != null
 
     /** One step towards a place for [item], which is waiting for one now. */
-    fun makeRoomFor(item: Item): Boolean {
+    fun makeRoomFor(
+        item: Item,
+        isBlind: Boolean,
+    ): Boolean {
         // One that is leaving already only has to go now.
         val leaving = desk.leaving.keys.firstOrNull { desk.listed(it) != null }
         if (leaving != null) {
             desk.pressing.add(leaving)
             return cancelPressing()
         }
-        return tidyHeader() || victimFor(item)?.let(::press) != null
+        return tidyHeader() || victimFor(item, isBlind)?.let(::press) != null
     }
 
     // With a summary that will not show, one that was shown goes as that, and not to be counted.

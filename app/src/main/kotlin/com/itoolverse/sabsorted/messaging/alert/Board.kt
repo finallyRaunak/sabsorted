@@ -26,6 +26,7 @@ internal sealed class Command(
 
     class Dismissed(
         tag: String,
+        val stamp: Long,
     ) : Command(tag)
 
     /** Nothing to post: the message counts as alerted. */

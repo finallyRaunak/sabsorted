@@ -74,7 +74,8 @@ sealed class Posting(
         sound: Boolean,
         stamp: Long,
         again: Boolean = false,
-    ) : Posting(SUMMARY_TAG, null, listDateMs, sound, stamp, again)
+        heard: Long = stamp,
+    ) : Posting(SUMMARY_TAG, null, listDateMs, sound, stamp, again, heard)
 
     class Problem(
         val key: AlertKey.Problem,

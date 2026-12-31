@@ -92,13 +92,14 @@ class MadeUpPerson(
     }
 
     private fun tell(word: Word) {
-        // A summary posted since may have told more; this word settles that too.
-        if (word.tag == SUMMARY_TAG) {
-            book.dismissed.addAll(book.inListedSummary)
-            book.gone.addAll(book.inListedSummary)
-        }
         // Law 10: a word about an older alert of the tag than the one handed to Android since changes nothing.
-        val isOld = word.tag != SUMMARY_TAG && word.stamp < book.heardStamp(word.tag)
+        val isOld = word.stamp < book.heardStamp(word.tag)
+        // A summary posted since may have told more; this word settles that too, unless that one has rung.
+        if (word.tag == SUMMARY_TAG) {
+            val told = if (isOld) book.toldBy(word.stamp) else book.inListedSummary
+            book.dismissed.addAll(told)
+            book.gone.addAll(told)
+        }
         val isThere = android.holds(word.tag)
         book.log("word of ${word.tag} old=$isOld")
         if (!isOld) book.takeDown(word.tag)

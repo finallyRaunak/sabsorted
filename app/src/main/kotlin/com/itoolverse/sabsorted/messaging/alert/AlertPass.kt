@@ -30,6 +30,7 @@ internal class AlertPass(
         private set
 
     fun run() {
+        desk.waiting.values.forEach { it.blindSince = null }
         newestFirst().forEach(::look)
         desk.late.filter { desk.listed(it) != null }.forEach {
             desk.late.remove(it)
@@ -39,12 +40,17 @@ internal class AlertPass(
         if (clock.now() >= watchUntil) desk.late.clear()
     }
 
-    /** Without the list nothing can be confirmed; what waits too long is given up. */
+    /** Without the list nothing can be confirmed; what has waited too long for one is given up. */
     fun runBlind() {
-        desk.waiting.values.filter { clock.now() - it.postedAt >= RETRY_MS * POSTS }.forEach {
+        desk.waiting.values.filter(::isBlindTooLong).forEach {
             desk.finish(it.dones, AlertEnd.NOT_SHOWING)
             desk.waiting.remove(it.tag)
         }
+    }
+
+    private fun isBlindTooLong(item: Item): Boolean {
+        val since = item.blindSince ?: clock.now().also { item.blindSince = it }
+        return clock.now() - since >= RETRY_MS * POSTS
     }
 
     /**
@@ -129,19 +135,18 @@ internal class AlertPass(
     private fun wantsRoom(item: Item): Boolean {
         if (desk.listed(item.tag) != null || !isLost(item)) return false
         val isBlind = !item.isGone && item.posts >= BLIND_POSTS && item.gaveWayBlind < BLIND_ROOM
-        return (!hasPlace(item) || isBlind) && room.canMakeRoomFor(item)
+        val isFull = !hasPlace(item)
+        return (isFull || isBlind) && room.canMakeRoomFor(item, isBlind = !isFull)
     }
 
     private fun makeRoomFor(item: Item): Boolean {
-        if (hasPlace(item)) {
-            item.gaveWayBlind++
-        } else {
-            // Known to be full: once there is room, it starts again as one just posted.
-            item.posts = 0
-        }
+        val isBlind = hasPlace(item)
+        if (isBlind) item.gaveWayBlind++
+        // Full, as was known or has now proved: once there is room, it starts again as one just posted.
+        item.posts = 0
         // Android has not got it, and it goes there as soon as the place is free.
         item.postedAt = GONE
-        return room.makeRoomFor(item)
+        return room.makeRoomFor(item, isBlind)
     }
 
     private fun look(item: Item) {
@@ -155,7 +160,7 @@ internal class AlertPass(
                 arrived(item)
             }
 
-            listed == null && item.isUpdate -> {
+            listed == null && isLeftAlone(item) -> {
                 desk.waiting.remove(item.tag)
             }
 
@@ -171,6 +176,9 @@ internal class AlertPass(
         }
     }
 
+    // New content for one that is gone. One just taken down as it was updated may still be on its way back.
+    private fun isLeftAlone(item: Item) = item.isUpdate && (!item.wasTakenDown || isLost(item))
+
     // Posted as often as it may be, or with no place to be had and nothing that can make one.
     private fun isSpent(
         item: Item,
@@ -185,7 +193,7 @@ internal class AlertPass(
 
     private fun arrived(item: Item) {
         desk.waiting.remove(item.tag)
-        if (item.isUpdate) return
+        if (item.isUpdate && !item.wasTakenDown) return
         desk.notes.owe(item.tag, item.rank, item.dones) { summary.settled(item.tag, AlertEnd.SHOWING) }
     }
 

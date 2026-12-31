@@ -110,7 +110,7 @@ class WorldCalls(
     // does one that was cancelled and is not yet gone, or a phone that keeps fewer than it says.
     private fun isStillDue(tag: String): Boolean {
         val isUncounted = phone.isHeaderUnseen || android.taken > android.size || android.limit < phone.limit
-        val isTaken = isUncounted && android.taken >= android.limit
+        val isTaken = isUncounted && (android.taken >= android.limit || tag in android.droppedFull)
         return arrivals <= spare && tag !in book.gone && tag !in book.banned && isSwitchedOn() && !isTaken
     }
 

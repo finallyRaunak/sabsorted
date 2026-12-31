@@ -112,7 +112,7 @@ class MeddledPhone(
                     }
                     book.summaryGone(tag)
                     // With the summary given up, what was shown goes noted as such.
-                    if (isThere && isSummaryStuck()) book.cancelledWithSummaryStuck.add(tag)
+                    if (isThere && isSummaryStuck() && book.isAPlaceAwaited()) book.cancelledWithSummaryStuck.add(tag)
                     book.log("  cancel $tag")
                 }
             }
@@ -149,7 +149,9 @@ class MeddledPhone(
                 }
                 if (seen) {
                     // With the summary given up, what gives way is noted by its own alert.
-                    if (isSummaryStuck() && android.holds(key.tag)) book.cancelledWithSummaryStuck.add(key.tag)
+                    if (isSummaryStuck() && android.holds(key.tag) && book.isAPlaceAwaited()) {
+                        book.cancelledWithSummaryStuck.add(key.tag)
+                    }
                     book.checkTold(key.tag)
                 }
                 marks.set(key, seen).also { book.log("  note ${key.tag} seen=$seen") }

@@ -101,7 +101,7 @@ internal data class Rank(
 /** A message alert, a last copy or a problem handed to Android and not yet seen in its list as it should be. */
 internal class Item(
     var posting: Posting,
-    val kind: Kind,
+    var kind: Kind,
     val rank: Rank,
 ) {
     val tag get() = posting.tag
@@ -112,6 +112,9 @@ internal class Item(
 
     /** New content for one already dealt with: nothing is noted or counted for it. */
     var isUpdate = false
+
+    /** The worker cancelled it as a caller updated it. */
+    var wasTakenDown = false
 
     /** It has made its noise, or would make it twice: posted again without one. */
     var isQuiet = false
@@ -125,6 +128,9 @@ internal class Item(
 
     /** Android is sure not to have it: no place was left, or a cancel may have taken it down. */
     val isGone get() = postedAt == GONE
+
+    /** Since when this has waited with no list to be had: null once there is one again. */
+    var blindSince: Long? = null
 }
 
 @Suppress("TooManyFunctions", "LongParameterList") // The one place that touches the phone, but for the summary file.

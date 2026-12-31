@@ -14,6 +14,9 @@ import com.itoolverse.sabsorted.parser.AlertChannel
 /** How often the poster hands one alert to Android before it counts it. */
 private const val POSTS = 3
 
+/** The longest a code is taken to wait for a place after it was handed over: a few hangs of the phone. */
+private const val WAIT_MS = 100_000L
+
 /** Where the world stands when all is quiet. */
 class Quiet(
     val isCalm: Boolean,
@@ -71,8 +74,22 @@ class WorldBook(
     /** The summary channel, or all, was switched off at some time. */
     var everBannedSummary = false
 
-    /** Shown, and taken down while no summary would show: noted by their own alert. */
+    /**
+     * Shown, and taken down while no summary would show, for a code or a last copy that waited for the place:
+     * noted by their own alert.
+     */
     val cancelledWithSummaryStuck = mutableSetOf<String>()
+
+    /** Codes the phone never takes, though the number says there is room. */
+    val lost = mutableSetOf<String>()
+
+    /** A code or a last copy waits for a place: handed over not long ago, and Android shows none for it. */
+    fun isAPlaceAwaited() =
+        messages.values.any {
+            val tag = it.key.tag
+            (it.channel == AlertChannel.CODES || tag.startsWith("LAST:")) && android.listedFor(tag) == null &&
+                tag !in dismissed && tag !in closed && clock.now() - (handedAt[tag] ?: -WAIT_MS) < WAIT_MS
+        }
 
     /** Alerts whose note as seen was refused. */
     val refused = mutableSetOf<String>()
@@ -82,7 +99,11 @@ class WorldBook(
 
     fun heardStamp(tag: String) = heardStamps[tag] ?: 0
 
+    /** When each was last handed over. */
+    private val handedAt = mutableMapOf<String, Long>()
+
     fun handed(posting: Posting) {
+        handedAt[posting.tag] = clock.now()
         heardStamps.merge(posting.tag, posting.heard, ::maxOf)
     }
 
@@ -105,6 +126,12 @@ class WorldBook(
     private val summaries = mutableMapOf<Long, Set<String>>()
     val inListedSummary = mutableSetOf<String>()
     private val heardInSummary = mutableSetOf<String>()
+
+    /** The [Posting.heard] of the first listed summary that stood for each. */
+    private val firstToldBy = mutableMapOf<String, Long>()
+
+    /** Those a summary of [heard], or one before it, was seen to stand for. */
+    fun toldBy(heard: Long) = firstToldBy.filterValues { it <= heard }.keys
 
     fun log(line: String) {
         trace.add("$line@${clock.now()}${if (isNested()) " inside" else ""}")
@@ -185,6 +212,7 @@ class WorldBook(
     fun observe(listed: List<Shown> = android.list()) {
         val summary = listed.firstOrNull { it.tag == SUMMARY_TAG } ?: return
         inListedSummary.addAll(summaries[summary.stamp].orEmpty())
+        summaries[summary.stamp].orEmpty().forEach { firstToldBy.putIfAbsent(it, summary.heard) }
         if (summary.stamp != listedSummary) summaryNoises = 0
         listedSummary = summary.stamp
     }

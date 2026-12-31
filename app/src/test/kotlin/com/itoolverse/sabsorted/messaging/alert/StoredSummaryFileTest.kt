@@ -14,7 +14,7 @@ class StoredSummaryFileTest {
 
     @Test
     fun whatIsWrittenIsReadBack() {
-        val state = SummaryState(listOf(Counted("SMS:1:2", 2, true), Counted("HELD:made-up", 3, false)))
+        val state = SummaryState(listOf(Counted("SMS:1:2", 2, true, toldAs = 7), Counted("HELD:made-up", 3, false)))
 
         assertTrue(StoredSummaryFile(path).write(state))
         assertEquals(state, StoredSummaryFile(path).read())

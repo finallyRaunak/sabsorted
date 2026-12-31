@@ -147,6 +147,9 @@ class FakeShownAlerts(
     val cancels = mutableListOf<String>()
     var onCancel: (String) -> Unit = {}
 
+    /** Run once a notification is taken down. */
+    var onCancelled: (String) -> Unit = {}
+
     override fun allowed(posting: Posting): Boolean {
         onAllowed(posting)
         return isOn(posting)
@@ -210,6 +213,7 @@ class FakeShownAlerts(
             children.forEach { entries.remove(it) }
             cancels.addAll(children)
         }
+        onCancelled(tag)
     }
 
     override fun list(): List<Shown> {

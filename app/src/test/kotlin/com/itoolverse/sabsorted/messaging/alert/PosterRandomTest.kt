@@ -7,7 +7,7 @@ import org.junit.Test
 private const val SEEDS = 300
 
 /** Beyond those, the ones that once showed a fault. */
-private val SHOWED_A_FAULT = listOf(820, 1326, 1992, 5804, 6308, 12580, 13168, 16468)
+private val SHOWED_A_FAULT = listOf(414, 820, 1326, 1992, 4937, 5804, 6308, 12580, 13168, 13466, 16468)
 
 /**
  * Whatever happens, in any order, these hold:

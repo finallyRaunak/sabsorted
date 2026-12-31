@@ -5,10 +5,10 @@ import com.itoolverse.sabsorted.messaging.fake.FakeSeenMarks
 import com.itoolverse.sabsorted.messaging.fake.FakeShownAlerts
 import com.itoolverse.sabsorted.messaging.fake.FakeSummaryFile
 import com.itoolverse.sabsorted.messaging.fake.alert
-import com.itoolverse.sabsorted.messaging.fake.dismissed
 import com.itoolverse.sabsorted.messaging.fake.rowKey
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -34,6 +34,21 @@ class PosterStressTest {
         private val marks = FakeSeenMarks()
         private val file = FakeSummaryFile()
 
+        /** Every stamp a word of the person's about each tag can carry. */
+        private val stamps = ConcurrentHashMap<String, ConcurrentLinkedQueue<Long>>()
+
+        /** One of those of [tag]: an older one as often as the newest. */
+        fun word(
+            tag: String,
+            random: Random,
+        ) = stamps[tag]?.toList()?.let { if (random.nextBoolean()) it.last() else it.random(random) } ?: 0
+
+        /** Counted by the summary and with an alert of its own besides. */
+        fun countedAndListed() =
+            synchronized(
+                android,
+            ) { android.tags }.intersect(synchronized(file) { file.read() }.counted.map { it.tag }.toSet())
+
         /** Listed and not noted as alerted: the worker has lost sight of it. */
         fun unseenButListed(ids: Long) =
             (1L..ids + 1).map(::rowKey).filter { key -> key.tag in android.tags && !marks.isSeen(key) }
@@ -42,7 +57,10 @@ class PosterStressTest {
             object : ShownAlerts {
                 override fun allowed(posting: Posting) = synchronized(android) { android.allowed(posting) }
 
-                override fun post(posting: Posting) = synchronized(android) { android.post(posting) }
+                override fun post(posting: Posting) {
+                    stamps.getOrPut(posting.tag) { ConcurrentLinkedQueue() }.add(posting.heard)
+                    synchronized(android) { android.post(posting) }
+                }
 
                 override fun cancel(tag: String) = synchronized(android) { android.cancel(tag) }
 
@@ -58,6 +76,7 @@ class PosterStressTest {
     }
 
     private fun call(
+        phone: Phone,
         poster: CheckedPoster,
         random: Random,
         ids: Long,
@@ -67,13 +86,34 @@ class PosterStressTest {
         val chat = if (id % 3 == 0L) "made-up ${id % 2}" else null
         val made = alert(id, isCode = random.nextInt(3) == 0, chat = chat)
         when (random.nextInt(8)) {
-            0, 1 -> poster.post(made, done())
-            2 -> poster.postMissed(made, done())
-            3 -> poster.count(listOf(rowKey(id) to id, rowKey(id + 1) to id + 1), done())
-            4 -> poster.update(made)
-            5 -> poster.remove(made.key)
-            6 -> poster.dismissed(if (random.nextBoolean()) SUMMARY_TAG else made.key.tag)
-            else -> poster.problem(AlertKey.Problem(ProblemKind.UNSENT, id), null)
+            0, 1 -> {
+                poster.post(made, done())
+            }
+
+            2 -> {
+                poster.postMissed(made, done())
+            }
+
+            3 -> {
+                poster.count(listOf(rowKey(id) to id, rowKey(id + 1) to id + 1), done())
+            }
+
+            4 -> {
+                poster.update(made)
+            }
+
+            5 -> {
+                poster.remove(made.key)
+            }
+
+            6 -> {
+                val tag = if (random.nextBoolean()) SUMMARY_TAG else made.key.tag
+                poster.dismissed(tag, phone.word(tag, random))
+            }
+
+            else -> {
+                poster.problem(AlertKey.Problem(ProblemKind.UNSENT, id), null)
+            }
         }
     }
 
@@ -98,15 +138,19 @@ class PosterStressTest {
         val callers =
             List(CALLERS) { caller ->
                 val random = Random(seed * CALLERS + caller)
-                thread { repeat(CALLS) { call(poster, random, ids, done) } }
+                thread { repeat(CALLS) { call(phone, poster, random, ids, done) } }
             }
         callers.forEach { it.join() }
         val isAtRest = runCatching { executor.submit {}.get(2, TimeUnit.SECONDS) }.isSuccess
         executor.shutdownNow()
         val wrong = answers.count { it.get() != 1 }
         val unseen = phone.unseenButListed(ids).map { it.tag }
-        return "seed $seed: at rest $isAtRest, $wrong answers not given once, listed and unseen $unseen, $failures"
-            .takeIf { !isAtRest || wrong > 0 || unseen.isNotEmpty() || failures.isNotEmpty() }
+        val twice = phone.countedAndListed()
+        val isWell = isAtRest && wrong == 0 && unseen.isEmpty() && twice.isEmpty() && failures.isEmpty()
+        return (
+            "seed $seed: at rest $isAtRest, $wrong answers not given once, listed and unseen $unseen, " +
+                "counted and listed $twice, $failures"
+        ).takeIf { !isWell }
     }
 
     @Test

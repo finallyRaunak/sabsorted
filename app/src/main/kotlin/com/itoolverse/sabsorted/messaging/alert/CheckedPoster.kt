@@ -98,13 +98,14 @@ class CheckedPoster(
         val group = if (kind == Kind.LAST_COPY) null else alert.chatKey?.let(groups::of)
         val sound = alert.way == AlertWay.SOUND
         val stamp = board.stamp(clock.now())
-        // Posted again with nothing new, it is still the alert a tap or a swipe under way is about.
-        val heard = board.heardAs(alert.key.tag, listOf(kind, alert.content, alert.body, alert.mark).hashCode(), stamp)
-        val posting = Posting.Message(alert, group, sound, stamp, again = sound && isUpgrade, heard = heard)
-        if (!quietly(false) { port.allowed(posting) }) {
+        val again = sound && isUpgrade
+        if (!quietly(false) { port.allowed(Posting.Message(alert, group, sound, stamp, again)) }) {
             tell(AlertEnd.NOT_ALLOWED, done)
             return
         }
+        // Posted again with nothing new, it is still the alert a tap or a swipe under way is about.
+        val heard = board.heardAs(alert.key.tag, listOf(kind, alert.content, alert.body, alert.mark).hashCode(), stamp)
+        val posting = Posting.Message(alert, group, sound, stamp, again, heard)
         val item = Item(posting, kind, Rank(alert.receivedElapsedMs, alert.listDateMs))
         item.dones.add(done)
         item.soundsAgain = posting.again
@@ -229,7 +230,7 @@ class CheckedPoster(
             // A post made between the person's act and this word of it brought the alert back.
             quietly(Unit) { port.cancel(tag) }
         }
-        board.add(Command.Dismissed(tag))
+        board.add(Command.Dismissed(tag, stamp))
     }
 
     override fun isShowing(key: AlertKey): Boolean = quietly(false) { port.list().any { it.tag == key.tag } }
