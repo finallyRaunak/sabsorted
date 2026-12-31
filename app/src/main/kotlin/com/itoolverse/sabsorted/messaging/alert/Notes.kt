@@ -74,6 +74,17 @@ internal class Notes(
             }
         }
 
+    /** Notes [tag] as alerted now. False when that could not be written. */
+    fun see(tag: String): Boolean {
+        if (tag in written) return true
+        return desk.write(tag, true).also {
+            if (it) {
+                written.add(tag)
+                refused.remove(tag)
+            }
+        }
+    }
+
     /** Writes one of those owed. False when there is none. */
     @Suppress("ReturnCount") // Each a state in which there is no more to do.
     fun writeOne(): Boolean {

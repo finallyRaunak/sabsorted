@@ -97,7 +97,10 @@ class CheckedPoster(
         val kind = alert.kind()
         val group = if (kind == Kind.LAST_COPY) null else alert.chatKey?.let(groups::of)
         val sound = alert.way == AlertWay.SOUND
-        val posting = Posting.Message(alert, group, sound, board.stamp(clock.now()), again = sound && isUpgrade)
+        val stamp = board.stamp(clock.now())
+        // Posted again with nothing new, it is still the alert a tap or a swipe under way is about.
+        val heard = board.heardAs(alert.key.tag, listOf(kind, alert.content, alert.body, alert.mark).hashCode(), stamp)
+        val posting = Posting.Message(alert, group, sound, stamp, again = sound && isUpgrade, heard = heard)
         if (!quietly(false) { port.allowed(posting) }) {
             tell(AlertEnd.NOT_ALLOWED, done)
             return
@@ -105,10 +108,18 @@ class CheckedPoster(
         val item = Item(posting, kind, Rank(alert.receivedElapsedMs, alert.listDateMs))
         item.dones.add(done)
         item.soundsAgain = posting.again
-        val command = { isDropped: Boolean -> Command.Posted(item.also { it.isDropped = isDropped }) }
+        val command = { isDropped: Boolean -> posted(item, isDropped) }
         if (!handOver(posting, command)) {
             tell(AlertEnd.NOT_SHOWING, done)
         }
+    }
+
+    private fun posted(
+        item: Item,
+        isDropped: Boolean,
+    ): Command {
+        item.postedAt = if (isDropped) GONE else clock.now()
+        return Command.Posted(item)
     }
 
     /**
@@ -142,7 +153,11 @@ class CheckedPoster(
             val shown = if (board.isUnwanted(tag)) null else port.list().firstOrNull { it.tag == tag }
             val isPending = !board.isUnwanted(tag) && board.isPending(tag)
             val group = alert.chatKey?.let(groups::of)
-            val posting = Posting.Message(alert, group, alert.way == AlertWay.SOUND, board.stamp(clock.now()))
+            val stamp = board.stamp(clock.now())
+            // Nothing to be heard: the word of the alert it changes still holds for it.
+            val heard = board.heard(tag) ?: shown?.heard ?: stamp
+            val posting =
+                Posting.Message(alert, group, alert.way == AlertWay.SOUND, stamp, heard = heard)
             if ((shown != null || isPending) && port.allowed(posting)) {
                 // Posted here only over its like, without a noise. Otherwise the worker posts it: it could be
                 // gone by the person's hand with the word of that under way, or a code still to be heard.
@@ -173,34 +188,49 @@ class CheckedPoster(
         if (port.allowed(posting)) {
             board.forgetDismissed(key.tag)
             board.revive(key.tag)
+            // Told again it is a new one.
+            board.heardAs(key.tag, posting.stamp.hashCode(), posting.stamp)
             val item = Item(posting, Kind.PROBLEM, Rank(now, 0))
-            handOver(posting) { isDropped -> Command.Posted(item.also { it.isDropped = isDropped }) }
+            handOver(posting) { isDropped -> posted(item, isDropped) }
         }
     }
 
     override fun remove(key: AlertKey) =
         guarded(null) {
             board.takeDown(key.tag)
-            quietly(Unit) { port.cancel(key.tag) }
-            board.add(Command.Removed(key.tag))
+            try {
+                quietly(Unit) { port.cancel(key.tag) }
+            } finally {
+                board.takenDown(key.tag)
+            }
         }
 
     /**
-     * The person swiped or tapped the alert with this tag away, the summary's included. It is settled as seen,
-     * and in this process never posted again.
+     * The person swiped or tapped the alert with this tag away, the summary's included; [stamp] is the one that
+     * alert was posted with ([Posting.heard]). It is settled as seen, and in this process never posted again.
+     * The word of an alert that a newer one has since replaced changes nothing.
      */
-    fun dismissed(tag: String) =
-        guarded(null) {
-            // A group's header is never flagged: the next one of the chat would be cancelled, and Android
-            // would take its children along. Each of those has its own word.
-            if (tag.startsWith(HEADER_PREFIX)) return@guarded
-            if (tag != SUMMARY_TAG) {
-                board.dismiss(tag)
-                // A post made between the person's act and this word of it brought the alert back.
-                quietly(Unit) { port.cancel(tag) }
-            }
-            board.add(Command.Dismissed(tag))
+    fun dismissed(
+        tag: String,
+        stamp: Long,
+    ) = guarded(null) {
+        // A group's header is never flagged: the next one of the chat would be cancelled, and Android
+        // would take its children along. Each of those has its own word.
+        if (tag.startsWith(HEADER_PREFIX)) return@guarded
+        if (tag != SUMMARY_TAG) {
+            // A new process knows the stamp only from the alert itself, if that is still listed.
+            val listed =
+                if (board.heard(tag) == null) {
+                    quietly(null) { port.list().firstOrNull { it.tag == tag }?.heard }
+                } else {
+                    null
+                }
+            if (!board.dismiss(tag, stamp, listed)) return@guarded
+            // A post made between the person's act and this word of it brought the alert back.
+            quietly(Unit) { port.cancel(tag) }
         }
+        board.add(Command.Dismissed(tag))
+    }
 
     override fun isShowing(key: AlertKey): Boolean = quietly(false) { port.list().any { it.tag == key.tag } }
 

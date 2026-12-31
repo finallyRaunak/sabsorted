@@ -2,11 +2,16 @@
 
 package com.itoolverse.sabsorted.messaging.alert
 
+@Suppress("TooManyFunctions") // One for each thing a caller can leave.
 internal class Intake(
     private val desk: Desk,
     private val summary: SummaryCount,
 ) {
-    fun takeIn() = desk.board.drain().forEach(::take)
+    fun takeIn() {
+        desk.board.drain().forEach(::take)
+        // Only a post still to come has to know that a cancel went before it.
+        desk.crossed.retainAll(desk.board::isTouched)
+    }
 
     private fun take(command: Command) {
         val tag = command.tag.orEmpty()
@@ -28,13 +33,21 @@ internal class Intake(
         desk.waiting[item.tag]?.let { old ->
             item.dones.addAll(0, old.dones)
             item.soundsAgain = item.soundsAgain || old.soundsAgain
-            item.isDropped = item.isDropped && old.isDropped
+            item.postedAt = maxOf(item.postedAt, old.postedAt)
         }
-        if (desk.overtaken.remove(item.tag)) item.soundsAgain = false
-        item.isCancelled = desk.crossed.remove(item.tag) && !item.isDropped
-        item.isQuiet = item.isCancelled
-        item.postedAt = desk.clock.now()
-        if (desk.forsake(item)) return
+        // It has been heard already: what may cover it is replaced without a noise.
+        if (desk.overtaken.remove(item.tag)) {
+            item.soundsAgain = false
+            item.isQuiet = true
+        }
+        // Callers judge a full phone by what was last seen. What is listed was taken all the same.
+        if (item.isGone && desk.listed(item.tag) != null) item.postedAt = desk.clock.now()
+        if (desk.crossed.remove(item.tag) && !item.isGone) owedAgain(item)
+        // Removed or dismissed while it was on its way: the caller has cancelled it.
+        if (desk.board.isUnwanted(item.tag)) {
+            forsake(item)
+            return
+        }
         item.rank.receivedElapsedMs?.let { desk.received[item.tag] = it }
         val message = item.posting as? Posting.Message
         if (message != null) {
@@ -47,32 +60,52 @@ internal class Intake(
         desk.waiting[item.tag] = item
     }
 
+    private fun forsake(item: Item) {
+        desk.waiting.remove(item.tag)
+        if (desk.board.isDismissed(item.tag)) {
+            desk.notes.owe(item.tag, item.rank, item.dones)
+        } else {
+            desk.finish(item.dones, AlertEnd.NOT_SHOWING)
+        }
+    }
+
+    /** A cancel may have taken it down after it was heard: should it not be listed, back at once, quietly. */
+    private fun owedAgain(item: Item) {
+        item.isQuiet = true
+        item.postedAt = GONE
+    }
+
     private fun updated(command: Command.Updated) {
         val posting = command.posting
-        if (posting.tag in desk.leaving) return
-        val old = desk.waiting[posting.tag]
-        if (desk.board.isUnwanted(posting.tag)) {
-            if (old == null || !desk.forsake(old)) desk.cancel(posting.tag)
-            return
-        }
+        if (posting.tag in desk.leaving || desk.board.isUnwanted(posting.tag)) return
         val item =
-            old ?: Item(posting, command.kind, Rank(desk.received[posting.tag], posting.listDateMs)).also {
-                it.isUpdate = true
-                desk.waiting[posting.tag] = it
-            }
+            desk.waiting[posting.tag]
+                ?: Item(posting, command.kind, Rank(desk.received[posting.tag], posting.listDateMs)).also {
+                    it.isUpdate = true
+                    desk.waiting[posting.tag] = it
+                }
         item.posting = posting
-        // Left to the worker to post, over what is listed: at once.
-        val isDueNow = !command.isHanded && desk.listed(posting.tag) != null
-        item.posts = if (isDueNow) 0 else 1
-        item.postedAt = if (isDueNow) 0 else desk.clock.now()
+        if (command.isHanded) {
+            item.posts = 1
+            item.postedAt = desk.clock.now()
+        } else if (desk.listed(posting.tag) != null) {
+            // Left to the worker to post, over what is listed: at once.
+            item.posts = 0
+        }
     }
 
     private fun removed(tag: String) {
+        summary.remove(tag, AlertEnd.NOT_SHOWING)
+        // A call made after the removal posts it again: that one stands, but the cancel may have hit it.
+        if (!desk.board.isRemoved(tag)) {
+            val item = desk.waiting[tag]
+            if (item == null) desk.crossed.add(tag) else owedAgain(item)
+            return
+        }
         desk.waiting.remove(tag)?.let { desk.finish(it.dones, AlertEnd.NOT_SHOWING) }
         desk.finish(desk.notes.drop(tag), AlertEnd.SHOWING)
         desk.leaving.remove(tag)
         desk.late.remove(tag)
-        summary.remove(tag, AlertEnd.NOT_SHOWING)
         desk.cancelled.add(tag)
     }
 

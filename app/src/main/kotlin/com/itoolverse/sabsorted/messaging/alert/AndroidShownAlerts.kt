@@ -8,6 +8,7 @@ private const val ID = 1
 private const val CODE = "com.itoolverse.sabsorted.alert.CODE"
 private const val LIST_DATE = "com.itoolverse.sabsorted.alert.LIST_DATE"
 private const val STAMP = "com.itoolverse.sabsorted.alert.STAMP"
+private const val HEARD = "com.itoolverse.sabsorted.alert.HEARD"
 
 /** [ShownAlerts] over the phone's notifications. What the poster needs to know later rides along as extras. */
 class AndroidShownAlerts(
@@ -27,6 +28,7 @@ class AndroidShownAlerts(
         notification.extras.putBoolean(CODE, posting.isCode)
         notification.extras.putLong(LIST_DATE, posting.listDateMs)
         notification.extras.putLong(STAMP, posting.stamp)
+        notification.extras.putLong(HEARD, posting.heard)
         manager.notify(posting.tag, ID, notification)
     }
 
@@ -43,6 +45,7 @@ class AndroidShownAlerts(
                 isCode = extras.getBoolean(CODE),
                 listDateMs = extras.getLong(LIST_DATE),
                 stamp = extras.getLong(STAMP),
+                heard = extras.getLong(HEARD),
             )
         }
 }

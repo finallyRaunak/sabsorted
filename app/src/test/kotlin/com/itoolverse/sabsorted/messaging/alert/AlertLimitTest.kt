@@ -5,6 +5,7 @@ import com.itoolverse.sabsorted.messaging.alert.AlertEnd.SHOWING
 import com.itoolverse.sabsorted.messaging.fake.AlertRig
 import com.itoolverse.sabsorted.messaging.fake.alert
 import com.itoolverse.sabsorted.messaging.fake.code
+import com.itoolverse.sabsorted.messaging.fake.dismissed
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -235,9 +236,9 @@ class AlertLimitTest {
         assertTrue(alerts.all(rig::isSeen))
     }
 
-    // Below the table's number nothing says why it did not show, so nothing is taken down for it.
+    // Below the table's number nothing says why it did not show: posted again, and then room is made for it.
     @Test
-    fun onAPhoneThatKeepsFewerNothingIsTakenDownAndTheCodeIsNotLost() {
+    fun onAPhoneThatKeepsFewerTheOldestGivesWayForACode() {
         rig.android.limit = 3
         val others = (1L..3).map { alert(it) }
         post(others)
@@ -245,9 +246,10 @@ class AlertLimitTest {
 
         rig.post(code)
 
-        assertTrue(rig.android.cancels.isEmpty())
-        assertFalse(rig.isShown(code))
-        assertFalse(rig.isSeen(code))
+        assertEquals(listOf(others.first().key.tag), rig.android.cancels)
+        assertTrue(rig.isShown(code))
+        assertTrue(rig.isSeen(code))
+        assertEquals(1, rig.android.sounds.count { it == code.key.tag })
     }
 
     @Test

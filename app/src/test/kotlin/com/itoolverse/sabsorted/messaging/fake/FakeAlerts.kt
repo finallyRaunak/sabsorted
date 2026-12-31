@@ -167,7 +167,8 @@ class FakeShownAlerts(
             onSound(posting)
         }
         val listedAt = old?.listedAt ?: (clock.now() + delay(posting.tag))
-        val shown = Shown(posting.tag, posting.group, clock.now(), posting.isCode, posting.listDateMs, posting.stamp)
+        val shown =
+            posting.run { Shown(tag, group, clock.now(), isCode, listDateMs, stamp, heard) }
         // Changes are done in order: one that waits takes the later ones with it.
         val waits = old?.changedAt?.takeIf { it > clock.now() }
         val changedAt = if (old == null) 0 else waits ?: (clock.now() + changeDelay(posting.tag))
@@ -222,7 +223,7 @@ class FakeShownAlerts(
 
     /** A header Android adds by itself. [tag] is null as the app's reading gives it for one of another id. */
     fun addAndroidHeader(tag: String? = null) {
-        val shown = Shown(tag, "made-up-android-group", clock.now(), false, 0, 0)
+        val shown = Shown(tag, "made-up-android-group", clock.now(), false, 0, 0, 0)
         entries["android-header-$tag"] = Entry(null, shown, clock.now())
     }
 

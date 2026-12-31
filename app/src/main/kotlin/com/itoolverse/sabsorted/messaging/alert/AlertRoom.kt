@@ -33,13 +33,13 @@ internal class AlertRoom(
         val item: Item?,
     ) {
         /** Listed, or never taken by Android: what becomes of it is known. */
-        val isKnown get() = listed || item?.isDropped == true
+        val isKnown get() = listed || item?.isGone == true
     }
 
     fun start() = staying.clear()
 
     /**
-     * Whether a place may still be made for [item]: something is leaving, or another is next to give way. One
+     * Whether a place may still be kept free for [item]: something is leaving, or another is next to give way. One
      * that is itself next, and of which nothing is known, has nothing to wait for.
      */
     fun canMakeRoom(item: Item) = desk.leaving.isNotEmpty() || victim()?.let { it.tag != item.tag } == true
@@ -68,30 +68,82 @@ internal class AlertRoom(
             desk.waiting.values
                 .filter { !it.isUpdate && desk.listed(it.tag) == null }
                 .map { Victim(it.tag, it.posting.group, it.kind, it.rank, it.posting.listDateMs, false, it) }
-        return (listed + coming).filter {
-            it.tag !in desk.leaving && it.tag !in staying &&
-                !(summary.isGivenUp && it.listed && isMessage(it.tag))
-        }
+        return (listed + coming).filter { it.tag !in desk.leaving && it.tag !in staying }
     }
 
+    /** What stays on the screen because the summary it was to give way for would not show. */
+    private fun isKept(victim: Victim) = summary.isUnshown && victim.listed && isMessage(victim.tag)
+
     /**
-     * Which gives way when there are too many: the oldest ordinary alert, then problems, then the oldest code.
-     * Never a last copy, and never the newest code.
+     * Which of [among] gives way: the oldest ordinary alert, then problems, then the oldest code. Never a last
+     * copy, and never [newestCode].
      */
-    private fun victim(): Victim? {
-        if (places() <= most) return null
-        val all = candidates()
-        val newestCode = all.filter { it.kind == Kind.CODE }.maxByOrNull { it.rank }?.tag
+    private fun next(
+        among: List<Victim>,
+        newestCode: String?,
+    ): Victim? {
         val order = listOf(Kind.ORDINARY, Kind.PROBLEM, Kind.CODE)
-        return all
+        return among
             .filter { it.kind in order && it.tag != newestCode }
             .minWithOrNull(compareBy<Victim> { order.indexOf(it.kind) }.thenBy { it.rank })
     }
 
+    private fun newestCode(among: List<Victim>) = among.filter { it.kind == Kind.CODE }.maxByOrNull { it.rank }?.tag
+
+    /** Which gives way when the places kept free are taken. */
+    private fun victim(): Victim? {
+        if (places() <= most) return null
+        val all = candidates()
+        // None goes in the place of one that is kept, or a newer would go before an older.
+        return next(all, newestCode(all))?.takeUnless(::isKept)
+    }
+
+    // Only one that is listed frees a place. An older code never makes a newer one give way.
+    private fun victimFor(item: Item): Victim? {
+        val listed = candidates().filter { it.listed && it.tag != item.tag && !desk.board.isTouched(it.tag) }
+        val isOlder = { other: Victim -> item.kind != Kind.CODE || other.kind != Kind.CODE || other.rank < item.rank }
+        val newest = if (item.kind == Kind.CODE) null else newestCode(listed)
+        return next(listed.filter(isOlder), newest)
+    }
+
+    /** Whether one is on its way out that is listed, so that a place comes free. */
+    fun isFreeing() = desk.leaving.keys.any { desk.listed(it) != null }
+
+    fun canMakeRoomFor(item: Item) = isFreeing() || victimFor(item) != null
+
+    /** One step towards a place for [item], which is waiting for one now. */
+    fun makeRoomFor(item: Item): Boolean {
+        // One that is leaving already only has to go now.
+        val leaving = desk.leaving.keys.firstOrNull { desk.listed(it) != null }
+        if (leaving != null) {
+            desk.pressing.add(leaving)
+            return cancelPressing()
+        }
+        return tidyHeader() || victimFor(item)?.let(::press) != null
+    }
+
+    // With a summary that will not show, one that was shown goes as that, and not to be counted.
+    private fun press(victim: Victim) {
+        if (if (isKept(victim)) giveShown(victim) else give(victim)) desk.pressing.add(victim.tag)
+    }
+
+    fun cancelPressing(): Boolean {
+        val tag = desk.pressing.firstOrNull() ?: return false
+        desk.pressing.remove(tag)
+        if (desk.leaving.containsKey(tag)) cancelLeaving(tag)
+        return true
+    }
+
     /** One step towards the places kept free. False when there is nothing to do, or nothing yet. */
-    @Suppress("ReturnCount") // Each a state in which there is no more to do.
     fun makeRoom(): Boolean {
         val victim = victim()?.takeIf { it.isKnown && !desk.board.isTouched(it.tag) } ?: return false
+        give(victim)
+        return true
+    }
+
+    // False when it stays after all.
+    @Suppress("ReturnCount") // Each a way for one to go.
+    private fun give(victim: Victim): Boolean {
         val tag = victim.tag
         val isCounted = isMessage(tag) && desk.isSummaryAllowed
         // Noted as not alerted before anything else, so that a death in between leaves it to be found.
@@ -106,9 +158,8 @@ internal class AlertRoom(
         // Whoever waited for a summary to tell of it has seen it listed by now.
         if (owed.isNotEmpty() || victim.listed) summary.settled(tag, AlertEnd.SHOWING)
         if (needsNote && !unsee(tag, owed)) {
-            staying.add(tag)
-            desk.notes.owe(tag, victim.rank, owed)
-            return true
+            stay(victim, owed)
+            return false
         }
         val waited =
             desk.waiting
@@ -123,6 +174,33 @@ internal class AlertRoom(
             leaveOut(victim, dones)
         }
         return true
+    }
+
+    // It was shown, and no summary will count it: noted as alerted by its own alert, and then it goes.
+    private fun giveShown(victim: Victim): Boolean {
+        val tag = victim.tag
+        val owed = desk.notes.drop(tag)
+        if (!desk.notes.see(tag)) {
+            stay(victim, owed)
+            return false
+        }
+        summary.settled(tag, AlertEnd.SHOWING)
+        val waited =
+            desk.waiting
+                .remove(tag)
+                ?.dones
+                .orEmpty()
+        desk.finish(owed + waited, AlertEnd.SHOWING)
+        desk.leaving[tag] = victim.group
+        return true
+    }
+
+    private fun stay(
+        victim: Victim,
+        owed: List<(AlertEnd) -> Unit>,
+    ) {
+        staying.add(victim.tag)
+        desk.notes.owe(victim.tag, victim.rank, owed)
     }
 
     // An Error on the way to the store must not take along those who wait, who are in no list just now.
@@ -172,10 +250,13 @@ internal class AlertRoom(
             desk.leaving.keys.firstOrNull {
                 desk.listed(it) == null || isNoPlace || !summary.isStillToTell(it)
             } ?: return false
-        desk.leaving.remove(tag)
-        if (desk.board.isTouched(tag)) return true
-        desk.cancel(tag)
+        cancelLeaving(tag)
         return true
+    }
+
+    private fun cancelLeaving(tag: String) {
+        desk.leaving.remove(tag)
+        if (!desk.board.isTouched(tag)) desk.cancel(tag)
     }
 
     private fun isShutOut(item: Item) =
@@ -197,7 +278,6 @@ internal class AlertRoom(
         desk.cancel(empty.tag.orEmpty())
         // One posted into the group just then may have gone with it.
         empty.group?.let { desk.crossed.addAll(desk.board.coming(it)) }
-        headed.remove(empty.group)
         return true
     }
 

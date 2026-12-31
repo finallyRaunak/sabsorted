@@ -6,6 +6,9 @@ import org.junit.Test
 
 private const val SEEDS = 300
 
+/** Beyond those, the ones that once showed a fault. */
+private val SHOWED_A_FAULT = listOf(820, 1326, 1992, 5804, 6308, 12580, 13168, 16468)
+
 /**
  * Whatever happens, in any order, these hold:
  * 1. A message is noted as seen only if its alert was listed, a listed summary counted it, it was swiped away or
@@ -22,7 +25,7 @@ class PosterRandomTest {
     @Test
     fun whateverHappensTheLawsHold() {
         val faults = mutableListOf<Pair<Int, String>>()
-        repeat(SEEDS) { seed ->
+        ((0 until SEEDS) + SHOWED_A_FAULT).forEach { seed ->
             val world = PosterWorld(seed)
             val thrown = runCatching { world.play() }.exceptionOrNull()
             thrown?.let { faults.add(seed to "law 0 seed $seed: threw $it ${it.stackTrace.take(5).toList()}") }

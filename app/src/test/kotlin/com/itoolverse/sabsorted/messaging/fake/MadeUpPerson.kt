@@ -9,9 +9,7 @@ import kotlin.random.Random
 
 /** Within this the word of a swipe or a tap arrives: less than the poster waits before it posts again. */
 internal const val INTENT_MS = 400L
-
-/** While it waits for a post to be listed, the poster looks at least this often. */
-private const val LOOK_MS = 500L
+private const val LATE_MS = 3_000L
 
 class MadeUpPerson(
     private val random: Random,
@@ -22,8 +20,17 @@ class MadeUpPerson(
     private val book = phone.book
 
     /** Swipes and taps whose word is still on its way: when, and what. */
-    private val intents = mutableListOf<Pair<Long, String>>()
+    private val intents = mutableListOf<Word>()
     val isHeardFromStill get() = intents.isNotEmpty()
+
+    fun isStillHeardFrom(tag: String) = intents.any { it.tag == tag }
+
+    /** [stamp]: what the intent of the alert the person saw carries. */
+    private class Word(
+        val at: Long,
+        val tag: String,
+        val stamp: Long,
+    )
 
     private fun listedTags() = android.list().mapNotNull { it.tag }.filter { !it.startsWith(HEADER_PREFIX) }
 
@@ -60,31 +67,42 @@ class MadeUpPerson(
         book.gone.addAll(stood)
         book.messages[tag]?.let { alert ->
             // Gone before any look could see it, so the poster may take it for lost and post it once more.
-            // A hung worker has not looked, however long it has been listed.
-            val isJustListed = phone.hasNotLookedSinceHang(LOOK_MS) || (android.listedFor(tag) ?: 0) < LOOK_MS
-            if (tag !in phone.looked && isJustListed) {
+            // From half a second after its post, one that no look has had cannot be told from a lost one.
+            if (tag !in phone.looked) {
                 book.allowedSounds.merge(tag, 1, Int::plus)
-            } else if (phone.marks.isSeen(alert.key)) {
+            } else if (phone.marks.isSeen(alert.key) && (android.posting(tag)?.heard ?: 0) >= book.heardStamp(tag)) {
                 book.closed.add(tag)
             }
         }
         book.log("$how $tag $stood")
-        intents.add(phone.clock.now() + random.nextLong(0, INTENT_MS) to tag)
+        // Now and then the word is very late.
+        val delay = if (random.nextInt(8) == 0) random.nextLong(INTENT_MS, LATE_MS) else random.nextLong(0, INTENT_MS)
+        val stamp = android.posting(tag)?.heard ?: 0
+        if (tag == SUMMARY_TAG) book.summaryGone(tag)
+        intents.add(Word(phone.clock.now() + delay, tag, stamp))
     }
 
     /** Hands the poster every word that is due. */
     fun deliver() {
         while (true) {
-            val due = intents.firstOrNull { it.first <= phone.clock.now() } ?: return
+            val due = intents.firstOrNull { it.at <= phone.clock.now() } ?: return
             intents.remove(due)
-            // A summary posted since may have told more; this word settles that too.
-            if (due.second == SUMMARY_TAG) {
-                book.dismissed.addAll(book.inListedSummary)
-                book.gone.addAll(book.inListedSummary)
-            }
-            book.log("word of ${due.second}")
-            book.takeDown(due.second)
-            poster().dismissed(due.second)
+            tell(due)
         }
+    }
+
+    private fun tell(word: Word) {
+        // A summary posted since may have told more; this word settles that too.
+        if (word.tag == SUMMARY_TAG) {
+            book.dismissed.addAll(book.inListedSummary)
+            book.gone.addAll(book.inListedSummary)
+        }
+        // Law 10: a word about an older alert of the tag than the one handed to Android since changes nothing.
+        val isOld = word.tag != SUMMARY_TAG && word.stamp < book.heardStamp(word.tag)
+        val isThere = android.holds(word.tag)
+        book.log("word of ${word.tag} old=$isOld")
+        if (!isOld) book.takeDown(word.tag)
+        poster().dismissed(word.tag, word.stamp)
+        if (isOld && isThere && !android.holds(word.tag)) book.cancelledByAnOldWord(word.tag)
     }
 }

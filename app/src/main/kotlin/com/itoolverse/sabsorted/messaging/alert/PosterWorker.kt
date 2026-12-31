@@ -59,17 +59,20 @@ internal class PosterWorker(
         return act()
     }
 
-    // What arrives comes first: its place, then its note, then everything else.
-    private fun act(): Boolean =
-        pass.repost(urgent = true) ||
-            room.cancelReady() ||
+    // Something urgent that is not there goes first: nothing slow is begun but what gets it there. Then what
+    // arrives: its place, then its note, then everything else.
+    private fun act(): Boolean {
+        val urgent = pass.urgent()
+        if (urgent.isNotEmpty()) return pass.hurry(urgent)
+        return room.cancelReady() ||
             room.tidyHeader() ||
             room.makeRoom() ||
-            pass.repost(urgent = false) ||
+            pass.repost() ||
             desk.notes.writeOne() ||
             summary.save() ||
             summary.step() ||
             room.header()
+    }
 
     private fun isBusy() =
         desk.waiting.isNotEmpty() ||
@@ -87,8 +90,8 @@ internal class PosterWorker(
 
     private fun publish() {
         val waiting = desk.waiting.values.filter { !it.isUpdate }
-        val dropped = waiting.associate { it.tag to it.isDropped }
-        board.publish(desk.view.takeIf { desk.isViewed }, dropped, desk.notes.owing)
+        val gone = waiting.associate { it.tag to it.isGone }
+        board.publish(desk.view.takeIf { desk.isViewed }, gone, desk.notes.owing)
     }
 
     /** Settles everything as not showing: the work cannot go on. */
@@ -97,6 +100,7 @@ internal class PosterWorker(
         desk.waiting.values.forEach { desk.finish(it.dones, AlertEnd.NOT_SHOWING) }
         desk.waiting.clear()
         desk.leaving.clear()
+        desk.pressing.clear()
         desk.late.clear()
         desk.notes.abandon()
         summary.finishWaiting(AlertEnd.NOT_SHOWING)

@@ -31,6 +31,7 @@ class WorldBook(
     val faults = mutableListOf<String>()
     private val trace = mutableListOf<String>()
     var isNested: () -> Boolean = { false }
+    var hasNoSummary: () -> Boolean = { false }
 
     val messages = LinkedHashMap<String, NewAlert>()
     private val ends = mutableListOf<MutableList<AlertEnd>>()
@@ -62,7 +63,43 @@ class WorldBook(
     private val mustBeGone = mutableSetOf<String>()
 
     var everFailed = false
-    var everSummaryOff = false
+
+    /** Cancelled while no summary could count it. */
+    val cancelledWithoutSummary = mutableSetOf<String>()
+    private val everSummaryOff get() = cancelledWithoutSummary.isNotEmpty() || everBannedSummary
+
+    /** The summary channel, or all, was switched off at some time. */
+    var everBannedSummary = false
+
+    /** Shown, and taken down while no summary would show: noted by their own alert. */
+    val cancelledWithSummaryStuck = mutableSetOf<String>()
+
+    /** Alerts whose note as seen was refused. */
+    val refused = mutableSetOf<String>()
+
+    /** The stamp of the last alert of each tag that was handed over to be heard. */
+    private val heardStamps = mutableMapOf<String, Long>()
+
+    fun heardStamp(tag: String) = heardStamps[tag] ?: 0
+
+    fun handed(posting: Posting) {
+        heardStamps.merge(posting.tag, posting.heard, ::maxOf)
+    }
+
+    /** Law 10. */
+    fun cancelledByAnOldWord(tag: String) = fault(10, "$tag cancelled by the word of an older alert", tag)
+
+    /** Law 11: a summary that is not seen listed makes two noises at most. */
+    private var summaryNoises = 0
+    private var listedSummary = 0L
+
+    fun confirmedBy(listed: List<Shown>) {
+        if (listed.any { it.tag == SUMMARY_TAG && it.stamp >= lastPosted }) loudSinceListed = 0
+    }
+
+    fun summaryGone(tag: String) {
+        if (tag == SUMMARY_TAG) summaryNoises = 0
+    }
 
     /** Tags each posted summary stood for, by its stamp; and all a listed or a sounding one stood for. */
     private val summaries = mutableMapOf<Long, Set<String>>()
@@ -90,17 +127,32 @@ class WorldBook(
 
     /** A summary is on its way: it stands for what the file holds now. */
     fun summaryPosted(posting: Posting) {
-        summaries[posting.stamp] =
+        val stoodFor =
             file
                 .read()
                 .counted
                 .map { it.tag }
                 .toSet()
+        summaries[posting.stamp] = stoodFor
+        lastPosted = posting.stamp
+        if (posting.sound) {
+            loud.add(stoodFor)
+            loudSinceListed++
+        } else if (loudSinceListed >= 2) {
+            silenced.addAll(stoodFor)
+        }
     }
+
+    /** What each loud summary stood for; and what one stood for that was silent after two loud ones unseen. */
+    private val loud = mutableListOf<Set<String>>()
+    private var loudSinceListed = 0
+    private val silenced = mutableSetOf<String>()
+    private var lastPosted = 0L
 
     /** Every noise, as it is made. */
     fun heard(posting: Posting) {
         if (posting is Posting.Summary) heardInSummary.addAll(summaries[posting.stamp].orEmpty())
+        if (posting is Posting.Summary && ++summaryNoises > 2) fault(11, "the summary made a third noise", SUMMARY_TAG)
         if (!posting.again && toggled.remove(posting.tag)) allowedSounds.merge(posting.tag, 1, Int::plus)
     }
 
@@ -133,19 +185,28 @@ class WorldBook(
     fun observe(listed: List<Shown> = android.list()) {
         val summary = listed.firstOrNull { it.tag == SUMMARY_TAG } ?: return
         inListedSummary.addAll(summaries[summary.stamp].orEmpty())
+        if (summary.stamp != listedSummary) summaryNoises = 0
+        listedSummary = summary.stamp
     }
 
     // Law 1, and law 3 at the moment a message is noted as seen.
     fun checkTold(tag: String) {
         observe()
-        val isTold = tag in android.everListed || tag in inListedSummary || tag in dismissed || tag in heldBack
-        if (!isTold && !(everSummaryOff && tag in android.sounds)) fault(1, "$tag noted as seen, never told", tag)
+        if (!wasTold(tag)) fault(1, "$tag noted as seen, never told", tag)
         val alert = messages[tag] ?: return
         val isExcused = alert.way != AlertWay.SOUND || tag in silentFirst || everSummaryOff
-        if (!isExcused && tag !in android.sounds && tag !in heardInSummary) {
+        // Android dropped or shed the loud posts of the summary that stood for it, and after the second, with none
+        // listed, it is posted silently: two sounds at most.
+        val isUnheardByAll = tag in silenced && loud.any { tag in it }
+        val wasHeard = tag in android.sounds || tag in heardInSummary
+        if (!isExcused && !isUnheardByAll && !wasHeard) {
             fault(3, "$tag noted as seen, never heard", tag)
         }
     }
+
+    private fun wasTold(tag: String) =
+        tag in android.everListed || tag in inListedSummary || tag in dismissed || tag in heldBack ||
+            (everSummaryOff && tag in android.sounds)
 
     /** Law 7. */
     fun checkTaken(
@@ -194,7 +255,8 @@ class WorldBook(
     // Also one that its own alert and a listed summary told, whose note would not take: noted when asked again.
     private fun isKeptTold(tag: String) =
         ((everSummaryOff || tag in banned) && (tag in android.everListed || tag in inListedSummary)) ||
-            (everFailed && tag in android.everListed && tag in inListedSummary)
+            (tag in cancelledWithSummaryStuck && tag in android.everListed) ||
+            (tag in refused && tag in android.everListed && tag in inListedSummary)
 
     // Law 4.
     private fun checkSounds() {
@@ -202,6 +264,16 @@ class WorldBook(
             val noises = android.sounds.count { it == tag }
             if (noises > allowedSounds.getValue(tag)) fault(4, "$tag sounded $noises times", tag)
         }
+    }
+
+    /** What was listed when each was last taken down. */
+    private val listedAtCancel = mutableMapOf<String, Set<String>>()
+
+    fun takingDown(
+        tag: String,
+        listed: List<Shown>,
+    ) {
+        listedAtCancel[tag] = listed.mapNotNull { it.tag }.toSet()
     }
 
     // Law 5.
@@ -215,12 +287,15 @@ class WorldBook(
         }
         val codes = messages.values.filter { it.channel == AlertChannel.CODES }
         // A last copy never gives way, so an old one that stands says nothing of the order.
-        val oldest =
-            codes.filter { it.key is AlertKey.Row && it.key.tag in listed }.minOfOrNull { it.listDateMs } ?: return
+        val rows = codes.filter { it.key is AlertKey.Row && it.key.tag in listed }
         codes
-            .filter { it.listDateMs > oldest && it.key.tag !in listed && it.key.tag !in gone }
+            .filter { it.key.tag !in listed && it.key.tag !in gone }
             .filter { it.key.tag !in banned && !isToldInstead(it.key.tag) }
-            .forEach { fault(5, "${it.key.tag} is newer than a code listed and missing", it.key.tag) }
+            .filter { missing ->
+                // Only a listed one can give way: an older one that Android had not listed yet could not.
+                val then = listedAtCancel[missing.key.tag]
+                rows.any { it.listDateMs < missing.listDateMs && (then == null || it.key.tag in then) }
+            }.forEach { fault(5, "${it.key.tag} is newer than a code listed and missing", it.key.tag) }
     }
 
     // Other alerts took the free place at each of its three posts: a listed summary that sounded counts it.
@@ -235,7 +310,11 @@ class WorldBook(
         val summary = android.summaryCount ?: 0
         // With no summary on the screen: one switched off may leave its list behind.
         val isExcused = summary == 0 && everSummaryOff
-        if (summary != counted.size && !isExcused) fault(6, "summary says $summary, counts ${counted.size}")
+        if (summary != counted.size && !isExcused &&
+            !hasNoSummary()
+        ) {
+            fault(6, "summary says $summary, counts ${counted.size}")
+        }
         counted.filter { it in listed }.forEach { fault(6, "$it is counted and listed", it) }
     }
 }

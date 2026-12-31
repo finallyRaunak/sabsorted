@@ -3,6 +3,7 @@ package com.itoolverse.sabsorted.messaging.alert
 import com.itoolverse.sabsorted.messaging.fake.AlertRig
 import com.itoolverse.sabsorted.messaging.fake.alert
 import com.itoolverse.sabsorted.messaging.fake.code
+import com.itoolverse.sabsorted.messaging.fake.dismissed
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

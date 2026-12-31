@@ -5,6 +5,7 @@ package com.itoolverse.sabsorted.messaging.fake
 
 import com.itoolverse.sabsorted.messaging.alert.CheckedPoster
 import com.itoolverse.sabsorted.messaging.alert.Posting
+import com.itoolverse.sabsorted.messaging.alert.SUMMARY_TAG
 import com.itoolverse.sabsorted.messaging.alert.SeenMarks
 import com.itoolverse.sabsorted.messaging.alert.Shown
 import com.itoolverse.sabsorted.messaging.alert.ShownAlerts
@@ -14,6 +15,9 @@ import kotlin.random.Random
 
 private const val HANG_MS = 60_000L
 private const val STEP_MS = 100L
+
+/** A summary not listed for this long may have been given up. */
+private const val GIVEN_UP_MS = 2_500L
 
 class MeddledPhone(
     private val random: Random,
@@ -38,15 +42,40 @@ class MeddledPhone(
     val looked = mutableSetOf<String>()
     var isFailing = false
 
+    /** The phone never lists a summary. */
+    var hasNoSummary = false
+
+    private val toLose = mutableSetOf<String>()
+
+    /** The next post of [tag] that is new to Android is lost. */
+    fun loseOnce(tag: String) {
+        toLose.add(tag)
+    }
+
+    private val wasLost = mutableSetOf<String>()
+
+    fun isLostNow(tag: String) = toLose.remove(tag).also { if (it) wasLost.add(tag) }
+
+    fun isToBeLost(tag: String) = tag in toLose
+
+    /** Lost once, and perhaps not yet posted again: a missed alert for it is only waited for. */
+    fun hasBeenLost(tag: String) = tag in wasLost
+
+    /** Since when a summary has been posted that no list has shown. */
+    private var unlistedSince: Long? = null
+    private var lastSummary = 0L
+
     /** Android added a header of its own and the poster has not looked since. */
     var isHeaderUnseen = false
     private var depth = 0
     private var isWorking = false
+    private var isHearing = false
 
     init {
         android.onSound = book::heard
         book.isNested = { depth > 0 }
-        clock.onPause = { deliver() }
+        book.hasNoSummary = { hasNoSummary }
+        clock.onPause = { hearFromThePerson() }
     }
 
     private val port: ShownAlerts =
@@ -55,8 +84,15 @@ class MeddledPhone(
 
             override fun post(posting: Posting) {
                 val takenDown = book.takenDown(posting.tag)
+                // A new alert to be heard: no look has had it yet.
+                if (posting.heard > book.heardStamp(posting.tag)) looked.remove(posting.tag)
+                book.handed(posting)
                 around {
-                    if (posting is Posting.Summary) book.summaryPosted(posting)
+                    if (posting is Posting.Summary) {
+                        book.summaryPosted(posting)
+                        lastSummary = posting.stamp
+                        if (unlistedSince == null) unlistedSince = clock.now()
+                    }
                     if (!android.holds(posting.tag)) looked.remove(posting.tag)
                     android.post(posting)
                     // Removed or dismissed between the poster's last check and this post.
@@ -67,12 +103,16 @@ class MeddledPhone(
             }
 
             override fun cancel(tag: String) {
-                val noises = android.sounds.count { it == tag }
                 around {
-                    // A caller's post that sounded after the poster made up its mind, and is taken down with
-                    // the rest: the poster cannot tell it from one Android dropped.
-                    if (android.sounds.count { it == tag } > noises) book.toggled.add(tag)
+                    val isThere = android.holds(tag)
+                    book.takingDown(tag, android.list())
                     android.cancel(tag)
+                    if (isThere && ("summary" in android.off || "permission" in android.off)) {
+                        book.cancelledWithoutSummary.add(tag)
+                    }
+                    book.summaryGone(tag)
+                    // With the summary given up, what was shown goes noted as such.
+                    if (isThere && isSummaryStuck()) book.cancelledWithSummaryStuck.add(tag)
                     book.log("  cancel $tag")
                 }
             }
@@ -81,24 +121,37 @@ class MeddledPhone(
                 around {
                     android.list().also { listed ->
                         isHeaderUnseen = false
-                        listed.mapNotNullTo(looked) { it.tag }
+                        // Only the worker's looks count: a caller's tells it nothing.
+                        if (isTheWorkersLook()) listed.mapNotNullTo(looked) { it.tag }
+                        val isShown = listed.any { it.tag == SUMMARY_TAG && it.stamp >= lastSummary }
+                        if (isShown && isTheWorkersLook()) unlistedSince = null
+                        if (isTheWorkersLook()) book.confirmedBy(listed)
                         book.observe(listed)
                     }
                 }
         }
+
+    private fun isSummaryStuck() = unlistedSince?.let { clock.now() - it >= GIVEN_UP_MS } == true
+
+    private fun isTheWorkersLook() = isWorking && depth == 0 && !isHearing
 
     private val seenMarks =
         SeenMarks { key, seen ->
             around {
                 if (isFailing && random.nextInt(3) == 0) {
                     book.everFailed = true
+                    if (seen) book.refused.add(key.tag)
                     error("made-up failure")
                 }
                 when (random.nextInt(24)) {
                     0, 1, 2 -> advance(2_000)
                     3 -> hang()
                 }
-                if (seen) book.checkTold(key.tag)
+                if (seen) {
+                    // With the summary given up, what gives way is noted by its own alert.
+                    if (isSummaryStuck() && android.holds(key.tag)) book.cancelledWithSummaryStuck.add(key.tag)
+                    book.checkTold(key.tag)
+                }
                 marks.set(key, seen).also { book.log("  note ${key.tag} seen=$seen") }
             }
         }
@@ -120,34 +173,31 @@ class MeddledPhone(
         return result
     }
 
-    private fun meddle() {
+    // Each word is a caller's call, so what it looks at tells the worker nothing.
+    private fun hearFromThePerson() {
+        val was = isHearing
+        isHearing = true
         deliver()
+        isHearing = was
+    }
+
+    private fun meddle() {
+        hearFromThePerson()
         if (depth > 0 || random.nextInt(14) != 0) return
         depth++
         interrupt()
         depth--
     }
 
-    private var isHung = false
-
-    /** When the last [hang] ended. */
-    private var hungUntil: Long? = null
-
-    /** Within [ms] of its end a hang still counts as one: the worker has had no time to look. */
-    fun hasNotLookedSinceHang(ms: Long) = isHung || hungUntil?.let { clock.now() - it < ms } == true
-
     /** An effect that stays away for a long time, while everything else goes on. */
     private fun hang() {
         if (depth > 0) return
         book.log("hang")
         depth++
-        isHung = true
         repeat(random.nextInt(1, 6)) {
             interrupt()
             advance(HANG_MS / 4)
         }
-        isHung = false
-        hungUntil = clock.now()
         depth--
     }
 
@@ -158,7 +208,7 @@ class MeddledPhone(
         while (left > 0) {
             clock.pause(minOf(left, STEP_MS))
             left -= STEP_MS
-            deliver()
+            hearFromThePerson()
         }
         clock.onPause = onPause
     }
@@ -174,7 +224,7 @@ class MeddledPhone(
             book.notAtRest()
         }
         isWorking = false
-        deliver()
+        hearFromThePerson()
         return true
     }
 }

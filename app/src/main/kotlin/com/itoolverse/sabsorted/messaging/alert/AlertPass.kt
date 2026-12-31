@@ -5,11 +5,17 @@ package com.itoolverse.sabsorted.messaging.alert
 private const val LATE_MS = 10_000L
 
 /**
- * How long an alert is missed by every look before it is posted again, so that the word of a swipe or a tap
- * arrives first. No longer than this between two looks either, or it may have come and gone unseen.
+ * How long after its post an alert that a look does not show is taken to be lost, so that the word of a swipe or
+ * a tap arrives first. The worker's own slow work never begins this anew.
  */
 private const val RETRY_MS = 500L
 private const val POSTS = 3
+
+/** A code Android lost this often, with a place seemingly free, is taken to find the phone full. */
+private const val BLIND_POSTS = 2
+
+/** How many give way for one code on the word of no number: past that it is something else. */
+private const val BLIND_ROOM = 2
 
 @Suppress("TooManyFunctions") // One small step each, over one alert.
 internal class AlertPass(
@@ -41,15 +47,42 @@ internal class AlertPass(
         }
     }
 
-    /** Posts one again that is due. [urgent]: a code or a last copy, which may take any free place. */
-    fun repost(urgent: Boolean): Boolean {
+    /**
+     * The codes and last copies that are not on the screen as they should be: newly posted, or lost. While there
+     * is one, nothing is done but what gets it there. The newest first.
+     */
+    fun urgent(): List<Item> =
+        newestFirst().filter { isUrgentKind(it) && !it.isUpdate && !desk.board.isTouched(it.tag) && isMissing(it) }
+
+    private fun isUrgentKind(item: Item) = item.kind == Kind.CODE || item.kind == Kind.LAST_COPY
+
+    private fun isMissing(item: Item): Boolean {
+        val listed = desk.listed(item.tag)
+        return listed == null || (item.soundsAgain && !listed.isCode)
+    }
+
+    /** One step towards getting [urgent] there. False when only time can help. */
+    fun hurry(urgent: List<Item>): Boolean =
+        room.cancelPressing() ||
+            // One post more costs no note, so it comes before anything gives way.
+            urgent.firstOrNull { isDue(it) && (it.isGone || it.posts < BLIND_POSTS) }?.let(::post) != null ||
+            urgent.firstOrNull(::wantsRoom)?.let(::makeRoomFor) == true ||
+            urgent.firstOrNull(::isDue)?.let(::post) != null
+
+    /** Posts one again that is due, when nothing is urgent. */
+    fun repost(): Boolean {
         val item =
-            newestFirst().firstOrNull { isUrgent(it) == urgent && isDue(it) && !desk.board.isTouched(it.tag) }
+            newestFirst().firstOrNull { isDue(it) && !desk.board.isTouched(it.tag) }
                 ?: return false
+        post(item)
+        return true
+    }
+
+    private fun post(item: Item) {
         val listed = desk.listed(item.tag)
         // In place of one that shows as no code, a code found late has still to sound. Over any other that is
         // listed, only the content changes: without a noise, as it may be swiped away between look and post.
-        val isLateCode = listed?.isCode == false && item.posting.isCode && (item.soundsAgain || item.isUpdate)
+        val isLateCode = listed?.isCode == false && item.posting.isCode && item.soundsAgain
         val posting =
             if (item.isQuiet || (listed != null && !isLateCode)) {
                 item.posting.quiet()
@@ -58,49 +91,65 @@ internal class AlertPass(
             }
         item.posts++
         item.postedAt = clock.now()
-        item.missedSince = null
-        item.isCancelled = false
-        if (listed == null) item.isDropped = false
         desk.post(posting)
-        if (!posting.isCode && desk.board.handedAsCode(item.tag) == true) desk.overtaken.add(item.tag)
-        return true
+        // A caller handed over a newer one meanwhile, which this may have covered.
+        if ((desk.board.heard(item.tag) ?: 0) > posting.heard) desk.overtaken.add(item.tag)
     }
 
     private fun newestFirst() = desk.waiting.values.sortedByDescending { it.rank }
 
-    private fun isUrgent(item: Item) = item.kind == Kind.CODE || item.kind == Kind.LAST_COPY
+    private fun isLost(item: Item) = clock.now() - item.postedAt >= RETRY_MS
 
-    // Android has a place for it, without taking one of those kept for what arrives next. One on its way takes
-    // a place already, though no look shows it yet.
+    // Android has a place for it, by this step's look and what callers are handing over now. A code or a last
+    // copy may take any place; another leaves those kept free, and one for each that is on its way.
     private fun hasPlace(item: Item): Boolean {
         val coming =
-            desk.waiting.values.count {
-                it !== item && !it.isUpdate && !it.isDropped && desk.listed(it.tag) == null
+            if (isUrgentKind(item)) {
+                0
+            } else {
+                desk.waiting.values.count {
+                    it !== item && !it.isUpdate && !it.isGone && desk.listed(it.tag) == null
+                }
             }
-        // Callers may have filled the places since the look.
-        return desk.view.size + coming < (if (isUrgent(item)) desk.limit else room.most) &&
-            desk.board.hasPlace(item.tag)
+        val taken = desk.view.size + coming + desk.board.inHandBeside(desk.view.map { it.tag }, item.tag)
+        return taken < (if (isUrgentKind(item)) desk.limit else room.most)
     }
 
     private fun isDue(item: Item): Boolean {
-        if (item.posts >= POSTS || desk.board.isUnwanted(item.tag)) return false
-        val since = item.missedSince
+        if (desk.board.isUnwanted(item.tag)) return false
         return when {
-            // Listed with old content: the change was shed.
-            desk.listed(item.tag) != null -> clock.now() - item.postedAt >= RETRY_MS
+            // Listed with old content: not posted by anyone yet, or the change was shed.
+            desk.listed(item.tag) != null -> item.posts < POSTS && (item.posts == 0 || isLost(item))
 
-            !hasPlace(item) -> false
-
-            // It was never there, or the app took it down: no word of the person's is under way.
-            item.isDropped || item.isCancelled -> true
-
-            else -> since != null && clock.now() - since >= RETRY_MS
+            else -> isLost(item) && hasPlace(item) && (item.isGone || item.posts < POSTS)
         }
     }
 
+    // Lost, and no place for it: known by the number, or because it was lost again where one seemed free.
+    private fun wantsRoom(item: Item): Boolean {
+        if (desk.listed(item.tag) != null || !isLost(item)) return false
+        val isBlind = !item.isGone && item.posts >= BLIND_POSTS && item.gaveWayBlind < BLIND_ROOM
+        return (!hasPlace(item) || isBlind) && room.canMakeRoomFor(item)
+    }
+
+    private fun makeRoomFor(item: Item): Boolean {
+        if (hasPlace(item)) {
+            item.gaveWayBlind++
+        } else {
+            // Known to be full: once there is room, it starts again as one just posted.
+            item.posts = 0
+        }
+        // Android has not got it, and it goes there as soon as the place is free.
+        item.postedAt = GONE
+        return room.makeRoomFor(item)
+    }
+
     private fun look(item: Item) {
-        if (desk.board.isTouched(item.tag) || desk.forsake(item)) return
+        // What a caller is at, or has taken down, is left to what the caller leaves for the worker.
+        if (desk.board.isTouched(item.tag) || desk.board.isUnwanted(item.tag)) return
         val listed = desk.listed(item.tag)
+        // Seen on the screen, it has been heard: should it go before its new content shows, the person took it.
+        if (listed != null && listed.heard >= item.posting.heard && !isMissing(item)) item.isQuiet = true
         when {
             listed != null && listed.stamp >= item.posting.stamp -> {
                 arrived(item)
@@ -116,36 +165,27 @@ internal class AlertPass(
                 desk.finish(item.dones, AlertEnd.NOT_ALLOWED)
             }
 
-            else -> {
-                if (listed == null) miss(item) else item.missedSince = null
-                if (isSpent(item, listed)) giveUp(item, listed)
+            isSpent(item, listed) -> {
+                giveUp(item, listed)
             }
         }
     }
 
-    private fun miss(item: Item) {
-        val now = clock.now()
-        if (item.missedSince == null || now - item.lookedAt > RETRY_MS) item.missedSince = now
-        item.lookedAt = now
-    }
-
-    // Posted as often as it may be, or with no place to be had and nothing that can make one. No place counts
-    // only once it has been missed for a while: at the first look, what the callers know is from before it.
+    // Posted as often as it may be, or with no place to be had and nothing that can make one.
     private fun isSpent(
         item: Item,
         listed: Shown?,
-    ): Boolean {
-        val now = clock.now()
-        val isMissedLong = listed == null && item.missedSince?.let { now - it >= RETRY_MS } == true
-        return now - item.postedAt >= RETRY_MS &&
-            (item.posts >= POSTS || (isMissedLong && !hasPlace(item) && !room.canMakeRoom(item)))
-    }
+    ): Boolean =
+        isLost(item) &&
+            when {
+                listed != null -> item.posts >= POSTS
+                isUrgentKind(item) -> !isDue(item) && !wantsRoom(item) && !room.isFreeing()
+                else -> item.posts >= POSTS || (!hasPlace(item) && !room.canMakeRoom(item))
+            }
 
     private fun arrived(item: Item) {
         desk.waiting.remove(item.tag)
         if (item.isUpdate) return
-        // Counted before and listed after all: it leaves the count.
-        summary.drop(item.tag)
         desk.notes.owe(item.tag, item.rank, item.dones) { summary.settled(item.tag, AlertEnd.SHOWING) }
     }
 
@@ -161,7 +201,7 @@ internal class AlertPass(
             return
         }
         desk.late.add(item.tag)
-        if (!item.isDropped) watchUntil = clock.now() + LATE_MS
+        if (!item.isGone) watchUntil = clock.now() + LATE_MS
         // One noted before was alerted once, and may have been taken away by the person: it is not counted.
         val isCounted = isMessage(item.tag) && desk.isSummaryAllowed && !desk.notes.isWritten(item.tag)
         if (isCounted) {

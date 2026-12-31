@@ -61,6 +61,8 @@ internal class Board(
 
     /** What callers are handing to Android right now. */
     private val inHand = mutableListOf<InHand>()
+
+    /** Taken down, with no call to post it since: each call takes its turn here, in the order they are made. */
     private val removed = mutableSetOf<String>()
 
     /** What the person swiped or tapped away in this process. */
@@ -68,6 +70,9 @@ internal class Board(
 
     /** For each tag handed to Android by this process, whether it was a code the last time. */
     private val handed = mutableMapOf<String, Boolean>()
+
+    /** The last alert of each tag that was to be heard: what it showed, and its stamp. */
+    private val heard = mutableMapOf<String, Pair<Int, Long>>()
 
     /** Handed over and not yet seen in the list, as of the worker's last step. */
     private var pending = emptySet<String>()
@@ -88,9 +93,30 @@ internal class Board(
     @Synchronized
     fun stamp(now: Long): Long = maxOf(now, lastStamp + 1).also { lastStamp = it }
 
-    /** Whether Android, as far as is known, has a place for [tag], beside all else it holds. */
+    /**
+     * The stamp a tap or a swipe of the alert about to be posted is told with: [stamp], or the one it had when
+     * this says nothing new.
+     */
     @Synchronized
-    fun hasPlace(tag: String) = (held + inHand.map { it.tag } - tag).size + others < limit
+    fun heardAs(
+        tag: String,
+        shows: Int,
+        stamp: Long,
+    ): Long {
+        val kept = heard[tag]?.takeIf { it.first == shows }?.second ?: stamp
+        heard[tag] = shows to kept
+        return kept
+    }
+
+    @Synchronized
+    fun heard(tag: String): Long? = heard[tag]?.second
+
+    /** How many callers are handing over right now that [listed] does not show, [tag] apart. */
+    @Synchronized
+    fun inHandBeside(
+        listed: List<String?>,
+        tag: String,
+    ) = (inHand.map { it.tag }.toSet() - listed.filterNotNull().toSet() - tag).size
 
     /** A caller is about to hand [tag] to Android. True when Android is sure to drop it: no place is left. */
     @Synchronized
@@ -134,18 +160,40 @@ internal class Board(
         removed.remove(tag)
     }
 
-    /** A caller takes [tag] down. Anything the worker had in mind for it no longer holds. */
+    /** A caller is about to cancel [tag]. Anything the worker had in mind for it no longer holds. */
     @Synchronized
     fun takeDown(tag: String) {
+        heard.remove(tag)
+        drop(tag)
+    }
+
+    /** The caller's cancel is over. */
+    @Synchronized
+    fun takenDown(tag: String) {
+        inbox.add(Command.Removed(tag))
+    }
+
+    /**
+     * The word of a tap or a swipe of the alert of [tag] stamped [stamp]. False when a newer one has been
+     * posted since, going by this process, or else by what is [listed]: the word changes nothing then.
+     */
+    @Synchronized
+    fun dismiss(
+        tag: String,
+        stamp: Long,
+        listed: Long?,
+    ): Boolean {
+        val newest = heard[tag]?.second ?: listed
+        if (newest != null && stamp < newest) return false
+        dismissed.add(tag)
+        drop(tag)
+        return true
+    }
+
+    private fun drop(tag: String) {
         removed.add(tag)
         held.remove(tag)
         pending = pending - tag
-    }
-
-    @Synchronized
-    fun dismiss(tag: String) {
-        dismissed.add(tag)
-        takeDown(tag)
     }
 
     @Synchronized
@@ -155,6 +203,10 @@ internal class Board(
 
     @Synchronized
     fun isDismissed(tag: String) = tag in dismissed
+
+    /** Removed, and no call to post it since. */
+    @Synchronized
+    fun isRemoved(tag: String) = tag in removed
 
     /** Taken down by the app or the person: it must not be on the screen. */
     @Synchronized
@@ -195,7 +247,7 @@ internal class Board(
 
     /**
      * What the worker saw and holds, for callers until its next step. [view] null: Android could not be asked.
-     * [waiting]: by tag, whether Android is sure to have dropped it. [owed]: tags whose note is still to come.
+     * [waiting]: by tag, whether Android is sure not to have it. [owed]: tags whose note is still to come.
      */
     @Synchronized
     fun publish(

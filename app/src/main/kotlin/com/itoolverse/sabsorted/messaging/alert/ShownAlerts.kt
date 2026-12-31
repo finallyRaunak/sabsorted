@@ -22,7 +22,10 @@ fun alertLimit(api: Int): Int = if (api in FIRST_LOW_API..LAST_LOW_API) LOW_LIMI
  * replaces another of the same tag; without it, nothing is heard or popped up. [again]: it makes its noise also
  * in place of one with the same tag.
  * [stamp] rises with every change, so that a change Android has not taken can be told from one it has.
+ * [heard] is the stamp of the last change that was meant to be heard: what a tap or a swipe is told with, so
+ * that a late word is not taken for one about a newer alert.
  */
+@Suppress("LongParameterList") // What every notification says of itself.
 sealed class Posting(
     val tag: String,
     val group: String?,
@@ -30,6 +33,7 @@ sealed class Posting(
     val sound: Boolean,
     val stamp: Long,
     val again: Boolean = false,
+    val heard: Long = stamp,
 ) {
     open val isCode: Boolean get() = false
 
@@ -47,12 +51,13 @@ sealed class Posting(
         sound: Boolean,
         stamp: Long,
         again: Boolean = false,
-    ) : Posting(alert.key.tag, group, alert.listDateMs, sound, stamp, again) {
+        heard: Long = stamp,
+    ) : Posting(alert.key.tag, group, alert.listDateMs, sound, stamp, again, heard) {
         override val isCode get() = alert.kind() == Kind.CODE
 
-        override fun repost(again: Boolean) = Message(alert, group, sound, stamp, again)
+        override fun repost(again: Boolean) = Message(alert, group, sound, stamp, again, heard)
 
-        override fun quiet() = Message(alert, group, sound = false, stamp = stamp)
+        override fun quiet() = Message(alert, group, sound = false, stamp = stamp, heard = heard)
     }
 
     /** The header of one chat's group. Android shows it in place of the group's alerts when they are folded. */
@@ -81,6 +86,7 @@ sealed class Posting(
 }
 
 /** One of the app's notifications as Android lists it. [tag] is null for one that is not ours. */
+@Suppress("LongParameterList") // What is read back of a listed notification.
 class Shown(
     val tag: String?,
     val group: String?,
@@ -88,6 +94,7 @@ class Shown(
     val isCode: Boolean,
     val listDateMs: Long,
     val stamp: Long,
+    val heard: Long,
 )
 
 /** What a notification looks like, and on which channel it goes. */

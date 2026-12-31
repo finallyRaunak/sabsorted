@@ -33,6 +33,9 @@ internal enum class Kind { ORDINARY, CODE, LAST_COPY, PROBLEM, HEADER, SUMMARY, 
 private val PROBLEM_PREFIXES = ProblemKind.entries.map { "${it.name}:" }
 private const val ROW_FIELDS = 3
 
+/** Long before any time: it is due at once. */
+internal const val GONE = Long.MIN_VALUE / 2
+
 /** The message an alert's tag stands for, when it is one whose alerting is noted. */
 internal fun markedKey(tag: String): AlertKey? {
     val fields = tag.split(':')
@@ -104,26 +107,24 @@ internal class Item(
     val tag get() = posting.tag
     val dones = mutableListOf<(AlertEnd) -> Unit>()
 
-    /** Android was sure to drop it: no place was left. */
-    var isDropped = false
-
     /** A code found late: it is to sound also in place of the alert that was not one. */
     var soundsAgain = false
 
     /** New content for one already dealt with: nothing is noted or counted for it. */
     var isUpdate = false
 
-    /** A cancel of the worker's may have taken it down, so it is owed to Android again, quietly. */
-    var isCancelled = false
-
     /** It has made its noise, or would make it twice: posted again without one. */
     var isQuiet = false
     var posts = 1
+
+    /** When it was last handed to Android, or [GONE]. */
     var postedAt = 0L
 
-    /** Since when every look has missed it, and the last of those looks. */
-    var missedSince: Long? = null
-    var lookedAt = 0L
+    /** How often one gave way for it although a place seemed to be free: Android keeps fewer than it says. */
+    var gaveWayBlind = 0
+
+    /** Android is sure not to have it: no place was left, or a cancel may have taken it down. */
+    val isGone get() = postedAt == GONE
 }
 
 @Suppress("TooManyFunctions", "LongParameterList") // The one place that touches the phone, but for the summary file.
@@ -139,6 +140,9 @@ internal class Desk(
 
     /** Giving way: tag to chat group. Cancelled once the summary that counts it is listed. */
     val leaving = LinkedHashMap<String, String?>()
+
+    /** Of those leaving, the ones to cancel at once: something urgent waits for their place. */
+    val pressing = mutableSetOf<String>()
 
     /** Given up and perhaps still on its way. */
     val late = mutableSetOf<String>()
@@ -158,7 +162,7 @@ internal class Desk(
     /** Posted by a caller while the worker cancelled the same tag: which came first is not known. */
     val crossed = mutableSetOf<String>()
 
-    /** A caller handed a code over while the worker posted the older content: the code has been heard. */
+    /** A caller handed a newer alert over while the worker posted the older one. */
     val overtaken = mutableSetOf<String>()
 
     /** The list as looked at for this step, less what was cancelled since. */
@@ -185,22 +189,6 @@ internal class Desk(
     fun rank(shown: Shown) = Rank(received[shown.tag], shown.listDateMs, shown.postedAt)
 
     fun allowed(posting: Posting): Boolean = quietly(false) { port.allowed(posting) }
-
-    /**
-     * True when [item] was removed or dismissed: it is answered and cancelled here, and not to be kept. Its
-     * command may have come in before the one that brought the item.
-     */
-    fun forsake(item: Item): Boolean {
-        if (!board.isUnwanted(item.tag)) return false
-        if (board.isDismissed(item.tag)) {
-            notes.owe(item.tag, item.rank, item.dones)
-        } else {
-            finish(item.dones, AlertEnd.NOT_SHOWING)
-        }
-        waiting.remove(item.tag)
-        cancel(item.tag)
-        return true
-    }
 
     fun post(posting: Posting) {
         cancelled.remove(posting.tag)

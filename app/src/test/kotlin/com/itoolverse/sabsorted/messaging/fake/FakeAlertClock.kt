@@ -29,6 +29,11 @@ class FakeAlertClock : AlertClock {
         onPause()
     }
 
+    /** Time that goes by inside a slow call. */
+    fun advance(ms: Long) {
+        time += ms
+    }
+
     override fun wake() {
         isWoken = true
     }

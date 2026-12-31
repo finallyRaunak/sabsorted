@@ -4,7 +4,7 @@ import com.itoolverse.sabsorted.messaging.alert.AlertEnd.NOT_SHOWING
 import com.itoolverse.sabsorted.messaging.alert.AlertEnd.SHOWING
 import com.itoolverse.sabsorted.messaging.fake.AlertRig
 import com.itoolverse.sabsorted.messaging.fake.alert
-import com.itoolverse.sabsorted.messaging.fake.code
+import com.itoolverse.sabsorted.messaging.fake.dismissed
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
@@ -20,7 +20,7 @@ class PosterRulesTest {
     fun aLateListingTakesNothingDownWhereThereIsRoom() {
         val others = (10L..14).map { alert(it) }
         rig.post(*others.toTypedArray())
-        val slow = code(30)
+        val slow = alert(30)
         rig.android.delay = { if (it == slow.key.tag) 4_000 else 0 }
 
         rig.post(slow)

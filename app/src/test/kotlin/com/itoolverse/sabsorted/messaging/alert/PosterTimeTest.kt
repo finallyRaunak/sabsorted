@@ -1,0 +1,131 @@
+package com.itoolverse.sabsorted.messaging.alert
+
+import com.itoolverse.sabsorted.messaging.fake.AlertRig
+import com.itoolverse.sabsorted.messaging.fake.alert
+import com.itoolverse.sabsorted.messaging.fake.code
+import org.junit.Assert.assertEquals
+import org.junit.Test
+import kotlin.random.Random
+
+private const val SEEDS = 300
+private const val MARK_MS = 2_000L
+
+/**
+ * Every code is listed within its time, whatever notes are owed, each taking two seconds: trays with places, full
+ * ones, ones fuller than the poster knows, and posts that Android loses once.
+ *
+ * With no note under way at the post: at once into a free place; one second more for a lost post; a note for each
+ * code that finds no place, and three seconds in all where the poster did not know the tray to be full. A note
+ * under way adds its own time. No note of another alert is written before the codes are listed, but for those
+ * that give way.
+ */
+class PosterTimeTest {
+    private class Play(
+        seed: Int,
+    ) {
+        private val random = Random(seed)
+        private val limit = if (random.nextBoolean()) 25 else 50
+        private val rig = AlertRig(limit)
+        private val count = random.nextInt(1, 11)
+        private val codes = (1L..count).map { code(100 + it, received = 100 + it) }
+        private val isUnknownFull = random.nextInt(3) == 0
+        private val isUnderWay = random.nextBoolean()
+
+        /** Full enough that codes find no place, or with places to spare for all of them. */
+        private val before = if (random.nextBoolean()) limit + 5 else random.nextInt(count, limit / 2)
+        private val owed = random.nextInt(0, if (limit == 25) 6 else 20)
+        private val lost = mutableSetOf<String>()
+
+        private var start = 0L
+        private var isPosted = false
+        private var isQueued = false
+        private var needRoom = 0
+        private var others = 0
+        private var given = 0
+
+        private fun postCodes() {
+            isPosted = true
+            start = rig.clock.now()
+            val free = rig.android.limit - rig.android.taken
+            needRoom = maxOf(0, count - free)
+            rig.queue(codes)
+        }
+
+        private fun fault(): String? {
+            rig.post(*rig.ordinary(1L..before).toTypedArray())
+            val once = codes.filter { random.nextInt(4) == 0 }.map { it.key.tag }.toMutableSet()
+            lost.addAll(once)
+            rig.android.drops = { once.remove(it) }
+            rig.marks.onSet = { tag, seen ->
+                if (isPosted && codes.any { !rig.android.holds(it.key.tag) }) {
+                    if (seen) others++ else given++
+                }
+                if (!isPosted && isUnderWay && isQueued) postCodes()
+                rig.clock.advance(MARK_MS)
+            }
+            rig.queue((200L..200L + owed).map { alert(it, received = it) })
+            isQueued = true
+            // The phone keeps no more than it holds now.
+            if (isUnknownFull) rig.android.limit = rig.android.size
+            if (!isUnderWay) postCodes()
+            rig.executor.runAll()
+            if (!isPosted) {
+                postCodes()
+                rig.executor.runAll()
+            }
+            return check()
+        }
+
+        private fun bound(): Long {
+            val running = if (isUnderWay) MARK_MS else 0
+            val loss = if (lost.isEmpty()) 0L else 1_000L
+            val room =
+                when {
+                    needRoom == 0 -> {
+                        loss
+                    }
+
+                    // One code may take two notes where the tray was not known to be full. A post Android
+                    // loses once that place is made takes a note and a wait more.
+                    isUnknownFull -> {
+                        maxOf(needRoom, 2) * MARK_MS + (if (count == 1) 1_500L else 3_000L) +
+                            lost.size * (MARK_MS + 500)
+                    }
+
+                    else -> {
+                        needRoom * MARK_MS + loss
+                    }
+                }
+            return running + room
+        }
+
+        private fun check(): String? {
+            // What Android keeps may be too little for them all; then every place that could go went to codes.
+            val listedFor = codes.map { rig.android.listedFor(it.key.tag) }
+            val missing = codes.indices.filter { listedFor[it] == null }
+            if (missing.isNotEmpty()) return "missing ${missing.map { codes[it].key.tag }} ${facts()}"
+            val took = listedFor.maxOf { rig.clock.now() - it!! - start }
+            return when {
+                took > bound() -> "took $took ms of ${bound()} ${facts()}"
+                others > 0 -> "$others notes of others first ${facts()}"
+                given > mostGiven() -> "$given notes of those giving way ${facts()}"
+                else -> null
+            }
+        }
+
+        private fun mostGiven() = maxOf(needRoom, 2) + if (isUnknownFull) lost.size else 0
+
+        private fun facts() =
+            "limit $limit, $count codes, $before before, $owed owed, unknown $isUnknownFull, " +
+                "under way $isUnderWay, lost ${lost.size}, need $needRoom"
+
+        fun found() = fault()
+    }
+
+    @Test
+    fun everyCodeIsListedInItsTime() {
+        val faults = (0 until SEEDS).mapNotNull { seed -> Play(seed).found()?.let { "seed $seed: $it" } }
+
+        assertEquals("${faults.size} seeds", emptyList<String>(), faults.take(5))
+    }
+}
