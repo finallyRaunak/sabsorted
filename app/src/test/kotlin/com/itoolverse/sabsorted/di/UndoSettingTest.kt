@@ -6,6 +6,7 @@ import com.itoolverse.sabsorted.data.settings.UndoTime
 import com.itoolverse.sabsorted.data.store.SmsAccess
 import com.itoolverse.sabsorted.messaging.fake.SentRowsStore
 import com.itoolverse.sabsorted.messaging.send.CHAT
+import com.itoolverse.sabsorted.messaging.send.Departures
 import com.itoolverse.sabsorted.messaging.send.DraftNotes
 import com.itoolverse.sabsorted.messaging.send.SendWorld
 import com.itoolverse.sabsorted.messaging.send.TEXT
@@ -42,6 +43,7 @@ class UndoSettingTest {
                     notes = DraftNotes(world.folderRoot),
                     keys = world.draftKeys,
                     lock = SendLock(),
+                    departures = Departures(),
                 )
             world.draft(TEXT, CHAT)
             runBlocking { sender.fromBox(CHAT, listOf(CHAT), 1) }

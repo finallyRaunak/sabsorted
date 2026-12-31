@@ -24,6 +24,7 @@ import com.itoolverse.sabsorted.messaging.alert.ReplyAction
 import com.itoolverse.sabsorted.messaging.hand.ReducedState
 import com.itoolverse.sabsorted.messaging.mms.PictureRows
 import com.itoolverse.sabsorted.messaging.send.AlertReplyNotices
+import com.itoolverse.sabsorted.messaging.send.Departures
 import com.itoolverse.sabsorted.messaging.send.DraftKeys
 import com.itoolverse.sabsorted.messaging.send.DraftNotes
 import com.itoolverse.sabsorted.messaging.send.FailedSends
@@ -71,6 +72,10 @@ object SendModule {
     @Provides
     @Singleton
     fun sendLock() = SendLock()
+
+    @Provides
+    @Singleton
+    fun departures() = Departures()
 
     @Provides
     @Singleton
@@ -168,6 +173,7 @@ object SendModule {
         notes: DraftNotes,
         keys: DraftKeys,
         lock: SendLock,
+        departures: Departures,
     ) = Sender(
         databases = databases,
         store = store,
@@ -182,6 +188,7 @@ object SendModule {
         notes = notes,
         draftKeys = keys,
         lock = lock.mutex,
+        departures = departures,
     )
 
     /** Shared by the answer from the call screen and the one typed into an alert, as both write one file. */

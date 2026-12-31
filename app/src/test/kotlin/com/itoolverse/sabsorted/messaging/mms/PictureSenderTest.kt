@@ -233,6 +233,64 @@ class PictureSenderTest {
         assertEquals(emptyList<Any>(), phone.sends())
     }
 
+    private fun failedToTwo(): () -> PictureStart {
+        handOver()
+        phone.answer(0, NO_DATA)
+        val send = phone.sends().single()
+        return { runBlocking { phone.sender.retry(send.id, null, send.attempt) } }
+    }
+
+    private fun assertNothingMoreWent() {
+        assertEquals(1, phone.given.size)
+        assertEquals(SendState.FAILED, phone.state())
+        assertEquals(listOf(FAILED_BOX), phone.boxes())
+    }
+
+    @Test
+    fun anotherTryGoesByTheNumberOfPeopleTheSimTakes() {
+        val again = failedToTwo()
+        phone.limits = PictureLimits(maxRecipients = 1)
+
+        assertEquals(PictureStart.Refused(PictureRefusal.TooManyPeople(1)), again())
+        assertNothingMoreWent()
+    }
+
+    @Test
+    fun anotherTryGoesByThePersonsOwnSizeLimit() {
+        phone.draft("made up words")
+        phone.attach(bytes = photo(4000))
+        phone.send()
+        phone.answer(0, NO_DATA)
+        val send = phone.sends().single()
+        phone.choices = PictureChoices(limitKb = 1)
+
+        val start = runBlocking { phone.sender.retry(send.id, null, send.attempt) }
+
+        assertEquals(PictureStart.Refused(PictureRefusal.TooLarge(1024)), start)
+        assertNothingMoreWent()
+    }
+
+    // A text that goes as SMS takes two calls, and the app may be left between them.
+    @Test
+    fun leftBetweenTheAnswerUseSmsAndTheSendOfTheSmsNothingIsSent() {
+        phone.world.undoMs = 5_000
+        phone.draft("made up words")
+        val sender = phone.world.sender
+        val seen = sender.drafts.boxRead()
+        val tappedAt = sender.drafts.boxRead()
+        val tappedLeaves = sender.leaves()
+
+        val use =
+            runBlocking { phone.sender.fromBox(GROUP, listOf(ASHA), 1, seen, tappedAt, tappedLeaves) }
+                as PictureStart.UseSms
+        runBlocking { sender.leftTheApp() }
+        val start = runBlocking { sender.fromBox(GROUP, use.recipients, 1, seen, tappedAt, use.tappedLeaves) }
+
+        assertEquals(SendStart.GivenBack, start)
+        assertEquals(0, phone.world.radio.handOvers.size)
+        assertEquals("made up words", phone.draftRow()?.body)
+    }
+
     @Test
     fun theTimerHandsOverAndALateOneDoesNot() {
         phone.choices = PictureChoices(undoMs = 5_000)
@@ -334,7 +392,7 @@ class PictureSenderTest {
         assertEquals(PictureStart.Refused(PictureRefusal.OwnNumberUnknown), phone.send())
         val drafts = phone.world.sender.drafts
         val seen = drafts.boxRead()
-        runBlocking { phone.sender.fromBox(GROUP, listOf(ASHA, RAVI), 1, seen, 0, isListConfirmed = true) }
+        runBlocking { phone.sender.fromBox(GROUP, listOf(ASHA, RAVI), 1, seen, 0, 0, isListConfirmed = true) }
 
         assertEquals(listOf(ASHA, RAVI), phone.given.single().to)
     }

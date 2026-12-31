@@ -11,7 +11,10 @@ sealed interface ReplySim {
     /** None is settled: Reply opens the chat. */
     data object OpenChat : ReplySim
 
-    /** [subId] and [slot] are null with one SIM, which needs no naming. [slot] counts from 1: see [simNumberOf]. */
+    /**
+     * [subId] is the SIM an answer from this alert is for. [slot] is what the button names it by, counting from 1
+     * (see [simNumberOf]); null with one SIM, which needs no naming.
+     */
     data class Direct(
         val subId: Int? = null,
         val slot: Int? = null,
@@ -46,7 +49,7 @@ private const val GIVE_UP_MS = 60_000L
  * once and answer later, on any thread. [later] runs its work after [delayMs]. [update] is [NewestAlerts.again].
  */
 class AskedReplySims(
-    private val simCount: () -> Int,
+    private val sims: () -> List<Sim>?,
     private val ask: (chatKey: String, answer: (SimAnswer) -> Unit) -> Unit,
     private val slotOf: (subId: Int) -> Int?,
     private val isShowing: (AlertKey) -> Boolean,
@@ -70,11 +73,10 @@ class AskedReplySims(
 
     override fun of(alert: NewAlert): ReplySim {
         val chatKey = alert.chatKey
-        return when {
-            chatKey == null -> ReplySim.OpenChat
-            simCount() == 1 -> ReplySim.Direct()
-            else -> asked(alert, chatKey)
-        }
+        if (chatKey == null) return ReplySim.OpenChat
+        val only = sims()?.singleOrNull()
+        // With SIMs that cannot be read it is asked: Reply then opens the chat unless the answer names one.
+        return if (only == null) asked(alert, chatKey) else ReplySim.Direct(only.subId)
     }
 
     private fun asked(

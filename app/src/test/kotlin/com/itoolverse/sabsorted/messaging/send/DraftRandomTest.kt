@@ -430,7 +430,17 @@ class DraftRandomTest {
             world.undoMs = if (random.nextBoolean()) UNDO_MS else 0
             tapped = chat to sim
             val tappedAt = world.sender.drafts.boxRead()
-            val start = runBlocking { world.sender.fromBox(chat, listOf(number), sim, box.seen, tappedAt) }
+            val start =
+                runBlocking {
+                    world.sender.fromBox(
+                        chat,
+                        listOf(number),
+                        sim,
+                        box.seen,
+                        tappedAt,
+                        world.sender.leaves(),
+                    )
+                }
             val isGone =
                 start is SendStart.Waiting || start is SendStart.HandedOver || start is SendStart.NotSent ||
                     start == SendStart.GivenBack

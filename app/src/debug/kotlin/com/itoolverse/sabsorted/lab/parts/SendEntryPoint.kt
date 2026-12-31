@@ -123,14 +123,17 @@ private fun command(
 }
 
 private suspend fun Tools.send(args: Bundle): Map<String, Any?> {
+    val tappedLeaves = sender.leaves()
     val ready = ready(args)
     type(ready, args.getString("text").orEmpty())
     val shown = checkNotNull(sender.drafts.open(ready.chatKey))
-    val start = sender.fromBox(ready.chatKey, ready.recipients, ready.subId, shown.seen, sender.drafts.boxRead())
+    val tappedAt = sender.drafts.boxRead()
+    val start = sender.fromBox(ready.chatKey, ready.recipients, ready.subId, shown.seen, tappedAt, tappedLeaves)
     return mapOf("end" to start.javaClass.simpleName)
 }
 
 private suspend fun Tools.picture(args: Bundle): Map<String, Any?> {
+    val tappedLeaves = sender.leaves()
     val ready = ready(args)
     val attached =
         entry.attachments().attach(ready.chatKey, ready.recipients, madeUpPicture(), ready.subId, emptySet())
@@ -143,6 +146,7 @@ private suspend fun Tools.picture(args: Bundle): Map<String, Any?> {
             ready.subId,
             shown.seen,
             sender.drafts.boxRead(),
+            tappedLeaves,
             asGroup = ready.recipients.size > 1,
             isListConfirmed = true,
         )

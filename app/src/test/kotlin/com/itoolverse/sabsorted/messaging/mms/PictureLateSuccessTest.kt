@@ -4,6 +4,11 @@ import com.itoolverse.sabsorted.data.user.SendState
 import com.itoolverse.sabsorted.messaging.send.Killed
 import com.itoolverse.sabsorted.messaging.send.PICTURE_UNCLEAR
 import com.itoolverse.sabsorted.messaging.send.RESULT_ACCEPTED
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -176,6 +181,34 @@ class PictureLateSuccessTest {
 
             assertEquals(1, phone.given.size)
             late?.join()
+            assertEquals(SendState.SENT, phone.state())
+        }
+
+    // The result waits for the send lock, which the retry holds; its write has failed by then.
+    @Test
+    fun aSuccessThatArrivesBeforeTheCommitAndCannotBeWrittenStopsTheRetry() =
+        PictureWorld().use { phone ->
+            phone.draft("made up words")
+            phone.attach()
+            phone.send()
+            phone.answer(0, NO_ANSWER)
+            var late: Job? = null
+            phone.atCutOffAsked = {
+                phone.atCutOffAsked = {}
+                phone.world.failsDatabaseCall = { true }
+                late =
+                    CoroutineScope(Dispatchers.Unconfined).launch(start = CoroutineStart.UNDISPATCHED) {
+                        phone.world.sender.result(phone.given[0].address, RESULT_ACCEPTED, null)
+                    }
+                phone.world.failsDatabaseCall = { false }
+            }
+            val send = phone.sends().single()
+
+            val start = runBlocking { phone.sender.retry(send.id, null, send.attempt) }
+
+            assertEquals(PictureStart.NotSent(send.id), start)
+            assertEquals(1, phone.given.size)
+            runBlocking { checkNotNull(late).join() }
             assertEquals(SendState.SENT, phone.state())
         }
 
