@@ -28,7 +28,7 @@ class SystemEventsTest {
 
     private val events by lazy {
         val reduced = ReducedState(EndRecordFile(File(folder.root, "ends")), { NOW }, 7, { 1 }, { 1 })
-        val start = MessagingStart(reduced, {}) { done.add(it.word) }
+        val start = MessagingStart(reduced, {}, {}) { done.add(it.word) }
         SystemEvents({ start }, phone) { alerts }
     }
 
