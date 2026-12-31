@@ -183,7 +183,11 @@ class DownloadAlertTest {
 
         world.answer(textMessage("Hello"))
 
-        val key = world.alerts.posted.last().chatKey.orEmpty()
+        val key =
+            world.alerts.posted
+                .last()
+                .chatKey
+                .orEmpty()
         assertEquals(KeyMaker(NoNumbers, world.own).chatKey(world.inbox().single(), null), key)
         assertFalse(isGroupChat(key))
     }

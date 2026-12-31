@@ -35,10 +35,9 @@ class Downloader(
     suspend fun due(
         job: String = PICTURE_WORK,
         isStopped: () -> Boolean = { false },
-    ) =
-        locked(job) {
-            if (!isStopped()) pass()
-        }
+    ) = locked(job) {
+        if (!isStopped()) pass()
+    }
 
     override suspend fun fetch(
         notice: MessageRef,

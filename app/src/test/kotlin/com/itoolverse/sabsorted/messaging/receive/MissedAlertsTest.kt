@@ -271,16 +271,25 @@ class MissedAlertsTest {
     @Test
     fun aMissedGroupMessageAlertsUnderTheKeyOfTheWholeChat() {
         val picture = world.mms(at = NOW - 2_000)
-        val parties = listOf(
-            Party(PartyRole.FROM, "+915550000001"),
-            Party(PartyRole.TO, "+915550000002"),
-            Party(PartyRole.TO, "+915550000003"),
-        )
+        val parties =
+            listOf(
+                Party(PartyRole.FROM, "+915550000001"),
+                Party(PartyRole.TO, "+915550000002"),
+                Party(PartyRole.TO, "+915550000003"),
+            )
         world.stored += storedMms(id = picture.id, parties = parties, dateMs = (NOW - 2_000) / 1_000 * 1_000)
 
         world.missed()
 
-        assertEquals(true, isGroupChat(world.alerts.posted.single().chatKey.orEmpty()))
+        assertEquals(
+            true,
+            isGroupChat(
+                world.alerts.posted
+                    .single()
+                    .chatKey
+                    .orEmpty(),
+            ),
+        )
     }
 
     @Test
@@ -289,7 +298,12 @@ class MissedAlertsTest {
 
         world.missed()
 
-        assertEquals(null, world.alerts.posted.single().chatKey)
+        assertEquals(
+            null,
+            world.alerts.posted
+                .single()
+                .chatKey,
+        )
     }
 
     @Test

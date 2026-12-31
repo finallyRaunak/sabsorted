@@ -108,7 +108,9 @@ class DownloadJobTest {
         job.workSpec.constraints.requiredNetworkType == NetworkType.CONNECTED
 
     /** The jobs that run without a network. */
-    private fun offline() = world.work.pending.values.filterNot(::needsNetwork)
+    private fun offline() =
+        world.work.pending.values
+            .filterNot(::needsNetwork)
 
     // One message stored with its acknowledgement still to go, then one that the store does not take.
     private fun anAnswerAndAWriteToDo(between: () -> Unit) {
@@ -145,7 +147,11 @@ class DownloadJobTest {
         world.fetch(world.notice("T1"))
         world.answer(textMessage("Hello"))
 
-        assertEquals(listOf(false), world.work.pending.values.map(::needsNetwork))
+        assertEquals(
+            listOf(false),
+            world.work.pending.values
+                .map(::needsNetwork),
+        )
         minutes(2)
         world.job()
 
@@ -163,10 +169,12 @@ class DownloadJobTest {
 
         world.job(PICTURE_LOCAL_WORK)
 
-        assertEquals(
-            listOf(PICTURE_LOCAL_WORK to ExistingWorkPolicy.APPEND_OR_REPLACE, PICTURE_WORK to ExistingWorkPolicy.REPLACE),
-            world.work.asked.takeLast(2).map { it.first }.zip(world.work.policies),
-        )
+        val asked =
+            world.work.asked
+                .takeLast(2)
+                .map { it.first }
+        val ofLocal = PICTURE_LOCAL_WORK to ExistingWorkPolicy.APPEND_OR_REPLACE
+        assertEquals(listOf(ofLocal, PICTURE_WORK to REPLACE), asked.zip(world.work.policies))
     }
 
     private fun assertDelaysGrow(from: Int = 0) {

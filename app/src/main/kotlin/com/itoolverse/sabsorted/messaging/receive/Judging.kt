@@ -102,11 +102,19 @@ internal suspend fun wholeChat(
     parts: ReceiveParts,
     ownNumbers: suspend () -> OwnNumbers,
 ): Chat {
-    val named = message?.takeIf { it.parties.isNotEmpty() } ?: return Chat(null)
-    val own = orNull { ownNumbers() } ?: return Chat(null)
+    val named = message?.takeIf { it.parties.isNotEmpty() }
+    val own = named?.let { orNull { ownNumbers() } }
+    if (named == null || own == null) return Chat(null)
     val key =
         receiving {
-            val country = named.subId?.let { parts.alertStateFile().read()?.simCountries?.get(it) }
+            val country =
+                named.subId?.let {
+                    parts
+                        .alertStateFile()
+                        .read()
+                        ?.simCountries
+                        ?.get(it)
+                }
             KeyMaker(parts.numberFormatter(), own).chatKey(named, country)
         }
     return Chat(key)
