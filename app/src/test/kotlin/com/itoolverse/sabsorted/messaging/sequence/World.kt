@@ -4,7 +4,11 @@ package com.itoolverse.sabsorted.messaging.sequence
 
 import com.itoolverse.sabsorted.messaging.alert.Posting
 import com.itoolverse.sabsorted.messaging.alert.StoredSummaryFile
+import com.itoolverse.sabsorted.messaging.receive.HeldFile
+import com.itoolverse.sabsorted.messaging.receive.HeldMessage
+import com.itoolverse.sabsorted.messaging.receive.ReserveFile
 import com.itoolverse.sabsorted.messaging.receive.SecondChance
+import com.itoolverse.sabsorted.messaging.receive.StoredHeldFiles
 import com.itoolverse.sabsorted.messaging.send.Killed
 import java.io.Closeable
 import java.io.File
@@ -95,10 +99,24 @@ internal class World(
     fun look() {
         val state = StoredSummaryFile(File(folder, "alert_summary")).read()
         state.counted.forEach { model.counted += it.tag }
+        model.notices.forEach { noticed ->
+            noticeRows(noticed.transactionId).forEach {
+                noticed.tags += "MMS:${it.number("_id")}:${it.number("date")!! * 1_000}"
+            }
+            heldFiles().filter { noticed.isIn(it) }.forEach { noticed.tags += "HELD:${it.id}" }
+        }
     }
+
+    fun noticeRows(transactionId: String) =
+        phone.tables.query("SELECT _id, date FROM pdu WHERE tr_id=? AND m_type=130", listOf(transactionId))
+
+    fun heldFiles() =
+        StoredHeldFiles(File(folder, "incoming_hold"), ReserveFile(File(folder, "spare"), 16), 7, phone.files).list()
 
     override fun close() {
         process.close()
         folder.deleteRecursively()
     }
 }
+
+internal fun Noticed.isIn(file: HeldFile) = (file.message as? HeldMessage.Notice)?.bytes?.contentEquals(bytes) == true

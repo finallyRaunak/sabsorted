@@ -49,7 +49,7 @@ private val TOTAL = Kind.entries.sumOf { it.weight }
 
 internal fun steps(
     seed: Int,
-    count: Int = 40,
+    count: Int,
 ): List<Step> {
     val random = Random(seed)
     return List(count) {

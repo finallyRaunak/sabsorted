@@ -30,6 +30,7 @@ import com.itoolverse.sabsorted.messaging.receive.syncCodeRing
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
+@Suppress("LongParameterList") // Each is a part of the app it is joined to.
 internal class DataParts(
     phone: Phone,
     val databases: GatedDatabases,
@@ -106,7 +107,7 @@ internal class DataParts(
                     lock = writerLock,
                     countries = countries,
                     formatter = phone.facts,
-                    onRenamed = {},
+                    onRenamed = { app.launch { keeper().refresh() } },
                 ),
             catchUp = catchUp,
             sync = sync,

@@ -36,15 +36,12 @@ private fun World.neverGone(seen: Seen) {
         val isThere =
             seen.inbox.any { it.ref.kind == MessageKind.MMS && ("m${noticed.n}." in it.body) } ||
                 noticeRows(noticed.transactionId).isNotEmpty() ||
-                seen.held.isNotEmpty() ||
+                seen.heldFiles.any { noticed.isIn(it) } ||
                 // The server's answer that it gives no picture, which leaves the notice to the person.
                 noticed.isGiven
         check(isThere, "1 gone") { "notice m${noticed.n}" }
     }
 }
-
-private fun World.noticeRows(transactionId: String) =
-    phone.tables.query("SELECT _id, date FROM pdu WHERE tr_id=? AND m_type=130", listOf(transactionId))
 
 private fun World.oneHandOver() {
     model.taps.forEach { tap ->
@@ -86,8 +83,10 @@ private fun World.savedSms(seen: Seen) {
         val held = seen.heldOf(body)
         check(held == 0, "1 left held") { "m${arrivals.first().n}: $held held, $rows rows" }
         // A second row is allowed where a process ended or the store refused while it was being kept.
-        val troubled = arrivals.sumOf { it.deaths + listOf(it.wasRefused, it.isReversed).count { flag -> flag } }
-        check(rows <= arrivals.size + troubled, "1 piled") { "m${arrivals.first().n}: $rows rows" }
+        // One that the process ended inside before it was taken may have its row all the same.
+        val all = model.sms.filter { it.body == body }
+        val troubled = all.sumOf { it.deaths + listOf(it.wasRefused, it.isReversed).count { flag -> flag } }
+        check(rows <= all.size + troubled, "1 piled") { "m${arrivals.first().n}: $rows rows" }
     }
 }
 
@@ -119,12 +118,9 @@ private fun World.notices(seen: Seen) {
     model.notices.filter { it.isTaken }.forEach { noticed ->
         if (noticed.sender in model.everBlocked || noticed.sender in model.everMuted) return@forEach
         val messages = seen.inbox.filter { it.ref.kind == MessageKind.MMS && "m${noticed.n}." in it.body }
-        val rows = noticeRows(noticed.transactionId).map { "MMS:${it.number("_id")}:${it.number("date")!! * 1_000}" }
-        val tags = (rows + messages.map(seen::tagOf)).toSet()
         if (messages.any { it.isRead }) return@forEach
-        val isAlerted =
-            phone.android.sounds.any { it.startsWith("MMS:") || it.startsWith("HELD:") } &&
-                (tags.isEmpty() || tags.any { it in phone.android.everListed || it in model.counted } || rows.isEmpty())
+        val tags = noticed.tags + messages.map(seen::tagOf)
+        val isAlerted = tags.any { it in phone.android.everListed || it in model.counted }
         check(isAlerted, "2 notice silent") { "m${noticed.n}: $tags" }
     }
 }
@@ -141,9 +137,11 @@ private fun World.oneTextPlace(seen: Seen) {
                 phone.pictureSends.any { tap.text in String(it.bytes) }
         val where = "${tap.text} draft=$inDraft send=$inSend store=$inStore handed=$handed deaths=${tap.deaths}"
         check(inDraft <= 1 && !(inDraft > 0 && inSend > 0), "4 two places") { where }
-        val isToldLost = tap.way in listOf(Way.REPLY, Way.CALL) && (keyOf(tap.chat) in phone.toldLost || null in phone.toldLost)
+        val isToldLost =
+            tap.way in listOf(Way.REPLY, Way.CALL) && (keyOf(tap.chat) in phone.toldLost || null in phone.toldLost)
         // A picture message's text is in the parts of its row, not in the send.
-        val isPictureRow = tap.way == Way.PICTURE && sends.any { it.kind == MessageKind.MMS && it.chatKey == keyOf(tap.chat) }
+        val isPictureRow =
+            tap.way == Way.PICTURE && sends.any { it.kind == MessageKind.MMS && it.chatKey == keyOf(tap.chat) }
         val isSomewhere = inDraft + inSend + inStore > 0 || handed || isToldLost || isPictureRow
         // A tap that the process ended inside may be lost with the box or the button that held it.
         check(isSomewhere || !tap.isDone || tap.isOverwritten, "4 text gone") { where }
@@ -159,7 +157,8 @@ private fun World.nothingWaits(seen: Seen) {
         }
     check(downloads.isEmpty(), "6 download waits") { downloads.joinToString { "${it.state}" } }
     val state = process.receive.state.read()
-    val lacking = model.blocked.map(::keyOf) - state?.blocked.orEmpty() +
-        (model.muted.map(::keyOf) - state?.muted.orEmpty())
+    val lacking =
+        model.blocked.map(::keyOf) - state?.blocked.orEmpty() +
+            (model.muted.map(::keyOf) - state?.muted.orEmpty())
     check(lacking.isEmpty(), "5 not in the file") { "$lacking" }
 }

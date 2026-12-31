@@ -2,9 +2,11 @@
 
 package com.itoolverse.sabsorted.messaging.sequence
 
+import com.itoolverse.sabsorted.messaging.receive.StartReason
+
 private fun World.play(steps: List<Step>): Fault? =
     try {
-        entry { launch { start.run(com.itoolverse.sabsorted.messaging.receive.StartReason.PROCESS) } }
+        entry { launch { start.run(StartReason.PROCESS) } }
         steps.forEach {
             act(it)
             checkStep()
@@ -42,8 +44,9 @@ internal fun story(
 internal fun shrink(
     seed: Int,
     law: String,
+    steps: List<Step>,
 ): List<Step> {
-    var kept = steps(seed)
+    var kept = steps
     var size = kept.size / 2
     while (size >= 1) {
         var at = 0

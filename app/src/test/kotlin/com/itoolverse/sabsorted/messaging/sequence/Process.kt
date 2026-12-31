@@ -76,7 +76,12 @@ internal class Process(
     private val holdMemory = HoldMemory()
     private val checked =
         CheckedPhone(phone.access, phone.phoneState, PACKAGE, { phone.now }, phone.clock::now, { phone.boot })
-    private val marks = DerivedMarks(databases, { receive.reduced.isOn }, CoroutineScope(SupervisorJob() + Dispatchers.Unconfined))
+    private val marks =
+        DerivedMarks(
+            databases,
+            { receive.reduced.isOn },
+            CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
+        )
     private val notices = Notices({ receive.pictures }, receive::heldFiles)
 
     private val afterSync: AfterSync = AfterSync(app, Dispatchers.Unconfined, { lateCodes }, { updates })
@@ -144,6 +149,7 @@ internal class Process(
     private val clockWatch =
         ClockWatch(
             phoneState = phone.phoneState,
+            files = phone.files,
             noted = File(phone.folder, "noted"),
             highestIds = { (data.store.highestIds() as? StoreAnswer.Rows)?.value },
             clock = { phone.now },
@@ -223,7 +229,6 @@ internal class Process(
         scheduler.advanceTimeBy(ms)
         pump()
     }
-
 
     override fun close() = databases.close()
 }

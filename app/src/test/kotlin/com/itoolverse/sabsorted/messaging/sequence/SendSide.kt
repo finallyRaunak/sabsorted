@@ -67,7 +67,7 @@ internal class SendSide(
     private val sendStore =
         phone.pointed<SendStore>(AndroidSendStore(SmsColumns(phone), phone.access))
     val failed =
-        FailedSends(databases, alerts, phone.folder, clock = { phone.now })
+        FailedSends(databases, alerts, phone.folder, phone.files, clock = { phone.now })
     private val pictureSendStore =
         phone.pointed<PictureSendStore>(AndroidPictureSendStore(phone.access, phone.fetched))
     private val sendFiles = SendFiles(File(phone.folder, "send"))
@@ -87,7 +87,7 @@ internal class SendSide(
             pictures = pictureRows,
             failures = failed,
         )
-    private val notes = DraftNotes(phone.folder)
+    private val notes = DraftNotes(phone.folder, phone.files)
     private val keys =
         NumberDraftKeys(
             formatter = phone.facts,
@@ -127,7 +127,7 @@ internal class SendSide(
             draftKeys = keys,
             lock = lock,
         )
-    private val journal = ReplyJournal(phone.folder, notes, clock = { phone.now })
+    private val journal = ReplyJournal(phone.folder, notes, phone.files, clock = { phone.now })
 
     private val notices: ReplyNotices =
         AlertReplyNotices(
@@ -138,7 +138,10 @@ internal class SendSide(
             },
             sure = failed::nowSure,
         )
-    val quickReply = QuickReply(sender.replies, smsPort::sims, keys, journal, notices)
+    val quickReply =
+        QuickReply(sender.replies, smsPort::sims, keys, journal, notices, isReduced = {
+            receive.reduced.isOn
+        })
     private val read = ReadAction(data.store, phone.access)
     val replyAction =
         ReplyAction(
@@ -148,7 +151,7 @@ internal class SendSide(
             simFor = sender::simFor,
             keys = keys,
             taken = journal,
-            open = OpenReplies(phone.folder, clock = { phone.now }),
+            open = OpenReplies(phone.folder, phone.files, clock = { phone.now }),
             keepDraft = sender.drafts::appendFromOutside,
             notices = notices,
             read = read,
@@ -222,10 +225,8 @@ internal class SendSide(
                 work = phone.work,
                 clock = { phone.now },
                 stored = { ref ->
-                    runCatching {
-                        data.catchUp.run()
-                        data.sync.onMessageStored(ref)
-                    }
+                    runCatching { data.catchUp.run() }
+                    runCatching { data.sync.onMessageStored(ref) }
                 },
                 lock = Mutex(),
             ),

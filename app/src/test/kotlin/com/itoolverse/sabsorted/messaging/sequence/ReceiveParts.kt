@@ -86,10 +86,12 @@ internal class ReceiveSide(
         )
     val reserve = ReserveFile(File(phone.folder, "reserve"), RESERVE_BYTES)
     val held: HeldFiles =
-        phone.pointed<HeldFiles>(StoredHeldFiles(File(phone.folder, "incoming_hold"), reserve, 7))
+        phone.pointed<HeldFiles>(StoredHeldFiles(File(phone.folder, "incoming_hold"), reserve, 7, files = phone.files))
     val floor: AlertFloor =
-        phone.pointed<AlertFloor>(FileAlertFloor(File(phone.folder, "alert_floor"), clock = { phone.now }))
-    val state: AlertStateFile = HeldAlertState(StoredAlertStateFile(File(phone.folder, "alert_state")))
+        phone.pointed<AlertFloor>(
+            FileAlertFloor(File(phone.folder, "alert_floor"), files = phone.files, clock = { phone.now }),
+        )
+    val state: AlertStateFile = HeldAlertState(StoredAlertStateFile(File(phone.folder, "alert_state"), phone.files))
     val memory = AlertMemory()
 
     private val drained = ArrayDeque<Runnable>()
@@ -113,8 +115,8 @@ internal class ReceiveSide(
         CheckedPoster(
             port = phone.pointed<ShownAlerts>(phone.android),
             marks = StoredSeenMarks(store, held, pictures::setSeen),
-            file = StoredSummaryFile(File(phone.folder, "alert_summary")),
-            groups = KeyedChatGroups(File(phone.folder, "chat_group_key"), later = { it.run() }),
+            file = StoredSummaryFile(File(phone.folder, "alert_summary"), phone.files),
+            groups = KeyedChatGroups(File(phone.folder, "chat_group_key"), phone.files, later = { it.run() }),
             clock = phone.clock,
             executor = worker,
             limit = phone.android.limit,

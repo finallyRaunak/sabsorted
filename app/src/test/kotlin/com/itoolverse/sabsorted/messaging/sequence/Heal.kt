@@ -3,6 +3,8 @@
 package com.itoolverse.sabsorted.messaging.sequence
 
 import android.content.Intent
+import com.itoolverse.sabsorted.data.user.DownloadState
+import com.itoolverse.sabsorted.data.user.SendState
 
 private const val ROUNDS = 6
 private const val ROUND_MS = 16 * 60_000L
@@ -22,7 +24,8 @@ internal fun World.heal() {
         firstDelivery(it)
         secondAnnouncement(it)
     }
-    repeat(ROUNDS) {
+    var round = 0
+    while (round++ < ROUNDS && (round <= 2 || isStillWaiting())) {
         entry { heldRetries.fromWorker() }
         var calls = 0
         while (phone.mms.fetches.size > model.answeredFetches.size && calls++ < 10) {
@@ -36,4 +39,13 @@ internal fun World.heal() {
         open()
         look()
     }
+}
+
+private fun World.isStillWaiting(): Boolean {
+    val seen = Seen(this)
+    return seen.held.isNotEmpty() ||
+        seen.sends.any { it.state == SendState.UNDO_WAIT || it.state == SendState.SENDING } ||
+        seen.downloads.any {
+            it.state == DownloadState.MMS_WAITING || it.state == DownloadState.MMS_DOWNLOADING
+        }
 }

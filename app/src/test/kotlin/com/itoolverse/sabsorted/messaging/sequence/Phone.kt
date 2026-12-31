@@ -2,6 +2,7 @@
 
 package com.itoolverse.sabsorted.messaging.sequence
 
+import com.itoolverse.sabsorted.data.db.SafeFiles
 import com.itoolverse.sabsorted.data.fake.FakePhone
 import com.itoolverse.sabsorted.data.settings.AppSettings
 import com.itoolverse.sabsorted.data.settings.SettingsRepository
@@ -95,6 +96,17 @@ internal class Phone(
             point()
         }
     val work = FakeUniqueWork()
+
+    /** The files of the app's parts. A process that ends loses nothing written, so nothing is flushed: it is slow. */
+    val files =
+        object : SafeFiles() {
+            override fun sync(path: File) = Unit
+
+            override fun write(
+                file: File,
+                text: String,
+            ) = file.writeText(text)
+        }
 
     /** Time since boot, as alerts and receiving see it. */
     val clock = FakeAlertClock()

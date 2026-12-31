@@ -17,29 +17,29 @@ private const val FAILED_CODE = 1
 private const val NO_SERVICE = 4
 private const val ANNOUNCED_WITHIN_MS = 9 * 60_000L
 
-internal fun World.smsArrives(step: Step) {
-    val last = model.sms.lastOrNull()
-    val isAgain = step.a % 9 == 0 && last != null && phone.role
+// The next message: now and then the last one over again, its words and its sender the same.
+private fun World.nextSms(step: Step): Arrived {
+    val last = model.sms.lastOrNull()?.takeIf { step.a % 9 == 0 && phone.role }
     val n = ++model.made
-    val sender = if (isAgain) last!!.sender else SENDERS[step.a % SENDERS.size]
-    val isCode = if (isAgain) last!!.isCode else step.b % 3 == 0
+    val isCode = last?.isCode ?: (step.b % 3 == 0)
     val body =
-        when {
-            isAgain -> last!!.body
-            isCode -> "${100_000 + n} is your OTP for login. Do not share it. m$n."
-            else -> "made-up line m$n."
-        }
+        last?.body
+            ?: if (isCode) "${100_000 + n} is your OTP for login. Do not share it. m$n." else "made-up line m$n."
     val parts = if (step.a % 4 == 0) body.chunked(body.length / 2 + 1) else listOf(body)
-    val sms = Arrived(n, sender, body, phone.now - 500, parts, isCode)
+    return Arrived(n, last?.sender ?: SENDERS[step.a % SENDERS.size], body, phone.now - 500, parts, isCode)
+}
+
+internal fun World.smsArrives(step: Step) {
+    val sms = nextSms(step)
     if (!phone.role) {
         // The other app has it, and saves it.
-        phone.tables.addSms("address" to sender, "body" to body, "date" to phone.now, "creator" to "other.app")
+        phone.tables.addSms("address" to sms.sender, "body" to sms.body, "date" to phone.now, "creator" to "other.app")
         return
     }
-    sms.mustBeSilent = isSilenced(sender, isCode)
+    sms.mustBeSilent = isSilenced(sms.sender, sms.isCode)
     sms.wasRefused = phone.tables.refuses
     model.sms += sms
-    note("  arrives m$n from ${sender.takeLast(1)} code=$isCode parts=${parts.size}")
+    note("  arrives m${sms.n} from ${sms.sender.takeLast(1)} code=${sms.isCode} parts=${sms.parts.size}")
     when (step.b % 8) {
         0 -> sms.toDeliver = true
         1 -> secondAnnouncement(sms)
@@ -61,6 +61,8 @@ private fun World.isSilenced(
 internal fun World.firstDelivery(sms: Arrived) {
     if (!sms.toDeliver) return
     sms.toDeliver = false
+    // Android hands it to whichever app has the role by then.
+    if (!phone.role) return
     if (!sms.toAnnounce) sms.isReversed = true
     sms.deliveredAt = phone.now
     if (deliver(sms)) sms.isTaken = true else sms.deaths++
@@ -70,7 +72,9 @@ internal fun World.secondAnnouncement(sms: Arrived) {
     if (!sms.toAnnounce) return
     sms.toAnnounce = false
     // Android announces to every app as soon as the SMS app has had it, far within the time that is looked back.
-    if (!sms.toDeliver && phone.now - sms.deliveredAt > ANNOUNCED_WITHIN_MS) return
+    val isLongAfter = !sms.toDeliver && phone.now - sms.deliveredAt > ANNOUNCED_WITHIN_MS
+    // Without the role the app that has it saves the message.
+    if (isLongAfter || !phone.role) return
     if (announce(sms)) sms.isTaken = true else sms.deaths++
 }
 
@@ -110,7 +114,9 @@ internal fun World.answerFetch(
     step: Step,
     mustGive: Boolean = false,
 ) {
-    val open = phone.mms.fetches.indices.filter { it !in model.answeredFetches }
+    val open =
+        phone.mms.fetches.indices
+            .filter { it !in model.answeredFetches }
     if (open.isEmpty()) return answerAcknowledge(step)
     val index = if (mustGive) open.first() else open[step.a % open.size]
     val call: MmsCall = phone.mms.fetches[index]

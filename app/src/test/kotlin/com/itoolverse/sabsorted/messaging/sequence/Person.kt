@@ -38,12 +38,21 @@ private fun World.ran(
     tap: Tapped,
     work: suspend Process.() -> Unit,
 ) {
-    if (background(work)) tap.isDone = true else if (phone.isDead) tap.deaths++
+    if (background(work)) {
+        tap.isDone = true
+    } else if (phone.isDead) {
+        tap.deaths++
+    }
 }
 
 // What has come back to the box goes when the person writes something else there.
 private fun World.overwrite(chat: String) {
-    val draft = runBlocking { process.databases.userNow.sends().draft(keyOf(chat)) } ?: return
+    val draft =
+        runBlocking {
+            process.databases.userNow
+                .sends()
+                .draft(keyOf(chat))
+        } ?: return
     model.taps.filter { it.text in draft.body }.forEach { it.isOverwritten = true }
 }
 
@@ -125,16 +134,14 @@ internal fun World.alertTap(step: Step) {
             else -> TapKind.SWIPED
         }
     val chat = alert.chatKey?.removePrefix("PHONE_NUMBER:")
-    if (kind == TapKind.REPLY && chat != null && alert.sender != null) {
-        val tap = tapped(Way.REPLY, chat)
-        val want = alertWant(kind.name, extras::get) { tap.text } ?: return
-        return ran(tap) { send.actions.on(want) }
+    val tap = chat?.takeIf { kind == TapKind.REPLY && alert.sender != null }?.let { tapped(Way.REPLY, it) }
+    if (tap == null) {
+        note("  $kind on ${tag.substringBefore(':')}")
+        // The person has seen what they act on.
+        if (kind == TapKind.SWIPED) phone.android.dismiss(tag)
     }
-    note("  $kind on ${tag.substringBefore(':')}")
-    // The person has seen what they act on.
-    if (kind == TapKind.SWIPED) phone.android.dismiss(tag)
-    val want = alertWant(kind.name, extras::get) { null } ?: return
-    background { send.actions.on(want) }
+    val want = alertWant(kind.name, extras::get) { tap?.text } ?: return
+    if (tap == null) background { send.actions.on(want) } else ran(tap) { send.actions.on(want) }
 }
 
 internal fun World.callReply(step: Step) {

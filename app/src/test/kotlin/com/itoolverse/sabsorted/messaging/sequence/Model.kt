@@ -45,6 +45,9 @@ internal class Noticed(
 
     /** The network answered that it no longer gives the picture, or gave it. */
     var isGiven = false
+
+    /** The tags an alert of it can have: of each row and held file that was seen with it. */
+    val tags = mutableSetOf<String>()
 }
 
 internal enum class Way { BOX, PICTURE, REPLY, CALL }

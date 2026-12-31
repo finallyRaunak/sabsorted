@@ -9,10 +9,7 @@ import com.itoolverse.sabsorted.data.user.SendRow
 import com.itoolverse.sabsorted.data.user.SendState
 import com.itoolverse.sabsorted.messaging.alert.Posting
 import com.itoolverse.sabsorted.messaging.receive.HeldMessage
-import com.itoolverse.sabsorted.messaging.receive.ReserveFile
-import com.itoolverse.sabsorted.messaging.receive.StoredHeldFiles
 import kotlinx.coroutines.runBlocking
-import java.io.File
 
 internal class Seen(
     private val world: World,
@@ -20,10 +17,8 @@ internal class Seen(
     private val phone = world.phone
     val store: List<StoredMessage> = StoreMessages(phone).all()
     val inbox = store.filter { it.box == MessageBox.INBOX }
-    val held: List<HeldMessage> =
-        StoredHeldFiles(File(phone.folder, "incoming_hold"), ReserveFile(File(phone.folder, "spare"), 16), 7)
-            .list()
-            .mapNotNull { it.message }
+    val heldFiles = world.heldFiles()
+    val held: List<HeldMessage> = heldFiles.mapNotNull { it.message }
 
     fun rowsOf(body: String) = inbox.filter { it.body == body && it.notice == null }
 
