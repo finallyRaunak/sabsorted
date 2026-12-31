@@ -87,7 +87,7 @@ def fetching(run, bench, args, server):
         bench.sleep(5)
         calls = bench.calls()
         bench.record(False)
-        passed = len(found["fetched"]) == 1 and not found["waiting"] and "PictureStore.insert" in calls
+        passed = len(found["fetched"]) == 1 and not found["waiting"] and "FetchedStore.moveToInbox" in calls
         passed = passed_if_whole(passed, found)
         return _fetch_result(bench, server, key, found, calls=calls, **{"pass": passed})
 
@@ -107,7 +107,7 @@ def fetching(run, bench, args, server):
     run.case("fetch: the server refuses, then a tap", again)
 
     steps = msgmarks.occurrences(learnt["calls"])
-    for call, nth in [s for s in steps if s[0] == "PictureStore.insert"][:1] or steps[:1] if args.trial else steps:
+    for call, nth in [s for s in steps if s[0] in ("FetchedStore.fill", "FetchedStore.moveToInbox")] if args.trial else steps:
         for side in ("before", "after"):
             rule = "%s %s %d" % (side, call, nth)
 

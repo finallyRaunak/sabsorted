@@ -17,9 +17,10 @@ def clear_radio(bench):
 
 
 def radio(bench):
-    """(the requests to the radio, those of them that follow an app's call to send)."""
+    """(the requests to the radio, those of them that follow an app's call to send). Android 8 alone logs the call;
+    later, with the dialer off, every request is taken for the app's."""
     log = bench.shell("logcat -b radio -d")
-    return msgmarks.radio_sends(log), msgmarks.app_sends(log)
+    return msgmarks.radio_sends(log), msgmarks.app_sends(log) if bench.api < 28 else None
 
 
 def result_wait(listing):
@@ -103,6 +104,26 @@ def send_deaths(run, bench, args, server):
                     return dict(found, fired=fired, **{"pass": verdict})
 
                 run.case("%s %s" % (flow, rule), death)
+
+    def waited_out():
+        """The end of the wait that the cases above are left in: about eleven minutes."""
+        bench.reset()
+        clear_radio(bench)
+        number = bench.number()
+        bench.plan("before SmsPort.send 1")
+        tap(bench, number)
+        fired = bench.fired()
+        bench.next_start()
+        for _ in range(11):
+            bench.sleep(60)
+            found = judge_send(bench, number, 1, bench.listing())
+            if found["state"] != "SENDING":
+                break
+        ended = found["state"] in ("FAILED", "UNKNOWN") and not found["radio"]
+        return dict(found, fired=fired, **{"pass": bool(fired) and ended and msgjudge.send_right(found)})
+
+    if not args.trial and not args.part:
+        run.case("the wait of a send that was never handed over ends", waited_out)
 
 
 def sims(run, bench, args, server):
