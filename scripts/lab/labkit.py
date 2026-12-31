@@ -31,6 +31,11 @@ def is_group_header(alert_id, tag):
     return alert_id == GROUP_HEADER_ID or GROUP_HEADER_TAG in tag
 
 
+SMS_ROLE = "android.app.role.SMS"
+# What the debug build asks a person for. POST_NOTIFICATIONS comes with Android 13 and is added by its users.
+PERMISSIONS = ("RECEIVE_SMS", "READ_SMS", "SEND_SMS", "RECEIVE_MMS", "RECEIVE_WAP_PUSH", "READ_PHONE_STATE",
+               "READ_CONTACTS")
+
 BOOT_ID = "/proc/sys/kernel/random/boot_id"
 AVD_PREFIX = "SabLab_"
 
@@ -94,6 +99,16 @@ def parse_events(text):
             elapsed, wall, pid, area, step, record_id, value = match.groups()
             events.append(Event(int(elapsed), int(wall), int(pid), area, step, int(record_id), int(value)))
     return events
+
+
+def role_holder(dump):
+    """The holder of the SMS role in `dumpsys role`, or "" when nothing holds it."""
+    at = dump.find("name=" + SMS_ROLE)
+    if at < 0:
+        raise LabError("The roles could not be read")
+    block = dump[at + 5 :].split("name=")[0]
+    match = re.search(r"holders=([\w.]+)", block)
+    return match.group(1) if match else ""
 
 
 class Device:

@@ -23,12 +23,13 @@ class MessageTest(unittest.TestCase):
         self.assertEqual(3, mmsc.headers(body).count(mmsc.TO))
 
     def test_the_bytes_the_app_is_tested_with_are_the_ones_built_here(self):
-        tests = Path(__file__).resolve().parents[3] / "app/src/testDebug/kotlin/com/itoolverse/sabsorted/lab/mms"
-        stored = (tests / "MmsBytes.kt").read_text(encoding="utf-8")
-        flat = "".join(stored.replace('" +', "").split()).replace('"', "")
+        tests = Path(__file__).resolve().parents[3] / "app/src/test/kotlin/com/itoolverse/sabsorted/messaging/mms"
+        stored = (tests / "Vectors.kt").read_text(encoding="utf-8")
+        flat = "".join(stored.replace('" +', "").split()).replace('"', "").lower()
 
-        for built in mmsc.test_vectors().values():
-            self.assertIn(built.hex(), flat)
+        # The send request the app is tested with is the one the app itself writes.
+        for name in ("RETRIEVED", "NOTIFY_RESPONSE", "ACKNOWLEDGEMENT"):
+            self.assertIn(mmsc.test_vectors()[name].hex(), flat, name)
 
     def test_a_send_request_tells_its_type_and_how_many_it_names(self):
         request = mmsc.test_vectors()["SEND_REQUEST"]

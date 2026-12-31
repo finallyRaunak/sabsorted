@@ -305,5 +305,15 @@ class ReportTest(unittest.TestCase):
                 row.record(True, "text")
 
 
+class RoleTest(unittest.TestCase):
+    def test_reads_the_role_holder_of_both_layouts(self):
+        for dump in (
+            "  name=android.app.role.DIALER\n  holders=a.b\n  name=android.app.role.SMS\n  holders=c.d\n",
+            "{ name=android.app.role.SMS holders=c.d }",
+        ):
+            self.assertEqual("c.d", labkit.role_holder(dump))
+        self.assertEqual("", labkit.role_holder("  name=android.app.role.SMS\n  fallback_enabled=true\n"))
+
+
 if __name__ == "__main__":
     unittest.main()

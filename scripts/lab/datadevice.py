@@ -6,7 +6,7 @@ import time
 from pathlib import Path
 
 import labkit
-from receive import PERMISSIONS, SMS_ROLE, role_holder
+from labkit import PERMISSIONS, SMS_ROLE, role_holder
 
 PKG = labkit.PACKAGE
 APK = Path(__file__).resolve().parents[2] / "app/build/outputs/apk/foss/debug/app-foss-debug.apk"
@@ -128,7 +128,6 @@ class OnDevice:
         self.before["sms"] = self.highest("sms")
         self.before["mms"] = self.highest("mms")
         self.open_lab()
-        self.device.command("enable")
         self.grant()
         self.give_role(PKG)
         self.shell("svc power stayon true")

@@ -1,4 +1,4 @@
-package com.itoolverse.sabsorted.lab.receive
+package com.itoolverse.sabsorted.lab
 
 import android.content.ContentUris
 import android.content.ContentValues
@@ -6,8 +6,6 @@ import android.content.Context
 import android.net.Uri
 import android.provider.Telephony.Mms
 import android.provider.Telephony.Sms
-import com.itoolverse.sabsorted.lab.insertRow
-import com.itoolverse.sabsorted.lab.isLabEmulator
 
 /** M-Notification.ind, the type of a picture message that still waits on the server. */
 private const val NOTICE_TYPE = 130

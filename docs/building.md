@@ -85,9 +85,9 @@ Each variant's permissions are listed in `config/permissions/`, and CI fails whe
 
 | File | Permissions |
 |------|-------------|
-| `foss.txt` | Read SMS, contacts and phone state; wake lock, network state, start at boot and foreground service (the last four come from WorkManager); one private permission of the app's own. No internet permission |
+| `foss.txt` | Read, receive and send SMS and MMS, read contacts and phone state, notifications; wake lock, network state, start at boot and foreground service (the last four come from WorkManager); one private permission of the app's own. No internet permission |
 | `play.txt` | The same, and internet and the install referrer, for Firebase |
-| `foss-debug-extra.txt` | Added by the Lab to `foss` debug builds: receive and send SMS and MMS, read phone numbers, notifications, internet, and storage up to Android 9 |
+| `foss-debug-extra.txt` | Added by the Lab to `foss` debug builds: internet, and storage up to Android 9 |
 
 ## Database schemas
 
@@ -127,7 +127,7 @@ After recording, open the changed images and look at them before committing.
 
 ## The Lab
 
-Debug builds carry a second launcher entry, **SabSorted Lab**: throwaway experiments that try risky Android behaviour, such as receiving, sending and restarts. It lives in `app/src/debug`, `app/src/testDebug` and `app/src/androidTest`, with its own permissions and libraries. A release build has none of it, which this checks, from the APK and, since R8 renames classes, from the build's mapping file:
+Debug builds carry a second launcher entry, **SabSorted Lab**: experiments and checks that try risky Android behaviour, such as storage, backups and restarts. It lives in `app/src/debug`, `app/src/testDebug` and `app/src/androidTest`, with its own permissions and libraries. A release build has none of it, which this checks, from the APK and, since R8 renames classes, from the build's mapping file:
 
 ```bash
 bash scripts/ci/check-no-lab.sh \
@@ -135,13 +135,15 @@ bash scripts/ci/check-no-lab.sh \
   app/build/outputs/mapping/fossRelease/mapping.txt
 ```
 
-**On a real phone the Lab's SMS parts are off.** A debug build there is not offered as the SMS app and receives no message: its SMS components are disabled in the manifest and switched on only on an emulator. The Lab also refuses its commands and buttons for the role, permissions and messages there. The scripts in `scripts/lab/` accept only an emulator whose virtual device name starts with `SabLab_`:
+**Receiving and sending are the app's own**, in debug builds as in release builds, so a debug build can be chosen as the SMS app on a phone. The Lab refuses its own commands there. In a debug build on an emulator the app's calls into Android can also be counted by name, and the process ended at a chosen one, by a file that a script writes (`app/src/debug/.../lab/parts`). The scripts in `scripts/lab/` accept only an emulator whose virtual device name starts with `SabLab_`:
 
 ```bash
 python3 -m unittest discover -s scripts/lab/tests
 ```
 
 `scripts/lab/data.py` proves the data layer on such an emulator: it fills the store with made-up messages, kills the app, damages its files or changes the store as another app would, and then compares every row with the store. Build the `foss` debug APK first. `python3 scripts/lab/data.py --help` lists the proofs; the larger ones take up to 45 minutes.
+
+`scripts/lab/messaging.py` proves receiving, sending and alerts on such an emulator, with made-up messages: each is counted from Android's store, the held files and the event log. It works in runs of about a minute and goes on where it stopped; `python3 scripts/lab/messaging.py --help` lists the proofs.
 
 An "OK" from the emulator console does not prove that a message arrived. Some virtual devices drop raw messages silently, so check the event log or the message rows.
 
