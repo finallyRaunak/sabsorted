@@ -21,6 +21,7 @@ import com.itoolverse.sabsorted.messaging.mms.photo
 import com.itoolverse.sabsorted.messaging.send.BoxText
 import com.itoolverse.sabsorted.messaging.send.OutsideIntent
 import com.itoolverse.sabsorted.messaging.send.replyCall
+import kotlinx.coroutines.flow.first
 
 private fun World.tapped(
     way: Way,
@@ -29,7 +30,6 @@ private fun World.tapped(
     val n = ++model.made
     return Tapped("made-up ${way.name.lowercase()} m$n.", way, chat).also {
         it.tappedIn = process
-        it.troublesAtTap = model.troubles
         model.taps += it
         note("  taps $way m$n to ${chat.takeLast(1)}")
     }
@@ -146,34 +146,99 @@ internal fun World.callReply(step: Step) {
             { null },
         )
     val call = replyCall(intent, false, phone.clock.now())
-    ran(tap) { send.quickReply.handle(call) {} }
-    // Android gives the intent again to the process that comes after one which ended with it.
-    if (phone.isDead) {
+    var isLetGo = false
+    ran(tap) { send.quickReply.handle(call) { isLetGo = true } }
+    // Android gives the intent again to the process that comes after one which ended before it let the call go.
+    if (phone.isDead && !isLetGo) {
         model.redeliver = { ran(tap) { send.quickReply.handle(replyCall(intent, true, phone.clock.now())) {} } }
     }
 }
 
+private val OPPOSITE = mapOf(Mark.BLOCKED to Mark.TRUSTED, Mark.TRUSTED to Mark.BLOCKED)
+
 internal fun World.rule(step: Step) {
     val sender = SENDERS[step.a % SENDERS.size]
-    val list = if (step.b % 2 == 0) SenderList.BLOCKED else SenderList.MUTED
-    val saved = if (list == SenderList.BLOCKED) model.blocked else model.muted
+    val mark = Mark.entries[step.b / 8 % Mark.entries.size]
     val on = step.b % 6 < 4
-    note("  $list ${sender.takeLast(1)} = $on")
-    // A rule is made on a screen: the app is open, and has looked for missed alerts before the tap.
-    open()
+    note("  $mark ${sender.takeLast(1)} = $on")
+    // A block and trust take each other's place.
+    val opposite = if (on) OPPOSITE[mark] else null
     // Unknown while it is being made: what is lifted may already count as lifted.
-    if (!on) saved -= sender
-    if (on) (if (list == SenderList.BLOCKED) model.everBlocked else model.everMuted) += sender
+    listOfNotNull(mark.takeIf { !on }, opposite).forEach {
+        model.saved.getValue(it) -= sender
+        model.sure -= "$it $sender"
+    }
+    val wasMaybe = sender in model.maybe.getValue(mark)
+    if (on) {
+        model.maybe.getValue(mark) += sender
+        excuseNotYetAlerted(sender)
+    }
+    // Lifting a rule, or trusting, lets it be heard again: from now on it is not held to silence.
+    louder(sender)
     background {
-        val decided = data.decisions.setOnList(keyOf(sender), list, on)
-        if (decided.outcome != DecisionOutcome.DONE) return@background
+        val outcome = decide(mark, sender, on)
+        if (outcome != DecisionOutcome.DONE) {
+            if (on && !wasMaybe && sender !in model.saved.getValue(mark)) model.maybe.getValue(mark) -= sender
+            return@background
+        }
         if (on) {
-            saved += sender
-            model.savedAtDeath["$list $sender"] = model.deaths
+            model.saved.getValue(mark) += sender
+            model.savedAtDeath["$mark $sender"] = model.deaths
+            opposite?.let {
+                model.saved.getValue(it) -= sender
+                model.maybe.getValue(it) -= sender
+            }
         } else {
             // One asked for earlier, which waited for the database, has been saved before this one.
-            saved -= sender
+            model.saved.getValue(mark) -= sender
+            model.maybe.getValue(mark) -= sender
+            louder(sender)
         }
+    }
+}
+
+private suspend fun Process.decide(
+    mark: Mark,
+    sender: String,
+    on: Boolean,
+): DecisionOutcome {
+    val key = keyOf(sender)
+    return when {
+        mark != Mark.SPAM -> {
+            data.decisions.setOnList(key, SenderList.valueOf(mark.name), on).outcome
+        }
+
+        on -> {
+            data.decisions.markSpam(key).outcome
+        }
+
+        else -> {
+            val rules = data.decisions.spamRules().first() ?: return DecisionOutcome.MESSAGE_CHANGED
+            val mine = rules.filter { it.senderKey == key }
+            mine.map { data.decisions.removeSpamRule(it).outcome }.firstOrNull { it != DecisionOutcome.DONE }
+                ?: DecisionOutcome.DONE
+        }
+    }
+}
+
+private fun World.louder(sender: String) {
+    model.sms.filter { it.sender == sender }.forEach {
+        it.mustBeSilent =
+            it.mustBeSilent && isSilenced(sender, it.isCode)
+    }
+    model.notices.filter { it.sender == sender }.forEach {
+        it.mustBeSilent = it.mustBeSilent && isSilenced(sender, false)
+    }
+}
+
+// A message whose alert is still to come is alerted by the rules of that moment (DATA-18).
+private fun World.excuseNotYetAlerted(sender: String) {
+    look()
+    model.sms.filter { it.sender == sender && tagsNow(it).none { tag -> isHeardOf(tag) } }.forEach {
+        noteRules(it, sender)
+    }
+    model.notices.filter { it.sender == sender && it.tags.none { tag -> isHeardOf(tag) } }.forEach {
+        noteRules(it, sender)
     }
 }
 

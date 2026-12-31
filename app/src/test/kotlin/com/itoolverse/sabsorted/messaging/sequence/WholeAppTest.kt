@@ -3,7 +3,7 @@ package com.itoolverse.sabsorted.messaging.sequence
 import org.junit.Assert.fail
 import org.junit.Test
 
-private const val SEEDS = 20
+private const val SEEDS = 30
 
 /** The fixed seeds are short, to stay quick; each of many seeds is a whole run. */
 private const val SHORT = 12

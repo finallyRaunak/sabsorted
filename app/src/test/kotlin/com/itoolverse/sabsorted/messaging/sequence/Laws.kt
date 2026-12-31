@@ -6,7 +6,6 @@ import com.itoolverse.sabsorted.data.model.MessageKind
 import com.itoolverse.sabsorted.data.user.DownloadState
 import com.itoolverse.sabsorted.data.user.SendRow
 import com.itoolverse.sabsorted.data.user.SendState
-import com.itoolverse.sabsorted.data.user.SenderList
 import com.itoolverse.sabsorted.messaging.send.OpenReplies
 import kotlinx.coroutines.flow.first
 
@@ -29,6 +28,7 @@ internal fun World.checkStep() {
     neverGone(seen)
     oneHandOver()
     silentWhenSaved(seen)
+    soundsOnce(seen)
 }
 
 private fun World.neverGone(seen: Seen) {
@@ -41,8 +41,10 @@ private fun World.neverGone(seen: Seen) {
             seen.inbox.any { it.ref.kind == MessageKind.MMS && ("m${noticed.n}." in it.body) } ||
                 noticeRows(noticed.transactionId).isNotEmpty() ||
                 seen.heldFiles.any { noticed.isIn(it) } ||
-                // The server's answer that it gives no picture, which leaves the notice to the person.
-                noticed.isGiven
+                // The fetched picture, not yet written.
+                noticed.given.any { it.exists() } ||
+                // docs/data-model.md: a server's refusal leaves the notice to the person.
+                noticed.isRefused
         check(isThere, "1 gone") { "notice m${noticed.n}" }
     }
 }
@@ -58,25 +60,40 @@ private fun World.oneHandOver() {
     }
 }
 
+// SENDER rules, ALERT-3: what a rule in force keeps quiet never sounds. A lift takes the arrival out of this.
 private fun World.silentWhenSaved(seen: Seen) {
-    model.sms.filter { it.mustBeSilent && isStillSilenced(it.sender, it.isCode) }.forEach { sms ->
+    model.sms.filter { it.mustBeSilent }.forEach { sms ->
+        // distinct: a re-post of one alert is one sound of it.
         val rang = seen.tagsOfBody(sms.body).distinct().filter { it in phone.android.sounds }
         // The same words may have come before the rule did: each of those may have rung.
         val others = model.sms.count { it.body == sms.body && !it.mustBeSilent }
         check(rang.size <= others, "5 rang") { "m${sms.n} from ${sms.sender.takeLast(1)}" }
     }
+    model.notices.filter { it.mustBeSilent }.forEach { noticed ->
+        val rang = noticed.tags.filter { it in phone.android.sounds }
+        check(rang.isEmpty(), "5 rang") { "notice m${noticed.n} from ${noticed.sender.takeLast(1)}" }
+    }
 }
 
-private fun World.isStillSilenced(
-    sender: String,
-    isCode: Boolean,
-) = sender in model.blocked || (sender in model.muted && !isCode)
+// RECV-9: once more after an end, where the app cannot tell that it sounded. A tray cleared by a restart of the
+// phone is such an end.
+private fun World.soundsOnce(seen: Seen) {
+    val allowed = 1 + model.deaths + phone.boot
+    model.sms.groupBy { it.body }.filter { it.value.size == 1 }.forEach { (body, arrivals) ->
+        seen.tagsOfBody(body).distinct().forEach { tag ->
+            val times = phone.android.sounds.count { it == tag }
+            check(times <= allowed, "5 sounds twice") { "m${arrivals.first().n}: $tag $times times" }
+        }
+    }
+}
 
 /** Once everything works again. */
 internal fun World.checkEnd() {
     checkStep()
     val seen = Seen(this)
     savedSms(seen)
+    // DATA-11: once all works, every message has its row.
+    checkSorted(seen.inbox.map { it.ref }, "at the end")
     alerted(seen)
     notices(seen)
     oneTextPlace(seen)
@@ -98,38 +115,34 @@ private fun World.savedSms(seen: Seen) {
     }
 }
 
+// RECV-4, RECV-6, ALERT-4, ALERT-7: every message not under a rule and not read has sounded, or is counted.
 private fun World.alerted(seen: Seen) {
     model.sms.filter { it.isTaken }.forEach { sms ->
         val rows = seen.rowsOf(sms.body)
         val excused =
-            sms.sender in model.everBlocked ||
-                (!sms.isCode && sms.sender in model.everMuted) ||
+            sms.mayBeBlocked ||
+                (!sms.isCode && sms.mayBeQuiet) ||
                 // Seen in the app.
                 rows.any { it.isRead }
         if (excused) return@forEach
         val tags = (seen.tagsOfBody(sms.body) + rows.map(seen::tagOf)).toSet()
-        val wasHeard = tags.any { it in phone.android.sounds }
-        val wasCounted = tags.any { it in model.counted }
-        val isShown = tags.any { it in phone.android.everListed }
-        if (sms.isCode) {
-            // A code given up into the summary of a full tray is seen there and not heard.
-            check(wasHeard || (wasCounted && phone.android.limit < 50), "2 code silent") {
-                "m${sms.n}: listed=$isShown counted=$wasCounted tags=$tags"
-            }
-        } else {
-            check(wasHeard || isShown || wasCounted, "2 never alerted") { "m${sms.n}: tags=$tags" }
-        }
+        val isHeard = tags.any { isHeardOf(it) }
+        // RECV-4: the same message given twice has one alert, and the second of two may be only shown.
+        val isRepeat = model.sms.count { it.body == sms.body } > 1
+        val isThere = isHeard || (!sms.isCode && isRepeat && tags.any { it in phone.android.everListed })
+        check(isThere, if (sms.isCode) "2 code silent" else "2 never alerted") { "m${sms.n}: tags=$tags" }
     }
 }
 
 private fun World.notices(seen: Seen) {
     model.notices.filter { it.isTaken }.forEach { noticed ->
-        if (noticed.sender in model.everBlocked || noticed.sender in model.everMuted) return@forEach
         val messages = seen.inbox.filter { it.ref.kind == MessageKind.MMS && "m${noticed.n}." in it.body }
-        if (messages.any { it.isRead }) return@forEach
+        // A good answer ends in the message, unless a later one refused.
+        val isLost = noticed.given.isNotEmpty() && !noticed.isRefused && messages.isEmpty()
+        check(!isLost, "1 picture lost") { "m${noticed.n}" }
+        if (noticed.mayBeBlocked || noticed.mayBeQuiet || messages.any { it.isRead }) return@forEach
         val tags = noticed.tags + messages.map(seen::tagOf)
-        val isAlerted = tags.any { it in phone.android.everListed || it in model.counted }
-        check(isAlerted, "2 notice silent") { "m${noticed.n}: $tags" }
+        check(tags.any { isHeardOf(it) }, "2 notice silent") { "m${noticed.n}: $tags" }
     }
 }
 
@@ -146,7 +159,8 @@ private fun World.oneTextPlace(seen: Seen) {
         val where = "${tap.text} draft=$inDraft send=$inSend store=$inStore handed=$handed deaths=${tap.deaths}"
         // Known limit: a reply given twice after a failure can leave its text twice in the draft.
         val isAnswerCutShort = tap.way in listOf(Way.REPLY, Way.CALL) && !tap.isDone
-        check(inDraft <= (if (isAnswerCutShort) 2 else 1) && !(inDraft > 0 && inSend > 0), "4 two places") { where }
+        val isOnce = inDraft <= (if (isAnswerCutShort) 2 else 1) && inSend <= 1 && !(inDraft > 0 && inSend > 0)
+        check(isOnce, "4 two places") { where }
         val isSomewhere = inDraft + inSend + inStore > 0 || handed || isKeptElsewhere(tap, sends)
         // A tap that the process ended inside may be lost with the box or the button that held it.
         check(isSomewhere || !tap.isDone || tap.isOverwritten, "4 text gone") { where }
@@ -173,11 +187,31 @@ private fun World.nothingWaits(seen: Seen) {
             it.state == DownloadState.MMS_WAITING || it.state == DownloadState.MMS_DOWNLOADING
         }
     check(downloads.isEmpty(), "6 download waits") { downloads.joinToString { "${it.state}" } }
+    fileIsTheRules()
+}
+
+// DATA-17, the alert snapshot: it holds every saved rule and none that was lifted.
+private fun World.fileIsTheRules() {
     val state = process.receive.state.read()
-    val lacking =
-        model.blocked.map(::keyOf) - state?.blocked.orEmpty() +
-            (model.muted.map(::keyOf) - state?.muted.orEmpty())
-    check(lacking.isEmpty(), "5 not in the file") { "$lacking" }
+    val inFile =
+        mapOf(
+            Mark.BLOCKED to state?.blocked,
+            Mark.MUTED to state?.muted,
+            Mark.TRUSTED to state?.trusted,
+            Mark.SPAM to state?.spam,
+        )
+    Mark.entries.forEach { mark ->
+        val held = inFile[mark].orEmpty()
+        val lacking = model.saved.getValue(mark).map(::keyOf) - held
+        check(lacking.isEmpty(), "5 not in the file") { "$mark $lacking" }
+        val left =
+            held -
+                model.maybe
+                    .getValue(mark)
+                    .map(::keyOf)
+                    .toSet()
+        check(left.isEmpty(), "5 lifted but in the file") { "$mark $left" }
+    }
 }
 
 // A notice that is still only a notice has its download row: it is fetched, waits for the person, or is gone.

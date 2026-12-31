@@ -3,7 +3,10 @@
 package com.itoolverse.sabsorted.messaging.sequence
 
 import android.content.Intent
+import com.itoolverse.sabsorted.messaging.mms.PICTURE_WORK
+import com.itoolverse.sabsorted.messaging.receive.HELD_WORK
 import com.itoolverse.sabsorted.messaging.receive.StartReason
+import com.itoolverse.sabsorted.messaging.send.RESULT_WAIT_WORK
 
 private const val MINUTE = 60_000L
 private val WAITS = listOf(100L, 2_000L, 6_000L, 31_000L, 2 * MINUTE, 11 * MINUTE, 20 * MINUTE)
@@ -29,9 +32,9 @@ private fun World.carryOut(step: Step) {
         Kind.ANNOUNCE -> lateAnnouncement(step)
         Kind.NOTICE -> noticeArrives(step)
         Kind.STORAGE -> storage()
-        Kind.HELD_TRY -> entry { heldRetries.fromWorker() }.let { }
+        Kind.HELD_TRY -> heldJob()
         Kind.FETCH_ANSWER -> answerFetch(step)
-        Kind.DOWNLOAD_JOB -> background { send.downloader.due() }.let { }
+        Kind.DOWNLOAD_JOB -> downloadJob()
         Kind.SEND -> sendFromBox(step)
         Kind.UNDO -> undo(step)
         Kind.TIME -> time(WAITS[step.a % WAITS.size])
@@ -49,7 +52,7 @@ private fun World.carryOut(step: Step) {
         Kind.RESTART -> restart()
         Kind.REBOOT -> reboot()
         Kind.STORE_CHANGED -> storeChanged()
-        Kind.WAIT_JOB -> background { send.results.settle() }.let { }
+        Kind.WAIT_JOB -> waitJob()
         Kind.LEAVE -> leave()
     }
 }
@@ -74,11 +77,16 @@ private fun World.clockSet(step: Step) {
 }
 
 internal fun World.open() {
-    background { start.run(StartReason.APP_OPENED) }
+    val isReadable = !phone.user.isUnreadable && phone.user.held == null
+    if (background { start.run(StartReason.APP_OPENED) } && isReadable) rulesAreSure()
+}
+
+// The start has brought the file up to user.db: from here on a saved rule holds, whatever the file says.
+private fun World.rulesAreSure() {
+    Mark.entries.forEach { mark -> model.saved.getValue(mark).forEach { model.sure += "$mark $it" } }
 }
 
 private fun World.database(step: Step) {
-    model.troubles++
     val gate = if (step.a % 3 == 0) phone.derived else phone.user
     note("  ${if (step.a % 3 == 0) "derived" else "user"} ${step.b % 3}")
     when (step.b % 3) {
@@ -112,4 +120,17 @@ private fun World.leave() {
         send.sender.leftTheApp()
         send.pictureSender.leftTheApp()
     }
+}
+
+// Android runs a job only where one is waiting.
+internal fun World.heldJob() {
+    if (HELD_WORK in phone.work.jobs) entry { heldRetries.fromWorker() }
+}
+
+internal fun World.downloadJob() {
+    if (PICTURE_WORK in phone.work.jobs) background { send.downloader.due() }
+}
+
+internal fun World.waitJob() {
+    if (RESULT_WAIT_WORK in phone.work.jobs) background { send.results.settle() }
 }

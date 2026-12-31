@@ -26,15 +26,15 @@ internal fun World.heal() {
     }
     var round = 0
     while (round++ < ROUNDS && (round <= 2 || isStillWaiting())) {
-        entry { heldRetries.fromWorker() }
+        heldJob()
         var calls = 0
         while (phone.mms.fetches.size > model.answeredFetches.size && calls++ < 10) {
             answerFetch(Step(Kind.FETCH_ANSWER, 0, 0, 0), mustGive = true)
         }
-        background { send.downloader.due() }
+        downloadJob()
         answerFetch(Step(Kind.FETCH_ANSWER, 0, 0, 0), mustGive = true)
         time(ROUND_MS)
-        background { send.results.settle() }
+        waitJob()
         storeChanged()
         open()
         look()
