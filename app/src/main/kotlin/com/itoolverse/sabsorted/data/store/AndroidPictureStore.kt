@@ -15,7 +15,7 @@ private const val UTF_8_NUMBER = 106
 private const val NOTICES = "m_type=$NOTIFICATION AND msg_box=$INBOX"
 
 private val NOTICE_COLUMNS = arrayOf("_id", "tr_id", "ct_l", "sub_id")
-private val ARRIVED_COLUMNS = NOTICE_COLUMNS + arrayOf("m_type", "resp_txt")
+private val ARRIVED_COLUMNS = NOTICE_COLUMNS + arrayOf("m_type", "retr_txt")
 private val THREAD_COLUMNS = arrayOf("_id", "thread_id", "creator")
 
 /** [PictureStore] over Android's telephony provider. */
@@ -113,7 +113,14 @@ class AndroidPictureStore internal constructor(
                 .rows(ARRIVED_COLUMNS, condition, "_id", Int.MAX_VALUE) { row ->
                     // A fetched message has an id of our own where a notice has its transaction id.
                     val isNotice = row.number("m_type") == NOTIFICATION.toLong()
-                    row.id.takeIf { notice.isOn(row, row.text(if (isNotice) "tr_id" else "resp_txt")) }
+                    // Kept there as a subject is, its bytes read one to a character.
+                    val id =
+                        if (isNotice) {
+                            row.text("tr_id")
+                        } else {
+                            row.text("retr_txt")?.let { String(it.toByteArray(Charsets.ISO_8859_1), Charsets.UTF_8) }
+                        }
+                    row.id.takeIf { notice.isOn(row, id) }
                 }.filterNotNull()
         }
 

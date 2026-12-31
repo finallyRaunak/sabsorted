@@ -9,6 +9,7 @@ import com.itoolverse.sabsorted.messaging.alert.AlertKey
 import com.itoolverse.sabsorted.messaging.receive.NOW
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -174,6 +175,10 @@ class NoticeSecondChanceTest {
 
         world.announce(UNREADABLE + 0x01)
         assertEquals(3, world.held.size)
+
+        // The same bytes on the other SIM are another notice.
+        world.announce(UNREADABLE, subId = 3)
+        assertEquals(4, world.held.size)
     }
 
     @Test
@@ -213,6 +218,31 @@ class NoticeSecondChanceTest {
         assertEquals(1, world.waiting)
     }
 
+    // A draft carries what the notice said too, and is not yet the message.
+    @Test
+    fun aHalfWrittenDraftIsNoAnswer() {
+        world.deliver()
+        world.fetch()
+        world.android.change("UPDATE pdu SET msg_box=3 WHERE m_type=132")
+        world.restart()
+
+        world.announce()
+
+        assertEquals(1, world.waiting)
+    }
+
+    @Test
+    fun aRepeatFromTheNetworkIsRememberedToo() {
+        world.deliver()
+        world.restart()
+        world.deliver()
+        val followed = world.process.followed.toList()
+
+        world.announce()
+
+        assertEquals(followed, world.process.followed)
+    }
+
     @Test
     fun aLookUpThatFailsSaves() {
         world.deliver()
@@ -247,18 +277,21 @@ class NoticeSecondChanceTest {
             download.sent()
             assertEquals(0, download.notices().size)
             val notice = Notice("T1", PLACE, LAB_SENDER, null, 1, null, null)
+            val id =
+                download
+                    .inbox()
+                    .single()
+                    .ref.id
+            val row = download.android.query("SELECT ct_l, retr_txt, retr_txt_cs, resp_txt FROM pdu WHERE _id=$id")
+
+            assertEquals(listOf(PLACE, "T1"), listOf(row.single().text("ct_l"), row.single().text("retr_txt")))
+            assertEquals(106L, row.single().number("retr_txt_cs"))
+            // Android's own reader of a message throws on a row that has this one.
+            assertNull(row.single().text("resp_txt"))
 
             val found = download.pictures.findArrived(notice, START_MS - MINUTE) as StoreAnswer.Rows
 
-            assertEquals(
-                listOf(
-                    download
-                        .inbox()
-                        .single()
-                        .ref.id,
-                ),
-                found.value,
-            )
+            assertEquals(listOf(id), found.value)
         }
 
     @Test
