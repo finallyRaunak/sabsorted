@@ -1,6 +1,9 @@
 package com.itoolverse.sabsorted.messaging.send
 
 import com.itoolverse.sabsorted.data.db.SafeFiles
+import com.itoolverse.sabsorted.messaging.alert.AlertKey
+import com.itoolverse.sabsorted.messaging.alert.MessageAlerts
+import com.itoolverse.sabsorted.messaging.alert.ProblemKind
 import java.io.File
 
 private const val FILE = "failed_sends"
@@ -64,3 +67,32 @@ internal class FailedNotes(
             FailedNote(field[0].toLong(), field[1].toInt(), FailedNote.State.valueOf(field[2]), field[3].toLong())
         }
 }
+
+internal fun alone(id: Long) = AlertKey.Problem(ProblemKind.UNSENT, id)
+
+internal fun MessageAlerts.removeAlone(id: Long) {
+    quietly(Unit) { remove(alone(id)) }
+}
+
+// Every alert of one send. Whatever its note says: a process may have ended before it noted what it posted.
+internal fun MessageAlerts.takeAway(id: Long) {
+    removeAlone(id)
+    quietly(Unit) { remove(AlertKey.Problem(ProblemKind.CHOOSE_SIM, id)) }
+}
+
+internal fun MessageAlerts.removeCounting() {
+    quietly(Unit) { remove(AlertKey.Problem(ProblemKind.UNSENT_MANY)) }
+}
+
+// Not runCatching: an Error ends the process, and nothing more is to be done in it.
+internal fun <T> quietly(
+    otherwise: T,
+    work: () -> T,
+): T =
+    try {
+        work()
+    } catch (
+        @Suppress("TooGenericExceptionCaught", "SwallowedException") e: Exception, // Never logged.
+    ) {
+        otherwise
+    }

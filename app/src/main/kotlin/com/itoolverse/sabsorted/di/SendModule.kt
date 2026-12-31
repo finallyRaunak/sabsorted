@@ -198,11 +198,10 @@ object SendModule {
         failed: FailedSends,
     ): ReplyNotices =
         AlertReplyNotices(
-            alerts = alerts,
+            failed = failed,
             lost = { chatKey ->
                 alerts.problem(AlertKey.Problem(ProblemKind.REPLY_LOST, Random.nextLong(1, Long.MAX_VALUE)), chatKey)
             },
-            sure = failed::nowSure,
         )
 
     @Provides

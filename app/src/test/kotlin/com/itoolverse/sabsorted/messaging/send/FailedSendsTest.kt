@@ -263,10 +263,43 @@ class FailedSendsTest {
     }
 
     @Test
-    fun aSendNamedAsSureByAnotherPartIsSure() {
-        failed.nowSure(key(5))
+    fun anAlertOfAnotherPartForASendThatIsSentIsNotPosted() {
+        val send = send()
+        world.answer(0, RESULT_ACCEPTED)
 
-        assertTrue(failed.isSendSure(key(5)))
+        runBlocking { failed.post(key(send.id), chat(1), isSure = true) }
+
+        assertEquals(emptyList<Any>(), told)
+    }
+
+    @Test
+    fun aProcessThatEndsAsAnotherPartPostsLeavesItToBeTold() {
+        val send = send()
+        runBlocking { world.dao.move(send.id, SendState.SENDING, SendState.FAILED) }
+        dies = true
+        runCatching { runBlocking { failed.post(key(send.id), chat(1), isSure = true) } }
+        dies = false
+        restart()
+
+        look()
+
+        assertEquals(listOf(key(send.id) to chat(1)), told)
+    }
+
+    // The next try ends in doubt, and its process before the watch of it.
+    @Test
+    fun notSentGoesWhereALaterTryWasNeverWatched() {
+        val send = send()
+        fail()
+        world.atSend = { world.dieAt = world.points + 1 }
+        runCatching { runBlocking { world.sender.retry(send.id, null, send.attempt) } }
+        world.atSend = {}
+        restart()
+        runBlocking { world.dao.move(send.id, SendState.SENDING, SendState.UNKNOWN) }
+
+        look()
+
+        assertFalse(alerts.isShowing(key(send.id)))
     }
 
     // The process ends once Android has the message, before the note of the watch is made.

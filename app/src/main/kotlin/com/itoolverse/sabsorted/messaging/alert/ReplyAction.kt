@@ -131,7 +131,7 @@ class ReplyAction(
     }
 
     // What is noted of an answer, and what the person is told. False where the telling failed.
-    private fun conclude(
+    private suspend fun conclude(
         what: String,
         chatKey: String?,
         answered: Answered,
@@ -145,7 +145,7 @@ class ReplyAction(
                 when {
                     end.end == Replied.LOST -> notices.lost(chatKey)
                     end.end == Replied.HANDED_ON -> Unit
-                    answered.isToChoose && chatKey != null -> notices.chooseSim(chatKey)
+                    answered.isToChoose && chatKey != null -> notices.chooseSim(chatKey, end.sendId)
                     else -> notices.unsent(chatKey, end.sendId, end.isSure)
                 }
             }
@@ -159,7 +159,7 @@ class ReplyAction(
     }
 
     // Neither an alert that fails to post nor one that fails to say so may end the work.
-    private fun quietly(work: () -> Unit) = runCatching(work).isSuccess
+    private inline fun quietly(work: () -> Unit) = runCatching(work).isSuccess
 }
 
 private fun whatOf(reply: OpenReply) = listOf("alert", reply.tag, reply.heard, reply.text).joinToString("\u0000")

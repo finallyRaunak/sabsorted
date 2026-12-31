@@ -3,7 +3,6 @@ package com.itoolverse.sabsorted.messaging.send
 import android.content.Intent
 import com.itoolverse.sabsorted.data.db.orNull
 import com.itoolverse.sabsorted.messaging.alert.AlertKey
-import com.itoolverse.sabsorted.messaging.alert.MessageAlerts
 import com.itoolverse.sabsorted.messaging.alert.ProblemKind
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -60,11 +59,14 @@ fun replyCall(
 
 /** What the person is told of a quick reply. LOST is never told as one that was kept. */
 interface ReplyNotices {
-    /** Kept in the chat; a SIM is to be chosen. */
-    fun chooseSim(chatKey: String)
+    /** Kept in the chat; a SIM is to be chosen. [sendId] is of the send that waits for it, where there is one. */
+    suspend fun chooseSim(
+        chatKey: String,
+        sendId: Long?,
+    )
 
     /** Kept in the chat or its draft, and not sent, or not known to be. */
-    fun unsent(
+    suspend fun unsent(
         chatKey: String?,
         sendId: Long?,
         isSure: Boolean,
@@ -74,24 +76,24 @@ interface ReplyNotices {
     fun lost(chatKey: String?)
 }
 
-/** [lost] is given apart: the alerts have no kind that says a text was not kept. */
+/**
+ * The alerts of a send are posted by [failed], which takes them away again. [lost] is given apart: the alerts
+ * have no kind that says a text was not kept.
+ */
 class AlertReplyNotices(
-    private val alerts: MessageAlerts,
+    private val failed: FailedSends,
     private val lost: (String?) -> Unit,
-    private val sure: (AlertKey.Problem) -> Unit = {},
 ) : ReplyNotices {
-    override fun chooseSim(chatKey: String) = alerts.problem(problem(ProblemKind.CHOOSE_SIM, null), chatKey)
+    override suspend fun chooseSim(
+        chatKey: String,
+        sendId: Long?,
+    ) = failed.post(problem(ProblemKind.CHOOSE_SIM, sendId), chatKey, isSure = false, isOfSend = sendId != null)
 
-    override fun unsent(
+    override suspend fun unsent(
         chatKey: String?,
         sendId: Long?,
         isSure: Boolean,
-    ) {
-        val key = problem(ProblemKind.UNSENT, sendId)
-        // Known before the alert is built.
-        if (isSure) sure(key)
-        alerts.problem(key, chatKey)
-    }
+    ) = failed.post(problem(ProblemKind.UNSENT, sendId), chatKey, isSure, isOfSend = sendId != null)
 
     override fun lost(chatKey: String?) = lost.invoke(chatKey)
 
@@ -222,7 +224,7 @@ class QuickReply(
             ?: orNull { replies.settle(reply, dateMs) }
             ?: ReplyOutcome(Replied.LOST)
 
-    private fun tell(
+    private suspend fun tell(
         asked: Asked,
         outcome: ReplyOutcome,
         isAgain: Boolean,
@@ -235,7 +237,7 @@ class QuickReply(
                 }
 
                 outcome.end == Replied.KEPT && asked.isToChoose && !isAgain -> {
-                    notices.chooseSim(chatKey)
+                    notices.chooseSim(chatKey, outcome.sendId)
                 }
 
                 outcome.end != Replied.HANDED_ON || asked.hasOthers -> {
@@ -250,7 +252,7 @@ class QuickReply(
     }
 
     // An alert that fails must not leave the request open.
-    private fun tell(notice: () -> Unit) {
+    private inline fun tell(notice: () -> Unit) {
         runCatching(notice)
     }
 }
