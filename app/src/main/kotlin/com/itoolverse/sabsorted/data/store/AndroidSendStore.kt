@@ -156,6 +156,11 @@ class AndroidSendStore internal constructor(
         return answer { table.stamps(selection.toString(), selection.arguments).map { it.first } }
     }
 
+    override fun findOnAnySim(sms: OutgoingSms): StoreAnswer<List<Long>> {
+        val selection = Selection().message(sms).add(SENT_SIDE)
+        return answer { table.stamps(selection.toString(), selection.arguments).map { it.first } }
+    }
+
     override fun setBox(
         ref: MessageRef,
         sms: OutgoingSms,

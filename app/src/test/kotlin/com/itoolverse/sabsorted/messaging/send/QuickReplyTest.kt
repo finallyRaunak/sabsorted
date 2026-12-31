@@ -30,7 +30,7 @@ class QuickReplyTest {
         link: String? = "smsto:$CALLER",
         isAgain: Boolean = false,
         vararg extras: Pair<String, Any?> = arrayOf(TEXT_EXTRA to TEXT),
-    ) = replyCall(OutsideIntent(RESPOND_VIA_MESSAGE, link, mapOf(*extras)::get) { null }, isAgain)
+    ) = replyCall(OutsideIntent(RESPOND_VIA_MESSAGE, link, mapOf(*extras)::get) { null }, isAgain, world.radio.elapsed)
 
     private fun deliver(call: ReplyCall = call()) = runBlocking { quick.handle(call) { ends++ } }
 
@@ -327,6 +327,305 @@ class QuickReplyTest {
 
         assertEquals(listOf(Told.LOST), world.told)
         assertEquals(1, ends)
+    }
+
+    // The request is answered and ended, and the process ends before the note of it is taken away.
+    private fun deliverAndEndBeforeTheNoteGoes() {
+        runCatching { runBlocking { quick.handle(call()) { world.dieAt = world.points + 1 } } }
+        world.restart()
+        quick = world.newQuickReply()
+    }
+
+    private fun theirRows() =
+        world.store.rows.values
+            .filter { it.body == TEXT }
+
+    // Ends the process where the date of the message is asked for.
+    private fun endingAtTheDate() =
+        object : ReplySends by world.sender.replies {
+            override suspend fun date(): Long = throw Killed()
+        }
+
+    @Test
+    fun aSecondReplyAfterTwoSecondsIsSent() {
+        oneSim()
+
+        deliver()
+        world.radio.elapsed += 2_000
+        deliver()
+
+        assertEquals(2, sims().size)
+    }
+
+    @Test
+    fun theTimeBetweenTwoChoicesIsCountedFromWhenTheyCame() {
+        oneSim()
+        world.atSend = { world.radio.elapsed += 1_500 }
+
+        deliver()
+        world.radio.elapsed += 1_000
+        deliver()
+
+        assertEquals(2, sims().size)
+    }
+
+    @Test
+    fun aChoiceMadeAgainAfterOneThatWasNotSentIsTaken() {
+        oneSim()
+        world.store.refused += StoreCall.SET_BOX
+        deliver()
+        world.store.refused.clear()
+
+        deliver()
+
+        assertEquals(1, sims().size)
+        assertEquals(listOf(Told.UNSENT), world.told)
+    }
+
+    @Test
+    fun aReplySentToSomeIsNotSentToThemAgain() {
+        oneSim()
+        var handOvers = 0
+        world.store.beforeCall = {
+            world.point()
+            if (it == StoreCall.SET_BOX) {
+                if (++handOvers == 2) world.store.refused += it else world.store.refused -= it
+            }
+        }
+        val both = call("smsto:$CALLER,+910000000002")
+
+        deliver(both)
+        deliver(both)
+
+        assertEquals(1, sims().size)
+    }
+
+    @Test
+    fun theSameTextOnAnotherSimIsAnotherChoice() {
+        deliver(named(1))
+        deliver(named(2))
+
+        assertEquals(listOf(1, 2), sims())
+    }
+
+    @Test
+    fun anOldNoteGoesBeforeAnythingElse() {
+        oneSim()
+        deliverAndEndBeforeTheNoteGoes()
+        quick = world.newQuickReply(endingAtTheDate())
+        runCatching { deliver() }
+
+        again()
+
+        assertEquals(2, theirRows().size)
+        assertEquals(listOf(Told.UNSENT), world.told)
+    }
+
+    @Test
+    fun aRedeliveryFindsWhatWasSavedByTheDateOfItsNote() {
+        oneSim()
+        world.atSend = { world.dieAt = world.points + 3 }
+        runCatching { deliver() }
+        world.atSend = {}
+
+        again()
+
+        assertEquals(1, theirRows().size)
+        assertEquals(1, world.sends().size)
+        assertEquals(listOf(Told.UNSENT), world.told)
+    }
+
+    @Test
+    fun twoDeathsLeaveOneNotSent() {
+        oneSim()
+        quick = world.newQuickReply(endingAtTheDate())
+        runCatching { deliver() }
+        world.restart()
+        quick = world.newQuickReply()
+        runCatching { runBlocking { quick.handle(call(isAgain = true)) { throw Killed() } } }
+
+        again()
+
+        assertEquals(1, theirRows().size)
+        assertEquals(1, world.sends().size)
+    }
+
+    @Test
+    fun aTextThatCannotBeReadIsToldAsLost() {
+        deliver(call(extras = arrayOf(TEXT_EXTRA to 7)))
+        deliver(
+            replyCall(
+                OutsideIntent(RESPOND_VIA_MESSAGE, "smsto:$CALLER", { error("made-up unreadable parcel") }) { null },
+                isAgain = false,
+                cameMs = 0,
+            ),
+        )
+
+        assertEquals(listOf(Told.LOST, Told.LOST), world.told)
+        assertTrue(world.sends().isEmpty())
+        assertEquals(2, ends)
+    }
+
+    @Test
+    fun aNumberInLocalFormIsKeyedForASimThatIsThere() {
+        deliver()
+
+        assertEquals(listOf<Int?>(1), world.keyedFor)
+    }
+
+    @Test
+    fun severalLocalNumbersTakeTheChatOfTheFirst() {
+        oneSim()
+        world.isKeyOfASim = true
+
+        deliver(call("smsto:$CALLER,+910000000002"))
+
+        assertEquals(listOf(CALLER, CALLER), world.sends().map { it.chatKey })
+    }
+
+    // As the data layer leaves a message that was sent: the text is in Android's store alone.
+    private fun clearBody() =
+        runBlocking {
+            val send = world.sends().single()
+            world.dao.deleteSend(send.id)
+            world.dao.insertSend(send.copy(body = null, state = SendState.SENT))
+        }
+
+    @Test
+    fun aSentMessageWhoseBodyWasClearedIsStillFound() {
+        oneSim()
+        world.atSend = { world.dieAt = world.points + 3 }
+        runCatching { deliver() }
+        world.atSend = {}
+        world.restart()
+        clearBody()
+        quick = world.newQuickReply()
+
+        deliver(call(isAgain = true))
+
+        assertEquals(1, world.sends().size)
+        assertEquals(emptyList<Told>(), world.told)
+    }
+
+    @Test
+    fun aSendForAnotherPersonOfTheSameDateIsNotTakenForIt() {
+        oneSim()
+        world.atSend = { world.dieAt = world.points + 3 }
+        runCatching { deliver() }
+        world.atSend = {}
+
+        world.restart()
+        val date = world.sends().first().messageDateMs
+        val other = runBlocking { world.sender.replies.settle(Reply("x", listOf("+910000000003"), TEXT, 1), date) }
+
+        assertEquals(Replied.KEPT, other.end)
+        assertTrue(world.sends().any { it.recipient == "+910000000003" })
+    }
+
+    // The first delivery had no database, so a row of Android's store holds the text; then the process ends.
+    private fun keptWithoutADatabase() {
+        world.databasesThere.userThere = false
+        runCatching { runBlocking { quick.handle(call()) { throw Killed() } } }
+    }
+
+    @Test
+    fun aSimThatChangedMakesNoSecondRowWithoutADatabase() {
+        oneSim()
+        keptWithoutADatabase()
+        world.radio.active.clear()
+        world.radio.active += Sim(2, 1, "SIM two")
+
+        again()
+
+        assertEquals(1, theirRows().size)
+    }
+
+    @Test
+    fun aSimThatChangedMakesNoSecondRowWhenTheDatabaseIsBack() {
+        keptWithoutADatabase()
+        world.databasesThere.userThere = true
+        oneSim()
+
+        again()
+
+        assertEquals(1, theirRows().size)
+        assertEquals(1, world.sends().size)
+        assertEquals(theirRows().size, world.sends().count { it.providerId != null })
+    }
+
+    @Test
+    fun oneFailedReadMakesNoSecondRow() {
+        oneSim()
+        world.atSend = { world.dieAt = world.points + 3 }
+        runCatching { deliver() }
+        world.atSend = {}
+        world.restart()
+        quick = world.newQuickReply()
+        world.failNextDatabaseCall()
+
+        deliver(call(isAgain = true))
+
+        assertEquals(1, theirRows().size)
+        assertEquals(1, world.sends().size)
+    }
+
+    @Test
+    fun aTextGivenBackToTheDraftIsNotKeptASecondTime() {
+        oneSim()
+        world.store.refused += StoreCall.INSERT
+        runCatching { runBlocking { quick.handle(call()) { throw Killed() } } }
+        world.restart()
+        world.store.refused.clear()
+        runBlocking { world.sender.recover() }
+
+        again()
+
+        assertEquals(TEXT, world.draftText())
+        assertTrue(theirRows().isEmpty())
+        assertTrue(world.sends().isEmpty())
+    }
+
+    @Test
+    fun aRedeliveryThatNothingCanHoldIsToldAsLost() {
+        world.databasesThere.userThere = false
+        world.store.hasAccess = false
+
+        again()
+
+        assertEquals(listOf(Told.LOST), world.told)
+    }
+
+    // Saved, with its undo state, and the process ends before the row of Android's store is written.
+    private fun savedWithoutItsRow() {
+        oneSim()
+        world.store.beforeCall = {
+            world.point()
+            if (it == StoreCall.INSERT) {
+                world.dieAt = world.points
+                throw Killed()
+            }
+        }
+        runCatching { deliver() }
+        world.store.beforeCall = { world.point() }
+    }
+
+    @Test
+    fun aRedeliveryWritesTheRowOfASendThatHasNoneAndFailsIt() {
+        savedWithoutItsRow()
+
+        again()
+
+        assertKept()
+    }
+
+    @Test
+    fun someThatAreNoNumbersAreToldBesideTheOnesSentTo() {
+        oneSim()
+
+        deliver(call("smsto:$CALLER,asha@example.com"))
+
+        assertEquals(1, sims().size)
+        assertEquals(listOf(Told.UNSENT), world.told)
     }
 
     @Test

@@ -3,14 +3,14 @@ package com.itoolverse.sabsorted.messaging.send
 import android.app.Service
 import android.content.Intent
 import android.os.IBinder
+import android.os.SystemClock
 import android.telephony.TelephonyManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.launch
 
-// One thread, so that requests are taken up in the order they came.
-private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
+// Of the process: a service made anew takes its turn after the work of the one before.
+private val turns = InTurn(CoroutineScope(SupervisorJob() + Dispatchers.IO))
 
 /** The application gives the service what answers a call. */
 interface QuickReplySource {
@@ -31,12 +31,14 @@ class QuickReplyService : Service() {
     ): Int {
         val source = application as? QuickReplySource
         if (source == null || intent?.action != TelephonyManager.ACTION_RESPOND_VIA_MESSAGE) {
-            stopSelf(startId)
+            // Ending this start ends the ones before it, so it waits for them.
+            turns.run { stopSelf(startId) }
             return START_NOT_STICKY
         }
         val request = intent.outside()
-        scope.launch {
-            source.quickReply().handle(replyCall(request, isAgain = flags != 0)) { stopSelf(startId) }
+        val cameMs = SystemClock.elapsedRealtime()
+        turns.run {
+            source.quickReply().handle(replyCall(request, isAgain = flags != 0, cameMs)) { stopSelf(startId) }
         }
         return START_REDELIVER_INTENT
     }

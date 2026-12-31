@@ -1,0 +1,89 @@
+package com.itoolverse.sabsorted.messaging.send
+
+import com.itoolverse.sabsorted.data.db.SafeFiles
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+
+private const val HOUR_MS = 3_600_000L
+
+class ReplyJournalTest {
+    @get:Rule
+    val folder = TemporaryFolder()
+
+    private var now = 10 * HOUR_MS
+    private var isFull = false
+
+    private val files =
+        object : SafeFiles() {
+            override fun write(
+                file: File,
+                text: String,
+            ) {
+                check(!isFull) { "made up failure" }
+                super.write(file, text)
+            }
+
+            override fun sync(path: File) = Unit
+        }
+
+    private val journal by lazy { ReplyJournal(folder.root, DraftNotes(folder.root), files) { now } }
+    private val file get() = File(folder.root, "quick_replies")
+
+    @Test
+    fun aNoteTakesThePlaceOfAnOlderOneOfTheSame() {
+        journal.begin("a", now)
+        journal.begin("b", now + 1)
+        journal.begin("a", now + 2)
+
+        assertEquals(now + 2, journal.dateOf("a"))
+        assertEquals(2, file.readLines().size)
+        journal.done("a")
+        assertNull(journal.dateOf("a"))
+        assertEquals(now + 1, journal.dateOf("b"))
+    }
+
+    @Test
+    fun aNoteOlderThanAnHourIsNone() {
+        journal.begin("a", now)
+
+        now += HOUR_MS + 1
+
+        assertNull(journal.dateOf("a"))
+    }
+
+    @Test
+    fun whereANoteCannotBeWrittenNoneIsKept() {
+        journal.begin("a", now)
+        isFull = true
+
+        journal.begin("a", now + 1)
+
+        assertFalse(file.exists())
+    }
+
+    @Test
+    fun whereANoteCannotBeRemovedNoneIsKept() {
+        journal.begin("a", now)
+        journal.begin("b", now)
+        isFull = true
+
+        journal.done("a")
+
+        assertFalse(file.exists())
+    }
+
+    @Test
+    fun aFileThatCannotBeReadIsDeleted() {
+        journal.begin("a", now)
+        file.writeBytes(byteArrayOf(-1, -2, 0x20, -3))
+
+        journal.done("a")
+
+        assertFalse(file.exists())
+    }
+}

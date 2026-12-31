@@ -63,7 +63,8 @@ internal class StoreRows(
     }
 
     private suspend fun findOrAdd(send: SendRow): Boolean {
-        val found = unclaimed(send)
+        // A row of this message is it, whatever SIM it was saved for.
+        val found = unclaimed(send, store::findOnAnySim)
         return when {
             found == null -> false
             found.isEmpty() -> add(send)
@@ -93,8 +94,11 @@ internal class StoreRows(
     ) = records.change { it.setRow(send.id, id) } == 1
 
     /** The rows that hold this message and that no other send names. Null when that cannot be known. */
-    private suspend fun unclaimed(send: SendRow): List<Long>? {
-        val found = store.find(send.sms()) as? StoreAnswer.Rows ?: return null
+    private suspend fun unclaimed(
+        send: SendRow,
+        find: (OutgoingSms) -> StoreAnswer<List<Long>> = store::find,
+    ): List<Long>? {
+        val found = find(send.sms()) as? StoreAnswer.Rows ?: return null
         return records.read { dao ->
             found.value.filter { id -> dao.sendsAt(id, send.messageDateMs).all { it.id == send.id } }
         }

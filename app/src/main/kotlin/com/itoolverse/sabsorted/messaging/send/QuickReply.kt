@@ -9,20 +9,26 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlin.random.Random
 
-/** The same number and text this soon after is the same choice, given twice. */
-private const val TWICE_MS = 10_000L
+/** The same number, text and SIM coming this soon after one that was sent is that choice, given twice. */
+private const val TWICE_MS = 2_000L
 private const val NO_NOTE = ""
 
 /** `SubscriptionManager.EXTRA_SUBSCRIPTION_INDEX`, and the older name that AOSP Messaging reads. */
 private val SIM_EXTRAS = listOf("android.telephony.extra.SUBSCRIPTION_INDEX", "subscription")
 
-/** What the call screen asks. [subId] is the SIM it names; [isAgain], that the request was given before. */
+/**
+ * What the call screen asks. [subId] is the SIM it names; [isAgain], that the request was given before;
+ * [cameMs], the time since boot when it came; [isUnreadable], that there is a text and it cannot be read.
+ */
+@Suppress("LongParameterList") // Each is one thing the request says.
 class ReplyCall(
     val link: String?,
     val text: String,
     val isCut: Boolean,
     val subId: Int?,
     val isAgain: Boolean,
+    val cameMs: Long,
+    val isUnreadable: Boolean,
 ) {
     override fun toString() = "ReplyCall(content hidden)"
 }
@@ -31,15 +37,25 @@ class ReplyCall(
 fun replyCall(
     intent: OutsideIntent,
     isAgain: Boolean,
+    cameMs: Long,
 ): ReplyCall {
-    fun extra(name: String) = runCatching { intent.extra(name) }.getOrNull()
-    val written =
-        runCatching { (extra(Intent.EXTRA_TEXT) as? CharSequence)?.let { it.take(MOST_TEXT + 1).toString() } }
-            .getOrNull()
-            .orEmpty()
-    val named = SIM_EXTRAS.mapNotNull { extra(it) as? Int }.distinct()
-    val isCut = written.length > MOST_TEXT
-    return ReplyCall(intent.link, written.take(MOST_TEXT), isCut, named.singleOrNull(), isAgain)
+    fun extra(name: String) = runCatching { intent.extra(name) }
+    val read =
+        extra(Intent.EXTRA_TEXT).mapCatching { value ->
+            val text = value as CharSequence?
+            text?.take(MOST_TEXT + 1)?.toString().orEmpty()
+        }
+    val written = read.getOrDefault("")
+    val named = SIM_EXTRAS.mapNotNull { extra(it).getOrNull() as? Int }.distinct()
+    return ReplyCall(
+        link = intent.link,
+        text = written.take(MOST_TEXT),
+        isCut = written.length > MOST_TEXT,
+        subId = named.singleOrNull(),
+        isAgain = isAgain,
+        cameMs = cameMs,
+        isUnreadable = read.isFailure,
+    )
 }
 
 /** What the person is told of a quick reply. LOST is never told as one that was kept. */
@@ -88,11 +104,12 @@ class QuickReply(
     private val keys: DraftKeys,
     private val journal: ReplyJournal,
     private val notices: ReplyNotices,
-    private val elapsedMs: () -> Long,
 ) {
     /** One request at a time, in the order they came: the service ends by the last one. */
     private val order = Mutex()
-    private val answered = HashMap<String, Long>()
+
+    /** When the replies that were sent came. */
+    private val sent = HashMap<String, Long>()
 
     private class Asked(
         val reply: Reply,
@@ -125,20 +142,36 @@ class QuickReply(
                 .map { it.trim() }
                 .filter { it.isNotEmpty() }
         val numbers = named.mapNotNull(::asNumber).distinct()
-        val what = numbers.joinToString(",") + "\u0000" + call.text
-        val isNothing = call.text.isBlank() || (numbers.isNotEmpty() && !call.isAgain && isTwice(what))
-        if (!isNothing && numbers.isEmpty()) tell { notices.lost(null) }
-        if (isNothing || numbers.isEmpty()) return NO_NOTE
+        val what = listOf(numbers.joinToString(","), call.subId, call.text).joinToString("\u0000")
+        val isNothing = !call.isUnreadable && (call.text.isBlank() || isTwice(what, call))
+        val isNobody = call.isUnreadable || numbers.isEmpty()
+        if (!isNothing && isNobody) tell { notices.lost(null) }
+        if (isNothing || isNobody) return NO_NOTE
         val isWhole = !call.isCut && link?.isPathCut == false && numbers.size <= MOST_RECIPIENTS
+        val date = dateOf(what, call.isAgain)
         val asked = asked(call, numbers.take(MOST_RECIPIENTS), isWhole, named.any { asNumber(it) == null })
-        val date = (if (call.isAgain) journal.dateOf(what) else null) ?: replies.date()
-        if (!call.isAgain) journal.begin(what, date)
-        tell(asked, attempt(asked.reply, date, call.isAgain), call.isAgain)
-        answered[what] = elapsedMs()
+        val outcome = attempt(asked.reply, date, call.isAgain)
+        // Handed over to any of them: the same again at once would reach that one twice.
+        if (outcome.end == Replied.HANDED_ON || outcome.end == Replied.PARTLY) sent[what] = call.cameMs
+        tell(asked, outcome, call.isAgain)
         return what
     }
 
-    private fun isTwice(what: String) = answered[what]?.let { elapsedMs() - it < TWICE_MS } == true
+    private fun isTwice(
+        what: String,
+        call: ReplyCall,
+    ) = !call.isAgain && sent[what]?.let { call.cameMs - it < TWICE_MS } == true
+
+    // The date this request is saved with, noted before anything is done with it.
+    private suspend fun dateOf(
+        what: String,
+        isAgain: Boolean,
+    ): Long {
+        // An older note of the same is of another request, and must not stand for this one.
+        if (!isAgain) journal.done(what)
+        val noted = if (isAgain) journal.dateOf(what) else null
+        return noted ?: replies.date().also { journal.begin(what, it) }
+    }
 
     private suspend fun asked(
         call: ReplyCall,
@@ -152,9 +185,12 @@ class QuickReply(
                 ?: call.subId?.takeIf { named -> active.orEmpty().any { it.subId == named } }
         // Part of a text, or of those it is for, is not sent.
         val subId = sim.takeIf { isWhole }
+        // A number in local form is keyed by the country of a SIM, also where none is chosen to send on.
+        val keySim = sim ?: active?.firstOrNull()?.subId
         val chatKey =
-            orNull { if (numbers.size > 1) keys.chatKeyNow(numbers) else keys.chatKey(numbers.first(), subId) }
-                ?: numbers.joinToString(",")
+            orNull { if (numbers.size > 1) keys.chatKeyNow(numbers) else null }
+                ?: orNull { keys.chatKey(numbers.first(), keySim) }
+                ?: numbers.first()
         val isToChoose = isWhole && subId == null && active?.isEmpty() != true
         return Asked(Reply(chatKey, numbers, call.text, subId), isToChoose, hasOthers)
     }

@@ -70,12 +70,21 @@ internal class SenderReplies(
         dateMs: Long,
     ): ReplyOutcome =
         lock.locked {
+            val message = outgoing(reply, dateMs)
+            val dated = records.read { it.sendsDated(dateMs) }
+            // By its print: the text of a send is cleared once it is sent.
             val saved =
-                records
-                    .read { it.sendsDated(dateMs) }
-                    ?.filter { it.body == reply.body && it.recipient in reply.recipients }
-                    .orEmpty()
-            if (saved.isEmpty()) keep(outgoing(reply, dateMs)) else settled(saved)
+                dated
+                    ?.filter { it.recipient in message.recipients }
+                    ?.filter { it.exactPrint == message.exactPrintFor(it.recipient) }
+            when {
+                // What was saved cannot be told now, so no send is made beside it.
+                saved == null -> keepInStore(message)
+
+                saved.isEmpty() -> keep(message)
+
+                else -> settled(saved)
+            }
         }
 
     private suspend fun saveAndHandOver(message: Outgoing): ReplyOutcome {
@@ -104,20 +113,32 @@ internal class SenderReplies(
 
     // As a send that is not handed over, so that the person can try it again. A row that is there is taken up.
     private suspend fun keep(message: Outgoing): ReplyOutcome {
-        val sends = records.change { it.create(message, owner) }
-        if (sends == null) return keepWithoutDatabase(message)
-        sends.forEach { rows.ensure(it) }
-        records.failWaiting(sends.first().operationId)
-        return ReplyOutcome(Replied.KEPT, sends.first().id)
+        val isInDraft = isInDraft(message)
+        val sends = if (isInDraft) null else records.change { it.create(message, owner) }
+        if (sends != null) {
+            sends.forEach { rows.ensure(it) }
+            records.failWaiting(sends.first().operationId)
+        }
+        return when {
+            isInDraft -> ReplyOutcome(Replied.KEPT)
+            sends == null -> keepInStore(message)
+            else -> ReplyOutcome(Replied.KEPT, sends.first().id)
+        }
     }
 
-    // A row that is there already is not written again.
-    private fun keepWithoutDatabase(message: Outgoing): ReplyOutcome {
+    // Where the store refused the reply it went before what the draft held.
+    private suspend fun isInDraft(message: Outgoing): Boolean {
+        val body = records.read { it.draft(message.chatKey) }?.body
+        return body == message.body || body?.startsWith(message.body + "\n") == true
+    }
+
+    // A row that is there already, on whatever SIM, is not written again.
+    private fun keepInStore(message: Outgoing): ReplyOutcome {
         val isKept =
             message.recipients
                 .map { recipient ->
                     val sms = OutgoingSms(recipient, message.body, message.dateMs, message.subId)
-                    val found = (store.find(sms) as? StoreAnswer.Rows)?.value.orEmpty()
+                    val found = (store.findOnAnySim(sms) as? StoreAnswer.Rows)?.value.orEmpty()
                     found.isNotEmpty() || store.insertFailed(sms) > 0
                 }.all { it }
         return ReplyOutcome(if (isKept) Replied.KEPT else Replied.LOST)
