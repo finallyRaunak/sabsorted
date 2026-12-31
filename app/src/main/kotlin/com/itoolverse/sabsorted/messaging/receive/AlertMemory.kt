@@ -79,10 +79,18 @@ class RecordedAlerts(
         val isQuietChannel = alert.channel == AlertChannel.OFFERS || alert.channel == AlertChannel.SPAM
         return when {
             end == AlertEnd.HELD_BACK -> Heard.HELD_BACK
+
             end != AlertEnd.SHOWING -> null
+
             alert.way != AlertWay.SOUND || isQuietChannel -> Heard.SILENT
+
+            // Once on that channel a code is done, also where the person has taken its sound away.
             alert.channel == AlertChannel.CODES -> Heard.ON_CODES
-            else -> Heard.SOUNDED
+
+            // With no sound, or no answer, it was not heard: better twice than never.
+            alerts.isSounding(alert.channel) -> Heard.SOUNDED
+
+            else -> Heard.SILENT
         }
     }
 }

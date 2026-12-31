@@ -55,6 +55,26 @@ class RecordedAlertsTest {
         assertEquals(listOf(key), onCodes)
     }
 
+    // A code found later in it, or in its picture, still has to be heard. Also where the channel cannot be asked.
+    @Test
+    fun anAlertOnAChannelWithoutASoundIsNotNotedAsHeard() {
+        alerts.silentChannels.add(AlertChannel.OTHER)
+
+        recorded.post(alert(AlertChannel.OTHER)) {}
+
+        assertEquals(Heard.SILENT, memory.of(key))
+    }
+
+    // Else it would be rung for again each time it is looked at.
+    @Test
+    fun aCodeRungOnTheCodesChannelIsDoneAlsoWhereThatHasNoSound() {
+        alerts.silentChannels.add(AlertChannel.CODES)
+
+        recorded.post(alert(AlertChannel.CODES)) {}
+
+        assertEquals(Heard.ON_CODES, memory.of(key))
+    }
+
     @Test
     fun whatDidNotShowIsNotNoted() {
         alerts.end = AlertEnd.NOT_SHOWING
