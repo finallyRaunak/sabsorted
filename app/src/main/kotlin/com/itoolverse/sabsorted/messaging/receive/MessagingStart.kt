@@ -129,10 +129,9 @@ class MessagingStart(
             sorted(it)
             fetched(it)
         }
-        // A held one is tried at once, and a notice that the try saves is fetched. The last time seen is noted
-        // once a message is in the store.
-        val held = if (ref == null) listOf(StartStepName.HELD, StartStepName.DOWNLOADS) else emptyList()
-        steps(held + StartStepName.CLOCK + StartStepName.STORAGE)
+        // A held one is tried at once; the row of a notice that the try saves comes back here, and is fetched.
+        // The last time seen is noted once a message is in the store.
+        steps(listOfNotNull(StartStepName.HELD.takeIf { ref == null }, StartStepName.CLOCK, StartStepName.STORAGE))
     }
 
     // The message the process started for is sorted once no alert is owed, as sorting may wait for a database.

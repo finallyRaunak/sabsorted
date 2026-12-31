@@ -13,11 +13,19 @@ import com.itoolverse.sabsorted.data.store.countryCodeOf
 import com.itoolverse.sabsorted.data.user.SenderList
 import com.itoolverse.sabsorted.data.user.SpamRuleType
 import com.itoolverse.sabsorted.data.user.UserDatabase
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.dropWhile
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.cancellation.CancellationException
 
 /**
@@ -28,16 +36,34 @@ fun interface ToldCountries {
     suspend fun ofSims(): Map<Int, String?>?
 }
 
-/** The only one that rewrites the snapshot. One of it in the process. */
+// Spaced out, and few: after them the next change or start brings the file up.
+private const val SOON_MS = 5_000L
+private const val LATER_MS = 60_000L
+private const val LAST_MS = 600_000L
+private val RETRY_WAITS_MS = listOf(SOON_MS, LATER_MS, LAST_MS)
+
+/**
+ * The only one that rewrites the snapshot. One of it in the process. A change that leaves the file behind the
+ * decisions owes it a rebuild: tried on [scope] as soon as user.db answers, then after it has stopped answering
+ * and answers again, and each time at the latest after the next of [retryWaitsMs]. The file is written on [io],
+ * so that a screen may call this from the main thread.
+ */
+@Suppress("LongParameterList") // What it reads and writes, and where and how it tries again.
 class SnapshotKeeper(
     private val file: AlertStateFile,
     private val databases: DatabaseAccess,
     private val settings: SettingsRepository,
     private val phoneState: PhoneStateRepository,
+    private val scope: CoroutineScope,
+    private val io: CoroutineDispatcher = Dispatchers.IO,
+    private val retryWaitsMs: List<Long> = RETRY_WAITS_MS,
     private val sims: ToldCountries,
 ) {
     // A rebuild in the middle of a change would put back what the change has just lifted.
     private val lock = Mutex()
+
+    // Under [lock].
+    private var owed: Job? = null
 
     /** Rewrites the file, at a start. False when it stays as it was, as when the decisions cannot be read. */
     suspend fun refresh(): Boolean = lock.withLock { rebuild() }
@@ -52,15 +78,47 @@ class SnapshotKeeper(
         write: suspend () -> Boolean,
     ): Boolean =
         lock.withLock {
-            val early = change.early
-            // A file that cannot take the louder state goes, as without one everything alerts.
-            if (early != null && !file.update { it?.let(early) } && !file.delete()) return@withLock false
+            var isKept = true
             try {
-                write()
+                change.early?.let { early ->
+                    // A file that cannot take the louder state goes, as without one everything alerts.
+                    isKept = withContext(io) { file.update { it?.let(early) } || file.delete() }
+                }
+                isKept && write()
             } finally {
-                withContext(NonCancellable) { rebuild() }
+                // Also when cancelled with the louder state already in the file.
+                if (isKept) withContext(NonCancellable) { if (!rebuild()) owe() }
             }
         }
+
+    // Under [lock]. One set of tries at a time, begun anew by each failure, and none that goes on for ever. It
+    // waits without holding a database, and keeps nothing awake.
+    private fun owe() {
+        owed?.cancel()
+        owed =
+            scope.launch {
+                for ((tries, waitMs) in retryWaitsMs.withIndex()) {
+                    awaitAnswer(waitMs, isAnyEnough = tries == 0)
+                    if (refresh()) break
+                }
+            }
+    }
+
+    // Returns early at an answer of user.db; unless [isAnyEnough], only at one that follows none, as a file that
+    // cannot be written would otherwise be tried again at once.
+    private suspend fun awaitAnswer(
+        limitMs: Long,
+        isAnyEnough: Boolean,
+    ) {
+        withTimeoutOrNull(limitMs) {
+            readable {
+                databases
+                    .observeUser { it.dao().observeList(SenderList.BLOCKED) }
+                    .dropWhile { !isAnyEnough && it != null }
+                    .first { it != null }
+            } ?: awaitCancellation()
+        }
+    }
 
     private suspend fun rebuild(): Boolean {
         val saved = readable { databases.user { it.alertLists() } } ?: return false
@@ -68,7 +126,7 @@ class SnapshotKeeper(
         val chosen = readable { settings.settings.first() }
         val phone = readable { phoneState.state.first() }
         val told = readable { sims.ofSims() }
-        return file.update { before -> saved.with(before, chosen, phone, told) }
+        return withContext(io) { file.update { before -> saved.with(before, chosen, phone, told) } }
     }
 
     // No failure is passed on: it could quote what was being read, or take the place of the write's own.

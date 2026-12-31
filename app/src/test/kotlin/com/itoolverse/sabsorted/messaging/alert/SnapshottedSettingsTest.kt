@@ -9,6 +9,8 @@ import com.itoolverse.sabsorted.data.settings.Theme
 import com.itoolverse.sabsorted.data.sync.FakePhoneState
 import com.itoolverse.sabsorted.messaging.fake.FakeAlertStateFile
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
@@ -23,6 +25,8 @@ import org.junit.Test
 private val SHOWS = AppSettings(hideOnLockScreen = false, copyCodesAutomatically = true, copyCodesWhileLocked = true)
 
 class SnapshottedSettingsTest {
+    private val owing = CoroutineScope(SupervisorJob())
+
     private class Store : SettingsRepository {
         var now = AppSettings()
         var readable = true
@@ -51,7 +55,7 @@ class SnapshottedSettingsTest {
 
     private val keeper by lazy {
         val open = OpenDatabases({ databases.user }, { databases.derived })
-        SnapshotKeeper(counted, open, store, FakePhoneState()) { emptyMap() }
+        SnapshotKeeper(counted, open, store, FakePhoneState(), owing) { emptyMap() }
     }
 
     private val settings by lazy { SnapshottedSettings(store) { keeper } }

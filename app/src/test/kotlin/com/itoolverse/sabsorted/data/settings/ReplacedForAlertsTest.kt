@@ -9,6 +9,8 @@ import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -65,6 +67,36 @@ class ReplacedForAlertsTest {
     fun `settings replaced for damage are told, and healthy ones are not`() =
         runBlocking<Unit> {
             settings.update { it.copy(showTags = false) }
+            assertEquals(0, resets)
+        }
+
+    // As on a full disk: the replacement is not written, so the damage is found again at each read, and whoever
+    // is told reads these files.
+    @Test
+    fun `a damaged phone state that cannot be replaced is told once, not at each read`() =
+        runBlocking<Unit> {
+            // The copy of the damaged file has its own folder to go to; nothing can be written beside the file.
+            val closed = folder.newFolder("closed")
+            val path = closed.resolve("phone_state.preferences_pb")
+            path.writeBytes(GARBAGE)
+            damaged.mkdirs()
+            assertTrue(closed.setWritable(false))
+            val store = PhoneStateStore(path, damaged, scope, onAlertsChanged = { sims++ })
+
+            repeat(3) { assertThrows(PhoneStateUnavailable::class.java) { runBlocking { store.state.first() } } }
+
+            closed.setWritable(true)
+            assertEquals(1, sims)
+        }
+
+    @Test
+    fun `nothing is told of a reset that could not be noted`() =
+        runBlocking<Unit> {
+            phoneStateFile.mkdirs()
+            settingsFile.writeBytes(GARBAGE)
+
+            assertThrows(SettingsUnavailable::class.java) { runBlocking { settings.settings.first() } }
+
             assertEquals(0, resets)
         }
 
