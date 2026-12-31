@@ -207,13 +207,15 @@ object SendModule {
 
     @Provides
     @Singleton
+    @Suppress("LongParameterList") // What an answer asks for.
     fun quickReply(
         sender: Sender,
         port: SmsPort,
         keys: DraftKeys,
         journal: ReplyJournal,
         notices: ReplyNotices,
-    ) = QuickReply(sender.replies, port::sims, keys, journal, notices)
+        reduced: ReducedState,
+    ) = QuickReply(sender.replies, port::sims, keys, journal, notices, isReduced = { reduced.isOn })
 
     @Provides
     @Singleton
