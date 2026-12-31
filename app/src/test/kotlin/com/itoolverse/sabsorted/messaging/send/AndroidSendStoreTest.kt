@@ -2,6 +2,7 @@ package com.itoolverse.sabsorted.messaging.send
 
 import com.itoolverse.sabsorted.data.model.MessageBox
 import com.itoolverse.sabsorted.data.store.AndroidSendStore
+import com.itoolverse.sabsorted.data.store.OutgoingSms
 import com.itoolverse.sabsorted.data.store.SmsAccess
 import com.itoolverse.sabsorted.data.store.StoreAnswer
 import org.junit.After
@@ -25,6 +26,7 @@ class AndroidSendStoreTest : SendStoreContract() {
     override fun boxOf(id: Long): MessageBox? =
         when (table.text("SELECT type FROM sms WHERE _id=$id")) {
             "2" -> MessageBox.SENT
+            "3" -> MessageBox.DRAFT
             "4" -> MessageBox.OUTBOX
             "5" -> MessageBox.FAILED
             else -> null
@@ -32,6 +34,14 @@ class AndroidSendStoreTest : SendStoreContract() {
 
     override fun loseAccess() {
         ready = false
+    }
+
+    override fun leaveDraft(sms: OutgoingSms): Long {
+        table.run(
+            "INSERT INTO sms (address, body, date, type) VALUES (?, ?, ?, 3)",
+            listOf(sms.address, sms.body, sms.dateMs),
+        )
+        return table.number("SELECT last_insert_rowid()")
     }
 
     override fun loseTheInsertAnswer() {

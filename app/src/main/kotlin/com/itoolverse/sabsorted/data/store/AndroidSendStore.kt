@@ -3,6 +3,7 @@ package com.itoolverse.sabsorted.data.store
 import android.content.ContentResolver
 import android.content.ContentValues
 import android.content.Context
+import android.database.Cursor
 import android.provider.Telephony
 import com.itoolverse.sabsorted.data.model.MessageBox
 import com.itoolverse.sabsorted.data.model.MessageKind
@@ -10,6 +11,8 @@ import com.itoolverse.sabsorted.data.model.MessageRef
 
 private const val SENT_SIDE = "type IN (2,4,5,6)"
 private const val OUTBOX = "type=4"
+private const val DRAFT = "type=3"
+private val DRAFT_COLUMNS = arrayOf("_id", "thread_id", "address", "body", "date", "sub_id")
 
 /** The SMS table by its collection address alone: a delete through a row's own address ignores the selection. */
 internal interface SmsTable {
@@ -32,6 +35,9 @@ internal interface SmsTable {
         selection: String,
         arguments: List<String>,
     ): List<Pair<Long, Long>>
+
+    /** The drafts, newest first. Throws when Android gives no answer. */
+    fun drafts(): List<StoreDraft>
 }
 
 private class ResolverSmsTable(
@@ -61,6 +67,25 @@ private class ResolverSmsTable(
                 ?: throw NoCursorException()
         return cursor.use { buildList { while (it.moveToNext()) add(it.getLong(0) to it.getLong(1)) } }
     }
+
+    override fun drafts(): List<StoreDraft> {
+        val cursor =
+            resolver.query(Telephony.Sms.CONTENT_URI, DRAFT_COLUMNS, DRAFT, null, "date DESC, _id DESC")
+                ?: throw NoCursorException()
+        return cursor.use { buildList { while (it.moveToNext()) add(it.draft()) } }
+    }
+
+    // In the order of DRAFT_COLUMNS.
+    @Suppress("MagicNumber")
+    private fun Cursor.draft() =
+        StoreDraft(
+            id = getLong(0),
+            threadId = if (isNull(1)) null else getLong(1),
+            address = getString(2).orEmpty(),
+            body = getString(3).orEmpty(),
+            dateMs = getLong(4),
+            subId = if (isNull(5)) null else getInt(5).takeIf { it >= 0 },
+        )
 
     private fun contentValues(values: Map<String, Any>) =
         ContentValues().apply {
@@ -100,6 +125,7 @@ private class Selection {
 }
 
 /** [SendStore] over Android's telephony provider. What an error says is dropped, since it could quote a message. */
+@Suppress("TooManyFunctions") // One for each thing asked of the store.
 class AndroidSendStore internal constructor(
     private val table: SmsTable,
     private val access: SmsAccess,
@@ -148,9 +174,20 @@ class AndroidSendStore internal constructor(
     override fun delete(
         ref: MessageRef,
         sms: OutgoingSms,
+    ): StoreAnswer<Boolean> = deleteWhere(ref, Selection().add("_id=${ref.id}").message(sms))
+
+    override fun deleteDraft(
+        ref: MessageRef,
+        sms: OutgoingSms,
+    ): StoreAnswer<Boolean> = deleteWhere(ref, Selection().add("_id=${ref.id}").message(sms).add(DRAFT))
+
+    override fun drafts(): StoreAnswer<List<StoreDraft>> = answer { table.drafts() }
+
+    private fun deleteWhere(
+        ref: MessageRef,
+        selection: Selection,
     ): StoreAnswer<Boolean> {
         if (ref.kind != MessageKind.SMS) return StoreAnswer.Failed
-        val selection = Selection().add("_id=${ref.id}").message(sms)
         return answer {
             table.delete(selection.toString(), selection.arguments)
             // The count says nothing about why nothing went, so it is looked for.
