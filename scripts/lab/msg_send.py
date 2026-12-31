@@ -1,0 +1,126 @@
+#!/usr/bin/env python3
+"""Sent messages: ended at every step of a send, and a SIM that is not there."""
+
+import msgmarks
+from msgdevice import SENDER, text
+
+FLOWS = ("sms1", "sms3")
+# A subscription no emulator has, as a SIM that was taken out looks to the app.
+GONE_SIM = 99
+# What a send may be said to be once the radio was asked for it, and when it was not.
+AFTER_HANDOVER = {"SENT", "DELIVERED", "UNKNOWN"}
+NEVER_HANDED = {"FAILED", "UNKNOWN", "DRAFT", None}
+
+
+def number_of(number):
+    return "%s%06d" % (SENDER, number)
+
+
+def clear_radio(bench):
+    bench.device.clear_log("-b radio", bench.sleep)
+
+
+def radio(bench):
+    return msgmarks.radio_sends(bench.shell("logcat -b radio -d"))
+
+
+def judge_send(bench, number, parts, listing):
+    """Where the text is, what the app says of it, and how often the radio was asked."""
+    rows = bench.rows_of(number)
+    sends = [send for send in listing.get("sends", ()) if send["msg"] == number]
+    drafts = [draft for draft in listing.get("drafts", ()) if draft["msg"] == number]
+    # A message in the chat is a row, or our send while its row is not written yet.
+    in_chat = len(rows) if rows else min(len(sends), 1)
+    state = sends[0]["state"] if sends else ("DRAFT" if drafts else None)
+    return {
+        "radio": radio(bench),
+        "parts": parts,
+        "state": state,
+        "rows": len(rows),
+        "boxes": [int(row["type"]) for row in rows],
+        "sends": len(sends),
+        "places": in_chat + len(drafts),
+    }
+
+
+def right(found):
+    """A send whose process ended before the radio was asked stays `SENDING` until a job ends the wait, ten
+    minutes of running time later; the marks take that when the job is there."""
+    handed = found["radio"]
+    allowed = AFTER_HANDOVER if handed else NEVER_HANDED | ({"SENDING"} if found.get("job") else set())
+    return handed <= found["parts"] and found["state"] in allowed and found["places"] == 1
+
+
+def tap(bench, number, long=False, **more):
+    return bench.ask_lab("msg-send", to=number_of(number), text=text(number, long=long), **more)
+
+
+def _settled(bench, number, parts, seconds=30):
+    end = bench.clock() + seconds
+    while True:
+        found = judge_send(bench, number, parts, bench.listing())
+        if found["state"] in ("SENT", "DELIVERED") or bench.clock() >= end:
+            return found
+        bench.sleep(2)
+
+
+def send_deaths(run, bench, args, server):
+    for flow in args.flows or FLOWS:
+        long = flow == "sms3"
+        parts = 3 if long else 1
+
+        def learn(long=long, parts=parts):
+            bench.reset()
+            clear_radio(bench)
+            bench.record()
+            number = bench.number()
+            answer = tap(bench, number, long)
+            bench.sleep(8)  # The results come after the tap has been answered.
+            calls = bench.calls()
+            bench.record(False)
+            found = _settled(bench, number, parts)
+            passed = right(found) and found["radio"] == parts and found["state"] in ("SENT", "DELIVERED")
+            return dict(found, end=(answer or {}).get("end"), calls=calls, **{"pass": passed})
+
+        steps = msgmarks.occurrences(run.case("learn " + flow, learn)["calls"])
+        for call, nth in [s for s in steps if s[0].startswith("SmsPort.send")][:1] if args.trial else steps:
+            for side in ("before", "after"):
+                rule = "%s %s %d" % (side, call, nth)
+
+                def death(long=long, parts=parts, rule=rule):
+                    bench.reset()
+                    clear_radio(bench)
+                    number = bench.number()
+                    bench.plan(rule)
+                    tap(bench, number, long)
+                    fired = bench.fired()
+                    bench.sleep(3)
+                    bench.next_start()
+                    bench.sleep(5)
+                    found = judge_send(bench, number, parts, bench.listing())
+                    found["job"] = bench.has_job()
+                    verdict = right(found) if fired else (None if right(found) else False)
+                    return dict(found, fired=fired, **{"pass": verdict})
+
+                run.case("%s %s" % (flow, rule), death)
+
+
+def sims(run, bench, args, server):
+    def present():
+        bench.reset()
+        answer = bench.ask_lab("msg-sims") or {}
+        found = answer.get("sims")
+        return {"sims": found, "default": answer.get("default"), "pass": bool(found)}
+
+    run.case("sims of the emulator", present)
+
+    def gone():
+        bench.reset()
+        clear_radio(bench)
+        number = bench.number()
+        answer = tap(bench, number, sub=GONE_SIM)
+        bench.sleep(5)
+        found = judge_send(bench, number, 1, bench.listing())
+        return dict(found, end=(answer or {}).get("end"), **{"pass": found["radio"] == 0 and right(found)})
+
+    run.case("the chosen SIM is not there at the tap", gone)
