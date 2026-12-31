@@ -34,4 +34,39 @@ class WholeAppTest {
             }
         fail(report)
     }
+
+    /** Sequences that each showed a fault put into the app, which the short seeds can pass by. */
+    @Test
+    fun theLawsHoldInTheSequencesThatHaveCaughtAFault() {
+        val cases =
+            mapOf(
+                "a message without sound" to (5000 to listOf(Step(Kind.SMS, 70, 791, 0))),
+                "a code held back by a spam mark" to
+                    (
+                        5218 to
+                            listOf(
+                                Step(Kind.NOTICE, 974, 134, 0),
+                                Step(Kind.SMS, 917, 144, 0),
+                                Step(Kind.RULE, 365, 476, 0),
+                            )
+                    ),
+                "a code alerted only after sorting" to
+                    (5254 to listOf(Step(Kind.DATABASE, 104, 604, 9), Step(Kind.SMS, 951, 306, 0))),
+                "a notice deleted before its message is written" to
+                    (
+                        5059 to
+                            listOf(
+                                Step(Kind.NOTICE, 132, 889, 0),
+                                Step(Kind.STORAGE, 122, 254, 0),
+                                Step(Kind.FETCH_ANSWER, 356, 715, 0),
+                            )
+                    ),
+                "a lifted block left in the alert file" to
+                    (5258 to listOf(Step(Kind.RULE, 893, 132, 0), Step(Kind.RULE, 170, 515, 0))),
+            )
+        cases.forEach { (name, case) ->
+            val (seed, steps) = case
+            run(seed, steps)?.let { fail("$name: " + story(seed, steps)) }
+        }
+    }
 }

@@ -57,8 +57,8 @@ internal class Noticed(
     /** The network answered that it no longer gives the picture, which leaves the notice to the person. */
     var isRefused = false
 
-    /** The files that a good answer put there. */
-    val given = mutableListOf<java.io.File>()
+    /** A good answer put the picture there to be written. */
+    var isGiven = false
 
     /** The tags an alert of it can have: of each row and held file that was seen with it. */
     val tags = mutableSetOf<String>()

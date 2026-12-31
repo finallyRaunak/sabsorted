@@ -171,7 +171,7 @@ internal fun World.answerFetch(
     val file = File(phone.folder, "mms/${call.file}")
     background {
         bytes?.let(file::writeBytes)
-        if (how <= 1) noticed.given += file
+        if (how <= 1) noticed.isGiven = true
         send.downloader.result(call.address, MmsResult(isSent = how != 3, httpStatus = if (how == 4) 404 else 0))
     }
     // An answer to an earlier fetch of the same notice may rightly be let go by.

@@ -41,8 +41,6 @@ private fun World.neverGone(seen: Seen) {
             seen.inbox.any { it.ref.kind == MessageKind.MMS && ("m${noticed.n}." in it.body) } ||
                 noticeRows(noticed.transactionId).isNotEmpty() ||
                 seen.heldFiles.any { noticed.isIn(it) } ||
-                // The fetched picture, not yet written.
-                noticed.given.any { it.exists() } ||
                 // docs/data-model.md: a server's refusal leaves the notice to the person.
                 noticed.isRefused
         check(isThere, "1 gone") { "notice m${noticed.n}" }
@@ -138,7 +136,7 @@ private fun World.notices(seen: Seen) {
     model.notices.filter { it.isTaken }.forEach { noticed ->
         val messages = seen.inbox.filter { it.ref.kind == MessageKind.MMS && "m${noticed.n}." in it.body }
         // A good answer ends in the message, unless a later one refused.
-        val isLost = noticed.given.isNotEmpty() && !noticed.isRefused && messages.isEmpty()
+        val isLost = noticed.isGiven && !noticed.isRefused && messages.isEmpty()
         check(!isLost, "1 picture lost") { "m${noticed.n}" }
         if (noticed.mayBeBlocked || noticed.mayBeQuiet || messages.any { it.isRead }) return@forEach
         val tags = noticed.tags + messages.map(seen::tagOf)

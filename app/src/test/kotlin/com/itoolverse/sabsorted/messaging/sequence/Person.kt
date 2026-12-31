@@ -183,6 +183,8 @@ internal fun World.rule(step: Step) {
         }
         if (on) {
             model.saved.getValue(mark) += sender
+            // Also where one asked for earlier, and saved just now, had taken its place.
+            model.maybe.getValue(mark) += sender
             model.savedAtDeath["$mark $sender"] = model.deaths
             opposite?.let {
                 model.saved.getValue(it) -= sender
