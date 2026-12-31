@@ -11,6 +11,7 @@ private const val ROUND_MS = 16 * 60_000L
 
 internal fun World.heal() {
     note("-- everything works again")
+    if (phone.tables.refuses) storeWorksAgain()
     phone.tables.refuses = false
     phone.user.isUnreadable = false
     phone.derived.isUnreadable = false

@@ -7,7 +7,7 @@ import com.itoolverse.sabsorted.data.model.MessageRef
 import com.itoolverse.sabsorted.data.user.SendState
 import com.itoolverse.sabsorted.messaging.receive.HeldMessage
 
-private const val LONGEST_UNDO_MS = 31_000L
+private const val LONGEST_UNDO_MS = 30_000L
 private const val LONGEST_RETRY_MS = 32_000L
 private const val GIVEN_UP_MS = 62_000L
 
@@ -52,11 +52,19 @@ internal fun World.smsAlertedAtOnce(
     sms: Arrived,
     added: Set<String>,
 ) {
-    // RECV-4: one message given twice has one alert, so a delivery that follows its own announcement owes none.
-    if (added.isEmpty() || sms.mayBeBlocked || sms.isReversed) return
+    if (added.isEmpty() || sms.mayBeBlocked) return
     look()
     val isRepeat = model.sms.count { it.body == sms.body } > 1
-    val isHeard = added.any { isHeardOf(it) }
+    // RECV-4: one message has one alert. One that sounded while held, or at its announcement, may get its row
+    // quietly.
+    val earlier =
+        when {
+            sms.isReversed -> sms.heldTags + tagsNow(sms)
+            isRepeat -> emptySet()
+            else -> sms.heldTags
+        }
+    if ((earlier - added).any { isHeardOf(it, sms.isCode) }) return
+    val isHeard = added.any { isHeardOf(it, sms.isCode) }
     if (sms.isCode) {
         if (!isHeard) throw Fault("2 code late", "m${sms.n}: $added")
     } else if (!sms.mayBeQuiet) {
@@ -67,7 +75,10 @@ internal fun World.smsAlertedAtOnce(
 
 // Sounded, or counted by the summary: with many alerts up one is seen there. A code is only given up into it when
 // the tray is full (ALERT-7, DATA-16).
-internal fun World.isHeardOf(tag: String) = tag in phone.android.sounds || tag in model.counted
+internal fun World.isHeardOf(
+    tag: String,
+    isCode: Boolean = false,
+) = tag in phone.android.sounds || tag in (if (isCode) model.countedFull else model.counted)
 
 internal fun World.noticeAlertedAtOnce(noticed: Noticed) {
     look()
@@ -103,34 +114,42 @@ internal fun World.pictureDoneAtOnce(noticed: Noticed) {
     checkSorted(there.map { it.ref }, "picture m${noticed.n}")
 }
 
+// Time counts from the end of the undo time; what was readable for a while between two outages breaks the spell.
 private fun World.countBlind(
     taps: List<Tapped>,
     ms: Long,
 ) {
     val isBlind = phone.user.isUnreadable || phone.user.held != null
     taps.forEach {
+        val after = it.sinceMs + ms - maxOf(it.sinceMs, LONGEST_UNDO_MS)
+        it.sinceMs += ms
+        if (after <= 0) return@forEach
         if (isBlind) {
-            it.blindMs += ms
-        } else if (it.blindMs > 0) {
-            it.clearAfterMs += ms
+            it.wasBlind = true
+            it.blindSpellMs += after
+            it.clearAfterMs = 0
+            if (it.blindSpellMs >= GIVEN_UP_MS) it.isGivenUp = true
+        } else {
+            it.blindSpellMs = 0
+            if (it.wasBlind) it.clearAfterMs += after
         }
     }
 }
 
-private fun Tapped.isOverdue(ms: Long) =
+private fun Tapped.isOverdue() =
     when {
-        blindMs == 0L -> ms >= LONGEST_UNDO_MS
-        blindMs < GIVEN_UP_MS -> clearAfterMs >= LONGEST_UNDO_MS + LONGEST_RETRY_MS
-        else -> false
+        isGivenUp -> false
+        wasBlind -> blindSpellMs == 0L && clearAfterMs >= LONGEST_RETRY_MS
+        else -> sinceMs >= LONGEST_UNDO_MS
     }
 
-// SEND-2 has the undo time; docs name nothing for a send whose time ends while user.db gives no answer. The app
-// tries again after 2, 4, 8, 16 and 32 s and then leaves it to the next start: 62 s in all.
+// SEND-2 has the undo time; docs name nothing for a send whose time ends while user.db gives no answer. It may
+// stay "Sending" until the next start only where user.db was out for the whole 62 s of tries without a break.
 internal fun World.undoTimeIsOver(ms: Long) {
     val mine = model.taps.filter { it.way in listOf(Way.BOX, Way.PICTURE) && it.tappedIn === process && it.isDone }
     countBlind(mine, ms)
     if (!isWell()) return
-    val due = mine.filter { it.isOverdue(ms) }
+    val due = mine.filter { it.isOverdue() }
     if (due.isEmpty()) return
     val texts = due.map { it.text }
     // A picture message's text is in its row, and the send is of the chat.

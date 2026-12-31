@@ -78,7 +78,9 @@ internal fun World.noteRules(
 ) {
     fun may(mark: Mark) = sender in model.maybe.getValue(mark)
     if (may(Mark.BLOCKED)) arrival.mayBeBlocked = true
-    if (may(Mark.MUTED) || may(Mark.SPAM)) arrival.mayBeQuiet = true
+    // SENDER rules: trust outweighs a spam mark, so it excuses nothing of a sender whose trust stands.
+    val isSpam = may(Mark.SPAM) && sender !in model.saved.getValue(Mark.TRUSTED)
+    if (may(Mark.MUTED) || isSpam) arrival.mayBeQuiet = true
 }
 
 internal fun World.firstDelivery(sms: Arrived) {
@@ -105,7 +107,11 @@ internal fun World.secondAnnouncement(sms: Arrived) {
     // Without the role the app that has it saves the message.
     if (isLongAfter || !phone.role) return
     noteRules(sms, sms.sender)
-    if (announce(sms)) sms.isTaken = true else sms.deaths++
+    val tagsBefore = tagsNow(sms)
+    val isDone = announce(sms)
+    if (isDone) sms.isTaken = true else sms.deaths++
+    // What the announcement saved, it alerts: where the delivery died or has not come.
+    if (isDone) smsAlertedAtOnce(sms, tagsNow(sms) - tagsBefore)
 }
 
 internal fun World.lateAnnouncement(step: Step) {

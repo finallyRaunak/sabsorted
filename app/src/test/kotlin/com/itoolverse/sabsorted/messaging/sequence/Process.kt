@@ -3,6 +3,7 @@
 package com.itoolverse.sabsorted.messaging.sequence
 
 import com.itoolverse.sabsorted.data.store.StoreAnswer
+import com.itoolverse.sabsorted.leaveTheApp
 import com.itoolverse.sabsorted.messaging.alert.SnapshotKeeper
 import com.itoolverse.sabsorted.messaging.mms.Notices
 import com.itoolverse.sabsorted.messaging.receive.AfterReceive
@@ -32,8 +33,10 @@ import com.itoolverse.sabsorted.messaging.receive.SystemEvents
 import com.itoolverse.sabsorted.messaging.receive.readOrNone
 import com.itoolverse.sabsorted.messaging.send.Killed
 import com.itoolverse.sabsorted.messaging.send.Sending
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
@@ -41,18 +44,18 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestCoroutineScheduler
 import java.io.File
+import kotlin.coroutines.ContinuationInterceptor
+import kotlin.coroutines.CoroutineContext
 
 internal class Process(
     private val phone: Phone,
 ) : AutoCloseable {
     private val scheduler = TestCoroutineScheduler()
 
-    /** What would have ended the app by its own error. */
-    val errors = mutableListOf<Throwable>()
     private val app =
         CoroutineScope(
             SupervisorJob() + StandardTestDispatcher(scheduler) +
-                CoroutineExceptionHandler { _, thrown -> if (thrown !is Killed) errors += thrown },
+                CoroutineExceptionHandler { _, thrown -> if (thrown !is Killed) phone.errors += thrown },
         )
 
     val databases = GatedDatabases(phone)
@@ -215,6 +218,24 @@ internal class Process(
         app.launch { work() }
     }
 
+    /** [work] up to its first wait, here and now: a broadcast that arrives in the middle of other work. */
+    fun launchNow(work: suspend Process.() -> Unit) {
+        app.launch(start = CoroutineStart.UNDISPATCHED) { work() }
+    }
+
+    /** What a screen's lifecycle queues: not run until let go, as the main thread may be slow to reach it. */
+    private val screens = Held(app.coroutineContext[ContinuationInterceptor] as CoroutineDispatcher)
+
+    /** The app goes off screen, as SabSortedApplication does it; the cleanup waits for [letCleanUp]. */
+    fun leave() {
+        screens.isHeld = true
+        leaveTheApp(send.sender.departures, CoroutineScope(app.coroutineContext + screens), { send.sender }) {
+            send.pictureSender
+        }
+    }
+
+    fun letCleanUp() = screens.letGo()
+
     /** Runs all that can run now. */
     fun pump() {
         scheduler.runCurrent()
@@ -231,4 +252,24 @@ internal class Process(
     }
 
     override fun close() = databases.close()
+}
+
+/** Keeps what it is given while [isHeld]. */
+internal class Held(
+    private val real: CoroutineDispatcher,
+) : CoroutineDispatcher() {
+    var isHeld = false
+    private val queued = mutableListOf<Pair<CoroutineContext, Runnable>>()
+
+    override fun dispatch(
+        context: CoroutineContext,
+        block: Runnable,
+    ) {
+        if (isHeld) queued += context to block else real.dispatch(context, block)
+    }
+
+    fun letGo() {
+        isHeld = false
+        queued.toList().also { queued.clear() }.forEach { (context, block) -> real.dispatch(context, block) }
+    }
 }

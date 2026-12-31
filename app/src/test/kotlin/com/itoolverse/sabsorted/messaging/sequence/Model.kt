@@ -41,6 +41,9 @@ internal class Arrived(
     /** The tags of held files that were seen with these words: a summary may have counted it under one. */
     val heldTags = mutableSetOf<String>()
 
+    /** A held code whose sender was quiet when the store worked again. */
+    var isQuietedWhileHeld = false
+
     /** Android always announces to the SMS app first; run the other way round, a second row is allowed. */
     var isReversed = false
 
@@ -85,9 +88,27 @@ internal class Tapped(
     /** The process that was tapped in. */
     var tappedIn: Any? = null
 
-    /** How long passed since the tap while user.db was not to be had, and while it was after such a time. */
-    var blindMs = 0L
+    /** How long has passed since the tap, and how long of its end user.db has not been to be had. */
+    var sinceMs = 0L
+    var blindSpellMs = 0L
+
+    /** One spell reached the whole time the app tries for: it may stay "Sending" until a start. */
+    var isGivenUp = false
+    var wasBlind = false
     var clearAfterMs = 0L
+
+    /** Its undo time was on. */
+    var isUndo = false
+
+    /** The person left while it waited for its undo time: it is not to go by itself. */
+    var isLeft = false
+
+    /** The process ended with this inline reply back in the draft and still open: see [isKnownDouble]. */
+    var isCutAfterGiveBack = false
+
+    /** How often it had gone when a success of it reached a "Try again": it is not to go again. */
+    var goneAt: Int? = null
+    var goneIn: Any? = null
 
     /** The person wrote over the box it had come back to. */
     var isOverwritten = false
@@ -110,6 +131,9 @@ internal class Model {
 
     /** Tags that a summary has counted. */
     val counted = mutableSetOf<String>()
+
+    /** Those of [counted] that were counted while the tray was full. */
+    val countedFull = mutableSetOf<String>()
 
     /** Picture calls to Android that were answered. */
     val answeredFetches = mutableSetOf<Int>()

@@ -20,7 +20,7 @@ private fun check(
 /** After every step. */
 internal fun World.checkStep() {
     look()
-    process.errors.firstOrNull()?.let { thrown ->
+    phone.errors.firstOrNull()?.let { thrown ->
         val at = thrown.stackTrace.filter { "sabsorted" in it.className }.take(8)
         throw Fault("an error ends the app", "$thrown at $at")
     }
@@ -40,21 +40,20 @@ private fun World.neverGone(seen: Seen) {
         val isThere =
             seen.inbox.any { it.ref.kind == MessageKind.MMS && ("m${noticed.n}." in it.body) } ||
                 noticeRows(noticed.transactionId).isNotEmpty() ||
-                seen.heldFiles.any { noticed.isIn(it) } ||
-                // docs/data-model.md: a server's refusal leaves the notice to the person.
-                noticed.isRefused
+                seen.heldFiles.any { noticed.isIn(it) }
         check(isThere, "1 gone") { "notice m${noticed.n}" }
     }
 }
 
 private fun World.oneHandOver() {
     model.taps.forEach { tap ->
-        val times =
-            when (tap.way) {
-                Way.PICTURE -> phone.pictureSends.count { tap.text in String(it.bytes) }
-                else -> phone.radio.handOvers.count { it.parts.joinToString("") == tap.text }
-            }
+        val times = timesGone(tap)
         check(times <= 1 + tap.retries, "3 twice") { "${tap.text} $times times, ${tap.retries} retries" }
+        // SEND-5: what waited when the person left goes only if they ask again.
+        check(!tap.isLeft || tap.retries > 0 || times == 0, "3 sent after leaving") { tap.text }
+        // SEND-8: once a success of it is here, "Try again" makes no second request.
+        val goneAt = tap.goneAt?.takeIf { tap.goneIn === process }
+        check(goneAt == null || times <= goneAt, "3 sent again after success") { "${tap.text} $times after $goneAt" }
     }
 }
 
@@ -76,12 +75,16 @@ private fun World.silentWhenSaved(seen: Seen) {
 // RECV-9: once more after an end, where the app cannot tell that it sounded. A tray cleared by a restart of the
 // phone is such an end.
 private fun World.soundsOnce(seen: Seen) {
-    val allowed = 1 + model.deaths + phone.boot
     model.sms.groupBy { it.body }.filter { it.value.size == 1 }.forEach { (body, arrivals) ->
-        seen.tagsOfBody(body).distinct().forEach { tag ->
-            val times = phone.android.sounds.count { it == tag }
-            check(times <= allowed, "5 sounds twice") { "m${arrivals.first().n}: $tag $times times" }
-        }
+        // Under the tag it was held by and under its row's it is one message.
+        val tags = seen.tagsOfBody(body).toSet() + arrivals.first().heldTags
+        val times = phone.android.sounds.count { it in tags }
+        // Android gives the SMS app its delivery before it announces; the other way round, which only this test
+        // makes, the delivery knows nothing of the announcement and may ring once more.
+        // Exactly one more: for a delivery after its announcement, and for the case of [storeWorksAgain].
+        val isExtra = arrivals.first().run { isReversed || isQuietedWhileHeld }
+        val allowed = 1 + model.deaths + (phone.boot - 1) + (if (isExtra) 1 else 0)
+        check(times <= allowed, "5 sounds twice") { "m${arrivals.first().n}: $tags $times times" }
     }
 }
 
@@ -124,7 +127,7 @@ private fun World.alerted(seen: Seen) {
                 rows.any { it.isRead }
         if (excused) return@forEach
         val tags = (seen.tagsOfBody(sms.body) + rows.map(seen::tagOf)).toSet() + sms.heldTags
-        val isHeard = tags.any { isHeardOf(it) }
+        val isHeard = tags.any { isHeardOf(it, sms.isCode) }
         // RECV-4: the same message given twice has one alert, and the second of two may be only shown.
         val isRepeat = model.sms.count { it.body == sms.body } > 1
         val isThere = isHeard || (!sms.isCode && isRepeat && tags.any { it in phone.android.everListed })
@@ -135,8 +138,9 @@ private fun World.alerted(seen: Seen) {
 private fun World.notices(seen: Seen) {
     model.notices.filter { it.isTaken }.forEach { noticed ->
         val messages = seen.inbox.filter { it.ref.kind == MessageKind.MMS && "m${noticed.n}." in it.body }
-        // A good answer ends in the message, unless a later one refused.
-        val isLost = noticed.isGiven && !noticed.isRefused && messages.isEmpty()
+        // A good answer ends in the message; a later refusal leaves at least the notice (docs/data-model.md).
+        val isLeft = noticed.isRefused && noticeRows(noticed.transactionId).isNotEmpty()
+        val isLost = noticed.isGiven && !isLeft && messages.isEmpty()
         check(!isLost, "1 picture lost") { "m${noticed.n}" }
         if (noticed.mayBeBlocked || noticed.mayBeQuiet || messages.any { it.isRead }) return@forEach
         val tags = noticed.tags + messages.map(seen::tagOf)
@@ -145,6 +149,8 @@ private fun World.notices(seen: Seen) {
 }
 
 private fun World.oneTextPlace(seen: Seen) {
+    // Each "your answer is lost" alert speaks for one answer: of its chat, or of none it could name.
+    val told = phone.toldLost.toMutableList()
     val drafts = seen.drafts
     val sends = seen.sends
     model.taps.forEach { tap ->
@@ -158,24 +164,28 @@ private fun World.oneTextPlace(seen: Seen) {
         // Known limit: a reply given twice after a failure can leave its text twice in the draft.
         val isAnswerCutShort = tap.way in listOf(Way.REPLY, Way.CALL) && !tap.isDone
         val isOnce = inDraft <= (if (isAnswerCutShort) 2 else 1) && inSend <= 1 && !(inDraft > 0 && inSend > 0)
-        check(isOnce, "4 two places") { where }
-        val isSomewhere = inDraft + inSend + inStore > 0 || handed || isKeptElsewhere(tap, sends)
+        check(isOnce || isKnownDouble(tap, drafts, sends, handed), "4 two places") { where }
+        val isSomewhere =
+            inDraft + inSend + inStore > 0 || handed || isPictureRow(tap, sends) || isToldLost(tap, told)
         // A tap that the process ended inside may be lost with the box or the button that held it.
         check(isSomewhere || !tap.isDone || tap.isOverwritten, "4 text gone") { where }
     }
 }
 
-private fun World.isKeptElsewhere(
+// Takes the alert that speaks for this tap, so that it speaks for no other.
+private fun World.isToldLost(
     tap: Tapped,
-    sends: List<SendRow>,
+    told: MutableList<String?>,
 ): Boolean {
     val isAnswer = tap.way == Way.REPLY || tap.way == Way.CALL
-    val isToldLost = isAnswer && (keyOf(tap.chat) in phone.toldLost || null in phone.toldLost)
-    // A picture message's text is in the parts of its row, not in the send.
-    val isPictureRow =
-        tap.way == Way.PICTURE && sends.any { it.kind == MessageKind.MMS && it.chatKey == keyOf(tap.chat) }
-    return isToldLost || isPictureRow
+    return isAnswer && tap.isDone && !tap.isOverwritten && (told.remove(keyOf(tap.chat)) || told.remove(null))
 }
+
+// A picture message's text is in the parts of its row, not in the send.
+private fun isPictureRow(
+    tap: Tapped,
+    sends: List<SendRow>,
+) = tap.way == Way.PICTURE && sends.any { it.kind == MessageKind.MMS && it.chatKey == keyOf(tap.chat) }
 
 private fun World.nothingWaits(seen: Seen) {
     val waiting = seen.sends.filter { it.state == SendState.UNDO_WAIT || it.state == SendState.SENDING }
