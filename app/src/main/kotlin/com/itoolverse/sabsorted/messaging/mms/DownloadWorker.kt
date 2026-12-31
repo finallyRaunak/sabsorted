@@ -21,6 +21,9 @@ internal const val PICTURE_WORK = "picture-messages"
 /** For what needs no network, while the job above waits for one. */
 internal const val PICTURE_LOCAL_WORK = "picture-messages-local"
 
+/** Marks a job that has no network condition, of either name. */
+internal const val LOCAL_ONLY = "picture-messages-offline"
+
 /** A fetch with no result after this long of running time is taken for lost. */
 private const val LOST_AFTER_MINUTES = 10L
 internal val LOST_AFTER_MS = TimeUnit.MINUTES.toMillis(LOST_AFTER_MINUTES)
@@ -62,6 +65,9 @@ internal class DownloadSchedule(
 
     val isInJob get() = running != null
 
+    /** The run has no network condition, and may be offline: nothing is fetched or answered in it. */
+    var isLocalOnly = false
+
     fun plan(dues: List<Due>) {
         val first = dues.minByOrNull { it.atMs }
         if (first == null) {
@@ -82,16 +88,16 @@ internal class DownloadSchedule(
         due: Due,
     ) {
         val network = if (due.needsNetwork) NetworkType.CONNECTED else NetworkType.NOT_REQUIRED
-        val request =
+        val builder =
             OneTimeWorkRequest
                 .Builder(DownloadWorker::class.java)
                 .setInitialDelay((due.atMs - clock()).coerceAtLeast(SOONEST_MS), TimeUnit.MILLISECONDS)
                 .setConstraints(Constraints.Builder().setRequiredNetworkType(network).build())
-                // All the job is given: which of the two it is.
+                // All the job is given: which of the two it is, and whether it was promised a network.
                 .addTag(name)
-                .build()
+        if (!due.needsNetwork) builder.addTag(LOCAL_ONLY)
         val policy = if (name == running) ExistingWorkPolicy.APPEND_OR_REPLACE else ExistingWorkPolicy.REPLACE
-        work.enqueue(name, policy, request)
+        work.enqueue(name, policy, builder.build())
     }
 }
 
@@ -108,7 +114,7 @@ class DownloadWorker(
         withContext(Dispatchers.IO) {
             val source = applicationContext as? DownloadSource ?: return@withContext ListenableWorker.Result.failure()
             val job = if (PICTURE_LOCAL_WORK in tags) PICTURE_LOCAL_WORK else PICTURE_WORK
-            source.downloads().due(job) { isStopped }
+            source.downloads().due(job, LOCAL_ONLY in tags) { isStopped }
             ListenableWorker.Result.success()
         }
 }

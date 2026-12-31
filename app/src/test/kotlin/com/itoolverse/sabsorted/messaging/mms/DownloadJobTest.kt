@@ -5,6 +5,7 @@ import androidx.work.ExistingWorkPolicy.REPLACE
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequest
 import com.itoolverse.sabsorted.data.user.DownloadState
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -175,6 +176,44 @@ class DownloadJobTest {
                 .map { it.first }
         val ofLocal = PICTURE_LOCAL_WORK to ExistingWorkPolicy.APPEND_OR_REPLACE
         assertEquals(listOf(ofLocal, PICTURE_WORK to REPLACE), asked.zip(world.work.policies))
+    }
+
+    // Offline each try would fail and make the next one wait longer, long after the network is back.
+    @Test
+    fun aRunWithoutANetworkFetchesAndAnswersNothing() {
+        world.fetch(world.notice("T1"))
+        world.answer(textMessage("Hello"))
+        val answered = world.port.answers.size
+        world.choices = null
+        world.fetch(world.notice("T2", location = SECOND_PLACE))
+        world.choices = DownloadChoices(isAutomatic = true, isAllowedRoaming = false)
+        minutes(2)
+        val before = world.rows().map { it.operationId to it.state }.toSet()
+        val tries = operations()
+
+        world.job(PICTURE_LOCAL_WORK)
+
+        assertEquals(1, world.port.fetches.size)
+        assertEquals(answered, world.port.answers.size)
+        assertEquals(before, world.rows().map { it.operationId to it.state }.toSet())
+        assertEquals(tries, operations())
+        assertEquals(true, needsNetwork(world.work.pending.getValue(PICTURE_WORK)))
+    }
+
+    private fun operations() =
+        runBlocking { world.rows().map { world.dao.operation(it.operationId) } }
+            .map { it?.attempts to it?.nextTryAt }
+
+    // The first job too, where what is due first needs no network.
+    @Test
+    fun everyJobWithoutANetworkConditionIsToldSo() {
+        anAnswerAndAWriteToDo { world.now += SECOND }
+        world.now += SECOND
+        world.fetch(world.notice("T3", location = "http://mmsc.invalid/3"))
+
+        world.work.asked.forEach { (_, job) ->
+            assertEquals(!needsNetwork(job), LOCAL_ONLY in job.tags)
+        }
     }
 
     private fun assertDelaysGrow(from: Int = 0) {

@@ -34,8 +34,9 @@ class Downloader(
     /** The job's run: as [recover], from inside the job. */
     suspend fun due(
         job: String = PICTURE_WORK,
+        isLocalOnly: Boolean = false,
         isStopped: () -> Boolean = { false },
-    ) = locked(job) {
+    ) = locked(job, isLocalOnly) {
         if (!isStopped()) pass()
     }
 
@@ -139,7 +140,9 @@ class Downloader(
         val download = records.ofOperation(id)?.download ?: return
         val now = parts.clock()
         val due = dueOf(download)
-        val isStuck = due != null && due.atMs <= now && !download.isOver
+        // What needs the network was not tried in a run without one, and waits no longer for that.
+        val isUntried = schedule.isLocalOnly && due?.needsNetwork == true
+        val isStuck = due != null && due.atMs <= now && !download.isOver && !isUntried
         if (!isStuck || !parts.access.isReady()) return
         val after = download.change(operation = { copy(updatedAt = now, nextTryAt = now + nextDelayMs(this)) })
         records.save(download, after)
@@ -147,10 +150,12 @@ class Downloader(
 
     private suspend fun <T> locked(
         job: String? = null,
+        isLocalOnly: Boolean = false,
         work: suspend () -> T,
     ): T =
         parts.lock.withLock {
             schedule.running = job
+            schedule.isLocalOnly = isLocalOnly
             try {
                 try {
                     work()
@@ -160,6 +165,7 @@ class Downloader(
                 }
             } finally {
                 schedule.running = null
+                schedule.isLocalOnly = false
             }
         }
 

@@ -25,7 +25,7 @@ internal class DownloadSteps(
     private val records: DownloadRecords,
     private val schedule: DownloadSchedule,
 ) {
-    val acknowledge = Acknowledge(parts, records)
+    val acknowledge = Acknowledge(parts, records) { schedule.isLocalOnly }
     val store = StoreSteps(parts, records, acknowledge)
 
     /** Goes on with one download as far as it can now. */
@@ -65,7 +65,7 @@ internal class DownloadSteps(
         when {
             isStored -> Unit
             !byPerson && isOpen && isExpired(download) -> store.giveUp(download, notice, DownloadState.MMS_EXPIRED)
-            byPerson || (isAllowed(download) && isDue(download)) -> fetch(download)
+            byPerson || (!schedule.isLocalOnly && isAllowed(download) && isDue(download)) -> fetch(download)
         }
     }
 
