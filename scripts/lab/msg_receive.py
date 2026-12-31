@@ -48,7 +48,7 @@ def _notices(bench, number, ask=True):
 
 SECOND = "NoticeReceivedReceiver"
 # The column of a fetched picture's row that keeps the id its notice gave.
-NOTICE_ID_COLUMN = "resp_txt"
+NOTICE_ID_COLUMN = "retr_txt"
 
 
 def _announced_again(bench):
