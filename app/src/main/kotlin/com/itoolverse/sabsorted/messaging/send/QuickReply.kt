@@ -107,8 +107,8 @@ class AlertReplyNotices(
 /**
  * "Reply with a message" on the call screen: the person's choice there is the tap on Send (SEND-15). It is
  * handed over at most once. It goes on the SIM the call names; where it names none, on the only SIM; and where
- * that SIM is not there or cannot be told, nothing is sent and the text waits in the chat. A request given again is only kept, and so
- * is every one while the app is in its reduced state.
+ * that SIM is not there or cannot be told, nothing is sent and the text waits in the chat. A request given again
+ * is only kept, and so is every one while the app is in its reduced state.
  */
 class QuickReply(
     private val replies: ReplySends,

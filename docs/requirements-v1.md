@@ -241,7 +241,7 @@ In version 1, with their requirements still to be written before the screens the
 ## MMS: pictures and groups
 
 - **MMS-1** The person can attach a picture or file, preview it, remove it, and see its size. Received attachments can be opened, saved and shared.
-- **MMS-2** Each mobile network limits the size of a picture message ([carrier settings](https://developer.android.com/reference/android/telephony/CarrierConfigManager)). A large picture is made smaller to fit, and the person sees the result before sending. The "MMS size limit" setting defaults to the network's limit. **(Proposed)**
+- **MMS-2** Each mobile network limits the size of a picture message ([carrier settings](https://developer.android.com/reference/android/telephony/CarrierConfigManager)). A large picture is made smaller to fit, and the person sees the result before sending. The "MMS size limit" setting defaults to the network's limit. **(Proposed)** "Try again" is held to the limits of the SIM it would go on, size and number of people, and to the setting as it is then; over one of them nothing is sent and the message stays.
   - If a file cannot be made small enough, it is not attached and the app says the limit.
 - **MMS-3** Sending uses the states of `SEND-6`.
   - A definite failure, such as mobile data being off, shows "Not sent" with the reason and "Tap to try again", unless an earlier try may have gone: then it shows "Not sure if sent".

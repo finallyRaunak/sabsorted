@@ -258,7 +258,7 @@ class PictureSender(
         seenAttempt: Int,
     ): PictureStart =
         locked {
-            val start = retrying.run(sendId, subId, seenAttempt, waits.ids)
+            val start = retrying.run(sendId, subId, seenAttempt, waits.ids, choices()?.limitKb)
             // A SIM named for another try is the person's choice for the chat.
             if (start is PictureStart.HandedOver && subId != null) {
                 records.send(sendId)?.let { parts.sender.sims.remember(it.chatKey, subId) }

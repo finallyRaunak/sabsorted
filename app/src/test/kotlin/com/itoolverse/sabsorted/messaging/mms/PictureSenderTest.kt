@@ -233,6 +233,43 @@ class PictureSenderTest {
         assertEquals(emptyList<Any>(), phone.sends())
     }
 
+    private fun failedToTwo(): () -> PictureStart {
+        handOver()
+        phone.answer(0, NO_DATA)
+        val send = phone.sends().single()
+        return { runBlocking { phone.sender.retry(send.id, null, send.attempt) } }
+    }
+
+    private fun assertNothingMoreWent() {
+        assertEquals(1, phone.given.size)
+        assertEquals(SendState.FAILED, phone.state())
+        assertEquals(listOf(FAILED_BOX), phone.boxes())
+    }
+
+    @Test
+    fun anotherTryGoesByTheNumberOfPeopleTheSimTakes() {
+        val again = failedToTwo()
+        phone.limits = PictureLimits(maxRecipients = 1)
+
+        assertEquals(PictureStart.Refused(PictureRefusal.TooManyPeople(1)), again())
+        assertNothingMoreWent()
+    }
+
+    @Test
+    fun anotherTryGoesByThePersonsOwnSizeLimit() {
+        phone.draft("made up words")
+        phone.attach(bytes = photo(4000))
+        phone.send()
+        phone.answer(0, NO_DATA)
+        val send = phone.sends().single()
+        phone.choices = PictureChoices(limitKb = 1)
+
+        val start = runBlocking { phone.sender.retry(send.id, null, send.attempt) }
+
+        assertEquals(PictureStart.Refused(PictureRefusal.TooLarge(1024)), start)
+        assertNothingMoreWent()
+    }
+
     @Test
     fun theTimerHandsOverAndALateOneDoesNot() {
         phone.choices = PictureChoices(undoMs = 5_000)
