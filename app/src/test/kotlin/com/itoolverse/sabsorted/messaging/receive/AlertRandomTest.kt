@@ -6,6 +6,7 @@ import com.itoolverse.sabsorted.messaging.alert.AlertKey
 import com.itoolverse.sabsorted.messaging.alert.AlertState
 import com.itoolverse.sabsorted.messaging.alert.NewAlert
 import com.itoolverse.sabsorted.messaging.alert.senderKeyOf
+import com.itoolverse.sabsorted.parser.AlertChannel
 import com.itoolverse.sabsorted.parser.MessageSorter
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -49,6 +50,9 @@ abstract class AlertRandomRuns(
         /** A tag for each sound made while the store took no write: its mark was refused. */
         private val unmarked = mutableListOf<String>()
 
+        /** Bodies that had sounded, and had no row written as alerted, when a process ended. */
+        private val unnoted = mutableSetOf<String>()
+
         /** How far the clock has been moved, in all. It stays within hours of where it began. */
         private var jumped = 0L
 
@@ -57,6 +61,7 @@ abstract class AlertRandomRuns(
             val keyOf = { sender: String -> none.senderKeyOf(sender, null, world.numberFormatter())!! }
             world.state.state = AlertState(blocked = setOf(keyOf(BLOCKED)), muted = setOf(keyOf(MUTED)))
             world.set { copy(isSmsCreatorTrusted = true) }
+            life.onEnd = ::noteEnd
             life.start()
             repeat(MOVES) {
                 world.now += 1_000
@@ -95,14 +100,33 @@ abstract class AlertRandomRuns(
 
                 10 -> picture()
 
-                // Both after the rows have come: a code that sounded before its row is not noted by then.
-                11 -> life.sync().also { life.restart() }
+                // With the rows there or not yet: a code may have sounded before its row.
+                11 -> syncOrNot().also { life.restart() }
 
-                12 -> life.sync().also { life.dismiss() }
+                12 -> syncOrNot().also { life.dismiss() }
 
                 else -> life.start(StartReason.entries.random(random))
             }
             life.stepsLeft = -1
+        }
+
+        private fun syncOrNot() {
+            if (random.nextBoolean()) life.sync()
+        }
+
+        private fun noteEnd() {
+            val noted =
+                life.index.rows
+                    .filterValues { it.isAlerted }
+                    .keys
+                    .mapNotNull { world.bodyOf(AlertKey.Row(it, 0)) }
+                    .toSet()
+            val sounded = world.alerts.sounds.toSet()
+            world.alerts.posted
+                .filter { it.key.tag in sounded }
+                .mapNotNull { it.body }
+                .filterNot { it in noted }
+                .let(unnoted::addAll)
         }
 
         private fun body(): String {
@@ -204,15 +228,22 @@ abstract class AlertRandomRuns(
         private fun isThere(body: String) = world.heldBodies().contains(body) || world.storedBodies().contains(body)
 
         // Sounds allowed beyond one for each end of the process: one for each mark the store refused, and one
-        // where a later process cannot know of the first (DATA-16), as of a code that sounded off the codes
-        // channel, or while it was held and has no file left.
+        // where a later process cannot know of the first (DATA-16): a late code whose first alert was off the
+        // codes channel, with a process ended before its row said so, or one that sounded while it was held and
+        // has no file left.
         private fun more(
             body: String,
             posted: List<NewAlert>,
         ): Int {
             val tags = posted.map { it.key.tag }.toSet()
-            val isUnknown = "LATE" in body || posted.any { it.key is AlertKey.Held }
-            return unmarked.count { it in tags } + if (isUnknown) 1 else 0
+            val isLate = "LATE" in body && posted.firstOrNull()?.channel != AlertChannel.CODES && body in unnoted
+            val files =
+                world.held
+                    .list()
+                    .map { it.id }
+                    .toSet()
+            val isFileGone = posted.any { alert -> (alert.key as? AlertKey.Held)?.let { it.fileId !in files } == true }
+            return unmarked.count { it in tags } + listOf(isLate, isFileGone).count { it }
         }
 
         @Suppress("CyclomaticComplexMethod") // One check for each kind of message.
@@ -221,7 +252,12 @@ abstract class AlertRandomRuns(
             pictures.forEach { ref ->
                 val posted = world.alerts.posted.filter { (it.key as? AlertKey.Row)?.ref == ref }
                 val isCounted = world.alerts.counted.any { it is AlertKey.Row && it.ref == ref }
-                assertTrue("seed $seed: picture silent", posted.isNotEmpty() || isCounted)
+                val tags = posted.map { it.key.tag }.toSet()
+                val sounds = world.alerts.sounds.count { it in tags }
+                assertTrue("seed $seed: picture silent", sounds > 0 || isCounted)
+                // And one for each mark the store refused.
+                val most = 1 + life.deaths + unmarked.count { it in tags }
+                assertTrue("seed $seed: picture $sounds sounds, ${life.deaths} ends", sounds <= most)
                 assertTrue("seed $seed: picture as waiting", posted.all { it.content == AlertContent.TEXT })
             }
             sent.forEach { (body, kind) ->

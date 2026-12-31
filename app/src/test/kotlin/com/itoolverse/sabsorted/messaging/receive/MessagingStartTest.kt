@@ -259,4 +259,32 @@ class MessagingStartTest {
 
         assertEquals(listOf("told"), done)
     }
+
+    // A screen that closes before its turn comes must not stop every later opening.
+    @Test
+    fun anOpeningCancelledWhileItWaitsLeavesLaterOnesToRun() =
+        runTest {
+            val gate = CompletableDeferred<Unit>()
+            var holds = false
+            val reduced = ReducedState(record, { NOW }, 7, { 1 }, { 1_000 })
+            val gated =
+                MessagingStart(reduced, {}) {
+                    done.add(it.word)
+                    if (holds && it == StartStepName.HELD) gate.await()
+                }
+            gated.run(StartReason.PROCESS)
+            holds = true
+            val running = launch { gated.run(StartReason.ROLE_REGAINED) }
+            runCurrent()
+            val waiting = launch { gated.run(StartReason.APP_OPENED) }
+            runCurrent()
+
+            waiting.cancel()
+            gate.complete(Unit)
+            running.join()
+            done.clear()
+            gated.run(StartReason.APP_OPENED)
+
+            assertEquals(opening, done)
+        }
 }

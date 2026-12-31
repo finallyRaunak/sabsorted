@@ -11,6 +11,7 @@ import com.itoolverse.sabsorted.messaging.alert.AlertContent
 import com.itoolverse.sabsorted.messaging.alert.AlertEnd
 import com.itoolverse.sabsorted.messaging.alert.AlertKey
 import com.itoolverse.sabsorted.messaging.alert.AlertStateFile
+import com.itoolverse.sabsorted.messaging.alert.AlertWay
 import com.itoolverse.sabsorted.messaging.alert.MessageAlerts
 import com.itoolverse.sabsorted.messaging.alert.NewAlert
 import com.itoolverse.sabsorted.messaging.hand.Hand
@@ -40,6 +41,7 @@ interface ReceiveParts {
 class ReceiveMemory(
     val arrivals: ArrivalClock,
     val deliveries: Deliveries,
+    val unsettled: Unsettled = Unsettled(),
 ) {
     companion object {
         val process = ReceiveMemory(ArrivalClock.process, Deliveries.process)
@@ -133,7 +135,23 @@ class Receiver(
             val received = if (isJustReceived) receiving { elapsed() } else null
             val alerts = receiving { alertsOf(saved, judged, received, copyId) }
             lastCopy = alerts.orEmpty().mapNotNull { it.key as? AlertKey.LastCopy }
-            isHandedOver = alerts != null && post(alerts, hand, replaces)
+            if (alerts != null) {
+                memory.unsettled.post(sameAs(saved)) { isRepeat, settled ->
+                    val repeated =
+                        if (isRepeat) {
+                            val quiet = judged.with(way = AlertWay.HOLD_BACK)
+                            receiving { alertsOf(saved, quiet, received, copyId) }
+                        } else {
+                            null
+                        }
+                    if (!post(repeated ?: alerts, hand, replaces, settled)) {
+                        receiving { hand.release() }
+                        settled(false)
+                    }
+                }
+                // Released by the alert, now or once the first copy's is settled.
+                isHandedOver = true
+            }
         } finally {
             if (!isHandedOver) receiving { hand.release() }
         }
@@ -203,13 +221,26 @@ class Receiver(
         return SavedMessage(kept, null, null, raw.subId, arrivedAtMs, null, content)
     }
 
-    /** True when every alert was taken, and [hand] is then released by the last to be settled. */
+    // The test of a repeat in the receive steps, which needs the first copy to be marked: with no sent time two
+    // equal messages cannot be told from one delivered twice.
+    private fun sameAs(saved: SavedMessage): Any? {
+        val sent = saved.sentAtMs?.takeIf { it > 0 }
+        val isTold = sent == null || saved.body == null || saved.kept == Kept.Nowhere
+        return if (isTold) null else listOf(saved.sender, saved.body, sent)
+    }
+
+    /**
+     * True when every alert was taken, and [hand] is then released by the last to be settled. [settled] is then
+     * told whether all of them are there, or are held back on purpose.
+     */
     private fun post(
         alerts: List<NewAlert>,
         hand: Hand,
         replaces: List<AlertKey>,
+        settled: (Boolean) -> Unit,
     ): Boolean {
         val open = AtomicInteger(alerts.size)
+        val isThere = AtomicBoolean(true)
         val taken =
             alerts.map { alert ->
                 val isSettled = AtomicBoolean()
@@ -218,7 +249,12 @@ class Receiver(
                 val settle = { end: AlertEnd ->
                     if (isSettled.compareAndSet(false, true)) {
                         parts.removeReplaced(old, end)
-                        if (open.decrementAndGet() == 0) hand.release()
+                        if (end == AlertEnd.NOT_SHOWING || end == AlertEnd.NOT_ALLOWED) isThere.set(false)
+                        if (open.decrementAndGet() == 0) {
+                            // The next copy is posted before this hand lets go, so the process stays.
+                            settled(isThere.get())
+                            hand.release()
+                        }
                     }
                 }
                 val post = {

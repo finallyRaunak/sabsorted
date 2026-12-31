@@ -1,15 +1,19 @@
 package com.itoolverse.sabsorted.messaging.receive
 
+import com.itoolverse.sabsorted.data.fake.storedMms
 import com.itoolverse.sabsorted.data.fake.storedSms
+import com.itoolverse.sabsorted.data.fake.textPart
 import com.itoolverse.sabsorted.data.model.MessageBox
 import com.itoolverse.sabsorted.data.model.MessageRef
 import com.itoolverse.sabsorted.data.model.StoredMessage
 import com.itoolverse.sabsorted.messaging.alert.AlertKey
 import com.itoolverse.sabsorted.messaging.alert.AlertMark
 import com.itoolverse.sabsorted.messaging.alert.AlertWay
+import com.itoolverse.sabsorted.messaging.hand.Hand
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import kotlin.concurrent.thread
 
 private const val AT = NOW - 1_000
 
@@ -42,6 +46,51 @@ class AlertUpdatesTest {
                 { again.addAll(it) },
             ).run(refs.toList())
         }
+
+    // A picture message keeps what was read of its text: an update without it would take it off the screen.
+    @Test
+    fun aPictureMessageKeepsItsTextInTheUpdate() {
+        val ref = world.mms(AT)
+        val date = AT / 1_000 * 1_000
+        messages[ref] = storedMms(id = ref.id, dateMs = date, parts = listOf(textPart(0, "made up caption")))
+        world.marks[ref to date] = SortedAs(isScam = true)
+        world.alerts.listed.add(AlertKey.Row(ref, date).tag)
+
+        run(ref)
+
+        assertEquals(
+            "made up caption",
+            world.alerts.updated
+                .single()
+                .body,
+        )
+    }
+
+    // Its alert may still be on the way to it: a message not yet saved may be this very one.
+    @Test
+    fun itWaitsForAMessageThatHasNoRowYet() {
+        val ref = message(SortedAs(isScam = true))
+        lateinit var hand: Hand
+        thread { hand = world.inHand.take() }.join()
+        var isSaved = false
+        var readAfterSaved = false
+        val updating =
+            thread {
+                runBlocking {
+                    AlertUpdates(world, world.inHand, world.phone, { world.sortedAs(it) }, { asked ->
+                        readAfterSaved = isSaved
+                        asked.mapNotNull { messages[it] }
+                    }).run(listOf(ref))
+                }
+            }
+        while (updating.state != Thread.State.TIMED_WAITING && updating.isAlive) Thread.yield()
+        isSaved = true
+        hand.release()
+        updating.join()
+
+        assertEquals(true, readAfterSaved)
+        assertEquals(1, world.alerts.updated.size)
+    }
 
     private fun updates() = world.alerts.updated.map { Triple((it.key as AlertKey.Row).ref, it.mark, it.way) }
 

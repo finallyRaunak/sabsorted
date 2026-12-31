@@ -64,6 +64,9 @@ internal class AlertLife(
     var deaths = 0
         private set
 
+    /** Called as a process ends, before the next one is there. */
+    var onEnd: () -> Unit = {}
+
     val index = FakeIndex(world)
     private var process = Process()
 
@@ -155,7 +158,8 @@ internal class AlertLife(
                 unsavedWaitMs = 0,
             )
 
-        private val updates = AlertUpdates(this, inHand, checked, { index.sortedAs(it) }, index::read)
+        private val updates =
+            AlertUpdates(this, inHand, checked, { index.sortedAs(it) }, index::read, unsavedWaitMs = 0)
 
         suspend fun sorted(refs: List<MessageRef>) {
             if (refs.isNotEmpty()) SortingSteps(lateCodes, updates).run(refs)
@@ -238,6 +242,7 @@ internal class AlertLife(
 
     fun restart() {
         stepsLeft = -1
+        onEnd()
         process = Process()
     }
 

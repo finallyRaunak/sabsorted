@@ -8,17 +8,29 @@ class FakeAlertFloor(
 ) : AlertFloor {
     var value: Long? = null
 
+    // As the file beside the real floor: there has been one, also once [value] is set back to null.
+    private var wasWritten = false
+
     override fun lowerTo(ms: Long) {
-        value = minOf(ms, value ?: (clock() - DAY_MS))
+        val known = value
+        value =
+            if (known == null && !wasWritten) {
+                Math.floorDiv(ms, SECOND_MS) * SECOND_MS
+            } else {
+                minOf(ms, known ?: (clock() - DAY_MS))
+            }
+        wasWritten = true
     }
 
     override fun startAt(ms: Long) {
         if (value == null) value = ms
+        wasWritten = true
     }
 
     override fun now() = value
 
     private companion object {
-        const val DAY_MS = 24 * 60 * 60 * 1_000L
+        const val SECOND_MS = 1_000L
+        const val DAY_MS = 24 * 60 * 60 * SECOND_MS
     }
 }

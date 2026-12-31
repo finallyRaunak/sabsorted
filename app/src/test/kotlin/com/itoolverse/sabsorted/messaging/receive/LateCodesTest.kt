@@ -18,6 +18,9 @@ import org.junit.Test
 
 private const val AT = NOW - 1_000
 
+/** A code the quick check does not find: its first alert was off the codes channel. */
+private const val LATE = "made up LATE 100001"
+
 private class FakeCodeRows : CodeRows {
     val refs = mutableListOf<MessageRef>()
     val alerted = mutableListOf<MessageRef>()
@@ -46,17 +49,20 @@ class LateCodesTest {
     private val messages = mutableMapOf<MessageRef, StoredMessage>()
     private val again = mutableListOf<MessageRef>()
 
+    @Suppress("LongParameterList") // The columns a test sets.
     private fun code(
         at: Long = AT,
         creator: String? = OWN_PACKAGE,
         isRead: Boolean = false,
         box: MessageBox = MessageBox.INBOX,
+        body: String = LATE,
+        seen: Int = 1,
     ): MessageRef {
-        val ref = world.sms(body = OTP, at = at, sentAt = at - 500, creator = creator, seen = 1)
+        val ref = world.sms(body = body, at = at, sentAt = at - 500, creator = creator, seen = seen)
         val sample =
             storedSms(
                 id = ref.id,
-                body = OTP,
+                body = body,
                 address = SENDER,
                 dateMs = at,
                 dateSentMs = at - 500,
@@ -91,7 +97,7 @@ class LateCodesTest {
 
     @Test
     fun aCodeWhoseFirstAlertMadeNoSoundSoundsOnceOnTheCodesChannel() {
-        val ref = code()
+        val ref = code(body = OTP)
         world.alerts.listed.add(key(ref).tag)
         memory.note(key(ref), Heard.SILENT)
 
@@ -132,15 +138,48 @@ class LateCodesTest {
         way: AlertWay,
     ) = NewAlert(key(ref, at), null, SENDER, OTP, null, channel, way, at, null, 1, AlertContent.TEXT)
 
+    // The normal way of a late code: its alert sounded, and only then was the code found. Written, or a later
+    // process would sound it again.
     @Test
-    fun oneThatSoundedOrWasHeldBackIsNotAlertedAgain() {
-        memory.note(key(code()), Heard.SOUNDED)
-        memory.note(key(code(at = AT - 10), AT - 10), Heard.HELD_BACK)
+    fun oneThatSoundedIsNotAlertedAgainAndIsNoted() {
+        val ref = code()
+        memory.note(key(ref), Heard.SOUNDED)
+
+        run()
+
+        assertEquals(emptyList<String>(), world.alerted)
+        assertEquals(listOf(ref), rows.alerted)
+    }
+
+    @Test
+    fun oneThatWasHeldBackIsNotAlerted() {
+        memory.note(key(code()), Heard.HELD_BACK)
 
         run()
 
         assertEquals(emptyList<String>(), world.alerted)
         assertEquals(emptyList<MessageRef>(), rows.alerted)
+    }
+
+    @Test
+    fun aCodeHeldAndNeverAlertedStillRings() {
+        val ref = code()
+        holdMemory.rows["made-up"] = HoldMemory.Row(ref, AT, wasAlerted = false)
+
+        run()
+
+        assertEquals(listOf(key(ref).tag), world.alerts.sounds)
+    }
+
+    // The id was another message's before.
+    @Test
+    fun aHeldFileOfAnotherDateSaysNothingOfThisMessage() {
+        val ref = code()
+        holdMemory.rows["made-up"] = HoldMemory.Row(ref, AT - 5, wasAlerted = true)
+
+        run()
+
+        assertEquals(listOf(key(ref).tag), world.alerts.sounds)
     }
 
     @Test
@@ -196,8 +235,8 @@ class LateCodesTest {
     @Test
     fun aMessageDeliveredTwiceRingsOnce() {
         listOf(AT - 10, AT).forEach { at ->
-            val ref = world.sms(body = OTP, at = at, sentAt = AT - 500, seen = 1)
-            messages[ref] = storedSms(id = ref.id, body = OTP, address = SENDER, dateMs = at, dateSentMs = AT - 500)
+            val ref = world.sms(body = LATE, at = at, sentAt = AT - 500, seen = 1)
+            messages[ref] = storedSms(id = ref.id, body = LATE, address = SENDER, dateMs = at, dateSentMs = AT - 500)
             rows.refs.add(ref)
             rows.dates[ref] = at
         }
@@ -243,7 +282,7 @@ class LateCodesTest {
     // Held back as a repeat when it came: after a restart nothing remembers that.
     @Test
     fun aRepeatOfAnAlertedDeliveryNeverRingsLate() {
-        world.sms(body = OTP, at = AT, sentAt = AT - 500, seen = 1)
+        world.sms(body = LATE, at = AT, sentAt = AT - 500, seen = 1)
         val repeat = code()
 
         run()
@@ -285,7 +324,7 @@ class LateCodesTest {
     // After a restart and a swipe only the file told that it was alerted, and the quick check had found it then.
     @Test
     fun aCodeTheQuickCheckFoundWhileHeldAndAlertedIsNotAlertedAgain() {
-        val ref = code()
+        val ref = code(body = OTP, seen = 0)
         holdMemory.rows["made-up"] = HoldMemory.Row(ref, AT, wasAlerted = true)
 
         run()
@@ -309,10 +348,31 @@ class LateCodesTest {
     @Test
     fun theFirstCopyRingsLateAlsoWhereOnlyItIsAskedFor() {
         val first = code()
-        world.sms(body = OTP, at = AT, sentAt = AT - 500, seen = 1)
+        world.sms(body = LATE, at = AT, sentAt = AT - 500, seen = 1)
 
         run(listOf(first))
 
         assertEquals(listOf(key(first).tag), world.alerts.sounds)
+    }
+
+    // It rang on the codes channel as it came, and the process ended before its row was there to say so. Swiped
+    // away since, so only the store still knows.
+    @Test
+    fun aCodeTheQuickCheckFindsAndTheStoreMarksAsAlertedIsOnlyNoted() {
+        val ref = code(body = OTP)
+
+        run()
+
+        assertEquals(emptyList<String>(), world.alerted)
+        assertEquals(listOf(ref), rows.alerted)
+    }
+
+    @Test
+    fun aCodeTheQuickCheckFindsThatWasNeverAlertedRings() {
+        val ref = code(body = OTP, seen = 0)
+
+        run()
+
+        assertEquals(listOf(key(ref).tag), world.alerts.sounds)
     }
 }

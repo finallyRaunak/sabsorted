@@ -75,30 +75,45 @@ class MessagingStart(
         val isOpening = reason == StartReason.APP_OPENED
         // Openings while a start runs follow it once.
         if (isOpening && !openingWaits.compareAndSet(false, true)) return tell()
-        turn.withLock {
-            if (isOpening) openingWaits.set(false)
-            val isFirst = begun.compareAndSet(false, true)
-            when {
-                isFirst -> {
-                    all(onAlerted = tell)
-                    if (isOpening) steps(listOf(StartStepName.APP_OPENED))
-                }
-
-                // What was paused or left unsettled without the role goes on again.
-                reason == StartReason.ROLE_REGAINED -> {
-                    all(onAlerted = tell)
-                }
-
-                reason == StartReason.TIME_SET -> {
-                    steps(CHECKS, tell)
-                }
-
-                isOpening -> {
-                    steps(OPENING, tell)
-                }
+        var isWaiting = isOpening
+        try {
+            turn.withLock {
+                if (isWaiting) openingWaits.set(false)
+                isWaiting = false
+                stepsFor(reason, tell)
             }
+        } finally {
+            // Cancelled before its turn: the next opening is not to wait for this one.
+            if (isWaiting) openingWaits.set(false)
         }
         tell()
+    }
+
+    private suspend fun stepsFor(
+        reason: StartReason,
+        tell: () -> Unit,
+    ) {
+        val isOpening = reason == StartReason.APP_OPENED
+        val isFirst = begun.compareAndSet(false, true)
+        when {
+            isFirst -> {
+                all(onAlerted = tell)
+                if (isOpening) steps(listOf(StartStepName.APP_OPENED))
+            }
+
+            // What was paused or left unsettled without the role goes on again.
+            reason == StartReason.ROLE_REGAINED -> {
+                all(onAlerted = tell)
+            }
+
+            reason == StartReason.TIME_SET -> {
+                steps(CHECKS, tell)
+            }
+
+            isOpening -> {
+                steps(OPENING, tell)
+            }
+        }
     }
 
     /**

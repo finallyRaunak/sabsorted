@@ -23,10 +23,12 @@ class AlertUpdates(
     private val read: suspend (List<MessageRef>) -> List<StoredMessage>,
     private val again: (List<MessageRef>) -> Unit = {},
     private val checks: BoundedCheck = BoundedCheck(),
+    private val unsavedWaitMs: Long = 2_000,
 ) : AfterSorting {
     override suspend fun run(refs: Collection<MessageRef>?) {
         // A look at everything is after no sorting: only what was just sorted changes an alert.
         if (refs == null || !phone.access.isReady()) return
+        if (inHand.hasUnsaved) inHand.awaitEmpty(unsavedWaitMs)
         val free = refs.filterNot { ref -> inHand.afterRelease(ref) { again(listOf(ref)) } }
         val messages = if (free.isEmpty()) emptyList() else read(free).filter { it.box == MessageBox.INBOX }
         val says = if (messages.isEmpty()) emptyMap() else sorted(messages.associate { it.ref to it.dateMs })
@@ -45,7 +47,7 @@ class AlertUpdates(
             SavedMessage(
                 Kept.Row(message.ref),
                 message.sender,
-                textOf(message).takeIf { isSms },
+                textOf(message),
                 message.subId,
                 message.dateMs,
                 message.dateSentMs.takeIf { isSms },

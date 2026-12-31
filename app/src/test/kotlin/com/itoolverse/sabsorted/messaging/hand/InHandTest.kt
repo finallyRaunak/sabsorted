@@ -103,4 +103,18 @@ class InHandTest {
 
         assertEquals(1, calls)
     }
+
+    @Test
+    fun aCallbackThatThrowsStopsNeitherTheNextNorTheRelease() {
+        val hand = inHand.take()
+        hand.savedAs(ref)
+        var isCalled = false
+        inHand.afterRelease(ref) { error("made-up failure") }
+        inHand.afterRelease(ref) { isCalled = true }
+
+        hand.release()
+
+        assertTrue(isCalled)
+        assertFalse(inHand.holds(ref))
+    }
 }

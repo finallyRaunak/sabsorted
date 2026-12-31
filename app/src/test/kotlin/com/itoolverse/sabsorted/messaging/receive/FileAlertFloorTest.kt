@@ -17,9 +17,30 @@ class FileAlertFloorTest {
 
     private fun floor() = FileAlertFloor(path, clock = { NOW })
 
+    // The role was never held before: nothing older can be a message this app saved, so no old one rings.
     @Test
-    fun aMissingFloorStartsAtTheWindowAndNeverAtTheMessage() {
+    fun theFirstFloorOfAllIsTheArrivalOfThatMessageCutToTheSecond() {
         assertNull(floor().now())
+
+        floor().lowerTo(NOW + 700)
+
+        assertEquals(NOW, floor().now())
+    }
+
+    @Test
+    fun aFloorThatWasThereAndIsLostStartsAtTheWindow() {
+        floor().startAt(NOW)
+        path.delete()
+
+        floor().lowerTo(NOW)
+
+        assertEquals(NOW - DAY, floor().now())
+    }
+
+    @Test
+    fun aFloorFirstWrittenByAMessageCountsAsThereWhenLost() {
+        floor().lowerTo(NOW)
+        path.delete()
 
         floor().lowerTo(NOW)
 
@@ -28,7 +49,7 @@ class FileAlertFloorTest {
 
     @Test
     fun itIsLoweredAndNeverRaised() {
-        floor().lowerTo(NOW)
+        floor().startAt(NOW)
         floor().lowerTo(NOW - 2 * DAY)
         floor().lowerTo(NOW)
 

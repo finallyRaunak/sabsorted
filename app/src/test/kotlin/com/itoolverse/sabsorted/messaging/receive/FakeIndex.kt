@@ -1,5 +1,6 @@
 package com.itoolverse.sabsorted.messaging.receive
 
+import com.itoolverse.sabsorted.data.identity.listDateOf
 import com.itoolverse.sabsorted.data.model.MessageBox
 import com.itoolverse.sabsorted.data.model.MessageKind
 import com.itoolverse.sabsorted.data.model.MessageRef
@@ -20,6 +21,7 @@ internal class FakeIndex(
         var isAlerted: Boolean,
         /** A body with "SCAM" is marked. */
         val isScam: Boolean = false,
+        val listDateMs: Long = dateMs,
     )
 
     val rows = mutableMapOf<MessageRef, Row>()
@@ -33,7 +35,10 @@ internal class FakeIndex(
     /** Writes the rows that are missing, as sync writes them, and gives what it wrote. */
     fun sort(refs: Collection<MessageRef>? = null): List<MessageRef> {
         val new = world.messages().filter { it.ref !in rows && (refs == null || it.ref in refs) }
-        new.forEach { rows[it.ref] = Row(it.dateMs, "OTP" in it.body || "LATE" in it.body, false, "SCAM" in it.body) }
+        new.forEach {
+            val isCode = "OTP" in it.body || "LATE" in it.body
+            rows[it.ref] = Row(it.dateMs, isCode, false, "SCAM" in it.body, listDateOf(it.dateMs, it.dateSentMs))
+        }
         return new.map { it.ref }
     }
 
@@ -44,7 +49,7 @@ internal class FakeIndex(
     ) = rows
         .filter { (ref, row) ->
             row.isCode && !row.isAlerted &&
-                (row.dateMs >= sinceMs || ref.id > (if (ref.kind == MessageKind.SMS) aboveSms else aboveMms))
+                (row.listDateMs >= sinceMs || ref.id > (if (ref.kind == MessageKind.SMS) aboveSms else aboveMms))
         }.map { (ref, row) -> CodeRow(ref, row.dateMs) }
 
     fun sortedAs(messages: Map<MessageRef, Long>) =

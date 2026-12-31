@@ -353,4 +353,24 @@ class MissedAlertsTest {
                 .content,
         )
     }
+
+    @Test
+    fun aCheckWithAPostThatThrowsIsNotWhole() {
+        world.sms(at = NOW - 5_000)
+        world.alerts.throwNext = 1
+
+        assertFalse(world.missed())
+        assertTrue(world.missed())
+    }
+
+    // The row does not know the code yet, and the quick check does: never marked.
+    @Test
+    fun aCodeGetsNoMarkWhateverTheRowSays() {
+        val ref = world.sms(body = OTP, at = NOW - 5_000)
+        world.marks[ref to NOW - 5_000] = SortedAs(isScam = true)
+
+        world.missed()
+
+        assertEquals(listOf(AlertMark.NONE), world.alerts.posted.map { it.mark })
+    }
 }

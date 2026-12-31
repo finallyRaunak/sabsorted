@@ -10,13 +10,16 @@ data class SortedAs(
     val isScam: Boolean = false,
     val isCode: Boolean = false,
 ) {
-    /** RULE-43 and RULE-60. A message with a code is never marked. */
+    /**
+     * RULE-43 and RULE-60. A message with a code is never marked. One that was moved says so before anything
+     * else, as it is gone from the inbox.
+     */
     val mark
         get() =
             when {
                 isCode -> AlertMark.NONE
-                isScam -> AlertMark.POSSIBLE_SCAM
                 isWordSpam -> AlertMark.MOVED_TO_SPAM
+                isScam -> AlertMark.POSSIBLE_SCAM
                 else -> AlertMark.NONE
             }
 }

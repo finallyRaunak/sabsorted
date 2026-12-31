@@ -98,8 +98,9 @@ class LateCodes(
         val heard = copies.mapNotNull { it.heard }
         val first = copies.firstOrNull { it.heard != Heard.HELD_BACK } ?: return
         when {
-            Heard.ON_CODES in heard -> rows.note(copies)
-            Heard.SOUNDED in heard -> return
+            // It has sounded: written, so that no later process sounds it again.
+            Heard.ON_CODES in heard || Heard.SOUNDED in heard -> rows.note(copies)
+
             alert(first, copies.size == 1) -> rows.note(copies)
         }
     }
@@ -117,7 +118,7 @@ class LateCodes(
     private fun hasShown(
         late: Late,
         isAlone: Boolean,
-    ) = (late.heard == null && isAlone && receiving { parts.isEarlierCopySeen(late) } == true) ||
+    ) = (late.heard == null && receiving { parts.isAlertedInStore(late, isAlone, checks) } == true) ||
         receiving { parts.messageAlerts().isShowingAsCode(late.key) } == true
 
     private suspend fun sound(late: Late): Boolean {
@@ -166,13 +167,22 @@ class LateCodes(
 
 private suspend fun CodeRows.note(copies: List<Late>) = copies.forEach { setAlerted(it.ref, it.message.dateMs) }
 
-// The test of the receive steps for a repeat, asked of the later row alone: it holds of both rows of a pair, and
-// the first is the one that rings.
-private fun ReceiveParts.isEarlierCopySeen(late: Late): Boolean {
+// The store marks a message once it is alerted. One the quick check finds to be a code was alerted as one, on the
+// codes channel. Any other is a repeat by the test of the receive steps, asked of the later row alone: it holds of
+// both rows of a pair, and the first is the one that rings.
+private fun ReceiveParts.isAlertedInStore(
+    late: Late,
+    isAlone: Boolean,
+    checks: BoundedCheck,
+): Boolean {
     val saved = late.saved
-    val sent = saved.sentAtMs?.takeIf { it > 0 } ?: return false
+    val isQuickCode = judge(saved, this, checks).codes?.isProtected == true
+    val sent = saved.sentAtMs?.takeIf { it > 0 }
     // Whatever the SIM, as the receive steps have it.
     val sms = NewSms(saved.sender, saved.body.orEmpty(), saved.arrivedAtMs, sent, null)
-    val found = receiveStore().findSms(sms, 0) as? StoreAnswer.Rows
-    return found?.value.orEmpty().any { it.id < late.ref.id && it.isSeen }
+    val rows = (receiveStore().findSms(sms, 0) as? StoreAnswer.Rows)?.value.orEmpty()
+    // Only an SMS is in that table, and an id of a picture message is another's there.
+    val isOwn = late.ref.kind == MessageKind.SMS && rows.any { it.id == late.ref.id && it.isSeen }
+    val isCopy = isAlone && sent != null && rows.any { it.id < late.ref.id && it.isSeen }
+    return (isQuickCode && isOwn) || isCopy
 }
