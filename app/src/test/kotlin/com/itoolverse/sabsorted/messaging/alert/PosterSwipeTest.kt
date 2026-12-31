@@ -88,6 +88,38 @@ class PosterSwipeTest {
         assertEquals(AlertEnd.SHOWING, rig.ends.getValue(code.key.tag).last())
     }
 
+    // Nothing here ever handed that tag over, so only the alert itself says that it was no code.
+    @Test
+    fun aCodeFoundAfterAnEarlierProcessSilentAlertWasSwipedRingsNow() {
+        val notice = made(madeKey(1), way = AlertWay.SILENT)
+        rig.post(notice)
+        rig.restart()
+        rig.android.dismiss(notice.key.tag)
+        rig.poster.dismissed(notice.key.tag)
+        rig.executor.runAll()
+        val code = made(madeKey(1), codes = codes("482913"))
+
+        rig.post(code)
+
+        assertEquals(1, sounds(code))
+        assertTrue(rig.isShown(code))
+    }
+
+    @Test
+    fun aCodeSwipedAfterItRangNeverRingsAgain() {
+        val code = made(madeKey(1), codes = codes("482913"))
+        rig.post(code)
+        rig.android.dismiss(code.key.tag)
+        rig.poster.dismissed(code.key.tag)
+        rig.executor.runAll()
+
+        rig.post(code)
+        rig.missed(code)
+
+        assertEquals(1, sounds(code))
+        assertFalse(rig.isShown(code))
+    }
+
     // Answered as showing, it would be taken for heard.
     @Test
     fun whatIsNotPostedOverASwipedAlertIsNotAnsweredAsShowing() {

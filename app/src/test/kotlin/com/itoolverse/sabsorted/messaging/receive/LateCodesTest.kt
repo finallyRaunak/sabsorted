@@ -50,7 +50,7 @@ private class FakeCodeRows : CodeRows {
 class LateCodesTest {
     private val world = CheckWorld()
     private val rows = FakeCodeRows()
-    private val memory = AlertMemory()
+    private var memory = AlertMemory()
     private val holdMemory = HoldMemory()
     private val messages = mutableMapOf<MessageRef, StoredMessage>()
     private val again = mutableListOf<MessageRef>()
@@ -126,6 +126,22 @@ class LateCodesTest {
                     .orEmpty(),
             ),
         )
+    }
+
+    // The poster holds back only a code that was swiped here. Left open, the next process would ring it.
+    @Test
+    fun aSwipedCodeIsNotedAsDoneAndDoesNotRingAfterARestart() {
+        val ref = code(body = OTP)
+        memory.note(key(ref), Heard.SILENT)
+        world.alerts.end = AlertEnd.HELD_BACK
+
+        run()
+
+        assertEquals(listOf(ref), rows.alerted)
+        world.alerts.end = AlertEnd.SHOWING
+        memory = AlertMemory()
+        run()
+        assertEquals(1, world.alerts.posted.size)
     }
 
     @Test

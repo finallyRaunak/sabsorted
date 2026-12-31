@@ -107,7 +107,7 @@ class LateCodes(
         }
     }
 
-    /** True once there is nothing more to do about this delivery: it shows as a code. */
+    /** True once there is nothing more to do about this delivery: it shows as a code, or was swiped as one. */
     private suspend fun alert(
         late: Late,
         isAlone: Boolean,
@@ -136,7 +136,9 @@ class LateCodes(
                 }
             } != null
         if (!isTaken) hand.release()
-        return isTaken && withTimeoutOrNull(CONFIRM_MS) { ended.await() } == AlertEnd.SHOWING
+        // Posted to sound and on no one's held list, it is held back only where this code was swiped away.
+        val end = if (isTaken) withTimeoutOrNull(CONFIRM_MS) { ended.await() } else null
+        return end == AlertEnd.SHOWING || end == AlertEnd.HELD_BACK
     }
 
     private fun isBlocked(message: SavedMessage): Boolean {

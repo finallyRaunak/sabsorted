@@ -50,8 +50,10 @@ class CheckedPoster(
         done: (AlertEnd) -> Unit,
     ): Boolean {
         val tag = alert.key.tag
-        // A code to be heard, found in what was swiped away as something else: it was never told.
-        if (alert.way == AlertWay.SOUND && isLateCode(alert)) board.forgetDismissed(tag)
+        // A code to be heard, where this process never handed the tag over as a code: the swipe was of something
+        // else, or of an earlier process's alert, and the code is rung.
+        val isToRing = alert.way == AlertWay.SOUND && alert.kind() == Kind.CODE
+        if (isToRing && board.handedAsCode(tag) != true) board.forgetDismissed(tag)
         val end =
             when {
                 // A last copy is posted for a blocked sender too, without a sound: it is all there is.
