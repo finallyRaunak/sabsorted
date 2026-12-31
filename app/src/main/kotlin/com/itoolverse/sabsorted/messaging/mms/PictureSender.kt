@@ -12,6 +12,7 @@ import com.itoolverse.sabsorted.data.user.DraftRow
 import com.itoolverse.sabsorted.data.user.SendRow
 import com.itoolverse.sabsorted.data.user.SendState
 import com.itoolverse.sabsorted.messaging.hand.Step
+import com.itoolverse.sabsorted.messaging.send.SendLock
 import com.itoolverse.sabsorted.messaging.send.SendRecords
 import com.itoolverse.sabsorted.messaging.send.Sender
 import com.itoolverse.sabsorted.messaging.send.Sim
@@ -45,7 +46,8 @@ class PictureSender(
             parts.clock,
         )
     private val retrying = PictureRetry(parts, records, rows, handOver)
-    private val waits = PictureWaiting(parts, records, rows, handOver, ::timeUp)
+    private val waits =
+        PictureWaiting(parts, records, rows, handOver, SendLock(parts.sender.lock, parts.io), ::timeUp)
     private val recovery = PictureRecovery(records, rows, parts.store, parts.files, waits::takeBack)
     private val owner = UUID.randomUUID().toString()
 

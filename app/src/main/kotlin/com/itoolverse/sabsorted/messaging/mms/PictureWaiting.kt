@@ -10,8 +10,10 @@ import com.itoolverse.sabsorted.messaging.hand.Step
 import com.itoolverse.sabsorted.messaging.send.Handed
 import com.itoolverse.sabsorted.messaging.send.RESULT_CUT_OFF
 import com.itoolverse.sabsorted.messaging.send.RESULT_SIM_GONE
+import com.itoolverse.sabsorted.messaging.send.SendLock
 import com.itoolverse.sabsorted.messaging.send.SendRecords
 import com.itoolverse.sabsorted.messaging.send.follow
+import com.itoolverse.sabsorted.messaging.send.untilWritten
 import java.util.concurrent.atomic.AtomicLong
 
 private const val LATE_LIMIT_MS = 30_000L
@@ -22,6 +24,7 @@ internal class PictureWaiting(
     private val records: SendRecords,
     private val rows: PictureRows,
     private val handOver: PictureHandOver,
+    private val lock: SendLock,
     /** What the undo timer runs; it takes the lock. */
     private val onTimer: suspend (Long) -> Unit,
 ) {
@@ -79,7 +82,7 @@ internal class PictureWaiting(
         val send = records.send(sendId)
         val isWaiting = waiting.remove(sendId) != null
         val isBack = isWaiting && send != null && takeBack(send)
-        if (isWaiting && !isBack && send != null) fail(send)
+        if (isWaiting && !isBack) failWaiting(sendId)
         return isBack
     }
 
@@ -104,7 +107,7 @@ internal class PictureWaiting(
             // Out first, so that whatever fails after this the timer cannot send it.
             waiting.remove(id)
             val send = records.send(id)
-            if (send != null && !takeBack(send)) fail(send)
+            if (send == null || !takeBack(send)) failWaiting(id)
         }
     }
 
@@ -119,8 +122,8 @@ internal class PictureWaiting(
         waiting.remove(sendId)
         if (isSameBoot && late != null && late <= LATE_LIMIT_MS) {
             hand(sendId)
-        } else if (send != null) {
-            fail(send)
+        } else {
+            failWaiting(sendId)
         }
     }
 
@@ -141,17 +144,21 @@ internal class PictureWaiting(
         return true
     }
 
+    // By its id, as the send may not have been read. Nothing is handed over from here.
+    private suspend fun failWaiting(sendId: Long) =
+        parts.timer.untilWritten(lock) { records.send(sendId)?.let { fail(it) } == true }
+
+    /** False when it was not written. */
     private suspend fun fail(
         send: SendRow,
         code: Int? = null,
-    ) {
+    ): Boolean =
         records.change { dao ->
             val isMoved = dao.move(send.id, SendState.UNDO_WAIT, SendState.FAILED) == 1
             // Kept as a part of its own, so that the reason can still be told.
             if (isMoved && code != null) dao.insertParts(listOf(SendPartRow(send.id, send.attempt, 0, code)))
             dao.follow(send.operationId)
-        }
-    }
+        } != null
 
     /** Why it could not be handed over, where that is one of the reasons kept. */
     private fun whyNot(subId: Int?): Int? {
