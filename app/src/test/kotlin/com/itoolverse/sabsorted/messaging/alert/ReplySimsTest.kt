@@ -8,6 +8,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
+private fun phone(sims: Int) = List(sims) { Sim(it + 1, it, "made up") }
+
 class ReplySimsTest {
     private var sims = 2
     private val asked = mutableListOf<(SimAnswer) -> Unit>()
@@ -17,7 +19,7 @@ class ReplySimsTest {
     private val timers = mutableListOf<Pair<Long, () -> Unit>>()
     private val replySims =
         AskedReplySims(
-            simCount = { sims },
+            sims = { phone(sims) },
             ask = { _, answer -> asked.add(answer) },
             slotOf = { it + 10 },
             isShowing = { isShowing },
@@ -26,10 +28,11 @@ class ReplySimsTest {
         )
 
     @Test
-    fun `with one SIM the answer is there and no one is asked`() {
+    fun `with one SIM the answer is there, names that SIM to the answer alone, and no one is asked`() {
         sims = 1
 
-        assertEquals(ReplySim.Direct(), replySims.of(made()))
+        // No slot: the button does not name it.
+        assertEquals(ReplySim.Direct(subId = 1), replySims.of(made()))
         assertEquals(0, asked.size)
     }
 
@@ -119,7 +122,7 @@ class ReplySimsTest {
         var built: ReplySim? = null
         sims =
             AskedReplySims(
-                simCount = { 2 },
+                sims = { phone(2) },
                 ask = { _, told -> answer = told },
                 slotOf = { 1 },
                 isShowing = { true.also { built = sims.of(made(body = "newer")) } },
@@ -217,7 +220,7 @@ class ReplySimsTest {
     fun `an answer given at once is used at once, with no update of an alert still being built`() {
         val atOnce =
             AskedReplySims(
-                { 2 },
+                { phone(2) },
                 { _, answer -> answer(SimAnswer.Use(1)) },
                 { 2 },
                 { true },
@@ -231,7 +234,13 @@ class ReplySimsTest {
     @Test
     fun `a question that fails opens the chat`() {
         val failing =
-            AskedReplySims({ 2 }, { _, _ -> error("x") }, { 2 }, { true }, { updated.add(it) }) { _, work -> work() }
+            AskedReplySims(
+                { phone(2) },
+                { _, _ -> error("x") },
+                { 2 },
+                { true },
+                { updated.add(it) },
+            ) { _, work -> work() }
 
         assertEquals(ReplySim.OpenChat, failing.of(made()))
     }

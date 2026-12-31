@@ -163,7 +163,18 @@ object StartModule {
         notices: Notices,
         marks: DerivedMarks,
         lock: AlertCheckLock,
-    ) = MissedAlerts(parts, inHand, phone, { notices }, marks::of, lock.mutex)
+        messages: MessageStore,
+        numbers: KnownNumbers,
+    ) = MissedAlerts(
+        parts,
+        inHand,
+        phone,
+        { notices },
+        marks::of,
+        lock.mutex,
+        read = messages::readOrNone,
+        ownNumbers = numbers::now,
+    )
 
     @Provides
     @Singleton
@@ -177,6 +188,7 @@ object StartModule {
         memory: AlertMemory,
         lock: AlertCheckLock,
         after: Lazy<AfterSync>,
+        numbers: KnownNumbers,
     ) = LateCodes(
         parts = parts,
         inHand = inHand,
@@ -187,6 +199,7 @@ object StartModule {
         turn = lock.mutex,
         // As after a rebuild: only the codes are looked at once more.
         again = { after.get().sorted(it, true) },
+        ownNumbers = numbers::now,
     )
 
     @Provides
@@ -199,7 +212,16 @@ object StartModule {
         marks: DerivedMarks,
         messages: MessageStore,
         after: Lazy<AfterSync>,
-    ) = AlertUpdates(parts, inHand, phone, marks::of, messages::readOrNone, { after.get().sorted(it, false) })
+        numbers: KnownNumbers,
+    ) = AlertUpdates(
+        parts,
+        inHand,
+        phone,
+        marks::of,
+        messages::readOrNone,
+        { after.get().sorted(it, false) },
+        ownNumbers = numbers::now,
+    )
 
     @Provides
     @Singleton

@@ -9,7 +9,7 @@ private const val SEEDS = 300
 
 /** Beyond those, the ones that once showed a fault. */
 private val SHOWED_A_FAULT =
-    listOf(414, 820, 1326, 1992, 4937, 5804, 6308, 12580, 13168, 13466, 16468, 310756, 311862, 317134)
+    listOf(414, 820, 1326, 1992, 4937, 5804, 6308, 12580, 13168, 13466, 16468, 310756, 311862, 317134, 900796)
 
 // Law 5 does not see an older code that waits taking a newer one's place: PosterLateTest does.
 

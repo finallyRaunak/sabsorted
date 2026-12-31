@@ -27,8 +27,9 @@ class MessageTest(unittest.TestCase):
         stored = (tests / "Vectors.kt").read_text(encoding="utf-8")
         flat = "".join(stored.replace('" +', "").split()).replace('"', "").lower()
 
-        # The send request the app is tested with is the one the app itself writes.
-        for name in ("RETRIEVED", "NOTIFY_RESPONSE", "ACKNOWLEDGEMENT"):
+        # The send request the app is tested with is the one the app itself writes. It never sends the
+        # acknowledgement, only the response to a notice.
+        for name in ("RETRIEVED", "NOTIFY_RESPONSE"):
             self.assertIn(mmsc.test_vectors()[name].hex(), flat, name)
 
     def test_a_send_request_tells_its_type_and_how_many_it_names(self):
@@ -122,6 +123,19 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(mmsc.SEND_CONF, mmsc.message_type(answer))
         self.assertEqual([3], self.server.sends)
         self.assertEqual(0, self.server.acknowledgements)
+
+    def test_a_send_carries_its_text_and_its_whole_picture_to_the_right_people(self):
+        def request(picture=b"\xff\xd8\xff\xe0 made up \xff\xd9", words=b"made up 1", to=("+915550000001", "+915550000002")):
+            names = b"".join(b"\x97" + number.encode() + b"/TYPE=PLMN\x00" for number in to)
+            return b"\x8c\x80\x98T1\x00\x8d\x92\x89\x01\x81" + names + b"\x84.." + words + b".." + picture
+
+        people = ["+915550000002", "+915550000001"]
+        self.assertTrue(mmsc.carries(request(), "made up 1", people))
+        self.assertFalse(mmsc.carries(request(picture=b""), "made up 1", people))
+        self.assertFalse(mmsc.carries(request(picture=b"\xff\xd8\xff\xe0 made"), "made up 1", people))
+        self.assertFalse(mmsc.carries(request(words=b""), "made up 1", people))
+        self.assertFalse(mmsc.carries(request(to=("+915550000001", "+915550000003")), "made up 1", people))
+        self.assertFalse(mmsc.carries(request(to=("+915550000001",)), "made up 1", people))
 
     def test_an_acknowledgement_is_counted_apart(self):
         for kind in (mmsc.NOTIFY_RESP, mmsc.ACKNOWLEDGE):

@@ -111,15 +111,24 @@ class DoublesAndEmptyMessagesTest(unittest.TestCase):
         self.assertTrue(msgjudge.send_right(sent_send()))
         self.assertFalse(msgjudge.send_right(sent_send(sends=2)))
 
+    def test_a_text_that_was_typed_and_is_nowhere_is_a_fail(self):
+        nowhere = sent_send(radio=0, radio_own=0, state=None, sends=0, places=0)
+        self.assertIs(False, msgjudge.send_death(nowhere, fired=True, typed=True))
+        self.assertIsNone(msgjudge.send_death(nowhere, fired=True, typed=False))
+        self.assertIs(True, msgjudge.send_death(sent_send(), fired=True, typed=True))
+        self.assertIsNone(msgjudge.send_death(sent_send(), fired=False, typed=True))
+        self.assertIs(False, msgjudge.send_death(sent_send(sends=2), fired=True, typed=False))
+
     def test_a_message_cut_short_is_a_fail(self):
         self.assertFalse(msgjudge.send_right(sent_send(cut=[1])))
         self.assertEqual([1], msgmarks.cut({10: (1, 22)}, {1: 374}))
         self.assertEqual([], msgmarks.cut({10: (1, 374), 11: (2, 5)}, {1: 374}))
 
     def test_two_sent_picture_rows_are_a_fail(self):
-        found = {"requests": [1], "state": "SENT", "sends": 1, "drafts": 0, "rows_sent": 1}
+        found = {"requests": [1], "content": [True], "state": "SENT", "sends": 1, "drafts": 0, "rows_sent": 1}
 
         self.assertTrue(msgjudge.picture_send_right(found))
+        self.assertFalse(msgjudge.picture_send_right(dict(found, content=[False])))
         self.assertFalse(msgjudge.picture_send_right(dict(found, rows_sent=2)))
         self.assertFalse(msgjudge.picture_send_right(dict(found, sends=2)))
         self.assertFalse(msgjudge.picture_send_right(dict(found, rows_sent=0)))
@@ -152,12 +161,15 @@ class SendTest(unittest.TestCase):
         self.assertFalse(msgjudge.send_right(sent_send(parts=3, radio=1)))
         self.assertTrue(msgjudge.send_right(sent_send(parts=3, radio=3)))
 
-    def test_sending_needs_the_job_that_ends_the_wait_and_no_hand_over(self):
+    def test_sending_is_never_a_pass_and_needs_the_job_that_ends_the_wait(self):
         waiting = sent_send(radio=0, state="SENDING")
 
         self.assertFalse(msgjudge.send_right(waiting))
         self.assertIsNone(msgjudge.send_right(dict(waiting, result_wait=True)))
-        self.assertFalse(msgjudge.send_right(dict(waiting, result_wait=True, radio=1)))
+        # Handed over, and the process ended before all of what Android tells of it was written.
+        self.assertIsNone(msgjudge.send_right(dict(waiting, result_wait=True, radio=1)))
+        self.assertFalse(msgjudge.send_right(dict(waiting, radio=1)))
+        self.assertFalse(msgjudge.send_right(dict(waiting, result_wait=True, radio=2)))
 
 
     def test_a_place_that_cannot_be_read_shows_nothing(self):

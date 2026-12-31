@@ -11,6 +11,7 @@ import android.content.Intent
 import android.os.Bundle
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -45,6 +46,8 @@ class AndroidActionsTest {
 
         assertEquals("made-up answer", want.text)
         assertEquals(2, want.subId)
+        // An alert posted before this was carried: its button is taken to have named none.
+        assertFalse(want.isSimShown)
         assertNull(intent(TapKind.REPLY).alertWant()!!.text)
     }
 

@@ -24,15 +24,15 @@ def counts_differ(*pairs):
 def send_right(found):
     """One tap: handed over at most once, one send, the text whole and in one place, and a state that fits.
     `places` is None where the store cannot be read in full. `SENDING` is not a state the mark takes: a send
-    never handed over, whose wait has its job, ends ten minutes later, so it is recorded as not shown."""
+    whose wait has its job ends ten minutes after the hand-over, so it is recorded as not shown."""
     handed, state = found["radio"], found["state"]
     if counts_differ((handed, found.get("radio_own"))):
         return None
-    waiting = state == "SENDING" and not handed and bool(found.get("result_wait"))
+    waiting = state == "SENDING" and bool(found.get("result_wait"))
     if state in SENT:
         fits = handed == found["parts"]
     elif handed:
-        fits = state in AFTER_HANDOVER
+        fits = state in AFTER_HANDOVER or waiting
     else:
         fits = state in NEVER_HANDED or waiting
     fits = fits and handed <= found["parts"] and found["sends"] <= 1 and not found["cut"]
@@ -41,12 +41,21 @@ def send_right(found):
     return None if waiting or found["places"] is None else True
 
 
+def send_death(found, fired, typed):
+    """A death on the way of one tap. Before the text is typed there is no message yet, so nothing is shown."""
+    if not typed and not found["radio"] and not found["sends"] and found["places"] == 0:
+        return None
+    right = send_right(found)
+    return None if right and not fired else right
+
+
 def picture_send_right(found):
     handed, state = len(found["requests"]), found["state"]
     waiting = state == "SENDING" and bool(found.get("result_wait"))
     allowed = AFTER_HANDOVER if handed else NEVER_HANDED
     rows = found["rows_sent"] == 1 if state in SENT else found["rows_sent"] <= 1
-    right = handed <= 1 and (state in allowed or waiting) and found["sends"] <= 1 and rows \
+    right = handed <= 1 and all(found["content"]) and len(found["content"]) == handed \
+        and (state in allowed or waiting) and found["sends"] <= 1 and rows \
         and min(found["sends"], 1) + found["drafts"] == 1
     if not right:
         return False

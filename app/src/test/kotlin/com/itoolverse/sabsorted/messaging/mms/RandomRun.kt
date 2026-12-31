@@ -297,9 +297,9 @@ internal class RandomRun(
         tappedAt: Long,
     ): Boolean =
         runBlocking {
-            val start = phone.sender.fromBox(GROUP, to.toList(), 1, seen, tappedAt)
+            val start = phone.sender.fromBox(GROUP, to.toList(), 1, seen, tappedAt, phone.world.sender.leaves())
             if (start is PictureStart.UseSms) {
-                val sms = phone.world.sender.fromBox(GROUP, start.recipients, 1, seen, tappedAt)
+                val sms = phone.world.sender.fromBox(GROUP, start.recipients, 1, seen, tappedAt, start.tappedLeaves)
                 sms is SendStart.Waiting || sms is SendStart.HandedOver || sms is SendStart.NotSent ||
                     sms is SendStart.GivenBack
             } else {

@@ -3,7 +3,7 @@
 
 import msgjudge
 import msgmarks
-from msgdevice import QUIET, SENDER, text
+from msgdevice import PARTS, QUIET, SENDER, text
 
 FLOWS = ("sms1", "sms3")
 # A subscription no emulator has, as a SIM that was taken out looks to the app.
@@ -80,8 +80,10 @@ def send_deaths(run, bench, args, server):
             bench.record(False)
             found = _settled(bench, number, parts)
             passed = msgjudge.send_right(found)
-            if passed is not None:
-                passed = passed and found["state"] in msgjudge.SENT and "SmsPort.send" in calls
+            if found["state"] not in msgjudge.SENT:
+                passed = False  # Nothing got in the way here, so a send that still waits is a failure.
+            elif passed is not None:
+                passed = passed and "SmsPort.send" in calls
             return dict(found, end=(answer or {}).get("end"), calls=calls, **{"pass": passed})
 
         steps = msgmarks.occurrences(run.case("learn " + flow, learn, always=True)["calls"])
@@ -94,38 +96,51 @@ def send_deaths(run, bench, args, server):
                     clear_radio(bench)
                     number = bench.number()
                     bench.plan(rule)
+                    bench.as_app("rm -f %s/msg-typed.json" % PARTS)
                     tap(bench, number, long)
                     fired = bench.fired()
                     bench.sleep(3)
                     bench.next_start()
                     bench.sleep(5)
                     found = judge_send(bench, number, parts, bench.listing())
-                    verdict = msgjudge.send_right(found)
-                    if not fired and verdict:
-                        verdict = None
-                    return dict(found, fired=fired, **{"pass": verdict})
+                    typed = bool(bench.app_file("%s/msg-typed.json" % PARTS).strip())
+                    verdict = msgjudge.send_death(found, bool(fired), typed)
+                    return dict(found, fired=fired, typed=typed, **{"pass": verdict})
 
                 run.case("%s %s" % (flow, rule), death)
 
-    def waited_out():
-        """The end of the wait that the cases above are left in: about eleven minutes."""
+    def waited_out(rule, parts, handed):
+        """The end of the wait that cases above are left in, about eleven minutes, and nothing sent again by the
+        restart or by the wait. [handed] is what the radio must have been given when the process ended."""
         bench.reset()
         clear_radio(bench)
         number = bench.number()
-        bench.plan("before SmsPort.send 1")
-        tap(bench, number)
+        bench.plan(rule)
+        tap(bench, number, parts > 1)
         fired = bench.fired()
+        bench.sleep(3)
+        at_death = radio(bench)[0]
         bench.next_start()
+        bench.sleep(5)
+        first = judge_send(bench, number, parts, bench.listing())
         for _ in range(11):
             bench.sleep(60)
-            found = judge_send(bench, number, 1, bench.listing())
+            found = judge_send(bench, number, parts, bench.listing())
             if found["state"] != "SENDING":
                 break
-        ended = found["state"] in ("FAILED", "UNKNOWN") and not found["radio"]
-        return dict(found, fired=fired, **{"pass": bool(fired) and ended and msgjudge.send_right(found)})
+        ends = ("SENT", "DELIVERED", "UNKNOWN") if handed else ("FAILED", "UNKNOWN")
+        shown = bool(fired) and at_death == handed and first["state"] == "SENDING"
+        right = first["radio"] == found["radio"] == at_death and found["state"] in ends
+        verdict = msgjudge.send_right(found) if right else False
+        if not shown and first["radio"] == at_death and verdict is not False:
+            verdict = None  # It never came to the wait that this is about.
+        return dict(found, fired=fired, at_death=at_death, first=first["state"], **{"pass": verdict})
 
     if not args.trial and not args.part:
-        run.case("the wait of a send that was never handed over ends", waited_out)
+        run.case("the wait of a send that was never handed over ends", lambda: waited_out("before SmsPort.send 1", 1, 0))
+        # The process ends while Android tells of the parts one by one.
+        run.case("the wait of a send whose results were cut off ends",
+                 lambda: waited_out("before SmsPort.bootCount 4", 3, 3))
 
 
 def sims(run, bench, args, server):

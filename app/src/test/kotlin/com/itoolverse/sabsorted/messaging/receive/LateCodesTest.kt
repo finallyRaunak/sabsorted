@@ -3,6 +3,7 @@ package com.itoolverse.sabsorted.messaging.receive
 import com.itoolverse.sabsorted.data.fake.storedMms
 import com.itoolverse.sabsorted.data.fake.storedSms
 import com.itoolverse.sabsorted.data.fake.textPart
+import com.itoolverse.sabsorted.data.identity.isGroupChat
 import com.itoolverse.sabsorted.data.model.MessageBox
 import com.itoolverse.sabsorted.data.model.MessageKind
 import com.itoolverse.sabsorted.data.model.MessageRef
@@ -49,7 +50,7 @@ private class FakeCodeRows : CodeRows {
 class LateCodesTest {
     private val world = CheckWorld()
     private val rows = FakeCodeRows()
-    private val memory = AlertMemory()
+    private var memory = AlertMemory()
     private val holdMemory = HoldMemory()
     private val messages = mutableMapOf<MessageRef, StoredMessage>()
     private val again = mutableListOf<MessageRef>()
@@ -99,6 +100,49 @@ class LateCodesTest {
         ref: MessageRef,
         at: Long = AT,
     ) = AlertKey.Row(ref, at)
+
+    @Test
+    fun aLateCodeInAGroupMessageAlertsUnderTheKeyOfTheWholeChat() {
+        val ref = world.mms(AT)
+        val date = AT / 1_000 * 1_000
+        val parties =
+            listOf(
+                Party(PartyRole.FROM, "+915550000001"),
+                Party(PartyRole.TO, "+915550000002"),
+                Party(PartyRole.TO, "+915550000003"),
+            )
+        messages[ref] = storedMms(id = ref.id, parties = parties, dateMs = date, parts = listOf(textPart(0, OTP)))
+        rows.refs.add(ref)
+        rows.dates[ref] = date
+
+        run()
+
+        assertEquals(
+            true,
+            isGroupChat(
+                world.alerts.posted
+                    .single()
+                    .chatKey
+                    .orEmpty(),
+            ),
+        )
+    }
+
+    // The poster holds back only a code that was swiped here. Left open, the next process would ring it.
+    @Test
+    fun aSwipedCodeIsNotedAsDoneAndDoesNotRingAfterARestart() {
+        val ref = code(body = OTP)
+        memory.note(key(ref), Heard.SILENT)
+        world.alerts.end = AlertEnd.HELD_BACK
+
+        run()
+
+        assertEquals(listOf(ref), rows.alerted)
+        world.alerts.end = AlertEnd.SHOWING
+        memory = AlertMemory()
+        run()
+        assertEquals(1, world.alerts.posted.size)
+    }
 
     @Test
     fun aCodeWhoseFirstAlertMadeNoSoundSoundsOnceOnTheCodesChannel() {

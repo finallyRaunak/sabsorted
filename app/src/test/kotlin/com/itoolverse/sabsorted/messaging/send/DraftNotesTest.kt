@@ -353,7 +353,16 @@ class DraftNotesTest {
     @Test
     fun whatWasAppendedAndSentIsNotAddedToAFreshBox() {
         append("shared")
-        runBlocking { world.sender.fromBox(CHAT, listOf(CHAT), 1, checkNotNull(open()).seen, drafts.boxRead()) }
+        runBlocking {
+            world.sender.fromBox(
+                CHAT,
+                listOf(CHAT),
+                1,
+                checkNotNull(open()).seen,
+                drafts.boxRead(),
+                world.sender.leaves(),
+            )
+        }
 
         save("typed")
 

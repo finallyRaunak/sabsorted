@@ -99,17 +99,32 @@ internal fun planSend(
     return when {
         people.isEmpty() -> SendPlan.Refused(PictureRefusal.NoRecipient)
         people.size == 1 -> if (asked.hasFiles) picture(people, limits) else SendPlan.Sms(people)
-        !asked.asGroup -> separately(people, asked.hasFiles)
+        !asked.asGroup -> separately(people, asked, usable)
         !limits.isGroupAllowed -> SendPlan.Refused(PictureRefusal.NoGroupMessages)
         asked.isListConfirmed -> picture(people, limits)
         else -> group(people, asked, limits, usable)
     }
 }
 
+// This phone gets no copy. A list of its own numbers alone was written to oneself, and stays.
 private fun separately(
     people: List<String>,
-    hasFiles: Boolean,
-) = if (hasFiles) SendPlan.Refused(PictureRefusal.SeparateWithFiles) else SendPlan.Sms(people)
+    asked: Asked,
+    own: Map<Int, String>?,
+): SendPlan {
+    val numbers = own?.takeUnless { asked.isListConfirmed }?.values.orEmpty()
+    return when {
+        asked.hasFiles -> SendPlan.Refused(PictureRefusal.SeparateWithFiles)
+        isUnclear(people, numbers) -> SendPlan.Refused(PictureRefusal.OwnNumberUnclear)
+        else -> SendPlan.Sms(people.filterNot(OwnNumbers(numbers)::isOwn).ifEmpty { people })
+    }
+}
+
+// Two of the members could be this phone, and one of them may be somebody else.
+private fun isUnclear(
+    people: List<String>,
+    own: Collection<String>,
+) = own.any { number -> people.count(OwnNumbers(listOf(number))::isOwn) > 1 }
 
 @Suppress("ReturnCount") // One for each thing that cannot be told.
 private fun group(
@@ -119,8 +134,7 @@ private fun group(
     own: Map<Int, String>?,
 ): SendPlan {
     if (own?.get(asked.subId) == null) return SendPlan.Refused(PictureRefusal.OwnNumberUnknown)
-    val isUnclear = own.values.any { number -> people.count(OwnNumbers(listOf(number))::isOwn) > 1 }
-    if (isUnclear) return SendPlan.Refused(PictureRefusal.OwnNumberUnclear)
+    if (isUnclear(people, own.values)) return SendPlan.Refused(PictureRefusal.OwnNumberUnclear)
     val mine = OwnNumbers(own.values)
     val others = people.filterNot(mine::isOwn)
     return when {

@@ -278,7 +278,7 @@ class DraftFixTest {
         save("typed")
         world.undoMs = UNDO_MS
         val tappedAt = drafts.boxRead()
-        runBlocking { world.sender.fromBox(CHAT, listOf(CHAT), 1, drafts.boxRead(), tappedAt) }
+        runBlocking { world.sender.fromBox(CHAT, listOf(CHAT), 1, drafts.boxRead(), tappedAt, world.sender.leaves()) }
         runBlocking { world.sender.leftTheApp() }
         val box = BoxText(CHAT, listOf(CHAT), "next", seen = tappedAt)
 

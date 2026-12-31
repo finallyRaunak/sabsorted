@@ -83,7 +83,7 @@ class AlertSet(
 
     private val replySims: AskedReplySims by lazy {
         AskedReplySims(
-            simCount = { sims()?.size ?: 0 },
+            sims = sims,
             ask = { chatKey, answer -> scope.launch(Dispatchers.IO) { answer(simFor(chatKey)) } },
             slotOf = { subId -> simNumberOf(sims(), subId) },
             isShowing = { newest.isShowing(it) },

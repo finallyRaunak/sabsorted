@@ -3,8 +3,11 @@ package com.itoolverse.sabsorted.messaging.receive
 import com.itoolverse.sabsorted.data.fake.storedMms
 import com.itoolverse.sabsorted.data.fake.storedSms
 import com.itoolverse.sabsorted.data.fake.textPart
+import com.itoolverse.sabsorted.data.identity.isGroupChat
 import com.itoolverse.sabsorted.data.model.MessageBox
 import com.itoolverse.sabsorted.data.model.MessageRef
+import com.itoolverse.sabsorted.data.model.Party
+import com.itoolverse.sabsorted.data.model.PartyRole
 import com.itoolverse.sabsorted.data.model.StoredMessage
 import com.itoolverse.sabsorted.messaging.alert.AlertKey
 import com.itoolverse.sabsorted.messaging.alert.AlertMark
@@ -63,6 +66,33 @@ class AlertUpdatesTest {
             world.alerts.updated
                 .single()
                 .body,
+        )
+    }
+
+    @Test
+    fun theUpdateOfAGroupMessageKeepsTheKeyOfTheWholeChat() {
+        val ref = world.mms(AT)
+        val date = AT / 1_000 * 1_000
+        val parties =
+            listOf(
+                Party(PartyRole.FROM, "+915550000001"),
+                Party(PartyRole.TO, "+915550000002"),
+                Party(PartyRole.TO, "+915550000003"),
+            )
+        messages[ref] = storedMms(id = ref.id, parties = parties, dateMs = date)
+        world.marks[ref to date] = SortedAs(isScam = true)
+        world.alerts.listed.add(AlertKey.Row(ref, date).tag)
+
+        run(ref)
+
+        assertEquals(
+            true,
+            isGroupChat(
+                world.alerts.updated
+                    .single()
+                    .chatKey
+                    .orEmpty(),
+            ),
         )
     }
 

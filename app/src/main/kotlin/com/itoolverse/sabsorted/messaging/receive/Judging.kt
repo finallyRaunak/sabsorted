@@ -2,6 +2,7 @@
 
 package com.itoolverse.sabsorted.messaging.receive
 
+import com.itoolverse.sabsorted.data.db.orNull
 import com.itoolverse.sabsorted.data.identity.KeyMaker
 import com.itoolverse.sabsorted.data.identity.OwnNumbers
 import com.itoolverse.sabsorted.data.model.MessageBox
@@ -38,7 +39,7 @@ internal fun judge(
 ): Judged {
     val state = receiving { parts.alertStateFile().read() }
     val senderKey = receiving { state?.senderKeyOf(message.sender, message.subId, parts.numberFormatter()) }
-    val chatKey = receiving { chatKeyOf(message, state, parts) }
+    val chatKey = message.chat.let { if (it == null) receiving { chatKeyOf(message, state, parts) } else it.key }
     val isCovered = state != null && senderKey in state.spam && senderKey !in state.trusted
     val isAsked = message.sender != null || message.body != null
     val check = if (isAsked) quickCheck(message, isCovered, parts, checks) else null
@@ -90,6 +91,33 @@ private fun chatKeyOf(
         )
     val country = message.subId?.let { state?.simCountries?.get(it) }
     return KeyMaker(parts.numberFormatter(), OwnNumbers()).chatKey(asStored, country)
+}
+
+/**
+ * The chat of a stored picture message, by everyone in it, keyed as the inbox list keys it. It reads the own
+ * numbers, so it is not for the steps of receiving.
+ */
+internal suspend fun wholeChat(
+    message: StoredMessage?,
+    parts: ReceiveParts,
+    ownNumbers: suspend () -> OwnNumbers,
+): Chat {
+    val named = message?.takeIf { it.parties.isNotEmpty() }
+    val own = named?.let { orNull { ownNumbers() } }
+    if (named == null || own == null) return Chat(null)
+    val key =
+        receiving {
+            val country =
+                named.subId?.let {
+                    parts
+                        .alertStateFile()
+                        .read()
+                        ?.simCountries
+                        ?.get(it)
+                }
+            KeyMaker(parts.numberFormatter(), own).chatKey(named, country)
+        }
+    return Chat(key)
 }
 
 private fun isRepeat(

@@ -1,5 +1,8 @@
 package com.itoolverse.sabsorted.messaging.mms
 
+import com.itoolverse.sabsorted.data.identity.KeyMaker
+import com.itoolverse.sabsorted.data.identity.OwnNumbers
+import com.itoolverse.sabsorted.data.identity.isGroupChat
 import com.itoolverse.sabsorted.data.model.MessageKind
 import com.itoolverse.sabsorted.data.model.MessageRef
 import com.itoolverse.sabsorted.messaging.alert.AlertContent
@@ -10,6 +13,7 @@ import com.itoolverse.sabsorted.messaging.alert.NewAlert
 import com.itoolverse.sabsorted.parser.AlertChannel
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -29,9 +33,9 @@ class DownloadAlertTest {
     private fun keyOf(ref: MessageRef) = AlertKey.Row(ref, dateMs)
 
     /** A notice with its alert showing, then asked for. */
-    private fun shownNotice(): MessageRef {
+    private fun shownNotice(way: AlertWay = AlertWay.SOUND): MessageRef {
         val notice = world.notice()
-        world.alerts.post(noticeAlert(notice, dateMs)) {}
+        world.alertNotice(notice, dateMs, way)
         world.fetch(notice)
         return notice
     }
@@ -110,7 +114,7 @@ class DownloadAlertTest {
     @Test
     fun aCodeSoundsOnceWhenTheNoticeMadeNoSound() {
         world.state.state = mutedSender()
-        val notice = shownNotice()
+        val notice = shownNotice(AlertWay.SILENT)
 
         world.answer(textMessage(CODE))
         world.recover()
@@ -140,6 +144,103 @@ class DownloadAlertTest {
         assertEquals(AlertChannel.CODES, alert.channel)
     }
 
+    // To two numbers beside this phone's, which is not known here: three people.
+    private fun groupMessage(text: String) =
+        retrievedMessage(PLAIN to text.toByteArray(), to = listOf("+915550000009", "+915550000008"))
+
+    private fun assertKeyOfTheWholeChat(alert: NewAlert) {
+        val key = alert.chatKey.orEmpty()
+        assertTrue("a group's key", isGroupChat(key))
+        assertTrue("the sender is in it", SENDER_KEY_PART in key)
+    }
+
+    @Test
+    fun theAlertOfAGroupMessageCarriesTheKeyOfTheWholeChat() {
+        shownNotice()
+
+        world.answer(groupMessage("Hello"))
+
+        val alert = world.alerts.posted.last()
+        assertKeyOfTheWholeChat(alert)
+        assertEquals(KeyMaker(NoNumbers, OwnNumbers()).chatKey(world.inbox().single(), null), alert.chatKey)
+    }
+
+    @Test
+    fun aGroupMessageThatCannotBeStoredAlertsUnderTheKeyOfTheWholeChat() {
+        world.state.state = mutedSender()
+        shownNotice(AlertWay.SILENT)
+        world.tables.refusedMessages = 2
+
+        world.answer(groupMessage(CODE))
+
+        assertKeyOfTheWholeChat(world.alerts.posted.last())
+    }
+
+    @Test
+    fun aDirectMessageKeepsTheKeyOfTheSendersChat() {
+        world.own = OwnNumbers(listOf("+915550000009"))
+        shownNotice()
+
+        world.answer(textMessage("Hello"))
+
+        val key =
+            world.alerts.posted
+                .last()
+                .chatKey
+                .orEmpty()
+        assertEquals(KeyMaker(NoNumbers, world.own).chatKey(world.inbox().single(), null), key)
+        assertFalse(isGroupChat(key))
+    }
+
+    private fun lastWay() =
+        world.alerts.posted
+            .last()
+            .way
+
+    @Test
+    fun aCodeSoundsWhenTheSenderWasMutedOnlyUntilTheDownload() {
+        world.state.state = mutedSender()
+        shownNotice(AlertWay.SILENT)
+        world.state.state = AlertState()
+
+        world.answer(textMessage(CODE))
+
+        assertEquals(AlertWay.SOUND, lastWay())
+    }
+
+    @Test
+    fun aCodeSoundsThoughTheMuteEndedAndTheProcessStartedAgain() {
+        world.state.state = mutedSender()
+        shownNotice(AlertWay.SILENT)
+        world.state.state = AlertState()
+        world.restart()
+
+        world.answer(textMessage(CODE))
+
+        assertEquals(AlertWay.SOUND, lastWay())
+    }
+
+    @Test
+    fun aSenderMutedAfterTheNoticeSoundedStaysSilent() {
+        shownNotice()
+        world.state.state = mutedSender()
+
+        world.answer(textMessage(CODE))
+
+        assertEquals(AlertWay.SILENT, lastWay())
+    }
+
+    // Nothing tells a later process whether the notice sounded.
+    @Test
+    fun aCodeSoundsOnceMoreRatherThanNeverAfterARestart() {
+        shownNotice()
+        world.restart()
+
+        world.answer(textMessage(CODE))
+
+        assertEquals(AlertWay.SOUND, lastWay())
+    }
+
     @Test
     fun aBlockedSenderStaysQuiet() {
         world.state.state = AlertState(blocked = mutedSender().muted)
@@ -154,7 +255,7 @@ class DownloadAlertTest {
     @Test
     fun aCodeThatCannotBeStoredSoundsOnceUnderTheNoticesTag() {
         world.state.state = mutedSender()
-        val notice = shownNotice()
+        val notice = shownNotice(AlertWay.SILENT)
         world.tables.refusedMessages = 2
 
         world.answer(textMessage(CODE))
@@ -181,6 +282,7 @@ class DownloadAlertTest {
 internal fun noticeAlert(
     ref: MessageRef,
     atMs: Long,
+    way: AlertWay = AlertWay.SOUND,
 ) = NewAlert(
     key = AlertKey.Row(ref, atMs),
     chatKey = null,
@@ -188,7 +290,7 @@ internal fun noticeAlert(
     body = null,
     codes = null,
     channel = AlertChannel.OTHER,
-    way = AlertWay.SOUND,
+    way = way,
     listDateMs = atMs,
     receivedElapsedMs = null,
     subId = 1,

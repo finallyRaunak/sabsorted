@@ -13,10 +13,28 @@ const val EXTRA_HEARD = "heard"
 const val EXTRA_CODE = "code"
 const val EXTRA_INDEX = "index"
 const val EXTRA_SUB = "sub"
+
+/** The button named the SIM of [EXTRA_SUB], so tapping it chose that SIM. */
+const val EXTRA_SIM_SHOWN = "simShown"
 const val EXTRA_CHAT = "chat"
 
 /** Copy: a locked phone is to be unlocked first. */
 const val EXTRA_UNLOCK = "unlock"
+
+/** What the intent of [this] carries, read back by [alertWant]. */
+internal fun AlertTap.extras(): Map<String, Any> =
+    buildMap {
+        put(EXTRA_TAG, tag)
+        put(EXTRA_HEARD, heard)
+        put(EXTRA_INDEX, index)
+        put(EXTRA_UNLOCK, unlockFirst)
+        code?.let { put(EXTRA_CODE, it) }
+        subId?.let {
+            put(EXTRA_SUB, it)
+            put(EXTRA_SIM_SHOWN, slot != null)
+        }
+        chatKey?.let { put(EXTRA_CHAT, it) }
+    }
 
 /** The key under which the answer typed into an alert arrives. */
 const val REPLY_TEXT = "reply_text"
@@ -52,18 +70,24 @@ class ExplicitAlertIntents(
             Intent(context, if (opensScreen) screen else receiver)
                 .setAction(tap.kind.name)
                 .setData(address(tap))
-                .putExtra(EXTRA_TAG, tap.tag)
-                .putExtra(EXTRA_HEARD, tap.heard)
-                .putExtra(EXTRA_INDEX, tap.index)
-                .putExtra(EXTRA_UNLOCK, tap.unlockFirst)
-        tap.code?.let { intent.putExtra(EXTRA_CODE, it) }
-        tap.subId?.let { intent.putExtra(EXTRA_SUB, it) }
-        tap.chatKey?.let { intent.putExtra(EXTRA_CHAT, it) }
+        tap.extras().forEach { (name, value) -> intent.put(name, value) }
         val flags = PendingIntent.FLAG_UPDATE_CURRENT or changeable(tap.kind)
         return if (opensScreen) {
             PendingIntent.getActivity(context, 0, intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), flags)
         } else {
             PendingIntent.getBroadcast(context, 0, intent, flags)
+        }
+    }
+
+    private fun Intent.put(
+        name: String,
+        value: Any,
+    ) {
+        when (value) {
+            is Boolean -> putExtra(name, value)
+            is Int -> putExtra(name, value)
+            is Long -> putExtra(name, value)
+            else -> putExtra(name, value.toString())
         }
     }
 

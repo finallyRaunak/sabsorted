@@ -1,8 +1,11 @@
 // Alerts what was saved or held and never alerted (DATA-18, DATA-19 step 3).
 package com.itoolverse.sabsorted.messaging.receive
 
+import com.itoolverse.sabsorted.data.db.orNull
+import com.itoolverse.sabsorted.data.identity.OwnNumbers
 import com.itoolverse.sabsorted.data.model.MessageKind
 import com.itoolverse.sabsorted.data.model.MessageRef
+import com.itoolverse.sabsorted.data.model.StoredMessage
 import com.itoolverse.sabsorted.data.settings.PhoneStateRepository
 import com.itoolverse.sabsorted.data.store.SmsAccess
 import com.itoolverse.sabsorted.data.store.StoreAnswer
@@ -47,6 +50,9 @@ class MissedAlerts(
     checks: BoundedCheck = BoundedCheck(),
     private val memory: HoldMemory = HoldMemory.process,
     private val unsavedWaitMs: Long = 2_000,
+    /** Gives those of the refs that Android's store has, for the people of a picture message. */
+    private val read: suspend (List<MessageRef>) -> List<StoredMessage> = { emptyList() },
+    private val ownNumbers: suspend () -> OwnNumbers = { OwnNumbers() },
 ) {
     private val heldDue = HeldDue(parts, notices, memory)
     private val posting = MissedPosting(parts, inHand, sorted, checks)
@@ -67,9 +73,20 @@ class MissedAlerts(
                 }
             if (!mayBeInDelivery) silent.forEach(::markSeen)
             val held = if (mayBeInDelivery) emptyList() else heldDue.messages()
-            val isAlerted = posting.alert(ours.map(::savedOf) + held)
+            val isAlerted = posting.alert(ours.map(::unreadOf) + held, ::withChats)
             cancelMoved()
             isAlerted && unseen.isWhole && !mayBeInDelivery && !window.isUndecided
+        }
+    }
+
+    // A downloaded picture message is keyed by everyone in it, which its row here does not tell.
+    private suspend fun withChats(messages: List<SavedMessage>): List<SavedMessage> {
+        val refs = messages.mapNotNull { (it.kept as? Kept.Row)?.ref }
+        val byRef = orNull { read(refs) }.orEmpty().associateBy { it.ref }
+        return messages.map { message ->
+            val ref = (message.kept as? Kept.Row)?.ref
+            val whole = byRef[ref]?.takeIf { it.dateMs == message.arrivedAtMs }
+            message.with(wholeChat(whole, parts, ownNumbers))
         }
     }
 
@@ -106,7 +123,8 @@ class MissedAlerts(
     }
 }
 
-private fun savedOf(row: UnseenRow): SavedMessage {
+// The chat of a downloaded picture message is not known until it is read.
+private fun unreadOf(row: UnseenRow): SavedMessage {
     val content =
         when {
             row.isNotice -> AlertContent.PICTURE_WAITING
@@ -118,5 +136,6 @@ private fun savedOf(row: UnseenRow): SavedMessage {
 
             else -> AlertContent.TEXT
         }
-    return SavedMessage(Kept.Row(row.ref), row.sender, row.body, row.subId, row.dateMs, row.sentMs, content)
+    val chat = Chat(null).takeIf { row.ref.kind == MessageKind.MMS && !row.isNotice }
+    return SavedMessage(Kept.Row(row.ref), row.sender, row.body, row.subId, row.dateMs, row.sentMs, content, chat)
 }

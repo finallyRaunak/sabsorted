@@ -137,15 +137,23 @@ internal class ReplyRig : AutoCloseable {
             ),
         )
 
+    @Suppress("LongParameterList") // One for each thing a test varies in the intent.
     fun want(
         text: String? = ANSWERED,
         tag: String = "SMS:1:$CAME_MS",
         heard: Long = 7,
         subId: Int? = 1,
         chat: String? = ASKED_BY,
+        isSimShown: Boolean = false,
     ) = alertWant(
         TapKind.REPLY.name,
-        mapOf(EXTRA_TAG to tag, EXTRA_HEARD to heard, EXTRA_SUB to subId, EXTRA_CHAT to chat)::get,
+        mapOf(
+            EXTRA_TAG to tag,
+            EXTRA_HEARD to heard,
+            EXTRA_SUB to subId,
+            EXTRA_SIM_SHOWN to isSimShown,
+            EXTRA_CHAT to chat,
+        )::get,
     ) { text }!!
 
     fun reply(want: AlertWant = want()) = runBlocking { action.reply(want) }

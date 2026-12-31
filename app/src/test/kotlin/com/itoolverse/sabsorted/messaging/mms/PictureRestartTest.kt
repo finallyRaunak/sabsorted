@@ -65,7 +65,16 @@ class PictureRestartTest {
 
             assertEquals(PictureStart.DraftChanged, phone.send(seen = before.seen))
             val sms =
-                runBlocking { phone.world.sender.fromBox(GROUP, listOf(ASHA), 1, before.seen, drafts.boxRead()) }
+                runBlocking {
+                    phone.world.sender.fromBox(
+                        GROUP,
+                        listOf(ASHA),
+                        1,
+                        before.seen,
+                        drafts.boxRead(),
+                        phone.world.sender.leaves(),
+                    )
+                }
 
             assertEquals(SendStart.DraftChanged, sms)
             assertTrue(phone.given.isEmpty())

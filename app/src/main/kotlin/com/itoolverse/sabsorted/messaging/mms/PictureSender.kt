@@ -71,8 +71,8 @@ class PictureSender(
     )
 
     /**
-     * Sends the draft of [chatKey], text and files, which must have been saved. [seen] and [tappedAt] are as for
-     * [Sender.fromBox], and so is what a screen does with the answer.
+     * Sends the draft of [chatKey], text and files, which must have been saved. [seen], [tappedAt] and
+     * [tappedLeaves] are as for [Sender.fromBox], and so is what a screen does with the answer.
      * [asGroup] is null to go by the setting. [isListConfirmed]: the person has said that [recipients] holds only
      * others, after [PictureRefusal.OwnNumberUnknown] or [PictureRefusal.OwnNumberUnclear].
      */
@@ -83,10 +83,11 @@ class PictureSender(
         subId: Int,
         seen: Long,
         tappedAt: Long,
+        tappedLeaves: Long,
         asGroup: Boolean? = null,
         isListConfirmed: Boolean = false,
     ): PictureStart {
-        val tap = Tap(tappedAt, seen, waits.leaves())
+        val tap = Tap(tappedAt, seen, tappedLeaves)
         return withContext(parts.io) {
             Step.running(STEP) {
                 val draft = records.read { it.draft(chatKey) }
@@ -127,7 +128,7 @@ class PictureSender(
         val limits = parts.limits.of(sim.subId)
         val to =
             when (val plan = planSend(asked, limits, orNull { parts.ownNumbers() }, ::numberKey)) {
-                is SendPlan.Sms -> return PictureStart.UseSms(plan.to)
+                is SendPlan.Sms -> return PictureStart.UseSms(plan.to, tap.leaves)
                 is SendPlan.Refused -> return refused(plan.reason)
                 is SendPlan.Picture -> plan.to
             }
@@ -237,7 +238,12 @@ class PictureSender(
 
     /** The whole app went off screen: nothing that still waits is sent. */
     suspend fun leftTheApp() {
-        waits.countLeaving()
+        parts.sender.departures.count()
+        giveBackLeft()
+    }
+
+    /** What waited when the app was left, as `Departures` has counted, goes back to the box. */
+    suspend fun giveBackLeft() {
         locked { waits.takeBackLeft() }
     }
 
@@ -253,7 +259,7 @@ class PictureSender(
         seenAttempt: Int,
     ): PictureStart =
         locked {
-            val start = retrying.run(sendId, subId, seenAttempt, waits.ids)
+            val start = retrying.run(sendId, subId, seenAttempt, waits.ids, choices()?.limitKb)
             // A SIM named for another try is the person's choice for the chat.
             if (start is PictureStart.HandedOver && subId != null) {
                 records.send(sendId)?.let { parts.sender.sims.remember(it.chatKey, subId) }

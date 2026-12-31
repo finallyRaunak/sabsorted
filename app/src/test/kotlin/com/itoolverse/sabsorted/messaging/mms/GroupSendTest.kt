@@ -65,6 +65,29 @@ class GroupSendTest {
     }
 
     @Test
+    fun separateSmsLeavesOutThisPhone() {
+        assertEquals("sms $ASHA, $RAVI", plan(ASHA, OWN, RAVI, asGroup = false))
+        assertEquals("sms $ASHA, $RAVI", plan(ASHA, RAVI, OWN_AS_DIALLED, asGroup = false))
+        assertEquals("sms $ASHA", plan(ASHA, OWN, asGroup = false))
+        // Written to oneself on purpose.
+        assertEquals("sms $OWN", plan(OWN, asGroup = false))
+        val both = mapOf(1 to OWN, 2 to OTHER_SIM_NUMBER)
+        assertEquals("sms $OWN, $OTHER_SIM_NUMBER", plan(OWN, OTHER_SIM_NUMBER, asGroup = false, own = both))
+    }
+
+    // It never needed this phone's number; only two members who could both be this phone are asked about.
+    @Test
+    fun separateSmsGoesWithoutTheOwnNumber() {
+        assertEquals("sms $ASHA, $OWN", plan(ASHA, OWN, asGroup = false, own = null))
+        assertEquals("sms $ASHA, $OWN", plan(ASHA, OWN, asGroup = false, own = mapOf(2 to "")))
+        assertEquals("OwnNumberUnclear", plan(ASHA, OWN, OWN_AS_DIALLED, asGroup = false))
+        assertEquals(
+            "sms $ASHA, $OWN, $OWN_AS_DIALLED",
+            plan(ASHA, OWN, OWN_AS_DIALLED, asGroup = false, confirmed = true),
+        )
+    }
+
+    @Test
     fun whatTheNetworkDoesNotTakeIsRefused() {
         assertEquals("NoGroupMessages", plan(limits = PictureLimits(isGroupAllowed = false)))
         assertEquals("NoPictureMessages", plan(limits = PictureLimits(isEnabled = false)))

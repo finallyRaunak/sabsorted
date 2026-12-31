@@ -292,7 +292,16 @@ class PictureTheirDraftTest {
             val typed = save("typed", null, chat = GROUP).draft!!
             added(chat = GROUP)
             val sms = { seen: Long ->
-                runBlocking { phone.world.sender.fromBox(GROUP, listOf(ASHA), 1, seen, drafts.boxRead()) }
+                runBlocking {
+                    phone.world.sender.fromBox(
+                        GROUP,
+                        listOf(ASHA),
+                        1,
+                        seen,
+                        drafts.boxRead(),
+                        phone.world.sender.leaves(),
+                    )
+                }
             }
 
             assertEquals(SendStart.DraftChanged, sms(typed.seen))

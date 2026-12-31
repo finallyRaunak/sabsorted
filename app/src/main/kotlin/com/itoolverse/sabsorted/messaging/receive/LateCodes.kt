@@ -2,6 +2,7 @@
 
 package com.itoolverse.sabsorted.messaging.receive
 
+import com.itoolverse.sabsorted.data.identity.OwnNumbers
 import com.itoolverse.sabsorted.data.identity.listDateOf
 import com.itoolverse.sabsorted.data.model.MessageBox
 import com.itoolverse.sabsorted.data.model.MessageKind
@@ -44,8 +45,9 @@ class LateCodes(
     private val unsavedWaitMs: Long = 2_000,
     /** Looks at these once more. It returns at once. */
     private val again: (List<MessageRef>) -> Unit = {},
+    ownNumbers: suspend () -> OwnNumbers = { OwnNumbers() },
 ) : AfterSorting {
-    private val history = LateHistory(parts, alerted, holdMemory, checks)
+    private val history = LateHistory(parts, alerted, holdMemory, checks, ownNumbers)
 
     override suspend fun run(refs: Collection<MessageRef>?) {
         if (!phone.access.isReady()) return
@@ -77,7 +79,7 @@ class LateCodes(
             .sortedWith(compareBy({ listDateOf(it.dateMs, it.dateSentMs) }, { it.ref.id }))
             .groupBy(::deliveryOf)
             .values
-            .map { copies -> copies.map(history::of) }
+            .map { copies -> copies.map { history.of(it) } }
     }
 
     private fun isStillInHand(ref: MessageRef) = inHand.afterRelease(ref) { again(listOf(ref)) }
@@ -105,7 +107,7 @@ class LateCodes(
         }
     }
 
-    /** True once there is nothing more to do about this delivery: it shows as a code. */
+    /** True once there is nothing more to do about this delivery: it shows as a code, or was swiped as one. */
     private suspend fun alert(
         late: Late,
         isAlone: Boolean,
@@ -134,7 +136,9 @@ class LateCodes(
                 }
             } != null
         if (!isTaken) hand.release()
-        return isTaken && withTimeoutOrNull(CONFIRM_MS) { ended.await() } == AlertEnd.SHOWING
+        // Posted to sound and on no one's held list, it is held back only where this code was swiped away.
+        val end = if (isTaken) withTimeoutOrNull(CONFIRM_MS) { ended.await() } else null
+        return end == AlertEnd.SHOWING || end == AlertEnd.HELD_BACK
     }
 
     private fun isBlocked(message: SavedMessage): Boolean {
