@@ -76,7 +76,8 @@ class AlertScreenshotTest {
             alert: NewAlert,
             privacy: AlertPrivacy = AlertPrivacy(),
             sim: ReplySim = ReplySim.Direct(),
-        ) = builder(activity, privacy, sim).build(alert.posting(group = null))
+            isLocked: Boolean = false,
+        ) = builder(activity, privacy, sim, isLocked = isLocked).build(alert.posting(group = null))
 
         val code =
             made(sender = "AX-MADESH-S", body = CODE_TEXT, codes = codes("482913"), listDateMs = NOW)
@@ -91,6 +92,8 @@ class AlertScreenshotTest {
             "code-two" to build(twoCodes, sim = ReplySim.Direct(1, 2)),
             "code-hidden" to build(twoCodes, AlertPrivacy(appLock = true)),
             "lock-screen" to build(code).publicVersion,
+            "locked" to build(twoCodes, isLocked = true),
+            "empty" to build(made(body = "", listDateMs = NOW)),
             "bank" to build(bank),
             "picture" to build(picture, sim = ReplySim.Direct(1, 2)),
             "last-copy" to build(lastCopy),
@@ -104,6 +107,7 @@ class AlertScreenshotTest {
         privacy: AlertPrivacy = AlertPrivacy(),
         sim: ReplySim = ReplySim.Direct(),
         sendSure: Boolean = false,
+        isLocked: Boolean = false,
     ): AndroidAlertBuilder {
         val sims =
             object : ReplySims {
@@ -115,7 +119,7 @@ class AlertScreenshotTest {
             context = activity,
             texts = AlertTexts(AndroidAlertWords(activity)),
             intents = ExplicitAlertIntents(activity, Activity::class.java, Activity::class.java),
-            sources = AlertSources({ privacy }, sims, { false }, isSendSure = { sendSure }),
+            sources = AlertSources({ privacy }, sims, { isLocked }, isSendSure = { sendSure }),
             icon = { R.drawable.ic_alert },
         )
     }
