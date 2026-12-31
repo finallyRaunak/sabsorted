@@ -77,18 +77,24 @@ class Sender(
      * when this returns; what it does with each answer is written beside [BoxText]. [seen] is that of the draft
      * the box shows. [tappedAt] is [Drafts.boxRead] taken at the tap, which the emptied box has as its seen once
      * the draft was taken: what is given back to it later is greater, and so is put before what has been typed
-     * since.
+     * since. [tappedLeaves] is [leaves] taken at the same tap: should the app be left after it, what would wait
+     * for undo goes back to the box, however much later this is called.
      */
+    @Suppress("LongParameterList") // One for each thing the screen knows at the tap.
     suspend fun fromBox(
         chatKey: String,
         recipients: List<String>,
         subId: Int,
         seen: Long,
         tappedAt: Long,
+        tappedLeaves: Long,
     ): SendStart {
-        val tap = Tap(tappedAt, seen, undoWaits.leaves())
+        val tap = Tap(tappedAt, seen, tappedLeaves)
         return locked { startFromBox(chatKey, recipients.distinct(), subId, tap) }
     }
+
+    /** How often the app has gone off screen: a tap takes it at once, and hands it on with the send. */
+    fun leaves() = departures.now()
 
     /**
      * Another try of a message that failed or may not have gone. [seenAttempt] is the attempt the person saw when

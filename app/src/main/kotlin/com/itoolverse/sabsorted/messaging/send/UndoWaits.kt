@@ -42,9 +42,6 @@ internal class UndoWaits(
 
     val operations: Set<Long> get() = waiting.keys
 
-    /** How often the app has gone off screen, as a tap sees it. */
-    fun leaves() = departures.now()
-
     // Settings that cannot be read must not take the undo time away.
     suspend fun undoMs(): Long {
         val read = orNull { choices() }?.undoMs

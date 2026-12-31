@@ -270,6 +270,27 @@ class PictureSenderTest {
         assertNothingMoreWent()
     }
 
+    // A text that goes as SMS takes two calls, and the app may be left between them.
+    @Test
+    fun leftBetweenTheAnswerUseSmsAndTheSendOfTheSmsNothingIsSent() {
+        phone.world.undoMs = 5_000
+        phone.draft("made up words")
+        val sender = phone.world.sender
+        val seen = sender.drafts.boxRead()
+        val tappedAt = sender.drafts.boxRead()
+        val tappedLeaves = sender.leaves()
+
+        val use =
+            runBlocking { phone.sender.fromBox(GROUP, listOf(ASHA), 1, seen, tappedAt, tappedLeaves) }
+                as PictureStart.UseSms
+        runBlocking { sender.leftTheApp() }
+        val start = runBlocking { sender.fromBox(GROUP, use.recipients, 1, seen, tappedAt, use.tappedLeaves) }
+
+        assertEquals(SendStart.GivenBack, start)
+        assertEquals(0, phone.world.radio.handOvers.size)
+        assertEquals("made up words", phone.draftRow()?.body)
+    }
+
     @Test
     fun theTimerHandsOverAndALateOneDoesNot() {
         phone.choices = PictureChoices(undoMs = 5_000)
@@ -371,7 +392,7 @@ class PictureSenderTest {
         assertEquals(PictureStart.Refused(PictureRefusal.OwnNumberUnknown), phone.send())
         val drafts = phone.world.sender.drafts
         val seen = drafts.boxRead()
-        runBlocking { phone.sender.fromBox(GROUP, listOf(ASHA, RAVI), 1, seen, 0, isListConfirmed = true) }
+        runBlocking { phone.sender.fromBox(GROUP, listOf(ASHA, RAVI), 1, seen, 0, 0, isListConfirmed = true) }
 
         assertEquals(listOf(ASHA, RAVI), phone.given.single().to)
     }

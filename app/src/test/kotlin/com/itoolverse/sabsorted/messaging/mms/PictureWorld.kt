@@ -382,7 +382,7 @@ internal class PictureWorld : Closeable {
         chat: String = GROUP,
         subId: Int = 1,
         seen: Long = world.sender.drafts.boxRead(),
-    ) = runBlocking { sender.fromBox(chat, to.toList(), subId, seen, world.sender.boxRead()) }
+    ) = runBlocking { sender.fromBox(chat, to.toList(), subId, seen, world.sender.boxRead(), world.sender.leaves()) }
 
     /** Android's answer for the hand-over [index]. */
     fun answer(

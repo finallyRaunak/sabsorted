@@ -66,7 +66,7 @@ internal fun World.sendFromBox(step: Step) {
         val drafts = send.sender.drafts
         val mark = drafts.boxRead()
         drafts.save(BoxText(keyOf(chat), listOf(chat), tap.text, seen = mark), mark)
-        send.sender.fromBox(keyOf(chat), listOf(chat), 1, seen = drafts.boxRead(), tappedAt = drafts.boxRead())
+        send.sender.fromBox(keyOf(chat), listOf(chat), 1, drafts.boxRead(), drafts.boxRead(), send.sender.leaves())
     }
 }
 
@@ -80,7 +80,14 @@ internal fun World.sendPicture(step: Step) {
         val mark = drafts.boxRead()
         drafts.save(BoxText(keyOf(chat), listOf(chat), tap.text, seen = mark), mark)
         send.attachments.attach(keyOf(chat), listOf(chat), TextPick(photo(4_000), "image/jpeg", "a.jpg"), 1, emptySet())
-        send.pictureSender.fromBox(keyOf(chat), listOf(chat), 1, drafts.boxRead(), drafts.boxRead())
+        send.pictureSender.fromBox(
+            keyOf(chat),
+            listOf(chat),
+            1,
+            drafts.boxRead(),
+            drafts.boxRead(),
+            send.sender.leaves(),
+        )
     }
 }
 

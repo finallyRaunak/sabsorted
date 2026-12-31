@@ -177,13 +177,23 @@ class DraftsTest {
         save("typed")
         append("shared")
 
-        val start = runBlocking { world.sender.fromBox(CHAT, listOf(CHAT), 1, seen = 0, tappedAt = drafts.boxRead()) }
+        val start =
+            runBlocking {
+                world.sender.fromBox(
+                    CHAT,
+                    listOf(CHAT),
+                    1,
+                    seen = 0,
+                    tappedAt = drafts.boxRead(),
+                    tappedLeaves = 0,
+                )
+            }
 
         assertEquals(SendStart.DraftChanged, start)
         assertTrue(world.radio.handOvers.isEmpty())
         assertEquals("typed\nshared", world.draftText())
         val seen = checkNotNull(open()).seen
-        runBlocking { world.sender.fromBox(CHAT, listOf(CHAT), 1, seen, drafts.boxRead()) }
+        runBlocking { world.sender.fromBox(CHAT, listOf(CHAT), 1, seen, drafts.boxRead(), world.sender.leaves()) }
         assertEquals(listOf("typed\nshared"), world.radio.handOvers.map { it.parts.joinToString("") })
     }
 

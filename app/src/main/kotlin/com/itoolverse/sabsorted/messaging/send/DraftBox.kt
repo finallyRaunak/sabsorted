@@ -26,10 +26,13 @@ import com.itoolverse.sabsorted.data.store.StoreDraft
  * 4. Take what Drafts.observe gives only when the box has nothing unsaved and the seen given is greater than the
  *    box's. With something unsaved, save first.
  * 5. To send: save with isForSend, and call Sender.fromBox only when that answered SAVED, with the seen the box
- *    saved with. At the tap take Drafts.boxRead, pass it as tappedAt and empty the box. Save nothing until
- *    fromBox has answered. On Waiting, HandedOver, NotSent and GivenBack the box's seen is now tappedAt, with no
- *    fromStore. On every other answer nothing was taken: put the sent text back before what has been typed
- *    since, keep the seen and fromStore of before the tap, and save.
+ *    saved with. At the tap take Drafts.boxRead and Sender.leaves, pass them as tappedAt and tappedLeaves and
+ *    empty the box: take both on the thread of the tap, before anything that waits. Where
+ *    PictureSender.fromBox answers UseSms, call Sender.fromBox with the same seen and tappedAt and the answer's
+ *    tappedLeaves; leaving the app between the two calls then still sends nothing.
+ *    Save nothing until fromBox has answered. On Waiting, HandedOver, NotSent and GivenBack the box's seen is
+ *    now tappedAt, with no fromStore. On every other answer nothing was taken: put the sent text back before what
+ *    has been typed since, keep the seen and fromStore of before the tap, and save.
  */
 
 /** The draft of a chat as the box is to show it. */

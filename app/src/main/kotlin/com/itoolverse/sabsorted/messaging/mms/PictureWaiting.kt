@@ -35,8 +35,6 @@ internal class PictureWaiting(
 
     val ids: Set<Long> get() = waiting.keys
 
-    fun leaves() = departures.now()
-
     /** Step 2, then the wait or the hand-over. */
     suspend fun begin(
         send: SendRow,

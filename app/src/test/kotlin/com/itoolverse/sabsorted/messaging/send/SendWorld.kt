@@ -49,7 +49,7 @@ internal suspend fun Sender.fromBox(
     chatKey: String,
     recipients: List<String>,
     subId: Int,
-) = fromBox(chatKey, recipients, subId, seen = drafts.boxRead(), tappedAt = drafts.boxRead())
+) = fromBox(chatKey, recipients, subId, drafts.boxRead(), drafts.boxRead(), leaves())
 
 /** Ends the process. An Error, so that nothing of ours takes it for a failure to handle. */
 internal class Killed : Error("made-up death")

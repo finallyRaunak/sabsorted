@@ -36,9 +36,13 @@ sealed interface PictureStart {
         val sendId: Long,
     ) : PictureStart
 
-    /** No picture message: an SMS to each of [recipients], by [Sender.fromBox]. Nothing was done. */
+    /**
+     * No picture message: an SMS to each of [recipients], by [Sender.fromBox], with what the tap took, of which
+     * [tappedLeaves] is given back here. Nothing was done.
+     */
     class UseSms(
         val recipients: List<String>,
+        val tappedLeaves: Long,
     ) : PictureStart {
         override fun toString() = "UseSms(${recipients.size})"
     }
