@@ -159,8 +159,14 @@ interface SendDao {
         errorCode: String?,
     )
 
-    /** The picture messages with something left to do: a sent one has none. */
-    @Query("SELECT * FROM send WHERE kind = 'MMS' AND state NOT IN ('SENT', 'DELIVERED')")
+    /**
+     * The picture messages with something left to do. A sent one has, while it has no row recorded or its
+     * operation says that a row is still to be moved.
+     */
+    @Query(
+        "SELECT * FROM send WHERE kind = 'MMS' AND (state NOT IN ('SENT', 'DELIVERED') OR provider_id IS NULL " +
+            "OR operation_id IN (SELECT id FROM operation WHERE error_code IS NOT NULL))",
+    )
     suspend fun openPictureSends(): List<SendRow>
 
     /** The state of every send of one picture message. */
@@ -173,6 +179,17 @@ interface SendDao {
             "ORDER BY handed_elapsed, id",
     )
     suspend fun picturesHandedIn(bootCount: Int): List<SendRow>
+
+    /** The part that stands for the latest attempt of each of [picturesHandedIn]. */
+    @Query(
+        "SELECT p.* FROM send_part p JOIN send s ON s.id = p.send_id AND s.attempt = p.attempt " +
+            "WHERE s.kind = 'MMS' AND s.boot_count = :bootCount AND p.part_index = 0",
+    )
+    suspend fun picturePartsOf(bootCount: Int): List<SendPartRow>
+
+    /** The picture messages asked of the server since the start [bootCount], with no answer yet. */
+    @Query("SELECT * FROM mms_download WHERE state = 'MMS_DOWNLOADING' AND boot_count = :bootCount")
+    suspend fun downloadsAskedIn(bootCount: Int): List<DownloadRow>
 
     /** The files of every draft that has some. */
     @Query("SELECT attachment_files FROM draft WHERE attachment_files IS NOT NULL")

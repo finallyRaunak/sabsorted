@@ -20,6 +20,7 @@ private const val MILLIS_IN_SECOND = 1_000L
 internal fun filesOf(send: SendRow) = listOfNotNull(send.pduFile) + attachmentsOf(send.attachmentFiles).map { it.file }
 
 /** A row is written from the encoded message, so that it says what was or will be sent and nothing else. */
+@Suppress("TooManyFunctions") // Each is one act on the row or the files of a send, or one step of one.
 class PictureRows(
     private val store: PictureSendStore,
     databases: DatabaseAccess,
@@ -100,21 +101,49 @@ class PictureRows(
             dao.deleteOperationWithoutSends(send.operationId)
         } != null
 
-    @Suppress("ReturnCount") // One for each state with nothing to move.
-    override suspend fun isInItsBox(send: SendRow): Boolean {
-        val box =
-            when (send.state) {
-                SendState.SENT, SendState.DELIVERED -> MessageBox.SENT
-                SendState.FAILED, SendState.UNKNOWN -> MessageBox.FAILED
-                else -> return true
-            }
-        // Sent is never tried again.
-        if (box == MessageBox.SENT) deleteFiles(send)
-        val id = send.providerId ?: return true
-        val transactionId = send.transactionId ?: return true
-        if (store.setBox(id, transactionId, box)) return true
+    override suspend fun isInItsBox(send: SendRow): Boolean =
+        when (send.state) {
+            SendState.SENT, SendState.DELIVERED -> finishSent(send)
+            SendState.FAILED, SendState.UNKNOWN -> moveRow(send, MessageBox.FAILED)
+            else -> true
+        }
+
+    private fun moveRow(
+        send: SendRow,
+        box: MessageBox,
+    ): Boolean {
+        val id = send.providerId
+        val transactionId = send.transactionId
+        if (id == null || transactionId == null || store.setBox(id, transactionId, box)) return true
         // A row that no longer holds the message has no box to be in.
         val found = store.rows(transactionId) as? StoreAnswer.Rows
         return found?.value?.none { it.id == id } == true
+    }
+
+    /**
+     * A sent message is never tried again, so its files can go: but only once a whole row in the sent box is
+     * recorded, which is looked for, or written, first. False while that could not be done.
+     */
+    private suspend fun finishSent(send: SendRow): Boolean {
+        // The encoded message goes first of the files: without it they have been let go before.
+        val isReleased = send.pduFile !in files.names()
+        // A recorded row that is not there was deleted by the person: one that we remove is forgotten first.
+        val isDeleted = send.providerId != null && isGone(send)
+        val isDone = isDeleted || if (isReleased) moveRow(send, MessageBox.SENT) else ensure(send) && isShownSent(send)
+        if (isDone || isReleased) {
+            deleteFiles(send)
+        } else {
+            // The row there is says where the message is, even if it cannot be made whole now.
+            moveRow(send, MessageBox.SENT)
+        }
+        return isDone
+    }
+
+    private suspend fun isShownSent(before: SendRow): Boolean {
+        val send = records.send(before.id)
+        val message = send?.let(::message)
+        val id = send?.providerId
+        if (message == null || id == null) return false
+        return store.setBox(id, message.transactionId, MessageBox.SENT) && store.isWhole(id, message) == true
     }
 }

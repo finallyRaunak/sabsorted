@@ -32,8 +32,10 @@ internal class PictureRecovery(
 
                 SendState.FAILED, SendState.UNKNOWN -> settle(send)
 
-                // Not read: the files of a sent one go with the others that nothing needs.
-                SendState.SENDING, SendState.SENT, SendState.DELIVERED -> Unit
+                // Only those whose row or files are not yet seen to are read.
+                SendState.SENT, SendState.DELIVERED -> rows.isInItsBox(send)
+
+                SendState.SENDING -> Unit
             }
         }
         settleOutbox()

@@ -239,6 +239,7 @@ class UserDaoTest {
         fingerprint = "f",
         exactPrint = "e",
         messageDateMs = id,
+        providerId = id,
         state = state,
     )
 
@@ -250,5 +251,17 @@ class UserDaoTest {
             val left = sends.openPictureSends().map { it.state }.toSet()
 
             assertEquals(SendState.entries.toSet() - SendState.SENT - SendState.DELIVERED, left)
+        }
+
+    @Test
+    fun aSentPictureMessageHasSomethingLeftWithoutARowOrWhileARowIsStillToBeMoved() =
+        runBlocking {
+            sends.insertSend(picture(1, SendState.SENT).copy(providerId = null))
+            val moving = OperationRow(2, OperationType.SEND, OperationState.DONE, "made-up", 0, 0, errorCode = "box")
+            sends.insertOperation(moving)
+            sends.insertSend(picture(2, SendState.SENT))
+            sends.insertSend(picture(3, SendState.DELIVERED))
+
+            assertEquals(setOf(1L, 2L), sends.openPictureSends().map { it.id }.toSet())
         }
 }

@@ -16,6 +16,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
 
 private const val STEP = "send-results"
@@ -37,6 +38,8 @@ class ResultBook(
     messages: MessageStore,
     private val bootCount: () -> Int,
     private val elapsedMs: () -> Long,
+    /** The time since the start of the phone without its sleep. */
+    private val uptimeMs: () -> Long,
     private val wait: ResultWait,
     private val clock: () -> Long,
     private val io: CoroutineDispatcher,
@@ -61,12 +64,17 @@ class ResultBook(
     /** Reports that could not be written, for the next chance. They are lost with the process. */
     private val unwritten = ConcurrentLinkedQueue<Report>()
 
+    /** The time awake at each answer this process has had, by send. */
+    private val answered = ConcurrentHashMap<Long, Long>()
+
     override suspend fun result(
         address: ResultAddress,
         code: Int,
         error: Int?,
     ) {
-        if (!address.isDelivery) take(Report(address, code == RESULT_ACCEPTED) { it.withSent(code, error) })
+        if (address.isDelivery) return
+        answered[address.send] = uptimeMs()
+        take(Report(address, code == RESULT_ACCEPTED) { it.withSent(code, error) })
     }
 
     override suspend fun delivery(
@@ -192,30 +200,32 @@ class ResultBook(
         return box == null || id == null || store.setBox(smsRef(id), send.sms(), box) || rows.holds(id, send) == false
     }
 
-    /** The running time still to be waited for a result; 0 after another start of the phone. */
+    /** The time still to be waited for a result; 0 after another start of the phone. */
     private suspend fun leftToWait(
         dao: SendDao,
         send: SendRow,
-    ): Long {
+    ): Long = waitOf(dao, send).left
+
+    private suspend fun waitOf(
+        dao: SendDao,
+        send: SendRow,
+    ): PictureWait {
         val since = send.handedElapsed
         val passed = if (since == null || send.bootCount != bootCount()) -1 else elapsedMs() - since
-        if (since == null || passed < 0) return 0
-        val whole =
-            if (send.kind == MessageKind.MMS) {
-                pictureWaitEnds(dao.picturesHandedIn(bootCount()))[send.id]?.minus(since) ?: PICTURE_WAIT_MS
-            } else {
-                RESULT_WAIT_MS
-            }
-        return (whole - passed).coerceAtLeast(0)
+        return when {
+            passed < 0 -> PictureWait(0, 0)
+            send.kind == MessageKind.MMS -> dao.pictureWait(send, passed, bootCount(), uptimeMs(), answered)
+            else -> (RESULT_WAIT_MS - passed).coerceAtLeast(0).let { PictureWait(it, it) }
+        }
     }
 
-    /** The one job, for the send that has waited longest; none when nothing waits. */
+    /** The one job, for the send that is to be looked at first; none when nothing waits. */
     private suspend fun arrange() {
-        val left = records.read { dao -> dao.sending().map { leftToWait(dao, it) } }
+        val delays = records.read { dao -> dao.sending().map { waitOf(dao, it).delay } }
         when {
-            left == null -> wait.after(RESULT_WAIT_MS)
-            left.isEmpty() -> wait.none()
-            else -> wait.after(left.min().takeIf { it > 0 } ?: AGAIN_MS)
+            delays == null -> wait.after(RESULT_WAIT_MS)
+            delays.isEmpty() -> wait.none()
+            else -> wait.after(delays.min().takeIf { it > 0 } ?: AGAIN_MS)
         }
     }
 

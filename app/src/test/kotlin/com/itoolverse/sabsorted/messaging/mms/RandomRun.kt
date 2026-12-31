@@ -13,6 +13,7 @@ import org.junit.Assert.assertTrue
 import kotlin.random.Random
 
 private const val ACTS = 14
+private const val SENT_BOX = 2L
 private const val DEFINITE = PICTURE_FAILED - 11
 private const val UNCLEAR = PICTURE_UNCLEAR - 4
 
@@ -222,11 +223,17 @@ internal class RandomRun(
         tapRetry(unsent().randomOrNull(random) ?: return)
     }
 
-    // A picture goes from the row of a send that did not go, and the person taps "Try again".
+    // A picture goes from the row of a send that did not go. The person taps "Try again", or does not, and a
+    // success of an earlier try may then arrive for the damaged row.
+    @Suppress("ReturnCount") // Nothing to damage, or nothing whose success could arrive.
     private fun damage() {
         val send = unsent().randomOrNull(random) ?: return
         phone.android.change("DELETE FROM part WHERE mid=${send.providerId ?: return} AND ct='image/jpeg'")
-        tapRetry(send)
+        if (random.nextBoolean()) {
+            tapRetry(send)
+        } else {
+            deliver(phone.given.lastOrNull { it.address.send == send.id }?.address ?: return, RESULT_ACCEPTED)
+        }
     }
 
     private fun tapRetry(send: SendRow) {
@@ -240,7 +247,13 @@ internal class RandomRun(
     // Late, doubled, contradicting or never: of any hand-over, also of an earlier try.
     private fun result() {
         val address = phone.given.randomOrNull(random)?.address ?: return
-        val code = listOf(RESULT_ACCEPTED, DEFINITE, UNCLEAR).random(random)
+        deliver(address, listOf(RESULT_ACCEPTED, DEFINITE, UNCLEAR).random(random))
+    }
+
+    private fun deliver(
+        address: ResultAddress,
+        code: Int,
+    ) {
         given.getOrPut(address) { mutableSetOf() } += code
         handsNothingOver { runBlocking { phone.world.sender.result(address, code, null) } }
     }
@@ -268,6 +281,23 @@ internal class RandomRun(
         assertTrue("${where()}: a drafted file is gone", inDraft.all { it.file in there })
         sends.forEach { check(it, there) }
         checkHandOvers()
+        checkReleased(there)
+    }
+
+    /** The files of a sent message go only once a whole row in the sent box is recorded. */
+    private fun checkReleased(there: Set<String>) {
+        phone
+            .sends()
+            .filter { it.state == SendState.SENT || it.state == SendState.DELIVERED }
+            .filter { it.pduFile !in there }
+            .forEach { send ->
+                val id = send.providerId
+                val box = phone.rows().firstOrNull { it.first == id }?.second
+                assertEquals("${where()}: released with no row in the sent box", SENT_BOX, box)
+                val pictures = phone.android.query("SELECT _id FROM part WHERE mid=$id AND ct='image/jpeg'").size
+                val attached = attachmentsOf(send.attachmentFiles).size
+                assertEquals("${where()}: released with a row that is not whole", attached, pictures)
+            }
     }
 
     private fun check(

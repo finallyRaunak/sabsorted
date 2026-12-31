@@ -1,7 +1,14 @@
 package com.itoolverse.sabsorted.messaging.mms
 
+import com.itoolverse.sabsorted.data.user.DownloadRow
+import com.itoolverse.sabsorted.data.user.DownloadState
+import com.itoolverse.sabsorted.data.user.OperationRow
+import com.itoolverse.sabsorted.data.user.OperationState
+import com.itoolverse.sabsorted.data.user.OperationType
 import com.itoolverse.sabsorted.data.user.SendState
+import com.itoolverse.sabsorted.messaging.send.RESULT_ACCEPTED
 import com.itoolverse.sabsorted.messaging.send.RESULT_WAIT_WORK
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -63,5 +70,132 @@ class PictureWaitTest {
 
             assertEquals(listOf(SendState.UNKNOWN, SendState.SENDING), stateAfter(36))
             assertEquals(listOf(SendState.UNKNOWN, SendState.UNKNOWN), stateAfter(35))
+        }
+
+    private fun sleepThenSettle(
+        passed: Long,
+        asleep: Long,
+    ): List<SendState> {
+        phone.world.radio.slept += asleep * ONE_MINUTE
+        return stateAfter(passed)
+    }
+
+    @Test
+    fun aSleepingPhoneIsStillWaitedFor() =
+        phone.use {
+            handOver(1)
+
+            assertEquals(listOf(SendState.SENDING), sleepThenSettle(passed = 36, asleep = 26))
+            // Just under 25: the second after the hand-over counts.
+            assertEquals(24, jobDelayMinutes())
+            assertEquals(listOf(SendState.SENDING), stateAfter(20))
+            // Five minutes are left, and the job is not set for less than a quarter of an hour.
+            assertEquals(15, jobDelayMinutes())
+            assertEquals(listOf(SendState.UNKNOWN), stateAfter(6))
+        }
+
+    @Test
+    fun sixHoursEndTheWaitHoweverLongThePhoneSlept() =
+        phone.use {
+            handOver(1)
+
+            assertEquals(listOf(SendState.SENDING), sleepThenSettle(passed = 350, asleep = 349))
+            assertEquals(9, jobDelayMinutes())
+            assertEquals(listOf(SendState.UNKNOWN), sleepThenSettle(passed = 11, asleep = 11))
+        }
+
+    @Test
+    fun aNewProcessKnowsHowLongThePhoneWasAwake() =
+        phone.use {
+            handOver(1)
+            phone.world.radio.slept += 30 * ONE_MINUTE
+            phone.world.radio.elapsed += 30 * ONE_MINUTE
+            phone.restart()
+
+            assertEquals(listOf(SendState.SENDING), stateAfter(34))
+            assertEquals(listOf(SendState.UNKNOWN), stateAfter(2))
+        }
+
+    private fun answer(
+        index: Int,
+        afterMinutes: Long,
+    ) {
+        phone.world.radio.elapsed += afterMinutes * ONE_MINUTE
+        phone.answer(index, RESULT_ACCEPTED)
+    }
+
+    @Test
+    fun oneThatHasItsAnswerIsNotWaitedBehind() =
+        phone.use {
+            (1..5).forEach(::handOver)
+            (0..3).forEach { answer(it, 0) }
+
+            assertEquals(SendState.UNKNOWN, stateAfter(36).last())
+        }
+
+    @Test
+    fun oneBehindAnAnswerIsWaitedForFromThatAnswer() =
+        phone.use {
+            (1..5).forEach(::handOver)
+            answer(0, 30)
+            (1..3).forEach { answer(it, 0) }
+
+            assertEquals(SendState.SENDING, stateAfter(30).last())
+            assertEquals(SendState.UNKNOWN, stateAfter(6).last())
+        }
+
+    @Test
+    fun aLostResultIsNotHeldUpByTheAnsweredBeforeIt() =
+        phone.use {
+            (1..13).forEach(::handOver)
+            (0..11).forEach { answer(it, 0) }
+
+            assertEquals(SendState.UNKNOWN, stateAfter(36).last())
+        }
+
+    private fun askedFor(
+        number: Int,
+        subId: Int,
+    ) = runBlocking {
+        val id = 900L + number
+        phone.world.databasesThere.user { db ->
+            val operation =
+                OperationRow(id, OperationType.MMS_DOWNLOAD, OperationState.RUNNING, "made-up", 0, 0)
+            db.downloads().insertOperation(operation)
+            db.downloads().insert(
+                DownloadRow(
+                    operationId = id,
+                    providerId = id,
+                    transactionId = "made-up $number",
+                    contentLocation = "made-up location",
+                    simSubId = subId,
+                    state = DownloadState.MMS_DOWNLOADING,
+                    expiresAt = null,
+                    askedElapsed = phone.world.radio.elapsed,
+                    bootCount = phone.world.radio.boot,
+                ),
+            )
+        }
+        phone.world.radio.elapsed += 1_000
+    }
+
+    @Test
+    fun aDownloadOfTheOtherSimIsWaitedBehind() =
+        phone.use {
+            askedFor(1, subId = 2)
+            handOver(1)
+
+            assertEquals(listOf(SendState.SENDING), stateAfter(36))
+            assertEquals(listOf(SendState.UNKNOWN), stateAfter(35))
+        }
+
+    @Test
+    fun fourDownloadsOfTheSameSimAreWaitedBehind() =
+        phone.use {
+            (1..4).forEach { askedFor(it, subId = 1) }
+            handOver(1)
+
+            assertEquals(listOf(SendState.SENDING), stateAfter(36))
+            assertEquals(listOf(SendState.UNKNOWN), stateAfter(35))
         }
 }

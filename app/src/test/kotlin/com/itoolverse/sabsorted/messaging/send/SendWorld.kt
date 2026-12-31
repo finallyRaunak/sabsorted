@@ -170,6 +170,7 @@ internal class SendWorld : Closeable {
             messages = SentRowsStore(store),
             bootCount = radio::bootCount,
             elapsedMs = radio::elapsedMs,
+            uptimeMs = radio::uptimeMs,
             wait = ResultWait(work) { waitRunsOn.execute(it) },
             clock = { now },
             io = Dispatchers.Unconfined,
