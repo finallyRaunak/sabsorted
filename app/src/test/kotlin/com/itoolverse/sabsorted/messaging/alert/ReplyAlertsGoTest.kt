@@ -169,11 +169,11 @@ class ReplyAlertsGoTest {
             phone.rig.reply(wants.last())
         }
 
-        // Where it is known not to have gone, or to be in doubt, typing it again is the person's second try.
+        // Once the person was told it did not go, or may not have, typing it again is their second try.
         private fun typeAgain(want: AlertWant) {
             val text = want.text.orEmpty()
             val notGone = listOf(SendState.FAILED, SendState.UNKNOWN)
-            val isNotGone = world.sends().any { it.body == text && it.state in notGone }
+            val isNotGone = world.sends().any { it.body == text && (it.state in notGone || it.id in phone.told) }
             if (isNotGone) secondTry(text)
             phone.rig.reply(want)
         }

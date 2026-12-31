@@ -16,6 +16,9 @@ internal class AlertedPhone : AutoCloseable {
     val world = rig.world
     val shown = LinkedHashMap<String, Boolean>()
 
+    /** The sends the person has been told of: not sent, not sure, or waiting for a SIM. */
+    val told = HashSet<Long>()
+
     private lateinit var failed: FailedSends
 
     private val recorded =
@@ -26,6 +29,7 @@ internal class AlertedPhone : AutoCloseable {
             ) {
                 world.point()
                 shown[key.tag] = failed.isSendSure(key)
+                told += key.id
                 world.point()
             }
 
