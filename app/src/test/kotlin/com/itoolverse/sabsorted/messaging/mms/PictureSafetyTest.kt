@@ -2,6 +2,7 @@ package com.itoolverse.sabsorted.messaging.mms
 
 import com.itoolverse.sabsorted.messaging.mms.pdu.OutgoingPart
 import com.itoolverse.sabsorted.messaging.mms.pdu.writeSendRequest
+import com.itoolverse.sabsorted.messaging.send.isAttachable
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -129,7 +130,7 @@ class PictureSafetyTest {
         fun isRead(
             scheme: String,
             authority: String?,
-        ) = isAnothers(scheme, authority, "com.itoolverse.sabsorted")
+        ) = isAttachable("$scheme://${authority.orEmpty()}/1", "com.itoolverse.sabsorted")
 
         assertTrue(isRead("content", "media"))
         listOf("mms", "sms", "mms-sms", "0@sms", "com.android.contacts", "contacts", "com.itoolverse.sabsorted.mms")

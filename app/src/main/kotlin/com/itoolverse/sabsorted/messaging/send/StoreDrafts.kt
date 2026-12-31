@@ -104,15 +104,13 @@ internal class StoreDrafts(
 
     /**
      * Brings the notes of [chatKey] in line with [body], its draft now or null for none; a draft of files with no
-     * text holds none. False when that could not
-     * be written: then a draft that holds a copy is not to be changed, and no text is appended or put back.
+     * text holds none. False when that could not be read or written: then a draft that holds a copy is not to be
+     * changed, and no text is appended or put back.
      */
     fun settle(
         chatKey: String,
         body: String?,
     ): Boolean {
-        // What cannot be read cannot be settled, and is not changed either.
-        if (notes.read() == null) return true
         val chat = notes.hash(chatKey)
         val print = body?.takeIf { it.isNotEmpty() }?.let(notes::hash)
         return notes.change { all ->

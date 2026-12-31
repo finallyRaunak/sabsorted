@@ -59,6 +59,11 @@ class FakeSendStore : SendStore {
             rows.filterValues { it.isMessage(sms) && it.subId == sms.subId && it.box in SENT_SIDE }.keys.toList()
         }
 
+    override fun findOnAnySim(sms: OutgoingSms): StoreAnswer<List<Long>> =
+        answer(StoreCall.FIND) {
+            rows.filterValues { it.isMessage(sms) && it.box in SENT_SIDE }.keys.toList()
+        }
+
     override fun setBox(
         ref: MessageRef,
         sms: OutgoingSms,

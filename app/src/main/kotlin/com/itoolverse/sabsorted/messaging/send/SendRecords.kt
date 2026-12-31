@@ -125,6 +125,9 @@ internal suspend fun SendDao.create(
     }
 }
 
+/** The exact print of this message to [recipient], as its send holds it. It holds no SIM. */
+internal fun Outgoing.exactPrintFor(recipient: String) = printsOf(asStored(recipient, this), OwnNumbers()).exact
+
 // The row as the store will give it back; an SMS print holds no id and no box.
 private fun asStored(
     recipient: String,

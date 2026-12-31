@@ -1,23 +1,10 @@
 package com.itoolverse.sabsorted.messaging.mms
 
-import android.content.ContentResolver
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
+import com.itoolverse.sabsorted.messaging.send.isAttachable
 import java.io.InputStream
-
-// Read with this app's rights, they would give away what the app that asks may not read itself.
-private val OF_MESSAGES = setOf("sms", "mms", "mms-sms", "telephony", "contacts", "com.android.contacts")
-
-internal fun isAnothers(
-    scheme: String?,
-    authority: String?,
-    own: String,
-): Boolean {
-    // Without the user a provider is asked for.
-    val provider = authority?.substringAfterLast('@') ?: return false
-    return scheme == ContentResolver.SCHEME_CONTENT && !provider.startsWith(own) && provider !in OF_MESSAGES
-}
 
 /**
  * [Picked] for an address another app or the picker gave. Only a `content:` address of another app is read, and
@@ -29,7 +16,7 @@ class AndroidPicked(
 ) : Picked {
     private val context = context.applicationContext
 
-    private val isForeign = isAnothers(uri.scheme, uri.authority, this.context.packageName)
+    private val isForeign = isAttachable(uri.toString(), this.context.packageName)
 
     override val type: String? get() = ask { context.contentResolver.getType(uri) }
 

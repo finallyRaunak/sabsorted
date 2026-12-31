@@ -1,7 +1,6 @@
 package com.itoolverse.sabsorted.messaging.send
 
 import com.itoolverse.sabsorted.data.db.DatabaseAccess
-import com.itoolverse.sabsorted.data.db.orNull
 import com.itoolverse.sabsorted.data.store.MessageStore
 import com.itoolverse.sabsorted.data.store.SendStore
 import com.itoolverse.sabsorted.data.store.SmsAccess
@@ -12,13 +11,8 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 import java.util.UUID
-import java.util.concurrent.atomic.AtomicLong
 
 private const val STEP = "sending"
-private const val LATE_LIMIT_MS = 30_000L
-
-/** The undo time while the settings have never been read: the shortest there is to choose. */
-private const val UNREAD_UNDO_MS = 3_000L
 
 /**
  * The send steps. A message goes to Android at most once, and only by a tap or by the undo timer of the process
@@ -53,29 +47,27 @@ class Sender(
     private val retrying = Retry(records, rows, handOver, results)
     private val recovery = SendRecovery(records, rows, store, messages)
     private val owner = UUID.randomUUID().toString()
+    val replies: ReplySends =
+        SenderReplies(
+            records,
+            rows,
+            batch,
+            store,
+            sendLock,
+            owner,
+            outgoing = { reply, dateMs ->
+                outgoing(reply.chatKey, reply.recipients.distinct(), reply.body, reply.subId, dateMs)
+            },
+            nextDateMs = ::nextDateMs,
+        )
 
-    /**
-     * The operations whose undo time is counted here, oldest first. Only these can be undone
-     * or handed over by the timer. Read and changed under [lock] alone, and no database is asked before one is
-     * taken out.
-     */
-    private val waiting = LinkedHashMap<Long, Wait>()
-
-    /** How often the app went off screen. */
-    private val leaves = AtomicLong()
-    private var lastUndoMs: Long? = null
+    private val undoWaits = UndoWaits(records, undoing, batch, port, timer, choices, sendLock)
     private var lastDateMs = 0L
 
     /** What a tap saw, taken before it waits for the lock. */
     private class Tap(
         val draftMark: Long,
         val seen: Long,
-        val leaves: Long,
-    )
-
-    /** The sends of one operation in [waiting], with [leaves] as its tap saw it. */
-    private class Wait(
-        val sendIds: List<Long>,
         val leaves: Long,
     )
 
@@ -93,7 +85,7 @@ class Sender(
         seen: Long,
         tappedAt: Long,
     ): SendStart {
-        val tap = Tap(tappedAt, seen, leaves.get())
+        val tap = Tap(tappedAt, seen, undoWaits.leaves())
         return locked { startFromBox(chatKey, recipients.distinct(), subId, tap) }
     }
 
@@ -107,43 +99,26 @@ class Sender(
         seenAttempt: Int,
     ): Boolean =
         locked {
-            val isHanded = retrying.run(sendId, subId, seenAttempt, waiting.keys)
+            val isHanded = retrying.run(sendId, subId, seenAttempt, undoWaits.operations)
             // A SIM named for another try is the person's choice for the chat.
             if (isHanded && subId != null) records.send(sendId)?.let { sims.remember(it.chatKey, subId) }
             isHanded
         }
 
     /** True when the text is back in the box. */
-    suspend fun undo(sendId: Long): Boolean =
-        locked {
-            val operation = waitingWith(sendId)
-            operation != null && takeBack(operation)
-        }
+    suspend fun undo(sendId: Long): Boolean = undoWaits.undo(sendId)
 
     /** The whole app went off screen: nothing that still waits is sent. */
-    suspend fun leftTheApp() {
-        leaves.incrementAndGet()
-        locked { takeBackLeft() }
-    }
+    suspend fun leftTheApp() = undoWaits.leftTheApp()
 
-    suspend fun timeUp(sendId: Long): Unit =
-        locked {
-            val operation = waitingWith(sendId)
-            when {
-                operation == null -> {}
+    suspend fun timeUp(sendId: Long) = undoWaits.timeUp(sendId)
 
-                // Left while the timer waited for the lock: what waited then is given back, not sent.
-                waiting.getValue(operation).leaves != leaves.get() -> {
-                    takeBackLeft()
-                }
-
-                else -> {
-                    endWait(operation, sendId)
-                }
-            }
+    override suspend fun reply(reply: Reply): ReplyEnd =
+        when (replies.send(reply, replies.date()).end) {
+            Replied.HANDED_ON, Replied.PARTLY -> ReplyEnd.HANDED_ON
+            Replied.KEPT -> ReplyEnd.KEPT
+            Replied.LOST -> ReplyEnd.LOST
         }
-
-    override suspend fun reply(reply: Reply): ReplyEnd = locked { startReply(reply) }
 
     override suspend fun simFor(chatKey: String): SimAnswer = sims.forChat(chatKey)
 
@@ -162,7 +137,7 @@ class Sender(
     ) = results.delivery(address, status)
 
     override suspend fun recover() {
-        locked { recovery.run(waiting.keys) }
+        locked { recovery.run(undoWaits.operations) }
         withContext(io) { Step.running(STEP) { results.settle() } }
         drafts.removeSent()
     }
@@ -186,8 +161,6 @@ class Sender(
         port.sims()?.firstOrNull { it.subId == subId }?.slot,
         dateMs,
     )
-
-    private fun waitingWith(sendId: Long) = waiting.entries.firstOrNull { sendId in it.value.sendIds }?.key
 
     private suspend fun startFromBox(
         chatKey: String,
@@ -248,80 +221,11 @@ class Sender(
         tap: Tap,
     ): SendStart {
         val isWritten = batch.addRows(sends)
-        val undoMs = undoMs()
+        val undoMs = undoWaits.undoMs()
         return when {
             !isWritten -> batch.giveBackOrFail(sends)
-            undoMs > 0 -> startWait(sends, undoMs, tap)
+            undoMs > 0 -> undoWaits.start(sends, undoMs, tap.leaves)
             else -> batch.handAll(sends)
         }
-    }
-
-    // Settings that cannot be read must not take the undo time away.
-    private suspend fun undoMs(): Long {
-        val read = orNull { choices() }?.undoMs
-        if (read != null) lastUndoMs = read
-        return read ?: lastUndoMs ?: UNREAD_UNDO_MS
-    }
-
-    private suspend fun startWait(
-        sends: List<SendRow>,
-        undoMs: Long,
-        tap: Tap,
-    ): SendStart {
-        val operation = sends.first().operationId
-        val until = port.elapsedMs() + undoMs
-        val isSaved = records.change { it.setUndo(operation, until, port.bootCount()) } != null
-        // Left since the tap: there is nobody to see the wait, or to undo.
-        if (!isSaved || leaves.get() != tap.leaves) return batch.giveBackOrFail(sends)
-        waiting[operation] = Wait(sends.map { it.id }, tap.leaves)
-        val first = sends.first().id
-        timer.start(undoMs) { timeUp(first) }
-        return SendStart.Waiting(sends.map { it.id }, undoMs)
-    }
-
-    private suspend fun takeBack(operation: Long): Boolean {
-        // First, so that whatever fails after this the timer cannot send it.
-        waiting.remove(operation)
-        val isBack = undoing.giveBack(operation)
-        if (!isBack) records.failWaiting(operation)
-        return isBack
-    }
-
-    // Newest first, so that the oldest text ends at the top of the box.
-    private suspend fun takeBackLeft() {
-        val now = leaves.get()
-        waiting.keys.reversed().forEach { if (waiting.getValue(it).leaves != now) takeBack(it) }
-    }
-
-    private suspend fun endWait(
-        operation: Long,
-        sendId: Long,
-    ) {
-        val send = records.send(sendId)
-        val until = send?.undoUntil
-        val late = until?.let { port.elapsedMs() - it }
-        val isSameBoot = send != null && send.bootCount == port.bootCount()
-        if (isSameBoot && late != null && late < 0) {
-            timer.start(-late) { timeUp(sendId) }
-            return
-        }
-        // Out before anything else: without a timer it must not stay.
-        waiting.remove(operation)
-        val isInTime = isSameBoot && late != null && late <= LATE_LIMIT_MS
-        val sends = if (isInTime) records.read { it.sendsOf(operation) } else null
-        if (sends == null) records.failWaiting(operation) else batch.handAll(sends)
-    }
-
-    private suspend fun startReply(reply: Reply): ReplyEnd {
-        val recipients = reply.recipients.distinct()
-        if (recipients.isEmpty() || reply.body.isBlank()) return ReplyEnd.LOST
-        val message = outgoing(reply.chatKey, recipients, reply.body, reply.subId)
-        val sends = records.change { it.create(message, owner) }
-        return if (sends == null) rows.keep(message) else handOverReply(sends)
-    }
-
-    private suspend fun handOverReply(sends: List<SendRow>): ReplyEnd {
-        val end = if (batch.addRows(sends)) batch.handAll(sends) else batch.giveBackOrFail(sends)
-        return if (end is SendStart.HandedOver) ReplyEnd.HANDED_ON else ReplyEnd.KEPT
     }
 }
