@@ -46,8 +46,7 @@ internal class Filler(
         if (value != null) field.set(made, value)
     }
 
-    @Suppress("ReturnCount") // One for each kind of type that has no value here.
-    @Suppress("CyclomaticComplexMethod") // One line for each kind of field.
+    @Suppress("CyclomaticComplexMethod", "ReturnCount") // One line for each kind of field.
     fun value(
         type: Type,
         depth: Int,

@@ -26,6 +26,7 @@ import com.itoolverse.sabsorted.messaging.alert.KeyedChatGroups
 import com.itoolverse.sabsorted.messaging.alert.StoredAlertStateFile
 import com.itoolverse.sabsorted.messaging.alert.StoredSummaryFile
 import com.itoolverse.sabsorted.messaging.alert.SummaryState
+import com.itoolverse.sabsorted.messaging.hand.Step
 import com.itoolverse.sabsorted.messaging.receive.FileAlertFloor
 import com.itoolverse.sabsorted.messaging.receive.HeldMessage
 import com.itoolverse.sabsorted.messaging.receive.ReserveFile
@@ -138,6 +139,14 @@ class AdapterPrivacyTest {
         }
 
         override fun sync(path: File) = point()
+    }
+
+    @Test
+    fun `an error nothing caught leaves its kind and step on record, and nothing it says`() {
+        FAULTS.forEach { fault ->
+            val error = runCatching { Step.running("sending") { throw fault() } }.exceptionOrNull()!!
+            watch.ownEnd("sending", RuntimeException(MARK_ALL, error))
+        }
     }
 
     private var runs = 0
