@@ -29,6 +29,7 @@ enum class Word {
     STORAGE_LOW_TEXT,
     ROLE_LOST,
     REPLY_LOST,
+    EMPTY,
 }
 
 interface AlertWords {
@@ -53,6 +54,7 @@ data class AlertFacts(
     val isSendSure: Boolean = false,
     /** The app's reduced state. */
     val isReduced: Boolean = false,
+    val isLocked: Boolean = false,
 ) {
     override fun toString() = "AlertFacts(content hidden)"
 }
@@ -74,7 +76,13 @@ private fun AlertWords.standIn(
             AlertContent.UNREADABLE_PICTURE -> Word.UNREADABLE_PICTURE
             AlertContent.NOT_KEPT_UNREADABLE -> Word.NOT_KEPT_UNREADABLE
             AlertContent.NOT_KEPT_PICTURE -> Word.NOT_KEPT_PICTURE
-            AlertContent.TEXT, AlertContent.LAST_COPY -> if (isHidden) Word.NEW_MESSAGE else Word.PICTURE
+            AlertContent.TEXT, AlertContent.LAST_COPY -> {
+                when {
+                    isHidden -> Word.NEW_MESSAGE
+                    alert.body == null -> Word.PICTURE
+                    else -> Word.EMPTY
+                }
+            }
         },
     )
 
@@ -84,6 +92,10 @@ private fun AlertWords.mark(alert: NewAlert): String? =
         alert.mark == AlertMark.POSSIBLE_SCAM -> word(Word.POSSIBLE_SCAM)
         else -> word(Word.MOVED_TO_SPAM)
     }
+
+/** Text, codes and their number are not told: under app lock, or built on a locked phone where that hides. */
+internal fun AlertFacts.isContentHidden(alert: NewAlert): Boolean =
+    alert.content != AlertContent.LAST_COPY && (privacy.appLock || (isLocked && privacy.hideOnLockScreen))
 
 /** Turns what the poster asks for into what the notification says, holds and does. */
 class AlertTexts(
@@ -106,16 +118,15 @@ class AlertTexts(
     ): AlertDescription {
         val alert = posting.alert
         val isLastCopy = alert.content == AlertContent.LAST_COPY
-        val isHidden = facts.privacy.appLock && !isLastCopy
+        val isHidden = facts.isContentHidden(alert)
         val sender =
             shown(facts.name, NAME_CHARS) ?: shown(alert.sender, NAME_CHARS) ?: words.word(Word.UNKNOWN_SENDER)
         val body = if (isHidden) null else shown(alert.body, BODY_CHARS, keepLines = true)
-        val shade =
-            when {
-                isLastCopy -> Shade.SECRET
-                facts.privacy.appLock || facts.privacy.hideOnLockScreen -> Shade.PRIVATE
-                else -> Shade.PUBLIC
-            }
+        // Never public: with nothing hidden by us, what the phone's own setting says still holds.
+        val shade = if (isLastCopy) Shade.SECRET else Shade.PRIVATE
+        val hasPublic = isLastCopy || facts.privacy.appLock || facts.privacy.hideOnLockScreen
+        val taps = AlertButtons.of(posting, facts)
+        val codeCount = taps.count { it.kind == TapKind.COPY }
         return AlertDescription(
             channel = channelFor(posting),
             title = if (isLastCopy) words.lastCopyTitle(alert.key) else sender,
@@ -123,7 +134,7 @@ class AlertTexts(
             bigText = body,
             subText = if (isLastCopy) sender else words.mark(alert),
             shade = shade,
-            publicTitle = sender.takeIf { shade != Shade.PUBLIC },
+            publicTitle = sender.takeIf { hasPublic },
             noise = noise(posting),
             group = posting.group,
             isHeader = false,
@@ -131,19 +142,28 @@ class AlertTexts(
             autoCancel = !isLastCopy,
             content = AlertTap(TapKind.MESSAGE, posting.tag, posting.heard),
             swiped = swiped(posting),
-            buttons = AlertButtons.of(posting, facts).map { AlertButton(label(it), it) },
+            buttons = taps.map { button(it, codeCount, isHidden) },
             whenMs = posting.listDateMs.takeIf { it > 0 },
             number = 0,
             isProblem = false,
         )
     }
 
-    private fun label(tap: AlertTap): String =
-        when (tap.kind) {
-            TapKind.COPY -> tap.code?.let(words::copy) ?: words.word(Word.COPY_CODE)
-            TapKind.MARK_READ -> words.word(Word.MARK_READ)
-            else -> tap.slot?.let(words::replySim) ?: words.word(Word.REPLY)
+    // One code says what is done with it. Two stand alone, as there is room for no more, and are spoken in full.
+    private fun button(
+        tap: AlertTap,
+        codeCount: Int,
+        isHidden: Boolean,
+    ): AlertButton {
+        val code = tap.code?.takeUnless { isHidden }
+        return when {
+            tap.kind == TapKind.MARK_READ -> AlertButton(words.word(Word.MARK_READ), tap)
+            tap.kind != TapKind.COPY -> AlertButton(tap.slot?.let(words::replySim) ?: words.word(Word.REPLY), tap)
+            code == null -> AlertButton(words.word(Word.COPY_CODE), tap)
+            codeCount == 1 -> AlertButton(words.copy(code), tap)
+            else -> AlertButton(code, tap, spoken = words.copy(code))
         }
+    }
 
     private fun header(posting: Posting.Header) =
         plain(

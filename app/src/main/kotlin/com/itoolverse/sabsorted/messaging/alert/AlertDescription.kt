@@ -43,6 +43,8 @@ data class AlertTap(
 class AlertButton(
     val label: String,
     val tap: AlertTap,
+    /** What a screen reader says where [label] alone does not tell what the button does. */
+    val spoken: String? = null,
 ) {
     override fun toString() = "AlertButton($tap)"
 }

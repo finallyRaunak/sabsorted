@@ -59,6 +59,16 @@ class AlertIntentsTest {
         assertEquals(41L, newer.sent().getLongExtra(EXTRA_HEARD, 0))
     }
 
+    // Android keeps one PendingIntent for what differs in extras alone: the newer extras have to take its place.
+    @Test
+    fun `a tap built again replaces what the earlier one carried`() {
+        val first = intents.of(copy("SMS:1:10", 0, "1111"))
+
+        intents.of(copy("SMS:1:10", 0, "2222"))
+
+        assertEquals("2222", first.sent().getStringExtra(EXTRA_CODE))
+    }
+
     @Test
     fun `every intent is explicit, and only the answer's can be filled in`() {
         TapKind.entries.forEach { kind ->

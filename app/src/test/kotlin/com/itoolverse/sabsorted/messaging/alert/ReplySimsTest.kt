@@ -43,6 +43,75 @@ class ReplySimsTest {
     }
 
     @Test
+    fun `an answer that changes no button updates nothing`() {
+        replySims.of(made())
+        asked.single()(SimAnswer.Ask)
+
+        assertEquals(0, updated.size)
+    }
+
+    @Test
+    fun `an alert is forgotten once its answer is delivered`() {
+        replySims.of(made())
+        asked.single()(SimAnswer.Use(1))
+        replySims.of(made())
+
+        assertEquals(false, replySims.isHolding(madeKey().tag))
+    }
+
+    @Test
+    fun `an alert that never shows is forgotten`() {
+        isShowing = false
+        replySims.of(made())
+        asked.single()(SimAnswer.Use(1))
+        while (waits.isNotEmpty()) waits.removeFirst()()
+
+        assertEquals(false, replySims.isHolding(madeKey().tag))
+    }
+
+    @Test
+    fun `a dismissed alert is forgotten and never updated`() {
+        replySims.of(made())
+        replySims.drop(madeKey().tag)
+
+        assertEquals(false, replySims.isHolding(madeKey().tag))
+    }
+
+    // The newer one is posted with the answer by whoever built it, so the older must not go over it.
+    @Test
+    fun `an alert built after the answer is in cancels the delivery of an older one`() {
+        lateinit var sims: AskedReplySims
+        var answer: ((SimAnswer) -> Unit)? = null
+        var built: ReplySim? = null
+        sims =
+            AskedReplySims(
+                simCount = { 2 },
+                ask = { _, told -> answer = told },
+                slotOf = { 1 },
+                isShowing = { true.also { built = sims.of(made(body = "newer")) } },
+                update = { updated.add(it) },
+                later = {},
+            )
+        sims.of(made(body = "older"))
+
+        answer!!(SimAnswer.Use(1))
+
+        assertEquals(ReplySim.Direct(1, 1), built)
+        assertEquals(0, updated.size)
+    }
+
+    @Test
+    fun `the newest built while the answer is awaited is the one updated`() {
+        replySims.of(made(body = "older"))
+        val newer = made(body = "newer")
+        replySims.of(newer)
+
+        asked.single()(SimAnswer.Use(1))
+
+        assertEquals(listOf(newer), updated)
+    }
+
+    @Test
     fun `none settled and a SIM that is gone open the chat`() {
         listOf(SimAnswer.Ask, SimAnswer.Gone).forEachIndexed { index, answer ->
             val alert = made(madeKey(index.toLong()))

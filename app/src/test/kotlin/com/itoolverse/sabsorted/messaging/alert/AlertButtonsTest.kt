@@ -16,7 +16,8 @@ class AlertButtonsTest {
         privacy: AlertPrivacy = OPEN,
         sim: ReplySim = ReplySim.Direct(),
         isReduced: Boolean = false,
-    ) = AlertButtons.of(alert.posting(), AlertFacts(privacy, sim, isReduced = isReduced))
+        isLocked: Boolean = false,
+    ) = AlertButtons.of(alert.posting(), AlertFacts(privacy, sim, isReduced = isReduced, isLocked = isLocked))
 
     private fun kinds(taps: List<AlertTap>) = taps.map { it.kind }
 
@@ -111,8 +112,37 @@ class AlertButtonsTest {
     }
 
     @Test
-    fun `reply waits for the SIM, names it, or opens the chat`() {
-        assertEquals(listOf(read), kinds(buttons(made(), sim = ReplySim.NotYet)))
+    fun `while locked one copy button carries the first code and asks to unlock`() {
+        val taps = buttons(made(codes = codes("1111", "2222")), isLocked = true)
+
+        assertEquals(listOf(copy, reply, read), kinds(taps))
+        assertEquals(Triple("1111", true, false), taps.first().let { Triple(it.code, it.unlockFirst, it.asksApp) })
+    }
+
+    @Test
+    fun `while locked, with hiding on the lock screen off, both copy buttons are there`() {
+        val shown = OPEN.copy(hideOnLockScreen = false)
+
+        assertEquals(listOf(copy, copy, reply), kinds(buttons(made(codes = codes("1111", "2222")), shown, isLocked = true)))
+    }
+
+    @Test
+    fun `while locked a last copy keeps its copy buttons`() {
+        val last = made(AlertKey.LastCopy("x", 1), codes = codes("1111", "2222"), content = AlertContent.LAST_COPY)
+
+        assertEquals(listOf(copy, copy), kinds(buttons(last, isLocked = true)))
+    }
+
+    @Test
+    fun `an answer that is not in yet leaves reply where it will stay, opening the chat`() {
+        val two = made(codes = codes("1111", "2222"))
+
+        assertEquals(listOf(copy, copy, TapKind.CHAT), kinds(buttons(two, sim = ReplySim.NotYet)))
+        assertEquals(listOf(TapKind.CHAT, read), kinds(buttons(made(), sim = ReplySim.NotYet)))
+    }
+
+    @Test
+    fun `reply names the SIM or opens the chat`() {
         assertEquals(listOf(TapKind.CHAT, read), kinds(buttons(made(), sim = ReplySim.OpenChat)))
         val named = buttons(made(), sim = ReplySim.Direct(subId = 7, slot = 2)).first()
         assertEquals(Triple(reply, 7, 2), Triple(named.kind, named.subId, named.slot))

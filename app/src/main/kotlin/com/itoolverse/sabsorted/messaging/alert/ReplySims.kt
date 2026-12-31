@@ -4,7 +4,7 @@ import com.itoolverse.sabsorted.messaging.send.SimAnswer
 
 /** What is known, at the building of an alert, of the SIM a Reply would go with. */
 sealed interface ReplySim {
-    /** Not known yet: no Reply for now. */
+    /** Not known yet: Reply opens the chat for now. */
     data object NotYet : ReplySim
 
     /** None is settled: Reply opens the chat. */
@@ -74,7 +74,8 @@ class AskedReplySims(
         val (question, isNew) =
             synchronized(questions) {
                 val known = questions[tag]
-                known?.alert = alert
+                // Once delivered or given up, only a question still open has a use for an alert.
+                if (known != null && (known.answer == null || known.alert != null)) known.alert = alert
                 (known ?: Question(alert).also { questions[tag] = it }) to (known == null)
             }
         if (isNew) {
@@ -82,9 +83,12 @@ class AskedReplySims(
             if (!isAsked) synchronized(questions) { question.answer = ReplySim.OpenChat }
         }
         return synchronized(questions) {
-            question.answer ?: ReplySim.NotYet.also { question.isLeft = true }
+            // With the answer in, this building shows it: nothing older is to be posted over it.
+            question.answer?.also { question.alert = null } ?: ReplySim.NotYet.also { question.isLeft = true }
         }
     }
+
+    internal fun isHolding(tag: String): Boolean = synchronized(questions) { questions[tag]?.alert != null }
 
     override fun drop(tag: String) = synchronized(questions) { questions[tag]?.alert = null }
 
@@ -102,6 +106,8 @@ class AskedReplySims(
         val isLeft =
             synchronized(questions) {
                 question.answer = answer
+                // Any other answer leaves the button as it is, opening the chat.
+                if (answer !is ReplySim.Direct) question.alert = null
                 question.isLeft
             }
         if (isLeft) deliver(question, looks = 1)
@@ -115,9 +121,12 @@ class AskedReplySims(
         val alert = synchronized(questions) { question.alert } ?: return
         runCatching {
             if (isShowing(alert.key)) {
-                update(alert)
+                // Read again: the alert may have been built anew or dismissed since.
+                synchronized(questions) { question.alert.also { question.alert = null } }?.let(update)
             } else if (looks < LOOKS) {
                 later { deliver(question, looks + 1) }
+            } else {
+                synchronized(questions) { question.alert = null }
             }
         }
     }

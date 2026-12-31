@@ -27,7 +27,8 @@ class AlertTextsTest {
         sim: ReplySim = ReplySim.Direct(),
         name: String? = null,
         isSendSure: Boolean = false,
-    ) = texts.describe(posting, AlertFacts(privacy, sim, name, isSendSure))
+        isLocked: Boolean = false,
+    ) = texts.describe(posting, AlertFacts(privacy, sim, name, isSendSure, isLocked = isLocked))
 
     private fun of(
         alert: NewAlert,
@@ -133,18 +134,80 @@ class AlertTextsTest {
     }
 
     @Test
-    fun `with hiding on the lock screen off the alert is public, unless app lock hides it`() {
+    fun `with hiding on the lock screen off the phone's own choice holds`() {
         val shown = open.copy(hideOnLockScreen = false)
 
-        assertEquals(Shade.PUBLIC, of(made(), shown).shade)
-        assertEquals(Shade.PRIVATE, of(made(), shown.copy(appLock = true)).shade)
+        listOf(false, true).forEach { isLocked ->
+            val description = of(made().posting(), shown, isLocked = isLocked)
+
+            assertEquals(Shade.PRIVATE, description.shade)
+            assertNull(description.publicTitle)
+            assertEquals("See you at six", description.text)
+        }
+    }
+
+    @Test
+    fun `an alert built while the phone is locked has no text, no code and no number of codes`() {
+        val alert = made(body = SECRET_BODY, codes = codes("482913", "771100"))
+
+        val shown = of(alert.posting(), isLocked = true)
+
+        assertEquals(MADE_NUMBER, shown.title)
+        assertEquals("<NEW_MESSAGE>", shown.text)
+        assertNull(shown.bigText)
+        assertEquals(listOf("<COPY_CODE>", "<REPLY>", "<MARK_READ>"), shown.buttons.map { it.label })
+        assertTrue(shown.buttons.all { it.spoken == null })
+        // The first code rides in the intent of Copy, which no one else can read.
+        val read = listOfNotNull(shown.title, shown.text, shown.subText, shown.publicTitle)
+        assertFalse((read + shown.buttons.map { it.label }).any { "482913" in it || "771100" in it || "Secret" in it })
+        assertEquals("482913", shown.buttons.first().tap.code)
+    }
+
+    @Test
+    fun `a last copy built while locked still has its text`() {
+        val last = made(AlertKey.LastCopy("x", 1), body = SECRET_BODY, content = AlertContent.LAST_COPY)
+
+        assertEquals(SECRET_BODY, of(last.posting(), isLocked = true).bigText)
+    }
+
+    @Test
+    fun `a text of nothing is an empty message, and only no text a picture`() {
+        listOf("", "   ", "\n\u200F").forEach {
+            assertEquals("<EMPTY>", of(made(body = it)).text)
+        }
+        val last = made(AlertKey.LastCopy("x", 1), body = "", content = AlertContent.LAST_COPY)
+        assertEquals("<EMPTY>", of(last).text)
+        assertEquals("<PICTURE>", of(made(body = null)).text)
+    }
+
+    @Test
+    fun `text is never cut through a character of two halves`() {
+        val face = "\uD83D\uDE00"
+        listOf("a", "").forEach { start ->
+            val shown = of(made(body = start + face.repeat(1_000))).bigText.orEmpty()
+
+            assertTrue(shown.length <= 1_024)
+            assertTrue(shown.endsWith(face + "…"))
+        }
     }
 
     @Test
     fun `buttons name the code they copy`() {
         val labels = of(made(codes = codes("1111", "2222"))).buttons.map { it.label }
 
-        assertEquals(listOf("<copy 1111>", "<copy 2222>", "<REPLY>"), labels)
+        assertEquals(listOf("1111", "2222", "<REPLY>"), labels)
+    }
+
+    @Test
+    fun `two codes alone are spoken as buttons that copy`() {
+        val spoken = of(made(codes = codes("1111", "2222"))).buttons.map { it.spoken }
+
+        assertEquals(listOf("<copy 1111>", "<copy 2222>", null), spoken)
+    }
+
+    @Test
+    fun `one code says that it is copied`() {
+        assertEquals("<copy 1111>", of(made(codes = codes("1111"))).buttons.first().label)
     }
 
     @Test

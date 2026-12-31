@@ -48,5 +48,6 @@ class AndroidAlertWords(
             Word.STORAGE_LOW_TEXT -> R.string.alert_storage_low_text
             Word.ROLE_LOST -> R.string.alert_role_lost
             Word.REPLY_LOST -> R.string.alert_reply_lost
+            Word.EMPTY -> R.string.alert_empty
         }
 }

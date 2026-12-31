@@ -10,6 +10,8 @@ import android.content.ContextWrapper
 import android.content.res.Resources
 import android.os.Bundle
 import android.os.Parcel
+import android.text.Spanned
+import android.text.style.TtsSpan
 import androidx.test.core.app.ApplicationProvider
 import com.itoolverse.sabsorted.messaging.fake.FakeAlertIntents
 import com.itoolverse.sabsorted.messaging.fake.FakeAlertWords
@@ -41,6 +43,9 @@ class AlertBuilderTest {
     private var wordsFail = false
     private var iconFails = false
     private var privacyFails = false
+    private var isLocked = false
+    private var lockFails = false
+    private val told = mutableListOf<NewAlert>()
     private val asked = mutableListOf<String>()
     private val dropped = mutableListOf<String>()
     private val words = FakeAlertWords()
@@ -68,6 +73,8 @@ class AlertBuilderTest {
                 AlertSources(
                     privacy = { privacy.also { check(!privacyFails) } },
                     replySims = replySims,
+                    lock = { isLocked.also { check(!lockFails) } },
+                    built = { told.add(it) },
                 ),
             icon = { if (iconFails) error("no icon") else android.R.drawable.ic_dialog_info },
         )
@@ -175,6 +182,60 @@ class AlertBuilderTest {
         val shown = build(made(body = "Secret words"))
 
         assertFalse("Secret" in shown.readable())
+    }
+
+    @Test
+    fun `nothing that can be read on a locked phone holds the text or the code`() {
+        isLocked = true
+
+        val shown = build(made(body = "Secret words 482913", codes = codes("482913", "771100")))
+
+        assertFalse("482913" in shown.readable() || "771100" in shown.readable() || "Secret" in shown.readable())
+        assertTrue(shown.actions.first().isAuthenticationRequired)
+        assertEquals("482913", intents.tapOf(shown.actions.first().actionIntent)?.code)
+    }
+
+    @Test
+    fun `a phone that cannot say whether it is locked counts as locked`() {
+        lockFails = true
+
+        assertFalse("Secret" in build(made(body = "Secret words")).readable())
+    }
+
+    @Test
+    fun `the next build of an unlocked phone shows the text again`() {
+        isLocked = true
+        build(made(body = "Secret words"))
+        isLocked = false
+
+        assertEquals("Secret words", build(made(body = "Secret words")).text())
+    }
+
+    @Test
+    fun `the label of a code says what the button does`() {
+        val (first, second) = build(made(codes = codes("1111", "2222"))).actions.toList()
+
+        assertEquals(listOf("1111", "2222"), listOf(first, second).map { it.title.toString() })
+        val spoken = (first.title as Spanned).getSpans(0, first.title.length, TtsSpan::class.java).single()
+        assertEquals("<copy 1111>", spoken.args.getString(TtsSpan.ARG_TEXT))
+    }
+
+    @Test
+    fun `under app lock no SIM is asked for`() {
+        privacy = AlertPrivacy(appLock = true)
+
+        build(made())
+
+        assertEquals(0, asked.size)
+    }
+
+    @Test
+    fun `every message built is told of`() {
+        val alert = made()
+
+        build(alert)
+
+        assertEquals(listOf(alert), told)
     }
 
     @Test
@@ -297,6 +358,44 @@ class AlertBuilderTest {
         assertEquals("Only words", shown.text())
         assertEquals(Notification.VISIBILITY_SECRET, shown.visibility)
         assertEquals(0, shown.flags and Notification.FLAG_AUTO_CANCEL)
+    }
+
+    @Test
+    fun `a plain alert has the sender, and the text where nothing hides it`() {
+        iconFails = true
+        wordsFail = true
+
+        val shown = build(made(body = "See\u202E you", content = AlertContent.UNREADABLE))
+
+        assertEquals(MADE_NUMBER, shown.title())
+        assertEquals("See you", shown.text())
+        assertEquals(Notification.VISIBILITY_PRIVATE, shown.visibility)
+        assertNull(shown.publicVersion)
+    }
+
+    @Test
+    fun `a plain alert has no text under app lock or on a locked phone`() {
+        wordsFail = true
+
+        privacy = AlertPrivacy(appLock = true)
+        val underAppLock = build(made(body = "Secret words"))
+        privacy = AlertPrivacy()
+        isLocked = true
+        val onLocked = build(made(body = "Secret words"))
+
+        listOf(underAppLock, onLocked).forEach {
+            assertEquals(MADE_NUMBER, it.title())
+            assertFalse("Secret" in it.readable())
+        }
+    }
+
+    @Test
+    fun `a plain silent alert is silent`() {
+        wordsFail = true
+
+        val shown = builder.build(made().posting(sound = false, group = null))
+
+        assertTrue(shown.isSilenced())
     }
 
     @Test

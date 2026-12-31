@@ -19,14 +19,15 @@ object AlertButtons {
             } else {
                 emptyList()
             }
-        return (copies(posting, facts.privacy) + answers).take(MOST_BUTTONS)
+        return (copies(posting, facts) + answers).take(MOST_BUTTONS)
     }
 
     private fun copies(
         posting: Posting.Message,
-        privacy: AlertPrivacy,
+        facts: AlertFacts,
     ): List<AlertTap> {
         val alert = posting.alert
+        val privacy = facts.privacy
         val isLastCopy = alert.content == AlertContent.LAST_COPY
         if (!privacy.copyButtonInAlerts || !(isLastCopy || alert.content == AlertContent.TEXT)) return emptyList()
         val codes =
@@ -34,11 +35,13 @@ object AlertButtons {
                 ?.codes
                 .orEmpty()
                 .mapNotNull { shown(it.value, CODE_CHARS) }
-        val unlockFirst = privacy.appLock || !privacy.copyCodesWhileLocked
+        val isHidden = facts.isContentHidden(alert)
+        val unlockFirst = isHidden || privacy.appLock || !privacy.copyCodesWhileLocked
         val copy = tap(posting, TapKind.COPY).copy(unlockFirst = unlockFirst, asksApp = privacy.appLock)
-        // Under app lock neither the codes nor how many there are is told. A last copy shows its text all the same.
-        return if (privacy.appLock && !isLastCopy) {
-            if (codes.isEmpty()) emptyList() else listOf(copy)
+        // Where content is hidden, neither the codes nor how many there are is told: one button, which under app
+        // lock has the app find the code, and on a locked phone carries the first one where no one can read it.
+        return if (isHidden) {
+            listOfNotNull(codes.firstOrNull()?.let { if (privacy.appLock) copy else copy.copy(code = it) })
         } else {
             codes.take(MOST_CODES).mapIndexed { index, code -> copy.copy(index = index, code = code) }
         }
@@ -53,14 +56,13 @@ object AlertButtons {
         val canReply = alert.chatKey != null && canBeAnswered(alert.sender)
         if (facts.isReduced || isMarked || !canReply) return null
         val openChat = tap(posting, TapKind.CHAT)
-        val sim = facts.sim
-        return when {
-            // The app asks to unlock before anything is written.
-            facts.privacy.appLock || sim == ReplySim.OpenChat -> openChat
-
-            sim is ReplySim.Direct -> tap(posting, TapKind.REPLY).copy(subId = sim.subId, slot = sim.slot)
-
-            else -> null
+        // Without an answer yet it opens the chat, in the place it keeps, so that no late answer moves a button.
+        // Under app lock the app asks to unlock before anything is written.
+        val sim = facts.sim.takeUnless { facts.privacy.appLock }
+        return if (sim is ReplySim.Direct) {
+            tap(posting, TapKind.REPLY).copy(subId = sim.subId, slot = sim.slot)
+        } else {
+            openChat
         }
     }
 

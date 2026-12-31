@@ -32,6 +32,9 @@
     <string name="alert_last_copy_part">Only copy, part %1$d</string>
     <string name="alert_possible_scam">Possible scam</string>
     <string name="alert_moved_to_spam">Moved to Spam</string>
+    <string name="alert_empty">Empty message</string>
+    <string name="settings_hide_on_lock">Hide content on the lock screen</string>
+    <string name="settings_hide_on_lock_about">For messages that arrive while the phone is locked. Otherwise your phone\'s own setting applies.</string>
     <string name="alert_copy">Copy %1$s</string>
     <string name="alert_copy_code">Copy code</string>
     <string name="alert_reply">Reply</string>

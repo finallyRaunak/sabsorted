@@ -115,7 +115,7 @@ class AlertScreenshotTest {
             context = activity,
             texts = AlertTexts(AndroidAlertWords(activity)),
             intents = ExplicitAlertIntents(activity, Activity::class.java, Activity::class.java),
-            sources = AlertSources({ privacy }, sims, isSendSure = { sendSure }),
+            sources = AlertSources({ privacy }, sims, { false }, isSendSure = { sendSure }),
             icon = { R.drawable.ic_alert },
         )
     }

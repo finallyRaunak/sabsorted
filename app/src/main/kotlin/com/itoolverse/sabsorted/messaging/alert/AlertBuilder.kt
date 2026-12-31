@@ -7,6 +7,9 @@ import android.app.RemoteInput
 import android.content.Context
 import android.graphics.drawable.Icon
 import android.os.Build
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.TtsSpan
 import com.itoolverse.sabsorted.R
 import com.itoolverse.sabsorted.parser.AlertChannel
 
@@ -18,17 +21,41 @@ private const val QUIET_GROUP = "quiet:"
 class AlertSources(
     val privacy: () -> AlertPrivacy,
     val replySims: ReplySims,
+    val lock: PhoneLock,
     /** The contact's name, if it is known already. */
     val nameOf: (NewAlert) -> String? = { null },
     val isSendSure: (AlertKey.Problem) -> Boolean = { false },
     val isReduced: () -> Boolean = { false },
+    /** Told of every message's alert as it is built: [LockWatch.note]. */
+    val built: (NewAlert) -> Unit = {},
 )
+
+// Unread, it may be that app lock is on, and that the phone is locked.
+private fun AlertSources.privacyNow() = runCatching { privacy() }.getOrDefault(AlertPrivacy(appLock = true))
+
+private fun AlertSources.isLockedNow() = runCatching { lock.isLocked() }.getOrDefault(true)
+
+/** The text of a plain alert: the only copy has it always, another only where nothing hides it. */
+private fun AlertSources.plainText(alert: NewAlert): String? {
+    if (alert.content == AlertContent.LAST_COPY) return alert.body?.take(BODY_CHARS)
+    val isHidden = AlertFacts(privacyNow(), isLocked = isLockedNow()).isContentHidden(alert)
+    return if (isHidden) null else shown(alert.body, BODY_CHARS, keepLines = true)
+}
 
 private fun visibility(shade: Shade) =
     when (shade) {
         Shade.PUBLIC -> Notification.VISIBILITY_PUBLIC
         Shade.PRIVATE -> Notification.VISIBILITY_PRIVATE
         Shade.SECRET -> Notification.VISIBILITY_SECRET
+    }
+
+// What is on the button stays [label]; a screen reader, which is given the same characters, says [spoken].
+private fun spokenAs(
+    label: String,
+    spoken: String,
+): CharSequence =
+    SpannableString(label).apply {
+        setSpan(TtsSpan.TextBuilder(spoken).build(), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
     }
 
 class AndroidAlertBuilder(
@@ -61,16 +88,16 @@ class AndroidAlertBuilder(
     }
 
     private fun facts(posting: Posting): AlertFacts {
-        // Unread, it may be that app lock is on.
-        val privacy = runCatching { sources.privacy() }.getOrDefault(AlertPrivacy(appLock = true))
         val facts =
             AlertFacts(
-                privacy = privacy,
+                privacy = sources.privacyNow(),
+                isLocked = sources.isLockedNow(),
                 isSendSure =
                     posting is Posting.Problem && runCatching { sources.isSendSure(posting.key) }.getOrDefault(false),
                 isReduced = runCatching { sources.isReduced() }.getOrDefault(false),
             )
         if (posting !is Posting.Message) return facts
+        runCatching { sources.built(posting.alert) }
         return facts.copy(
             name = runCatching { sources.nameOf(posting.alert) }.getOrNull(),
             sim = simFor(posting, facts),
@@ -138,7 +165,7 @@ class AndroidAlertBuilder(
         val action =
             Notification.Action.Builder(
                 Icon.createWithResource(context, small),
-                button.label,
+                button.spoken?.let { spokenAs(button.label, it) } ?: button.label,
                 intents.of(button.tap),
             )
         action.setAllowGeneratedReplies(false)
@@ -182,19 +209,21 @@ class AndroidAlertBuilder(
 
     /**
      * Nothing that can fail but the intents, which are each tried alone. Its words are those the alert was to
-     * have, if it got that far, as they were already cut to what may be shown. A last copy always has its text.
+     * have, if it got that far; otherwise the sender, and the text where it may be shown.
      */
     private fun plain(
         posting: Posting,
         description: AlertDescription?,
     ): Notification {
-        val last = (posting as? Posting.Message)?.alert?.takeIf { it.content == AlertContent.LAST_COPY }
-        val text = description?.text ?: last?.body?.take(BODY_CHARS)
+        val alert = (posting as? Posting.Message)?.alert
+        val last = alert?.takeIf { it.content == AlertContent.LAST_COPY }
+        val title = description?.title ?: shown(alert?.sender, NAME_CHARS) ?: PLAIN_TITLE
+        val text = description?.text ?: alert?.let { sources.plainText(it) }
         val builder =
             Notification
                 .Builder(context, channelFor(posting).id)
                 .setSmallIcon(android.R.drawable.stat_notify_chat)
-                .setContentTitle(description?.title ?: PLAIN_TITLE)
+                .setContentTitle(title)
                 .setContentText(text)
                 .setVisibility(if (last == null) Notification.VISIBILITY_PRIVATE else Notification.VISIBILITY_SECRET)
                 .setAutoCancel(last == null && posting !is Posting.Header)

@@ -31,12 +31,15 @@
     <string name="alert_last_copy_part">इकलौती कॉपी, भाग %1$d</string>
     <string name="alert_possible_scam">धोखा हो सकता है</string>
     <string name="alert_moved_to_spam">स्पैम में भेजा गया</string>
+    <string name="alert_empty">खाली संदेश</string>
+    <string name="settings_hide_on_lock">लॉक स्क्रीन पर सामग्री छिपाएँ</string>
+    <string name="settings_hide_on_lock_about">उन संदेशों के लिए जो फ़ोन लॉक होने पर आते हैं। वरना आपके फ़ोन की अपनी सेटिंग लागू होती है।</string>
     <string name="alert_copy">%1$s कॉपी करें</string>
     <string name="alert_copy_code">कोड कॉपी करें</string>
     <string name="alert_reply">जवाब दें</string>
     <string name="alert_reply_sim">जवाब, SIM %1$d</string>
     <string name="alert_mark_read">पढ़ा हुआ करें</string>
-    <string name="alert_summary_text">SabSorted में अनपढ़े</string>
+    <string name="alert_summary_text">SabSorted में न पढ़े गए संदेश</string>
     <string name="alert_header">नए संदेश</string>
     <string name="alert_not_sent">नहीं भेजा गया</string>
     <string name="alert_not_sent_text">आपका संदेश चैट में रखा है।</string>
