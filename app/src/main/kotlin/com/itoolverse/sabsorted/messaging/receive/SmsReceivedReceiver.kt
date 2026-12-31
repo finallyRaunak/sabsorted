@@ -27,11 +27,13 @@ class SmsReceivedReceiver : BroadcastReceiver() {
         }
         val after = { EntryPointAccessors.fromApplication(app, AfterReceiveEntryPoint::class.java).afterReceive() }
         val receiver = Receiver(entry, AndroidPduReader, after, SystemClock::elapsedRealtime)
-        SecondChance(entry, receiver) {
-            isRoleHeld { smsRoleOf(Build.VERSION.SDK_INT, app.packageName, { app.smsRole() }, { app.smsApp() }) }
-        }.announced(incomingSms(intent), hand)
+        SecondChance(entry, receiver) { app.holdsSmsRole() }.announced(incomingSms(intent), hand)
     }
 }
+
+/** As [isRoleHeld] takes it. */
+internal fun Context.holdsSmsRole(): Boolean =
+    isRoleHeld { smsRoleOf(Build.VERSION.SDK_INT, packageName, { smsRole() }, { smsApp() }) }
 
 /** False only for a clear no: no answer is taken as yes, so that nothing is lost. */
 internal fun isRoleHeld(answer: () -> Boolean?): Boolean = runCatching(answer).getOrNull() != false
