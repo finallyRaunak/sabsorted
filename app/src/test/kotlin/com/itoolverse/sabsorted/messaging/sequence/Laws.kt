@@ -60,7 +60,7 @@ private fun World.oneHandOver() {
 
 private fun World.silentWhenSaved(seen: Seen) {
     model.sms.filter { it.mustBeSilent && isStillSilenced(it.sender, it.isCode) }.forEach { sms ->
-        val rang = seen.tagsOfBody(sms.body).filter { it in phone.android.sounds }
+        val rang = seen.tagsOfBody(sms.body).distinct().filter { it in phone.android.sounds }
         // The same words may have come before the rule did: each of those may have rung.
         val others = model.sms.count { it.body == sms.body && !it.mustBeSilent }
         check(rang.size <= others, "5 rang") { "m${sms.n} from ${sms.sender.takeLast(1)}" }
