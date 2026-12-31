@@ -7,6 +7,7 @@
 
 package com.itoolverse.sabsorted.messaging.alert
 
+import com.itoolverse.sabsorted.parser.AlertChannel
 import java.util.concurrent.Executor
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -234,6 +235,14 @@ class CheckedPoster(
     }
 
     override fun isShowing(key: AlertKey): Boolean = quietly(false) { port.list().any { it.tag == key.tag } }
+
+    override fun isShowingAsCode(key: AlertKey): Boolean =
+        quietly(false) { port.list().any { it.tag == key.tag && it.isCode } }
+
+    override fun isSounding(channel: AlertChannel): Boolean = quietly(false) { port.sounds(channel) }
+
+    override fun heldShowing(): List<AlertKey.Held> =
+        quietly(emptyList()) { port.list().mapNotNull { it.tag?.let(::markedKey) as? AlertKey.Held } }
 
     private fun once(done: (AlertEnd) -> Unit): (AlertEnd) -> Unit {
         val isTold = AtomicBoolean()

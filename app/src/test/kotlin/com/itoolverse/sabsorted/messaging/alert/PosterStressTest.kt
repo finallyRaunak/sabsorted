@@ -6,6 +6,7 @@ import com.itoolverse.sabsorted.messaging.fake.FakeShownAlerts
 import com.itoolverse.sabsorted.messaging.fake.FakeSummaryFile
 import com.itoolverse.sabsorted.messaging.fake.alert
 import com.itoolverse.sabsorted.messaging.fake.rowKey
+import com.itoolverse.sabsorted.parser.AlertChannel
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import java.util.concurrent.ConcurrentHashMap
@@ -56,6 +57,8 @@ class PosterStressTest {
         val port =
             object : ShownAlerts {
                 override fun allowed(posting: Posting) = synchronized(android) { android.allowed(posting) }
+
+                override fun sounds(channel: AlertChannel) = synchronized(android) { android.sounds(channel) }
 
                 override fun post(posting: Posting) {
                     stamps.getOrPut(posting.tag) { ConcurrentLinkedQueue() }.add(posting.heard)

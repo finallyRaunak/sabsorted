@@ -2,6 +2,8 @@
 
 package com.itoolverse.sabsorted.messaging.alert
 
+import com.itoolverse.sabsorted.parser.AlertChannel
+
 /** The first part of a group header's tag. */
 internal const val HEADER_PREFIX = "CHAT:"
 internal const val SUMMARY_TAG = "SUMMARY"
@@ -103,6 +105,9 @@ interface AlertBuilder<out T> {
     /** Makes sure the channel is there. */
     fun channelOf(posting: Posting): String
 
+    /** The same for the channel of a message's alert. */
+    fun channelOf(channel: AlertChannel): String
+
     fun build(posting: Posting): T
 }
 
@@ -110,6 +115,9 @@ interface AlertBuilder<out T> {
 interface ShownAlerts {
     /** Whether the phone lets this be shown at all. */
     fun allowed(posting: Posting): Boolean
+
+    /** An alert on [channel] makes a sound: alerts are allowed at all, and the channel is on and has one. */
+    fun sounds(channel: AlertChannel): Boolean
 
     /** Android takes it in its own time, or drops it. */
     fun post(posting: Posting)

@@ -3,6 +3,7 @@ package com.itoolverse.sabsorted.messaging.alert
 import android.app.Notification
 import android.app.NotificationManager
 import android.content.Context
+import com.itoolverse.sabsorted.parser.AlertChannel
 
 private const val ID = 1
 private const val CODE = "com.itoolverse.sabsorted.alert.CODE"
@@ -21,6 +22,14 @@ class AndroidShownAlerts(
         val channel = builder.channelOf(posting)
         return manager.areNotificationsEnabled() &&
             manager.getNotificationChannel(channel)?.importance != NotificationManager.IMPORTANCE_NONE
+    }
+
+    // Below the default importance Android makes no sound, whatever sound the channel names.
+    override fun sounds(channel: AlertChannel): Boolean {
+        val made = manager.getNotificationChannel(builder.channelOf(channel)) ?: return false
+        return manager.areNotificationsEnabled() &&
+            made.importance >= NotificationManager.IMPORTANCE_DEFAULT &&
+            made.sound != null
     }
 
     override fun post(posting: Posting) {

@@ -11,6 +11,7 @@ import com.itoolverse.sabsorted.messaging.alert.Shown
 import com.itoolverse.sabsorted.messaging.alert.ShownAlerts
 import com.itoolverse.sabsorted.messaging.alert.SummaryFile
 import com.itoolverse.sabsorted.messaging.alert.SummaryState
+import com.itoolverse.sabsorted.parser.AlertChannel
 import kotlin.random.Random
 
 private const val HANG_MS = 60_000L
@@ -81,6 +82,8 @@ class MeddledPhone(
     private val port: ShownAlerts =
         object : ShownAlerts {
             override fun allowed(posting: Posting) = android.allowed(posting)
+
+            override fun sounds(channel: AlertChannel) = android.sounds(channel)
 
             override fun post(posting: Posting) {
                 val takenDown = book.takenDown(posting.tag)

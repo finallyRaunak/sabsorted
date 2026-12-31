@@ -10,6 +10,7 @@ import com.itoolverse.sabsorted.messaging.alert.Shown
 import com.itoolverse.sabsorted.messaging.alert.ShownAlerts
 import com.itoolverse.sabsorted.messaging.alert.SummaryFile
 import com.itoolverse.sabsorted.messaging.alert.SummaryState
+import com.itoolverse.sabsorted.parser.AlertChannel
 import java.util.concurrent.Executor
 import java.util.concurrent.RejectedExecutionException
 
@@ -52,6 +53,8 @@ class FakeAlertBuilder : AlertBuilder<FakeNotification> {
             else -> if (posting.isCode) "codes" else "other"
         }
 
+    override fun channelOf(channel: AlertChannel) = if (channel == AlertChannel.CODES) "codes" else "other"
+
     override fun build(posting: Posting) = FakeNotification(channelOf(posting))
 }
 
@@ -92,6 +95,15 @@ class FakeShownAlerts(
 
     /** Places taken, by those shown and those still on their way out. */
     val taken get() = entries.size + leaving.count { it > clock.now() }
+
+    /** Channels that are on and have no sound. */
+    val soundless = mutableSetOf<String>()
+
+    override fun sounds(channel: AlertChannel): Boolean {
+        check(!failsToList) { "made-up failure" }
+        val name = builder.channelOf(channel)
+        return "permission" !in off && name !in off && name !in soundless
+    }
 
     /** Run when the poster asks whether it may post. */
     var onAllowed: (Posting) -> Unit = {}
