@@ -14,7 +14,8 @@ from msgdevice import PKG, SENDER
 MARK = "zq7marker"
 OTHER_APPS = ("com.google.android.apps.messaging", "com.android.messaging")
 # Where the app keeps content on purpose.
-OWN = ("databases/", "files/incoming_hold/")
+# The private files that docs/data-model.md says hold a message.
+OWN = ("databases/", "files/incoming_hold/", "files/reserve", "files/open_replies", "files/mms/", "files/mms_send/")
 
 
 def _receive(bench, number):
