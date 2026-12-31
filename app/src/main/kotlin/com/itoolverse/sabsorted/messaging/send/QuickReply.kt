@@ -67,6 +67,7 @@ interface ReplyNotices {
     fun unsent(
         chatKey: String?,
         sendId: Long?,
+        isSure: Boolean,
     )
 
     /** Not sent, and not kept. */
@@ -77,13 +78,20 @@ interface ReplyNotices {
 class AlertReplyNotices(
     private val alerts: MessageAlerts,
     private val lost: (String?) -> Unit,
+    private val sure: (AlertKey.Problem) -> Unit = {},
 ) : ReplyNotices {
     override fun chooseSim(chatKey: String) = alerts.problem(problem(ProblemKind.CHOOSE_SIM, null), chatKey)
 
     override fun unsent(
         chatKey: String?,
         sendId: Long?,
-    ) = alerts.problem(problem(ProblemKind.UNSENT, sendId), chatKey)
+        isSure: Boolean,
+    ) {
+        val key = problem(ProblemKind.UNSENT, sendId)
+        // Known before the alert is built.
+        if (isSure) sure(key)
+        alerts.problem(key, chatKey)
+    }
 
     override fun lost(chatKey: String?) = lost.invoke(chatKey)
 
@@ -188,9 +196,14 @@ class QuickReply(
         // A number in local form is keyed by the country of a SIM, also where none is chosen to send on.
         val keySim = sim ?: active?.firstOrNull()?.subId
         val chatKey =
-            orNull { if (numbers.size > 1) keys.chatKeyNow(numbers) else null }
-                ?: orNull { keys.chatKey(numbers.first(), keySim) }
-                ?: numbers.first()
+            if (numbers.size > 1) {
+                // Several people are a chat of their own, never that of the first of them.
+                orNull { keys.chatKeyNow(numbers) }
+                    ?: orNull { keys.chatKeyOn(numbers, keySim) }
+                    ?: numbers.sorted().joinToString(",")
+            } else {
+                orNull { keys.chatKey(numbers.first(), keySim) } ?: numbers.first()
+            }
         val isToChoose = isWhole && subId == null && active?.isEmpty() != true
         return Asked(Reply(chatKey, numbers, call.text, subId), isToChoose, hasOthers)
     }
@@ -213,9 +226,21 @@ class QuickReply(
         val chatKey = asked.reply.chatKey
         tell {
             when {
-                outcome.end == Replied.LOST -> notices.lost(chatKey)
-                outcome.end == Replied.KEPT && asked.isToChoose && !isAgain -> notices.chooseSim(chatKey)
-                outcome.end != Replied.HANDED_ON || asked.hasOthers -> notices.unsent(chatKey, outcome.sendId)
+                outcome.end == Replied.LOST -> {
+                    notices.lost(chatKey)
+                }
+
+                outcome.end == Replied.KEPT && asked.isToChoose && !isAgain -> {
+                    notices.chooseSim(chatKey)
+                }
+
+                outcome.end != Replied.HANDED_ON || asked.hasOthers -> {
+                    notices.unsent(
+                        chatKey,
+                        outcome.sendId,
+                        outcome.isSure,
+                    )
+                }
             }
         }
     }

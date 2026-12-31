@@ -22,6 +22,12 @@ interface DraftKeys {
      * number in local form may be another person's in another country.
      */
     suspend fun chatKeyNow(recipients: List<String>): String?
+
+    /** The key of a group with [recipients], read with the country of the SIM [subId]. */
+    suspend fun chatKeyOn(
+        recipients: List<String>,
+        subId: Int?,
+    ): String?
 }
 
 /** Made by the same function that keys a stored message, so that one chat is never two. */
@@ -34,6 +40,11 @@ class NumberDraftKeys(
         address: String,
         subId: Int?,
     ): String = keyOf(listOf(address), subId?.let { simCountries()[it] }, OwnNumbers())
+
+    override suspend fun chatKeyOn(
+        recipients: List<String>,
+        subId: Int?,
+    ): String = keyOf(recipients, subId?.let { simCountries()[it] }, ownNumbers())
 
     override suspend fun chatKeyNow(recipients: List<String>): String? {
         val isAnywhereTheSame = recipients.all { it.trim().startsWith("+") }

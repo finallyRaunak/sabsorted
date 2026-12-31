@@ -2,6 +2,7 @@ package com.itoolverse.sabsorted.messaging.send
 
 import com.itoolverse.sabsorted.data.model.MessageBox
 import com.itoolverse.sabsorted.data.user.SendState
+import com.itoolverse.sabsorted.messaging.alert.AlertKey
 import com.itoolverse.sabsorted.messaging.alert.ProblemKind
 import com.itoolverse.sabsorted.messaging.fake.FakeMessageAlerts
 import com.itoolverse.sabsorted.messaging.fake.StoreCall
@@ -278,31 +279,59 @@ class QuickReplyTest {
     @Test
     fun anUnexpectedFailureKeepsTheTextTellsAndEnds() {
         oneSim()
-        world.atParts = { error("made-up") }
+        quick =
+            world.newQuickReply(
+                object : ReplySends by world.sender.replies {
+                    override suspend fun send(
+                        reply: Reply,
+                        dateMs: Long,
+                    ): ReplyOutcome = error("made-up")
+                },
+            )
 
         deliver()
 
-        assertEquals(emptyList<Int>(), sims())
-        assertFalse(world.told.isEmpty())
+        assertEquals(listOf(Told.UNSENT), world.told)
+        assertKept()
         assertNull(world.draftText())
         assertEquals(1, ends)
+    }
+
+    @Test
+    fun aQuickReplyThatSurelyDidNotGoIsToldAsSure() {
+        oneSim()
+        quick =
+            world.newQuickReply(
+                object : ReplySends by world.sender.replies {
+                    override suspend fun send(
+                        reply: Reply,
+                        dateMs: Long,
+                    ): ReplyOutcome = error("made-up")
+                },
+            )
+
+        deliver()
+
+        assertEquals(listOf(true), world.sureness)
     }
 
     @Test
     fun theAlertsAreThoseOfTheContractAndALostTextHasItsOwn() {
         val alerts = FakeMessageAlerts()
         val lost = mutableListOf<String?>()
-        val notices = AlertReplyNotices(alerts) { lost += it }
+        val sure = mutableListOf<AlertKey.Problem>()
+        val notices = AlertReplyNotices(alerts, { lost += it }) { sure += it }
 
         notices.chooseSim(CALLER)
-        notices.unsent(CALLER, 7)
-        notices.unsent(CALLER, null)
+        notices.unsent(CALLER, 7, isSure = true)
+        notices.unsent(CALLER, null, isSure = false)
         notices.lost(CALLER)
 
         val kinds = listOf(ProblemKind.CHOOSE_SIM, ProblemKind.UNSENT, ProblemKind.UNSENT)
         assertEquals(kinds, alerts.problems.map { it.kind })
         assertEquals(7, alerts.problems[1].id)
         assertEquals(listOf<String?>(CALLER), lost)
+        assertEquals(listOf(alerts.problems[1]), sure)
     }
 
     @Test
@@ -474,13 +503,14 @@ class QuickReplyTest {
     }
 
     @Test
-    fun severalLocalNumbersTakeTheChatOfTheFirst() {
+    fun severalNumbersInLocalFormAreNotFiledUnderTheFirstPersonsChat() {
         oneSim()
         world.isKeyOfASim = true
 
         deliver(call("smsto:$CALLER,+910000000002"))
 
-        assertEquals(listOf(CALLER, CALLER), world.sends().map { it.chatKey })
+        val own = "$CALLER,+910000000002"
+        assertEquals(listOf(own, own), world.sends().map { it.chatKey })
     }
 
     // As the data layer leaves a message that was sent: the text is in Android's store alone.
@@ -520,6 +550,21 @@ class QuickReplyTest {
 
         assertEquals(Replied.KEPT, other.end)
         assertTrue(world.sends().any { it.recipient == "+910000000003" })
+    }
+
+    @Test
+    fun aSendOfAnotherTextOfTheSameDateIsNotTakenForIt() {
+        oneSim()
+        world.atSend = { world.dieAt = world.points + 3 }
+        runCatching { deliver() }
+        world.atSend = {}
+
+        world.restart()
+        val date = world.sends().first().messageDateMs
+        val other = runBlocking { world.sender.replies.settle(Reply("x", listOf(CALLER), "another text", 1), date) }
+
+        assertEquals(Replied.KEPT, other.end)
+        assertTrue(world.sends().any { it.body == "another text" })
     }
 
     // The first delivery had no database, so a row of Android's store holds the text; then the process ends.

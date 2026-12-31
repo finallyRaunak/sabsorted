@@ -204,4 +204,16 @@ class AlertButtonsTest {
         assertTrue(buttons(made(AlertKey.Held("f"))).isEmpty())
         assertTrue(buttons(made(AlertKey.Held("f"), content = AlertContent.NOT_KEPT_PICTURE)).isEmpty())
     }
+
+    @Test
+    fun `a group's message is answered in its chat, not in the alert`() {
+        val taps = buttons(made(chatKey = "PHONE_NUMBER:+910000000001\nPHONE_NUMBER:+910000000002"))
+
+        assertEquals(listOf(TapKind.CHAT, read), kinds(taps))
+    }
+
+    @Test
+    fun `an answer typed into the alert names its chat`() {
+        assertEquals("chat", buttons(made()).single { it.kind == reply }.chatKey)
+    }
 }

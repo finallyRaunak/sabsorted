@@ -44,6 +44,7 @@ class ResultBook(
     private val io: CoroutineDispatcher,
     private val lock: Mutex,
     private val pictures: PictureBoxes? = null,
+    private val failures: SendWatch = SendWatch.None,
 ) : ResultRecorder {
     private val records = SendRecords(databases)
     private val rows = StoreRows(store, records, messages)
@@ -89,11 +90,13 @@ class ResultBook(
     override suspend fun notHandedOver() = arrange()
 
     override suspend fun handedOver(sendId: Long) {
+        failures.watch(sendId)
         records.send(sendId)?.let { send -> records.change { it.follow(send.operationId, clock()) } }
         arrange()
     }
 
     override suspend fun bringUpToDate(sendId: Long): Boolean {
+        failures.retrying(sendId)
         (writeUnwritten().toSet() - sendId).forEach { workOut(it) }
         val isUpToDate = workOut(sendId)
         return isUpToDate && !holdsSuccess(sendId)
@@ -101,8 +104,9 @@ class ResultBook(
 
     override fun holdsSuccess(sendId: Long) = unwritten.any { it.isSuccess && it.address.send == sendId }
 
-    override suspend fun settle() =
+    override suspend fun settle() {
         locked {
+            failures.watchSending()
             val written = writeUnwritten()
             (written + records.read { it.unsettledResults() }.orEmpty()).distinct().forEach { workOut(it) }
             records.read { it.openSendOperations() }?.forEach { operation ->
@@ -111,6 +115,8 @@ class ResultBook(
             }
             arrange()
         }
+        failures.look()
+    }
 
     // Stored before the wait for the send lock, so that nothing that holds it can cost the report.
     private suspend fun take(report: Report) =
@@ -119,10 +125,12 @@ class ResultBook(
             unwritten.add(report)
             if (write(report)) unwritten.remove(report)
             lock.withLock {
+                failures.watchSending()
                 // Also writes it, if it could not be written just now.
                 bringUpToDate(report.address.send)
                 arrange()
             }
+            failures.look()
         }
 
     /** False when it could not be written; a part that is no longer there needs no writing. */

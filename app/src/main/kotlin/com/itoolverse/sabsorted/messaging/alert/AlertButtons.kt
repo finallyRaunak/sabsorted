@@ -59,8 +59,10 @@ object AlertButtons {
         // Without an answer yet it opens the chat, in the place it keeps, so that no late answer moves a button.
         // Under app lock the app asks to unlock before anything is written.
         val sim = facts.sim.takeUnless { facts.privacy.appLock }
-        return if (sim is ReplySim.Direct) {
-            tap(posting, TapKind.REPLY).copy(subId = sim.subId, slot = sim.slot)
+        // A group's answer is not taken in the alert. Its chat key has one person to a line.
+        val isGroup = '\n' in alert.chatKey.orEmpty()
+        return if (sim is ReplySim.Direct && !isGroup) {
+            tap(posting, TapKind.REPLY).copy(subId = sim.subId, slot = sim.slot, chatKey = alert.chatKey)
         } else {
             openChat
         }

@@ -20,6 +20,7 @@ enum class Word {
     HEADER,
     NOT_SENT,
     NOT_SENT_TEXT,
+    NOT_SENT_MANY_TEXT,
     MAYBE_SENT,
     MAYBE_SENT_TEXT,
     CHOOSE_SIM,
@@ -40,6 +41,8 @@ interface AlertWords {
     fun replySim(slot: Int): String
 
     fun summary(count: Int): String
+
+    fun notSentCount(count: Int): String
 
     fun lastCopyPart(part: Int): String
 }
@@ -115,6 +118,7 @@ internal fun AlertFacts.isContentHidden(alert: NewAlert): Boolean =
 /** Turns what the poster asks for into what the notification says, holds and does. */
 class AlertTexts(
     private val words: AlertWords,
+    private val unsentCount: () -> Int = { 0 },
 ) {
     fun describe(
         posting: Posting,
@@ -231,11 +235,16 @@ class AlertTexts(
                 ProblemKind.REPLY_LOST -> {
                     Word.REPLY_LOST to null
                 }
+
+                ProblemKind.UNSENT_MANY -> {
+                    null to Word.NOT_SENT_MANY_TEXT
+                }
             }
         val kind = if (posting.chatKey == null) TapKind.APP else TapKind.CHAT
         return plain(
             posting,
-            title = words.word(title),
+            // Only the alert that counts has no word for a title.
+            title = title?.let(words::word) ?: words.notSentCount(unsentCount()),
             text = text?.let(words::word),
             content = AlertTap(kind, posting.tag, posting.heard, chatKey = posting.chatKey),
             isProblem = true,
