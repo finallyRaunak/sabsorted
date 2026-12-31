@@ -28,19 +28,35 @@ class LockWatch(
     private val kept = LinkedHashMap<String, NewAlert>()
     private val turns = ArrayDeque<Turn>()
     private var isWaiting = false
+    private var isTidyDue = false
 
+    // On the thread that is about to post the alert, so Android is not asked anything here.
     fun note(alert: NewAlert) {
         if (alert.content == AlertContent.LAST_COPY) return
-        val older =
+        val isDue =
             synchronized(kept) {
                 kept[alert.key.tag] = alert
-                if (kept.size > MOST_KEPT) kept.values.filter { it !== alert } else emptyList()
+                (kept.size > MOST_KEPT && !isTidyDue).also { if (it) isTidyDue = true }
             }
-        if (older.isEmpty()) return
-        // One that is showing is never forgotten for another: with the bound passed, some are gone. Android is
-        // asked outside the lock. Should every one be listed all the same, the oldest goes.
-        val gone = older.firstOrNull { !isShowing(it.key) } ?: older.first()
-        synchronized(kept) { kept.remove(gone.key.tag, gone) }
+        if (isDue) runCatching { later(APART_MS, ::tidy) }.onFailure { synchronized(kept) { isTidyDue = false } }
+    }
+
+    // One that is showing is never forgotten for another: with the bound passed, some are gone. Should every one
+    // be listed all the same, the oldest go.
+    private fun tidy() {
+        val noted =
+            synchronized(kept) {
+                isTidyDue = false
+                kept.values.toList()
+            }
+        for (alert in noted) {
+            if (synchronized(kept) { kept.size <= MOST_KEPT }) return
+            val isGone = runCatching { !isShowing(alert.key) }.getOrDefault(false)
+            if (isGone) synchronized(kept) { kept.remove(alert.key.tag, alert) }
+        }
+        synchronized(kept) {
+            while (kept.size > MOST_KEPT) kept.remove(kept.keys.first())
+        }
     }
 
     fun forget(key: AlertKey) {

@@ -92,6 +92,7 @@ class LockWatchTest {
         showing.remove(madeKey(10).tag)
 
         shown(51)
+        runAll()
         showing.add(madeKey(10).tag)
         watch.changed()
         runAll()
@@ -102,11 +103,23 @@ class LockWatchTest {
     @Test
     fun `no more than fifty are kept`() {
         (1L..60L).forEach(::shown)
+        runAll()
 
         watch.changed()
         runAll()
 
         assertEquals((60L downTo 11L).toList(), ids())
+    }
+
+    // It is told of on the thread that is about to post the alert, a code's too.
+    @Test
+    fun `noting an alert asks Android nothing`() {
+        var asked = 0
+        val counting = LockWatch({ true.also { asked++ } }, {}) { _, _ -> }
+
+        (1L..60L).forEach { counting.note(made(madeKey(it))) }
+
+        assertEquals(0, asked)
     }
 
     @Test
