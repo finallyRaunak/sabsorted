@@ -31,7 +31,8 @@ private val TABLES =
             `exact_print` TEXT NOT NULL, `body` TEXT, `attachment_files` TEXT, `transaction_id` TEXT,
             `message_date_ms` INTEGER NOT NULL, `sim_slot` INTEGER, `sim_sub_id` INTEGER, `state` TEXT NOT
             NULL, `attempt` INTEGER NOT NULL, `part_count` INTEGER, `undo_until` INTEGER, `handed_at`
-            INTEGER, `handed_elapsed` INTEGER, `boot_count` INTEGER, `pdu_file` TEXT, PRIMARY KEY(`id`)
+            INTEGER, `handed_elapsed` INTEGER, `boot_count` INTEGER, `pdu_file` TEXT, `handed_uptime`
+            INTEGER, `answered_elapsed` INTEGER, PRIMARY KEY(`id`)
         )
         """.trimIndent(),
         """
