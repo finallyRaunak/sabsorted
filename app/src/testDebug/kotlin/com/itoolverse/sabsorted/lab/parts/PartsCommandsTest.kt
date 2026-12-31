@@ -77,7 +77,7 @@ class PartsCommandsTest {
                 "CREATE TABLE send (id INTEGER, state TEXT, attempt INTEGER, part_count INTEGER, " +
                     "provider_id INTEGER, kind TEXT, message_date_ms INTEGER, handed_at INTEGER, body TEXT)",
             )
-            execSQL("INSERT INTO send VALUES (7, 'SENT', 1, 3, 55, 'SMS', 99, 100, 'made-up words 43')")
+            execSQL("INSERT INTO send VALUES (7, 'SENT', 1, 3, 55, 'SMS', 99, 100, 'made-up msg 000043 words')")
             execSQL(
                 "CREATE TABLE send_part (send_id INTEGER, attempt INTEGER, part_index INTEGER, " +
                     "sent_result INTEGER, delivery_result TEXT)",
@@ -88,6 +88,8 @@ class PartsCommandsTest {
                     "new_provider_id INTEGER, ack_state TEXT)",
             )
             execSQL("INSERT INTO mms_download VALUES (3, 8, 'MMS_READY', 9, 'SENT')")
+            execSQL("CREATE TABLE draft (updated_at INTEGER, body TEXT)")
+            execSQL("INSERT INTO draft VALUES (5, 'made-up msg 000044 words')")
             close()
         }
 
@@ -95,9 +97,11 @@ class PartsCommandsTest {
 
         assertEquals(listOf(mapOf("id" to id, "at" to 1234L, "tried" to true, "alerted" to false)), found["held"])
         assertEquals("SENT", (found["sends"] as List<Map<*, *>>).single()["state"])
+        assertEquals(43L, (found["sends"] as List<Map<*, *>>).single()["msg"])
+        assertEquals(listOf(mapOf("at" to 5L, "msg" to 44L)), found["drafts"])
         assertEquals(1, (found["parts"] as List<*>).size)
         assertEquals(9L, (found["downloads"] as List<Map<*, *>>).single()["new"])
-        assertTrue("made-up words" !in found.toString())
+        assertTrue("made-up" !in found.toString() && "words" !in found.toString())
     }
 
     @Test

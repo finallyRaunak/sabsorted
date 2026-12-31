@@ -6,15 +6,12 @@ import android.content.Context
 import android.os.Bundle
 import android.os.SystemClock
 import androidx.sqlite.SQLiteConnection
-import androidx.sqlite.SQLiteStatement
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
-import androidx.sqlite.driver.bundled.SQLITE_OPEN_READONLY
 import androidx.sqlite.execSQL
 import com.itoolverse.sabsorted.lab.LabCommand
 import com.itoolverse.sabsorted.lab.LabLog
 import com.itoolverse.sabsorted.lab.data.json
 import com.itoolverse.sabsorted.lab.data.writeAtOnce
-import com.itoolverse.sabsorted.messaging.receive.HeldFile
 import com.itoolverse.sabsorted.messaging.receive.ReserveFile
 import com.itoolverse.sabsorted.messaging.receive.StoredHeldFiles
 import java.io.File
@@ -62,59 +59,6 @@ internal fun setReadable(
             it.setReadable(isReadable, true)
             it.setWritable(isReadable, true)
         }
-}
-
-private fun <T> SQLiteConnection.rows(
-    query: String,
-    row: SQLiteStatement.() -> T,
-): List<T> = prepare(query).use { statement -> generateSequence { statement.takeIf { it.step() }?.row() }.toList() }
-
-private fun SQLiteStatement.values(vararg names: String): Map<String, Any?> =
-    names.withIndex().associate { (index, name) ->
-        name to
-            when {
-                isNull(index) -> null
-
-                // Only columns of numbers and of fixed words are asked for.
-                else -> getText(index).let { it.toLongOrNull() ?: it }
-            }
-    }
-
-/** Ids, states and times of [held] and of the work in [user], which is opened to read. */
-internal fun listing(
-    held: List<HeldFile>,
-    user: File,
-): Map<String, Any?> {
-    val files =
-        held.map {
-            mapOf("id" to it.id, "at" to it.message.arrivedAtMs, "tried" to it.isTried, "alerted" to it.isAlerted)
-        }
-    val work =
-        runCatching {
-            val connection = BundledSQLiteDriver().open(user.path, SQLITE_OPEN_READONLY)
-            try {
-                connection.execSQL("PRAGMA busy_timeout = 2000")
-                mapOf(
-                    "sends" to
-                        connection.rows(
-                            "SELECT id, state, attempt, part_count, provider_id, kind, message_date_ms, handed_at " +
-                                "FROM send ORDER BY message_date_ms",
-                        ) { values("id", "state", "attempt", "partCount", "provider", "kind", "date", "handedAt") },
-                    "parts" to
-                        connection.rows(
-                            "SELECT send_id, attempt, part_index, sent_result, delivery_result FROM send_part " +
-                                "ORDER BY send_id, attempt, part_index",
-                        ) { values("send", "attempt", "index", "sent", "delivery") },
-                    "downloads" to
-                        connection.rows(
-                            "SELECT operation_id, provider_id, state, new_provider_id, ack_state FROM mms_download",
-                        ) { values("id", "provider", "state", "new", "ack") },
-                )
-            } finally {
-                connection.close()
-            }
-        }.getOrElse { mapOf("unreadable" to 1) }
-    return mapOf("held" to files) + work
 }
 
 private fun databasesOf(
