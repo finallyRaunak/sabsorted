@@ -9,9 +9,9 @@ private const val MOST_KEPT = 25
 private const val APART_MS = 250L
 
 /**
- * [update], which is [NewestAlerts.again], changes a showing alert without a sound. [later] runs its work after [APART_MS] or so, off the main
- * thread if it can. Call [note] for every alert built, [forget] for one dismissed or read, and [changed] when
- * the phone was unlocked or its screen went off.
+ * [update], which is [NewestAlerts.again], changes a showing alert without a sound. [later] runs its work after
+ * [APART_MS] or so, off the main thread if it can. Call [note] for every alert built, [forget] for one dismissed
+ * or read, and [changed] when the phone was unlocked or its screen went off.
  */
 class LockWatch(
     private val isShowing: (AlertKey) -> Boolean,
