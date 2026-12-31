@@ -22,6 +22,7 @@ import com.itoolverse.sabsorted.messaging.receive.HeldRetries
 import com.itoolverse.sabsorted.messaging.receive.HeldSource
 import com.itoolverse.sabsorted.messaging.receive.SystemEvents
 import com.itoolverse.sabsorted.messaging.receive.SystemSource
+import com.itoolverse.sabsorted.messaging.send.Departures
 import com.itoolverse.sabsorted.messaging.send.QuickReply
 import com.itoolverse.sabsorted.messaging.send.QuickReplySource
 import com.itoolverse.sabsorted.messaging.send.ResultRecorder
@@ -67,6 +68,9 @@ class SabSortedApplication :
     @Inject lateinit var events: Lazy<SystemEvents>
 
     @Inject lateinit var sender: Lazy<Sender>
+
+    // Not lazy: it is a number, and it is wanted on the main thread.
+    @Inject lateinit var departures: Departures
 
     @Inject lateinit var recorder: Lazy<ResultRecorder>
 
@@ -115,10 +119,7 @@ class SabSortedApplication :
     private fun aside(work: () -> Unit) = aside.execute { runCatching(work) }
 
     // What waits for its undo time is not sent behind the person's back.
-    private fun leftTheApp() {
-        appScope.get().launch { runCatching { sender.get().leftTheApp() } }
-        appScope.get().launch { runCatching { pictureSender.get().leftTheApp() } }
-    }
+    private fun leftTheApp() = leaveTheApp(departures, appScope.get(), sender::get, pictureSender::get)
 
     override suspend fun firstImport(): FirstImport = importer.get()
 

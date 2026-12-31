@@ -15,16 +15,21 @@ internal class PictureRetry(
     private val rows: PictureRows,
     private val handOver: PictureHandOver,
 ) {
-    /** [waiting] are the sends whose undo time this process is counting. */
+    /**
+     * [waiting] are the sends whose undo time this process is counting. [limitKb] is the person's own size limit as
+     * it is now.
+     */
+    @Suppress("LongParameterList") // What the tap says, and what stands now.
     suspend fun run(
         sendId: Long,
         subId: Int?,
         seenAttempt: Int,
         waiting: Set<Long>,
+        limitKb: Int?,
     ): PictureStart {
         val isUpToDate = parts.results.bringUpToDate(sendId)
         val send = triable(sendId, waiting)?.takeIf { isUpToDate && it.attempt == seenAttempt }
-        val refusal = send?.let { refusalFor(it, subId ?: it.simSubId) }
+        val refusal = send?.let { refusalFor(it, subId ?: it.simSubId, limitKb) }
         return when {
             send == null -> PictureStart.NotSent(sendId)
             refusal != null -> PictureStart.Refused(refusal)
@@ -58,17 +63,21 @@ internal class PictureRetry(
     private fun refusalFor(
         send: SendRow,
         subId: Int?,
+        limitKb: Int?,
     ): PictureRefusal? {
         val sims = parts.port.sims() ?: return PictureRefusal.SimUnknown
         val sim = sims.firstOrNull { it.subId == subId } ?: return PictureRefusal.SimGone
         val limits = parts.limits.of(sim.subId)
         val size = send.pduFile?.let(parts.files::size) ?: 0
+        val people = send.recipient.split('\n').size
+        val maxBytes = limits.withLimit(limitKb)
         return when {
             size <= 0 -> PictureRefusal.Unreadable
             parts.sendPort.isCutOff() -> PictureRefusal.FlightMode
             !limits.isEnabled -> PictureRefusal.NoPictureMessages
             !limits.isGroupAllowed && '\n' in send.recipient -> PictureRefusal.NoGroupMessages
-            size > limits.maxBytes -> PictureRefusal.TooLarge(limits.maxBytes)
+            people > limits.maxRecipients -> PictureRefusal.TooManyPeople(limits.maxRecipients)
+            size > maxBytes -> PictureRefusal.TooLarge(maxBytes)
             else -> null
         }
     }

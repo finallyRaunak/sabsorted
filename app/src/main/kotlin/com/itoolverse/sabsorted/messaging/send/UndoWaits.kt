@@ -2,7 +2,6 @@ package com.itoolverse.sabsorted.messaging.send
 
 import com.itoolverse.sabsorted.data.db.orNull
 import com.itoolverse.sabsorted.data.user.SendRow
-import java.util.concurrent.atomic.AtomicLong
 
 private const val LATE_LIMIT_MS = 30_000L
 
@@ -24,6 +23,7 @@ internal class UndoWaits(
     private val timer: UndoTimer,
     private val choices: suspend () -> SendChoices,
     private val lock: SendLock,
+    private val departures: Departures,
 ) {
     /**
      * The operations whose undo time is counted here, oldest first. Only these can be undone
@@ -32,8 +32,6 @@ internal class UndoWaits(
      */
     private val waiting = LinkedHashMap<Long, Wait>()
 
-    /** How often the app went off screen. */
-    private val left = AtomicLong()
     private var lastUndoMs: Long? = null
 
     /** The sends of one operation in [waiting], with [leaves] as its tap saw it. */
@@ -45,7 +43,7 @@ internal class UndoWaits(
     val operations: Set<Long> get() = waiting.keys
 
     /** How often the app has gone off screen, as a tap sees it. */
-    fun leaves() = left.get()
+    fun leaves() = departures.now()
 
     // Settings that cannot be read must not take the undo time away.
     suspend fun undoMs(): Long {
@@ -63,7 +61,7 @@ internal class UndoWaits(
         val until = port.elapsedMs() + undoMs
         val isSaved = records.change { it.setUndo(operation, until, port.bootCount()) } != null
         // Left since the tap: there is nobody to see the wait, or to undo.
-        if (!isSaved || left.get() != tapLeaves) return batch.giveBackOrFail(sends)
+        if (!isSaved || departures.now() != tapLeaves) return batch.giveBackOrFail(sends)
         waiting[operation] = Wait(sends.map { it.id }, tapLeaves)
         val first = sends.first().id
         timer.start(undoMs) { timeUp(first) }
@@ -78,10 +76,7 @@ internal class UndoWaits(
         }
 
     /** The whole app went off screen: nothing that still waits is sent. */
-    suspend fun leftTheApp() {
-        left.incrementAndGet()
-        lock.locked { takeBackLeft() }
-    }
+    suspend fun giveBackLeft(): Unit = lock.locked { takeBackLeft() }
 
     suspend fun timeUp(sendId: Long): Unit =
         lock.locked {
@@ -90,7 +85,7 @@ internal class UndoWaits(
                 operation == null -> {}
 
                 // Left while the timer waited for the lock: what waited then is given back, not sent.
-                waiting.getValue(operation).leaves != left.get() -> {
+                waiting.getValue(operation).leaves != departures.now() -> {
                     takeBackLeft()
                 }
 
@@ -112,7 +107,7 @@ internal class UndoWaits(
 
     // Newest first, so that the oldest text ends at the top of the box.
     private suspend fun takeBackLeft() {
-        val now = left.get()
+        val now = departures.now()
         waiting.keys.reversed().forEach { if (waiting.getValue(it).leaves != now) takeBack(it) }
     }
 
