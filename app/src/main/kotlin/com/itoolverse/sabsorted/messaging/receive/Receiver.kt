@@ -88,6 +88,14 @@ class Receiver(
         return delivered
     }
 
+    /**
+     * Before the save of a message that arrived at [atMs]: a death after it, on the first message of all, must not
+     * leave the next to set the floor past it. A floor that cannot be written stops nothing.
+     */
+    internal fun lowerFloor(atMs: Long) {
+        receiving { parts.alertFloor().lowerTo(atMs) }
+    }
+
     internal fun read(raw: IncomingSms): Arrived {
         val atMs = receiving { memory.arrivals.next() } ?: System.currentTimeMillis()
         return Arrived(raw, receiving { raw.join(reader, atMs) }, atMs)
@@ -102,9 +110,7 @@ class Receiver(
         hand: Hand,
         replaces: List<AlertKey.LastCopy>,
     ): Delivered {
-        // Also before the save: a death after it, on the first message of all, must not leave the next to set the
-        // floor past it. A floor that cannot be written stops nothing.
-        receiving { parts.alertFloor().lowerTo(arrived.atMs) }
+        lowerFloor(arrived.atMs)
         val saved = save(arrived, hand)
         return Delivered(saved.kept, alert(saved, hand, replaces))
     }
