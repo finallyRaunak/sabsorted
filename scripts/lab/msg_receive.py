@@ -26,20 +26,119 @@ def _send(bench, flow, number, server):
         bench.sms(number, long=flow == "sms3")
 
 
-def _notices(bench, number):
+def _notices(bench, number, ask=True):
     """The census of one picture notice: one message of it in the store, waiting or fetched, and alerted."""
     rows = [row for row in bench.mms_rows() if int(row["_id"]) > bench.base[1]]
     waiting = [row for row in rows if row["m_type"] == "130" and row.get("tr_id") == "t%06d" % number]
     fetched = [row for row in rows if row["m_type"] == "132" and row["msg_box"] == "1"]
+    if ask and not bench.rooted and not fetched:
+        # Without root the store does not show a notice that waits: the app's own note of it does.
+        waiting = [d for d in bench.listing()["downloads"] if d["provider"] > bench.base[1]]
+        rows = waiting
     tags = [post.tag for post in msgparse.enqueued(bench.events())]
     held = len(bench.held_files())
     return {
         "lost": [] if waiting or fetched or held else [number],
-        "doubled": [number] if len(waiting) > 1 or len(fetched) > 1 else [],
+        "doubled": [number] if len(waiting) + len(fetched) > 1 else [],
         "silent": [] if any(tag.startswith(("MMS:", "HELD:")) for tag in tags) else [number],
         "rows": len(rows),
         "held": held,
     }
+
+
+SECOND = "NoticeReceivedReceiver"
+# The column of a fetched picture's row that keeps the id its notice gave.
+NOTICE_ID_COLUMN = "resp_txt"
+
+
+def _announced_again(bench):
+    """Whether Android started the app for the second announcement of a push message."""
+    return SECOND in bench.shell("logcat -b events -d -s am_proc_start")
+
+
+def _heard(bench):
+    """How many posts of a picture's alert made a sound."""
+    return sum(s.sounded and s.tag.startswith(("MMS:", "HELD:")) for s in msgparse.sounded(bench.events()))
+
+
+def _notice_cases(run, bench, server):
+    def ordinary():
+        bench.reset()
+        bench.can_sound()
+        bench.clear_events()
+        bench.record()
+        if bench.pid():
+            bench.kill()  # The record is read at a process's start.
+        number = bench.number()
+        server.add("o%d" % number, "status", mmsc.sample_message("o%d" % number)[0])
+        bench.notice(number, server.url("o%d" % number))
+        found = _census(bench, "notice", number, 30)
+        bench.sleep(20)
+        calls = bench.calls()
+        bench.record(False)
+        found = _notices(bench, number)
+        tags = {p.tag for p in msgparse.enqueued(bench.events()) if p.tag.startswith(("MMS:", "HELD:"))}
+        passed = _clean(found) and found["rows"] == 1 and len(tags) == 1 and _heard(bench) <= 1
+        return dict(found, alerts=len(tags), sounded=_heard(bench),
+                    look_ups=calls.count("PictureStore.findNotice"),
+                    inserts=calls.count("PictureStore.insertNotice"), **{"pass": passed})
+
+    run.case("notice: one notice, one alert", ordinary)
+
+    def quick():
+        bench.reset()
+        number = bench.number()
+        url = server.url("q%d" % number)
+        server.add("q%d" % number, "normal", mmsc.sample_message("q%d" % number)[0])
+        bench.notice(number, url)
+        _census(bench, "notice", number, 30)
+        bench.sleep(20)
+        bench.next_start()
+        bench.sleep(5)
+        rows = [row for row in bench.mms_rows() if int(row["_id"]) > bench.base[1]]
+        fetched = [row["_id"] for row in rows if row["m_type"] == "132"]
+        waiting = [row for row in rows if row["m_type"] == "130"]
+        if not bench.rooted:
+            waiting = [d for d in bench.listing()["downloads"]
+                       if d["provider"] > bench.base[1] and str(d["provider"]) not in fetched
+                       and d["state"] != "MMS_READY"]
+        kept = [row for row in bench.store("mms", "_id:ct_l:%s" % NOTICE_ID_COLUMN) if row["_id"] in fetched]
+        as_written = [(row["ct_l"] == url, row[NOTICE_ID_COLUMN] == "t%06d" % number) for row in kept]
+        passed = len(fetched) == 1 and not waiting and as_written == [(True, True)]
+        return {"fetched": len(fetched), "waiting": len(waiting), "url_and_id_as_written": as_written,
+                "pass": passed}
+
+    run.case("notice: a quick fetch", quick)
+
+    def away():
+        bench.reset()
+        bench.record()
+        bench.open_lab()
+        bench.leave_app()
+        number = bench.number()
+        try:
+            bench.give_role("")
+            bench.sleep(5)
+            bench.clear_events()
+            server.add("a%d" % number, "status", mmsc.sample_message("a%d" % number)[0])
+            bench.notice(number, server.url("a%d" % number))
+            bench.sleep(12)
+            calls = bench.calls()
+            found = {
+                "look_ups_or_inserts": sum(c in ("PictureStore.findNotice", "PictureStore.insertNotice",
+                                                 "HeldFiles.hold") for c in calls),
+                "held": len(bench.held_files()),
+                "alerts": sum(p.tag.startswith(("MMS:", "HELD:")) for p in msgparse.enqueued(bench.events())),
+            }
+        finally:
+            bench.give_role("com.itoolverse.sabsorted")
+        bench.sleep(8)
+        bench.record(False)
+        rows = [r for r in bench.mms_rows() if int(r["_id"]) > bench.base[1]]
+        return dict(found, rows_after=len(rows),
+                    **{"pass": not any(found.values()) and len(rows) <= 1})
+
+    run.case("notice: another app is the SMS app", away)
 
 
 def _census(bench, flow, number, seconds):
@@ -72,8 +171,13 @@ def receive_deaths(run, bench, args, server):
             found = _census(bench, flow, number, 0)
             return dict(found, calls=calls, **{"pass": _clean(found) and bool(calls)})
 
+        if flow == "notice":
+            _notice_cases(run, bench, server)
         steps = msgmarks.occurrences(run.case("learn " + flow, learn)["calls"])
-        if args.trial:
+        if args.trial and flow == "notice":
+            # Every step up to the alert.
+            steps = steps[: [s[0] for s in steps].index("ShownAlerts.post") + 1]
+        elif args.trial:
             # The first step, the one before the message is in the store, and the save itself.
             saves = [i for i, step in enumerate(steps) if step[0].startswith(("ReceiveStore.insert",
                                                                              "PictureStore.insertNotice"))]
@@ -90,13 +194,16 @@ def receive_deaths(run, bench, args, server):
                     _send(bench, flow, number, server)
                     fired = bench.fired()
                     bench.sleep(2)
-                    early = _census(bench, flow, number, 0)
+                    again = _announced_again(bench) if flow == "notice" else None
+                    early = _notices(bench, number, ask=False) if flow == "notice" else _census(bench, flow, number, 0)
                     bench.next_start()
                     found = _census(bench, flow, number, 30)
                     # A call that was not made this time shows nothing, unless something went wrong anyway.
                     verdict = _clean(found) and not found["held"] if fired else None
                     if not fired and not _clean(found):
                         verdict = False
+                    if flow == "notice":
+                        found["second_announcement"] = again
                     return dict(found, fired=fired, silent_before_start=len(early["silent"]),
                                 held_before_start=early["held"], **{"pass": verdict})
 
@@ -113,7 +220,9 @@ def cold(run, bench, args, server):
             bench.kill()
             bench.clear_events()
             number = bench.number()
-            began = int(float(bench.shell("date +%s.%N").strip()[:14]) * 1000)
+            # Android 8's `date` knows no parts of a second.
+            clock = bench.shell("date +%s.%N").strip()[:14]
+            began = int(float(clock) * 1000) if clock.replace(".", "", 1).isdigit() else None
             bench.sms(number, code=True)
             found = bench.settle_on([number], 40)
             bench.sleep(8)
@@ -127,7 +236,7 @@ def cold(run, bench, args, server):
             return dict(
                 found,
                 channels=[p.channel for p in mine],
-                ms_from_send_to_alert=first.at - began if first else None,
+                ms_from_send_to_alert=first.at - began if first and began else None,
                 ms_from_process_start_to_alert=first.at - round(float(start.group(1)) * 1000) if first and start else None,
                 ms_from_first_alert_to_codes=on_codes.at - first.at if on_codes else None,
                 sounded_ms_after_first=[s.at - first.at for s in sounds] if first else [],

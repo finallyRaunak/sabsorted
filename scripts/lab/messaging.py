@@ -41,7 +41,7 @@ PROOFS = {
 def where(error):
     """The lines of these scripts an error came through: no text of a command is in them."""
     return " < ".join("%s:%d" % (Path(f.filename).name, f.lineno)
-                      for f in reversed(traceback.extract_tb(error.__traceback__)[-4:]))
+                      for f in reversed(traceback.extract_tb(error.__traceback__)[-9:]))
 
 
 def main(argv=None):

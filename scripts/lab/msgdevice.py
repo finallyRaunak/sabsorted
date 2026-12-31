@@ -17,7 +17,9 @@ PKG = labkit.PACKAGE
 PARTS = "files/lab/parts"
 # Its visual voicemail sends SMS of its own, which the radio log does not tell apart from the app's.
 DIALER = "com.android.dialer"
-STORE = "/data/data/com.android.providers.telephony/databases/mmssms.db"
+# Where the store's database is: the first of these that is there. Android 8 keeps it in the second.
+STORES = tuple("%s/com.android.providers.telephony/databases/mmssms.db" % root
+               for root in ("/data/data", "/data/user_de/0"))
 HELD = "files/incoming_hold"
 # The first characters of every made-up sender. The last six digits are the message's number.
 SENDER = "+15550"
@@ -51,7 +53,11 @@ class MsgDevice(Bench):
         self.rooted = self.can_root()
         self.set_clock()
         self.find_reader()
-        if fresh:
+        if self.rooted:
+            found = self.ask("su 0 ls %s 2>/dev/null || true" % " ".join(STORES)).split()
+            self.store_path = next(path for path in STORES if path in found)
+        # A device that was started anew may no longer have it.
+        if fresh or not self.ask("pm path %s || true" % PKG).strip():
             # Uninstalled first: a part of the app switched on or off by an earlier build stays so otherwise.
             self.shell("pm uninstall %s >/dev/null 2>&1 || true" % PKG)
             self.device._adb("install", "-g", str(self.apk), timeout=600)
@@ -175,7 +181,7 @@ class MsgDevice(Bench):
             command = "%s query --uri content://%s --projection %s" % (self.reader, kind, projection)
             return msgparse.rows(self.ask(command + (" --where %s" % shlex.quote(where) if where else ""), 600))
         query = msgparse.select(kind, projection, where)
-        return msgparse.database_rows(self.ask("su 0 sqlite3 %s %s" % (STORE, shlex.quote(query)), 600),
+        return msgparse.database_rows(self.ask("su 0 sqlite3 -cmd '.timeout 8000' %s %s" % (self.store_path, shlex.quote(query)), 600),
                                       projection)
 
     def sms_rows(self, where=None):
