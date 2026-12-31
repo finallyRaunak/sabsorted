@@ -1,5 +1,6 @@
 package com.itoolverse.sabsorted.messaging.alert
 
+import com.itoolverse.sabsorted.messaging.fake.codes
 import com.itoolverse.sabsorted.messaging.fake.made
 import com.itoolverse.sabsorted.messaging.fake.madeKey
 import org.junit.After
@@ -76,13 +77,48 @@ class LockWatchTest {
     }
 
     @Test
-    fun `no more than twenty five are kept`() {
-        (1L..30L).forEach(::shown)
+    fun `every one of thirty nine that show is updated`() {
+        (1L..39L).forEach(::shown)
 
         watch.changed()
         runAll()
 
-        assertEquals((30L downTo 6L).toList(), ids())
+        assertEquals((39L downTo 1L).toList(), ids())
+    }
+
+    @Test
+    fun `beyond fifty one that no longer shows is forgotten before the oldest that does`() {
+        (1L..50L).forEach(::shown)
+        showing.remove(madeKey(10).tag)
+
+        shown(51)
+        showing.add(madeKey(10).tag)
+        watch.changed()
+        runAll()
+
+        assertEquals((51L downTo 1L).filter { it != 10L }, ids())
+    }
+
+    @Test
+    fun `no more than fifty are kept`() {
+        (1L..60L).forEach(::shown)
+
+        watch.changed()
+        runAll()
+
+        assertEquals((60L downTo 11L).toList(), ids())
+    }
+
+    @Test
+    fun `codes are changed first`() {
+        watch.note(made(madeKey(1), codes = codes("482913")).also { showing.add(it.key.tag) })
+        shown(2)
+        shown(3)
+
+        watch.changed()
+        runAll()
+
+        assertEquals(listOf(1L, 3L, 2L), ids())
     }
 
     @Test

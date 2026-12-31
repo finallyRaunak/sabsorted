@@ -3,7 +3,8 @@
 
 package com.itoolverse.sabsorted.messaging.alert
 
-private const val MOST_KEPT = 25
+// The most of one app that Android shows.
+private const val MOST_KEPT = 50
 
 // Android drops what one app updates faster than about five a second.
 private const val APART_MS = 250L
@@ -28,14 +29,19 @@ class LockWatch(
     private val turns = ArrayDeque<Turn>()
     private var isWaiting = false
 
-    fun note(alert: NewAlert) =
-        synchronized(kept) {
-            // The only copy shows its text either way.
-            if (alert.content != AlertContent.LAST_COPY) {
+    fun note(alert: NewAlert) {
+        if (alert.content == AlertContent.LAST_COPY) return
+        val older =
+            synchronized(kept) {
                 kept[alert.key.tag] = alert
-                if (kept.size > MOST_KEPT) kept.remove(kept.keys.first())
+                if (kept.size > MOST_KEPT) kept.values.filter { it !== alert } else emptyList()
             }
-        }
+        if (older.isEmpty()) return
+        // One that is showing is never forgotten for another: with the bound passed, some are gone. Android is
+        // asked outside the lock. Should every one be listed all the same, the oldest goes.
+        val gone = older.firstOrNull { !isShowing(it.key) } ?: older.first()
+        synchronized(kept) { kept.remove(gone.key.tag, gone) }
+    }
 
     fun forget(key: AlertKey) {
         synchronized(kept) { kept.remove(key.tag) }
@@ -46,7 +52,9 @@ class LockWatch(
         val isIdle =
             synchronized(kept) {
                 turns.clear()
-                kept.keys.reversed().forEach { turns.add(Turn(it)) }
+                // Codes first, and among each the newest: text left on a locked screen is worse than a late unlock.
+                val inTurn = kept.values.reversed().sortedByDescending { it.isOfCode }
+                inTurn.forEach { turns.add(Turn(it.key.tag)) }
                 // Claimed here, under the lock, so that two threads never start two rounds.
                 (!isWaiting).also { isWaiting = true }
             }
