@@ -64,6 +64,9 @@ class ManifestTest {
                 "SmsRejectedReceiver" to "BROADCAST_SMS",
                 "NoticeReceiver" to "BROADCAST_WAP_PUSH",
                 "QuickReplyService" to "SEND_RESPOND_VIA_MESSAGE",
+                // Needs none: only Android can send any of what it listens to. The change of the SMS app comes from the
+                // phone's own process, which reaches no part that is closed.
+                "SystemReceiver" to "",
             ),
             open.associate { name ->
                 val asks = declared.getValue(name).getAttribute("android:permission")

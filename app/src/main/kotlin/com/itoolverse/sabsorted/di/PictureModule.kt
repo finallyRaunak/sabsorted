@@ -194,10 +194,13 @@ object PictureModule {
             writerLock = writerLock,
             ownNumbers = numbers::now,
             work = ManagedWork { WorkManager.getInstance(context) },
-            // The person's notes went to the new message: they show once they are caught up with.
+            // The person's notes went to the new message: they show once they are caught up with. What fails here
+            // is done by the next sync, and must not keep the network from its answer.
             stored = { ref ->
-                catchUp.get().run()
-                sync.get().onMessageStored(ref)
+                quietly(Unit) {
+                    catchUp.get().run()
+                    sync.get().onMessageStored(ref)
+                }
             },
         ),
     )

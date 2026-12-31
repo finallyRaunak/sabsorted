@@ -141,7 +141,12 @@ class SabSortedApplication :
     override fun openScreen(
         from: Context,
         target: OpenTarget,
-    ) = from.startActivity(Intent(from, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    ) {
+        // One main screen, however many alerts are tapped.
+        val flags =
+            Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+        from.startActivity(Intent(from, MainActivity::class.java).addFlags(flags))
+    }
 
     // Read when WorkManager is first used. Its own log lines would name our jobs.
     override val workManagerConfiguration: Configuration

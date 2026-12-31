@@ -31,11 +31,11 @@ import com.itoolverse.sabsorted.messaging.alert.StoredSummaryFile
 import com.itoolverse.sabsorted.messaging.alert.WakingClock
 import com.itoolverse.sabsorted.messaging.alert.alertLimit
 import com.itoolverse.sabsorted.messaging.alert.privacy
+import com.itoolverse.sabsorted.messaging.alert.simNumberOf
 import com.itoolverse.sabsorted.messaging.receive.AlertMemory
 import com.itoolverse.sabsorted.messaging.receive.RecordedAlerts
 import com.itoolverse.sabsorted.messaging.send.Sim
 import com.itoolverse.sabsorted.messaging.send.SimAnswer
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -85,7 +85,7 @@ class AlertSet(
         AskedReplySims(
             simCount = { sims()?.size ?: 0 },
             ask = { chatKey, answer -> scope.launch(Dispatchers.IO) { answer(simFor(chatKey)) } },
-            slotOf = { subId -> sims()?.firstOrNull { it.subId == subId }?.slot },
+            slotOf = { subId -> simNumberOf(sims(), subId) },
             isShowing = { newest.isShowing(it) },
             update = { newest.again(it) },
             later = ::later,
@@ -154,17 +154,4 @@ class AlertSet(
             work()
         }
     }
-
-    @Suppress("TooGenericExceptionCaught", "SwallowedException") // What was thrown may quote a message.
-    private suspend fun <T> quietly(
-        otherwise: T,
-        work: suspend () -> T,
-    ): T =
-        try {
-            work()
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (failed: Exception) {
-            otherwise
-        }
 }

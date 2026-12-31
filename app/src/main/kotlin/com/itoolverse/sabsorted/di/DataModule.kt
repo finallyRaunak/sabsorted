@@ -237,7 +237,7 @@ object DataModule {
         app: CoroutineScope,
     ): DecisionRepository =
         StoredDecisionRepository(databases, writer, catchUp, SnapshotDecisionHook(keeper::get)) {
-            app.launch { rebuild.run() }
+            app.launch { quietly(Unit) { rebuild.run() } }
         }
 
     @Provides
