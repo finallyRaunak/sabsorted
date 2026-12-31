@@ -133,7 +133,11 @@ tasks.withType<Test>().configureEach {
 
 // The privacy tests search every file that a test leaves, so temporary files go to a folder of their own.
 tasks.withType<Test>().configureEach {
-    val folder = layout.buildDirectory.dir("tmp/unit-test-files/$name").get().asFile
+    val folder =
+        layout.buildDirectory
+            .dir("tmp/unit-test-files/$name")
+            .get()
+            .asFile
     systemProperty("java.io.tmpdir", folder.path)
     doFirst {
         folder.deleteRecursively()
