@@ -32,8 +32,11 @@ class Downloader(
         }
 
     /** The job's run: as [recover], from inside the job. */
-    suspend fun due(isStopped: () -> Boolean = { false }) =
-        locked(isInJob = true) {
+    suspend fun due(
+        job: String = PICTURE_WORK,
+        isStopped: () -> Boolean = { false },
+    ) =
+        locked(job) {
             if (!isStopped()) pass()
         }
 
@@ -144,11 +147,11 @@ class Downloader(
     }
 
     private suspend fun <T> locked(
-        isInJob: Boolean = false,
+        job: String? = null,
         work: suspend () -> T,
     ): T =
         parts.lock.withLock {
-            schedule.isInJob = isInJob
+            schedule.running = job
             try {
                 try {
                     work()
@@ -157,7 +160,7 @@ class Downloader(
                     plan()
                 }
             } finally {
-                schedule.isInJob = false
+                schedule.running = null
             }
         }
 

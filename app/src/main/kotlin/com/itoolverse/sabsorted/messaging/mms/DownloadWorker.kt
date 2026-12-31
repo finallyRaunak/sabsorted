@@ -1,4 +1,4 @@
-// When fetching goes on by itself: one job of WorkManager that is given nothing but its name.
+// When fetching goes on by itself: a job of WorkManager, or two, that is given nothing but its name.
 
 package com.itoolverse.sabsorted.messaging.mms
 
@@ -17,6 +17,9 @@ import kotlinx.coroutines.withContext
 import java.util.concurrent.TimeUnit
 
 internal const val PICTURE_WORK = "picture-messages"
+
+/** For what needs no network, while the job above waits for one. */
+internal const val PICTURE_LOCAL_WORK = "picture-messages-local"
 
 /** A fetch with no result after this long of running time is taken for lost. */
 private const val LOST_AFTER_MINUTES = 10L
@@ -46,29 +49,49 @@ internal class Due(
     val needsNetwork: Boolean,
 )
 
-/** Sets the job for what is due first, and none when nothing waits. */
+/**
+ * Sets the job for what is due first, and none when nothing waits. A job has one set of conditions, so where the
+ * first thing to do needs a network, what needs none gets a job of its own and does not wait with it.
+ */
 internal class DownloadSchedule(
     private val work: UniqueWork,
     private val clock: () -> Long,
 ) {
-    /** True while the job itself runs: it must neither cancel nor take the place of its own run. */
-    var isInJob = false
+    /** The name of the job while it runs: it must neither cancel nor take the place of its own run. */
+    var running: String? = null
+
+    val isInJob get() = running != null
 
     fun plan(dues: List<Due>) {
         val first = dues.minByOrNull { it.atMs }
         if (first == null) {
-            if (!isInJob) work.cancel(PICTURE_WORK)
+            if (!isInJob) {
+                work.cancel(PICTURE_LOCAL_WORK)
+                work.cancel(PICTURE_WORK)
+            }
             return
         }
-        val network = if (first.needsNetwork) NetworkType.CONNECTED else NetworkType.NOT_REQUIRED
+        if (first.needsNetwork) {
+            dues.filterNot { it.needsNetwork }.minByOrNull { it.atMs }?.let { enqueue(PICTURE_LOCAL_WORK, it) }
+        }
+        enqueue(PICTURE_WORK, first)
+    }
+
+    private fun enqueue(
+        name: String,
+        due: Due,
+    ) {
+        val network = if (due.needsNetwork) NetworkType.CONNECTED else NetworkType.NOT_REQUIRED
         val request =
             OneTimeWorkRequest
                 .Builder(DownloadWorker::class.java)
-                .setInitialDelay((first.atMs - clock()).coerceAtLeast(SOONEST_MS), TimeUnit.MILLISECONDS)
+                .setInitialDelay((due.atMs - clock()).coerceAtLeast(SOONEST_MS), TimeUnit.MILLISECONDS)
                 .setConstraints(Constraints.Builder().setRequiredNetworkType(network).build())
+                // All the job is given: which of the two it is.
+                .addTag(name)
                 .build()
-        val policy = if (isInJob) ExistingWorkPolicy.APPEND_OR_REPLACE else ExistingWorkPolicy.REPLACE
-        work.enqueue(PICTURE_WORK, policy, request)
+        val policy = if (name == running) ExistingWorkPolicy.APPEND_OR_REPLACE else ExistingWorkPolicy.REPLACE
+        work.enqueue(name, policy, request)
     }
 }
 
@@ -84,7 +107,8 @@ class DownloadWorker(
     override suspend fun doWork(): ListenableWorker.Result =
         withContext(Dispatchers.IO) {
             val source = applicationContext as? DownloadSource ?: return@withContext ListenableWorker.Result.failure()
-            source.downloads().due { isStopped }
+            val job = if (PICTURE_LOCAL_WORK in tags) PICTURE_LOCAL_WORK else PICTURE_WORK
+            source.downloads().due(job) { isStopped }
             ListenableWorker.Result.success()
         }
 }

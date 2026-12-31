@@ -245,7 +245,7 @@ internal class DownloadWorld(
     fun recover() = runBlocking { downloader.recover() }
 
     /** A run of the job. */
-    fun job() = runBlocking { downloader.due() }
+    fun job(name: String = PICTURE_WORK) = runBlocking { downloader.due(name) }
 
     /** Android writes [bytes] for [call] and says what came of it; null bytes for no file. */
     fun answer(

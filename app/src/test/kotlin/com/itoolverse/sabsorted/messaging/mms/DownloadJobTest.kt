@@ -1,6 +1,9 @@
 package com.itoolverse.sabsorted.messaging.mms
 
 import androidx.work.ExistingWorkPolicy
+import androidx.work.ExistingWorkPolicy.REPLACE
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequest
 import com.itoolverse.sabsorted.data.user.DownloadState
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -10,6 +13,7 @@ import org.junit.Test
 import java.util.concurrent.TimeUnit
 
 private const val SECOND_PLACE = "http://mmsc.invalid/2"
+private const val SECOND = 1_000L
 
 /** What one run of the job plans, and what a download that cannot go on costs. */
 class DownloadJobTest {
@@ -64,7 +68,12 @@ class DownloadJobTest {
                     it.dieAt = it.points + point
                     val dead = runCatching { it.job() }.isFailure
                     assertEquals("at $point", 0, it.work.cancels)
-                    assertEquals("at $point", emptyList<Any>(), it.work.policies - ExistingWorkPolicy.APPEND_OR_REPLACE)
+                    val own =
+                        it.work.asked
+                            .map { asked -> asked.first }
+                            .zip(it.work.policies)
+                            .filter { (name, _) -> name == PICTURE_WORK }
+                    assertEquals("at $point", emptyList<Any>(), own.filter { (_, policy) -> policy == REPLACE })
                     it.restart()
                     it.job()
                     assertNotNull("nothing planned after a death at $point", it.work.request)
@@ -93,6 +102,71 @@ class DownloadJobTest {
         assertThrows(AssertionError::class.java) { world.recover() }
 
         assertNotNull(world.work.request)
+    }
+
+    private fun needsNetwork(job: OneTimeWorkRequest) =
+        job.workSpec.constraints.requiredNetworkType == NetworkType.CONNECTED
+
+    /** The jobs that run without a network. */
+    private fun offline() = world.work.pending.values.filterNot(::needsNetwork)
+
+    // One message stored with its acknowledgement still to go, then one that the store does not take.
+    private fun anAnswerAndAWriteToDo(between: () -> Unit) {
+        world.fetch(world.notice("T1"))
+        world.answer(textMessage("Hello"))
+        between()
+        world.fetch(world.notice("T2", location = SECOND_PLACE))
+        world.tables.refusedMessages = 1
+        world.answer(textMessage("Again"))
+    }
+
+    @Test
+    fun aMessageToBeStoredDoesNotWaitForTheNetworkThatAnEarlierAnswerNeeds() {
+        anAnswerAndAWriteToDo { world.now += SECOND }
+
+        assertEquals(true, needsNetwork(world.work.pending.getValue(PICTURE_WORK)))
+        assertEquals(false, needsNetwork(world.work.pending.getValue(PICTURE_LOCAL_WORK)))
+        assertEquals(TimeUnit.MINUTES.toMillis(1), offline().single().workSpec.initialDelay)
+        minutes(2)
+        world.work.policies.clear()
+        world.job(PICTURE_LOCAL_WORK)
+
+        assertEquals(2, world.inbox().size)
+        assertEquals(2, world.port.fetches.size)
+        assertEquals(0, world.work.cancels)
+    }
+
+    @Test
+    fun anAnswerDueAfterAMessageToBeStoredIsPlannedForWhenThereIsANetwork() {
+        world.fetch(world.notice("T2", location = SECOND_PLACE))
+        world.tables.refusedMessages = 1
+        world.answer(textMessage("Again"))
+        world.now += SECOND
+        world.fetch(world.notice("T1"))
+        world.answer(textMessage("Hello"))
+
+        assertEquals(listOf(false), world.work.pending.values.map(::needsNetwork))
+        minutes(2)
+        world.job()
+
+        assertEquals(2, world.inbox().size)
+        assertEquals(2, world.port.fetches.size)
+        assertEquals(true, needsNetwork(world.work.pending.getValue(PICTURE_WORK)))
+    }
+
+    @Test
+    fun aRunOfEitherJobFollowsItselfAndReplacesTheOther() {
+        anAnswerAndAWriteToDo { world.now += SECOND }
+        world.tables.refusedMessages = 9
+        world.now += 30 * SECOND
+        world.work.policies.clear()
+
+        world.job(PICTURE_LOCAL_WORK)
+
+        assertEquals(
+            listOf(PICTURE_LOCAL_WORK to ExistingWorkPolicy.APPEND_OR_REPLACE, PICTURE_WORK to ExistingWorkPolicy.REPLACE),
+            world.work.asked.takeLast(2).map { it.first }.zip(world.work.policies),
+        )
     }
 
     private fun assertDelaysGrow(from: Int = 0) {
