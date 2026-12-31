@@ -43,6 +43,11 @@ def text(number, code=False, long=False):
     return body + " and made longer" * 22 if long else body
 
 
+def _sms_of(tags):
+    """The row ids of the SMS that alerts with `tags` are for."""
+    return {row for kind, row in filter(None, map(msgparse.tag_row, tags)) if kind == "sms"}
+
+
 class MsgDevice(Bench):
     def __init__(self, device, verdict, apk=APK, **timing):
         super().__init__(device, verdict, 0, **timing)
@@ -314,10 +319,10 @@ class MsgDevice(Bench):
         rows = {int(row["_id"]): row["msg"] for row in kept}
         lengths = {int(row["_id"]): (row["msg"], row["length"]) for row in kept}
         dump = self.dump()
-        posted = [post.tag for post in msgparse.enqueued(self.events())] + list(msgparse.listed(dump))
-        alerted = {row for kind, row in filter(None, map(msgparse.tag_row, posted)) if kind == "sms"}
+        listed = _sms_of(msgparse.listed(dump))
+        posted = listed | _sms_of(post.tag for post in msgparse.enqueued(self.events()))
         held = len(self.held_files())
-        found = msgmarks.census(sent, rows, alerted, held, msgparse.counted(dump))
+        found = msgmarks.census(sent, rows, posted, listed=listed, held=held, counted=msgparse.counted(dump))
         return dict(found, cut=msgmarks.cut(lengths, self.lengths), rows=len(rows), held=held)
 
     def settle_on(self, sent, seconds=30, quiet=QUIET):
