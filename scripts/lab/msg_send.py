@@ -38,6 +38,8 @@ def judge_send(bench, number, parts, listing):
     state = sends[0]["state"] if sends else ("DRAFT" if drafts else None)
     length = len(text(number, long=parts > 1))
     every, own = radio(bench)
+    if parts > 1:
+        own = None  # The call for several parts is not logged.
     return {
         "radio": every,
         "radio_own": own,

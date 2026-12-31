@@ -2,8 +2,6 @@
 """Picture messages against the lab's server: fetched, sent to one and to a group, ended at each step,
 tried again, and fetched while the disk is full."""
 
-import re
-
 import labkit
 import mmsc
 import msgjudge
@@ -237,7 +235,7 @@ def sending(run, bench, args, server):
                 run.case("send: %s" % rule, death)
 
 
-CARRIERS = "content://telephony/carriers"
+CARRIERS = "/data/user_de/0/com.android.providers.telephony/databases/telephony.db"
 
 
 class AllowPictures:
@@ -247,12 +245,16 @@ class AllowPictures:
     def __init__(self, bench, server):
         self.bench, self.url, self.before = bench, server.send_url, {}
 
+    def _ask(self, sql):
+        # In the database itself: the shell's own way to change it takes no value with a colon in it.
+        return self.bench.ask("su 0 sqlite3 %s \"%s\"" % (CARRIERS, sql))
+
     def _set(self, row, url):
-        self.bench.shell("su 0 content update --uri %s --bind mmsc:s:'%s' --where '_id=%s'" % (CARRIERS, url, row))
+        self._ask("update carriers set mmsc='%s' where _id=%s" % (url, row))
 
     def _now(self):
-        found = self.bench.ask("su 0 content query --uri %s --projection _id:mmsc --where 'current=1'" % CARRIERS)
-        return dict(re.findall(r"_id=(\d+), mmsc=(\S*)", found))
+        found = self._ask("select _id, mmsc from carriers where current=1")
+        return dict(line.split("|", 1) for line in found.split())
 
     def __enter__(self):
         if not self.bench.rooted:
