@@ -5,7 +5,10 @@ data class Sim(
     val subId: Int,
     val slot: Int,
     val name: String?,
-)
+) {
+    // A name may be a phone number.
+    override fun toString() = "Sim($subId, $slot)"
+}
 
 /** Android's side of handing an SMS over, and the two clocks that tell how long ago that was. */
 interface SmsPort {
