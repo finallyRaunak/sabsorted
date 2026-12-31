@@ -33,7 +33,7 @@ class StoreDraftsTest {
         shown: ShownDraft?,
     ) = runBlocking {
         val box = BoxText(CHAT, listOf(CHAT), body, seen = shown?.seen ?: 0, fromStore = shown?.fromStore)
-        drafts.save(box, drafts.boxRead())
+        drafts.save(box, drafts.boxRead()).end
     }
 
     @Test
@@ -185,7 +185,7 @@ class StoreDraftsTest {
     fun textFromOutsideGoesAfterIt() {
         leave()
 
-        runBlocking { drafts.appendFromOutside(CHAT, listOf(CHAT), "shared") }
+        runBlocking { drafts.appendFromOutside(CHAT, listOf(CHAT), "shared", "in") }
 
         assertEquals("$THEIRS\nshared", world.draftText())
         send()
@@ -197,7 +197,7 @@ class StoreDraftsTest {
     fun aBoxThatShowsItWhenTextArrivesKeepsBothOnce() {
         leave()
         val shown = open()
-        runBlocking { drafts.appendFromOutside(CHAT, listOf(CHAT), "shared") }
+        runBlocking { drafts.appendFromOutside(CHAT, listOf(CHAT), "shared", "in") }
 
         save("$THEIRS, edited", shown)
 

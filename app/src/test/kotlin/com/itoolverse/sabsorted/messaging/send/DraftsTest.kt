@@ -32,11 +32,11 @@ class DraftsTest {
         body: String,
         version: Long = drafts.boxRead(),
         seen: Long = 0,
-    ) = runBlocking { drafts.save(box(body, seen), version) }
+    ) = runBlocking { drafts.save(box(body, seen), version).end }
 
     private fun open() = runBlocking { drafts.open(CHAT) }
 
-    private fun append(text: String) = runBlocking { drafts.appendFromOutside(CHAT, listOf(CHAT), text) }
+    private fun append(text: String) = runBlocking { drafts.appendFromOutside(CHAT, listOf(CHAT), text, "in $text") }
 
     private fun shown() = runBlocking { withTimeout(WAIT_MS) { drafts.observe(CHAT).first() } }
 
@@ -58,10 +58,11 @@ class DraftsTest {
     @Test
     fun aDraftThatCannotBeReadIsNotTakenForNone() {
         save("kept")
-        world.failNextDatabaseCall()
+        world.failsDatabaseCall = { true }
 
         assertThrows(DatabaseUnavailable::class.java) { open() }
 
+        world.failsDatabaseCall = { false }
         assertEquals("kept", open()?.body)
     }
 
@@ -176,13 +177,13 @@ class DraftsTest {
         save("typed")
         append("shared")
 
-        val start = runBlocking { world.sender.fromBox(CHAT, listOf(CHAT), 1, seen = 0) }
+        val start = runBlocking { world.sender.fromBox(CHAT, listOf(CHAT), 1, seen = 0, tappedAt = drafts.boxRead()) }
 
         assertEquals(SendStart.DraftChanged, start)
         assertTrue(world.radio.handOvers.isEmpty())
         assertEquals("typed\nshared", world.draftText())
         val seen = checkNotNull(open()).seen
-        runBlocking { world.sender.fromBox(CHAT, listOf(CHAT), 1, seen) }
+        runBlocking { world.sender.fromBox(CHAT, listOf(CHAT), 1, seen, drafts.boxRead()) }
         assertEquals(listOf("typed\nshared"), world.radio.handOvers.map { it.parts.joinToString("") })
     }
 

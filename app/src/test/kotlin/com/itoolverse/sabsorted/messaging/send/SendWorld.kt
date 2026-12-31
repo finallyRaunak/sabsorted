@@ -41,14 +41,14 @@ internal suspend fun Sender.saveDraft(
 ): Boolean {
     val recipients = draft.recipients.split('\n')
     val box = BoxText(draft.chatKey, recipients, draft.body, draft.attachmentFiles, seen = mark)
-    return drafts.save(box, mark) == SaveEnd.SAVED
+    return drafts.save(box, mark).end == SaveEnd.SAVED
 }
 
 internal suspend fun Sender.fromBox(
     chatKey: String,
     recipients: List<String>,
     subId: Int,
-) = fromBox(chatKey, recipients, subId, seen = Long.MAX_VALUE)
+) = fromBox(chatKey, recipients, subId, seen = Long.MAX_VALUE, tappedAt = drafts.boxRead())
 
 /** Ends the process. An Error, so that nothing of ours takes it for a failure to handle. */
 internal class Killed : Error("made-up death")
@@ -97,6 +97,9 @@ internal class SendWorld : Closeable {
     /** A write of the file of copied drafts throws while this is true. */
     var failsFiles = false
 
+    /** Set, writes of that file succeed that many times and then fail. */
+    var failsFilesAfter: Int? = null
+
     /** The process ends at this write of that file, counted from 1. */
     var diesAtFileWrite = 0
 
@@ -108,12 +111,37 @@ internal class SendWorld : Closeable {
             ) {
                 point()
                 if (diesAtFileWrite > 0 && --diesAtFileWrite == 0) throw Killed()
-                check(!failsFiles) { "made up failure" }
+                check(!failsFiles && failsFilesAfter != 0) { "made up failure" }
+                failsFilesAfter = failsFilesAfter?.dec()
                 super.write(file, text)
             }
 
             override fun sync(path: File) = Unit
         }
+    var failsFileReads = false
+
+    /** How a number is keyed; in these tests the key of a chat is its number until this is changed. */
+    var keyRule: (String) -> String = { it }
+
+    private val keys =
+        object : DraftKeys {
+            override suspend fun chatKey(
+                address: String,
+                subId: Int?,
+            ) = keyRule(address)
+
+            override suspend fun chatKeys(recipients: List<String>) =
+                setOf(recipients.map(keyRule).sorted().joinToString(","))
+        }
+
+    /** Every file of the folder but the database, as one text. */
+    fun filesText() =
+        folder.root
+            .listFiles()
+            .orEmpty()
+            .filterNot { it.name.startsWith("user.db") }
+            .joinToString("\n") { it.name + "\n" + it.readText() }
+
     val lock = Mutex()
 
     var undoMs = 0L
@@ -127,6 +155,11 @@ internal class SendWorld : Closeable {
     var points = 0
         private set
     var dieAt = Int.MAX_VALUE
+
+    /** Set, everything after that point fails too: what catches the end of the process does not carry on. */
+    var staysDead = false
+
+    val isDead get() = points >= dieAt
 
     private val port =
         object : SmsPort by radio {
@@ -206,7 +239,7 @@ internal class SendWorld : Closeable {
     val databasesThere get() = databases
 
     fun point() {
-        if (++points == dieAt) throw Killed()
+        if (++points == dieAt || (staysDead && isDead)) throw Killed()
     }
 
     private fun open() = openUser(folder.root.resolve("user.db").path, driver)
@@ -242,9 +275,12 @@ internal class SendWorld : Closeable {
             timer = { delayMs, work -> timers += delayMs to work },
             clock = { now },
             io = Dispatchers.Unconfined,
-            copied = CopiedDrafts(folder.root.resolve("copied_drafts"), files),
-            // In these tests the key of a chat is its number.
-            draftKeys = { address, _ -> address },
+            notes =
+                DraftNotes(folder.root, files) {
+                    check(!failsFileReads) { "made up failure" }
+                    it.readText()
+                },
+            draftKeys = keys,
             lock = lock,
         )
 

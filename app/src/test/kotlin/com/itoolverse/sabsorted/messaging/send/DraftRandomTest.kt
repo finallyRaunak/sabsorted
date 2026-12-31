@@ -5,6 +5,7 @@ import com.itoolverse.sabsorted.data.model.MessageBox
 import com.itoolverse.sabsorted.data.store.StoreDraft
 import com.itoolverse.sabsorted.data.user.SendRow
 import com.itoolverse.sabsorted.data.user.SendState
+import com.itoolverse.sabsorted.messaging.fake.FakeRow
 import com.itoolverse.sabsorted.messaging.fake.StoreCall
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -13,13 +14,16 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.random.Random
 
-private val SEEDS = 0 until 200
-private const val ACTS = 16
+private val SEEDS = 0 until 150
+private const val ACTS = 20
+private val NUMBERS = listOf(CHAT, "+910000000002")
 
 /**
- * One chat on one phone, in a random order: typing and erasing, saves that arrive late and out of order, sends,
- * undo, leaving, text from outside, drafts of another app, ends of the process, failing writes, and SIMs taken
- * out and put back. A text is a line of its own, so that each can be followed.
+ * Two chats on one phone, in a random order: typing and erasing, saves that arrive late and out of order, sends,
+ * undo, leaving, text from outside and the same handed in again, drafts of another app and their being written
+ * anew, keys that change, ends of the process, failing writes of the database and of the notes, and SIMs taken
+ * out and put back. A text is a line of its own, so that each can be followed. The screen does what is written
+ * beside BoxText.
  */
 class DraftRandomTest {
     @Test
@@ -29,7 +33,7 @@ class DraftRandomTest {
 
     private class Box(
         val lines: List<String> = emptyList(),
-        val seen: Long = 0,
+        val seen: Long,
         val fromStore: StoreDraft? = null,
     ) {
         fun with(lines: List<String>) = Box(lines, seen, fromStore)
@@ -38,6 +42,7 @@ class DraftRandomTest {
     }
 
     private class Save(
+        val chat: String,
         val box: Box,
         val version: Long,
     )
@@ -47,11 +52,20 @@ class DraftRandomTest {
         private val seed: Int,
     ) {
         private val random = Random(seed)
-        private var box = Box()
+        private var number = CHAT
+        private val timesRekeyed = HashMap<String, Int>()
+        private val keys = mutableSetOf(CHAT)
+        private var box = Box(seen = 0)
+
+        /** A box saves nothing until its open has answered. */
+        private var isLoaded = false
 
         /** What the box held when it was last loaded or saved. */
         private var clean = ""
         private val late = mutableListOf<Save>()
+
+        /** Each with the number it was for, which its intent names each time it arrives. */
+        private val handIns = mutableListOf<Pair<String, String>>()
         private var count = 0
 
         private val all = mutableSetOf<String>()
@@ -62,9 +76,12 @@ class DraftRandomTest {
         /** Texts that have been in our draft, in a send or in a row of ours. */
         private val wasOurs = mutableSetOf<String>()
 
-        /** The SIM last chosen in the chat: id and slot. Only a tap may change it. */
-        private var chosen: Pair<Int, Int>? = null
-        private var tapped: Int? = null
+        /** Texts whose erasing was saved. */
+        private val cleared = mutableSetOf<String>()
+
+        /** The SIM last chosen in each chat: id and slot. Only a tap may change it. */
+        private val chosen = HashMap<String, Pair<Int, Int>?>()
+        private var tapped: Pair<String, Int>? = null
         private val simOf = HashMap<Long, Int>()
         private val taken = mutableListOf<Sim>()
         private var nextCard = 3
@@ -80,6 +97,9 @@ class DraftRandomTest {
                 "late" to ::deliver,
                 "late" to ::deliver,
                 "open" to ::load,
+                "switch" to ::switch,
+                "switch" to ::switch,
+                "rekey" to ::rekey,
                 "send" to ::send,
                 "send" to ::send,
                 "send" to ::send,
@@ -90,13 +110,25 @@ class DraftRandomTest {
                 "result" to ::result,
                 "result" to ::result,
                 "outside" to ::outside,
+                "again" to ::again,
                 "theirs" to ::theirs,
+                "theirs" to ::theirs,
+                "rewrite" to ::rewrite,
+                "rewrite" to ::rewrite,
                 "sim" to ::changeSims,
                 "choose" to ::choose,
-                "die" to ::die,
+                "die" to ::startAgain,
             )
 
+        private val chat get() = keyOf(number)
+
+        private fun keyOf(number: String) = timesRekeyed[number]?.let { "$it:$number" } ?: number
+
         fun play() {
+            world.keyRule = ::keyOf
+            world.staysDead = true
+            emptyBox()
+            load()
             repeat(ACTS) {
                 act()
                 check()
@@ -110,18 +142,15 @@ class DraftRandomTest {
             // Time passes; no two messages of one chat are written in the same millisecond.
             world.now += 1_000
             arm(failure)
-            try {
-                run()
-            } catch (_: Killed) {
-                startAgain()
-            }
-            world.dieAt = Int.MAX_VALUE
-            world.failsDatabaseCall = { false }
-            world.failsFiles = false
-            world.store.refused.clear()
-            world.store.hasAccess = true
-            world.radio.throwsAfterRecording = false
-            world.radio.simsUnknown = false
+            val isKilled =
+                try {
+                    run()
+                    world.isDead
+                } catch (_: Killed) {
+                    true
+                }
+            disarm()
+            if (isKilled) startAgain()
         }
 
         private fun arm(failure: Int) {
@@ -147,42 +176,70 @@ class DraftRandomTest {
                     world.store.hasAccess = false
                 }
 
-                7 -> {
-                    world.dieAt = world.points + 1 + random.nextInt(12)
+                7, 8 -> {
+                    world.dieAt = world.points + 1 + random.nextInt(16)
                 }
 
-                8 -> {
+                9 -> {
                     world.radio.simsUnknown = true
+                }
+
+                10 -> {
+                    world.failsFilesAfter = random.nextInt(3)
+                }
+
+                11 -> {
+                    world.diesAtFileWrite = 1 + random.nextInt(3)
+                }
+
+                12 -> {
+                    world.failsFileReads = true
                 }
             }
         }
 
-        private fun startAgain() {
-            world.restart()
+        private fun disarm() {
+            world.dieAt = Int.MAX_VALUE
+            world.diesAtFileWrite = 0
             world.failsDatabaseCall = { false }
             world.failsFiles = false
-            box = Box()
-            clean = ""
+            world.failsFilesAfter = null
+            world.failsFileReads = false
+            world.store.refused.clear()
+            world.store.hasAccess = true
+            world.radio.throwsAfterRecording = false
+            world.radio.simsUnknown = false
+        }
+
+        private fun startAgain() {
+            disarm()
+            world.restart()
             late.clear()
+            emptyBox()
             runBlocking { world.sender.recover() }
             // A screen that opens a chat shows its draft.
             load()
         }
 
-        private fun die() = startAgain()
+        private fun emptyBox() {
+            box = Box(seen = world.sender.drafts.boxRead())
+            clean = ""
+            isLoaded = false
+        }
 
         private fun next() = "t${count++}".also { all += it }
 
         private fun save(
             what: Box,
+            to: String = chat,
             version: Long = world.sender.drafts.boxRead(),
             isForSend: Boolean = false,
-        ): SaveEnd =
+        ): SaveResult =
             runBlocking {
                 val text =
                     BoxText(
-                        CHAT,
-                        listOf(CHAT),
+                        to,
+                        listOf(to.substringAfter(':')),
                         what.text(),
                         seen = what.seen,
                         fromStore = what.fromStore,
@@ -191,53 +248,120 @@ class DraftRandomTest {
                 world.sender.drafts.save(text, version)
             }
 
+        private fun show(draft: ShownDraft) {
+            box = Box(draft.body.split("\n"), draft.seen, draft.fromStore)
+            clean = box.text()
+        }
+
+        /** Saves the box and takes the answer as a screen does. With [isTaking] false the person typed on. */
+        private fun saveBox(
+            isTaking: Boolean = random.nextBoolean(),
+            isForSend: Boolean = false,
+        ): SaveEnd {
+            if (!isLoaded) return SaveEnd.NOT_SAVED
+            val answer = save(box, isForSend = isForSend)
+            val draft = answer.draft
+            when {
+                answer.end == SaveEnd.SAVED && draft == null -> {
+                    box = Box(box.lines, answer.seen)
+                    clean = box.text()
+                }
+
+                answer.end == SaveEnd.SAVED && isTaking -> {
+                    show(checkNotNull(draft))
+                }
+
+                answer.end == SaveEnd.SAVED -> {
+                    clean = box.text()
+                }
+
+                answer.end == SaveEnd.OUTDATED && draft != null -> {
+                    show(draft)
+                }
+
+                answer.end == SaveEnd.OUTDATED -> {
+                    box = Box(seen = answer.seen)
+                    clean = ""
+                }
+            }
+            return answer.end
+        }
+
         /** The screen saves what was typed, and then shows what is stored. */
         private fun load() {
-            if (box.text() != clean && save(box) != SaveEnd.SAVED) return
-            clean = box.text()
+            if (isLoaded && box.text() != clean && saveBox() != SaveEnd.SAVED) return
+            val mark = world.sender.drafts.boxRead()
             // A box whose draft cannot be read keeps what it shows.
-            val read = runCatching { runBlocking { world.sender.drafts.open(CHAT) } }
+            val read = runCatching { runBlocking { world.sender.drafts.open(chat) } }
             if (read.exceptionOrNull() is DatabaseUnavailable) return
             val shown = read.getOrThrow()
-            val lines = shown?.body?.split("\n").orEmpty()
-            box = Box(lines, shown?.seen ?: 0, shown?.fromStore)
-            clean = box.text()
+            isLoaded = true
+            if (shown != null) {
+                show(shown)
+            } else {
+                box = Box(seen = mark)
+                clean = ""
+            }
+        }
+
+        // What could not be saved is lost with the screen, as it has never been kept.
+        private fun leaveScreen() {
+            if (box.text() != clean) saveBox()
+            emptyBox()
+        }
+
+        private fun switch() {
+            leaveScreen()
+            number = NUMBERS.first { it != number }
+            keys += chat
+            load()
+        }
+
+        private fun rekey() {
+            leaveScreen()
+            val of = NUMBERS.random(random)
+            timesRekeyed[of] = (timesRekeyed[of] ?: 0) + 1
+            keys += keyOf(of)
+            // A save of a screen for the old key that is still on its way is not played.
+            late.clear()
+            load()
         }
 
         // Not always loaded first: the screen can be behind what is stored.
         private fun type() {
             if (random.nextBoolean()) load()
             box = box.with(box.lines + next())
-            if (random.nextInt(3) > 0 && save(box) == SaveEnd.SAVED) clean = box.text()
+            if (random.nextInt(3) > 0) saveBox()
         }
 
         private fun erase() {
             load()
-            if (box.lines.isEmpty()) return
+            if (!isLoaded || box.lines.isEmpty()) return
             val gone = if (random.nextBoolean()) box.lines else listOf(box.lines.random(random))
             box = box.with(box.lines - gone.toSet())
             // The person's own wish, whether or not it can be saved.
             kept -= gone.toSet()
             all -= gone.toSet()
-            if (save(box) == SaveEnd.SAVED) clean = box.text()
+            if (saveBox() == SaveEnd.SAVED) cleared += gone
         }
 
         private fun read() {
-            late += Save(box, world.sender.drafts.boxRead())
+            if (isLoaded) late += Save(chat, box, world.sender.drafts.boxRead())
         }
 
         private fun deliver() {
             if (late.isEmpty()) return
             val one = late.removeAt(random.nextInt(late.size))
-            save(one.box, one.version)
+            save(one.box, one.chat, one.version)
         }
 
         private fun simToUse(): Int? {
-            val answer = runBlocking { world.sender.simFor(CHAT) }
-            val there = chosen?.let { (id, slot) -> world.radio.active.any { it.subId == id && it.slot == slot } }
+            val answer = runBlocking { world.sender.simFor(chat) }
+            val there =
+                chosen[chat]?.let { (id, slot) -> world.radio.active.any { it.subId == id && it.slot == slot } }
             if (there == false) assertTrue("${where()}: $answer", answer !is SimAnswer.Use)
             if (world.radio.simsUnknown) assertNotEquals(where(), SimAnswer.Gone, answer)
-            if (answer is SimAnswer.Use && there == true) assertEquals(where(), chosen?.first, answer.subId)
+            if (answer is SimAnswer.Use && there == true) assertEquals(where(), chosen[chat]?.first, answer.subId)
             if (answer is SimAnswer.Use) return answer.subId
             // The person picks one, or walks away.
             return world.radio.active
@@ -248,24 +372,26 @@ class DraftRandomTest {
 
         private fun send() {
             load()
-            if (box.lines.isEmpty()) {
-                box = box.with(listOf(next()))
-            }
-            if (save(box, isForSend = true) != SaveEnd.SAVED) return
-            clean = box.text()
+            if (!isLoaded || !saveToSend()) return
             val sim = simToUse() ?: return
             read()
             world.undoMs = if (random.nextBoolean()) UNDO_MS else 0
-            tapped = sim
-            val start = runBlocking { world.sender.fromBox(CHAT, listOf(CHAT), sim, box.seen) }
+            tapped = chat to sim
+            val tappedAt = world.sender.drafts.boxRead()
+            val start = runBlocking { world.sender.fromBox(chat, listOf(number), sim, box.seen, tappedAt) }
             val isGone =
                 start is SendStart.Waiting || start is SendStart.HandedOver || start is SendStart.NotSent ||
                     start == SendStart.GivenBack
             // The screen empties its box at the tap, and shows a draft given back when it reads it.
             if (isGone) {
-                box = Box()
+                box = Box(seen = tappedAt)
                 clean = ""
             }
+        }
+
+        private fun saveToSend(): Boolean {
+            if (box.lines.isEmpty()) box = box.with(listOf(next()))
+            return saveBox(isTaking = false, isForSend = true) == SaveEnd.SAVED
         }
 
         private fun waiting() = world.sends().filter { it.state == SendState.UNDO_WAIT }
@@ -293,7 +419,7 @@ class DraftRandomTest {
                     ?.subId
                     ?.takeIf { random.nextBoolean() }
             simOf[send.id] = picked ?: checkNotNull(send.simSubId)
-            tapped = picked
+            tapped = picked?.let { send.chatKey to it }
             val isHanded = runBlocking { world.sender.retry(send.id, picked, send.attempt) }
             if (!isHanded) tapped = null
         }
@@ -308,24 +434,53 @@ class DraftRandomTest {
             runBlocking { world.sender.result(address, code, null) }
         }
 
+        private fun handIn(text: String): Boolean =
+            runBlocking { world.sender.drafts.appendFromOutside(chat, listOf(number), text, "in $text") }
+
         private fun outside() {
             val text = next()
-            val isSaved = runBlocking { world.sender.drafts.appendFromOutside(CHAT, listOf(CHAT), text) }
-            if (isSaved) kept += text else all -= text
+            handIns += number to text
+            if (handIn(text)) kept += text else all -= text
         }
+
+        // Android delivers the same hand-over once more. One that was taken is ignored.
+        private fun again() {
+            val text = handIns.filter { it.first == number }.randomOrNull(random)?.second ?: return
+            // One that has been ours was taken: whatever became of it since, this changes nothing.
+            if (text in wasOurs) {
+                handIn(text)
+                return
+            }
+            all += text
+            if (handIn(text)) kept += text else all -= text
+        }
+
+        private fun theirDrafts() =
+            world.store.rows.entries
+                .filter { it.value.box == MessageBox.DRAFT }
 
         // Only while nothing of ours covers it, so that it is one the person can see.
         private fun theirs() {
             val isCovered =
-                world.draftText() != null ||
-                    world.store.rows.values
-                        .any { it.box == MessageBox.DRAFT }
+                runBlocking { world.dao.drafts() }.any { it.recipients == number } ||
+                    theirDrafts().any { it.value.address == number }
             // With text in the box the other app's draft would not be the one the person sees.
             if (isCovered || box.lines.isNotEmpty()) return
             val text = next()
-            world.store.leaveDraft(CHAT, text, world.now + count)
+            world.store.leaveDraft(number, text, world.now + count)
             kept += text
             load()
+        }
+
+        // The other app writes its draft anew, under us: the same row, with the same date or another.
+        private fun rewrite() {
+            val (id, row) = theirDrafts().randomOrNull(random) ?: return
+            val text = next()
+            // What it held before is that app's to drop, unless we have copied it.
+            if (row.body !in wasOurs) kept -= row.body
+            val date = if (random.nextBoolean()) row.dateMs else world.now + count
+            world.store.rows[id] = FakeRow(row.address, text, date, null, MessageBox.DRAFT)
+            kept += text
         }
 
         private fun changeSims() {
@@ -352,16 +507,20 @@ class DraftRandomTest {
 
         private fun choose() {
             val sim = world.radio.active.randomOrNull(random) ?: return
-            tapped = sim.subId
-            runBlocking { world.sender.sims.remember(CHAT, sim.subId) }
+            tapped = chat to sim.subId
+            runBlocking { world.sender.sims.remember(chat, sim.subId) }
         }
 
         private fun check() {
             val sends = world.sends()
-            val stored = runBlocking { world.dao.chatSim(CHAT) }?.let { it.simSubId to it.simSlot }
-            if (stored != chosen) assertEquals("${where()}: SIM changed by no tap", tapped, stored?.first)
-            chosen = stored
-            tapped?.let { subId -> sends.filter { it.id !in simOf }.forEach { simOf[it.id] = subId } }
+            keys.forEach { key ->
+                val stored = runBlocking { world.dao.chatSim(key) }?.let { it.simSubId to it.simSlot }
+                if (stored != chosen[key]) {
+                    assertEquals("${where()}: SIM changed by no tap", tapped, stored?.let { key to it.first })
+                }
+                chosen[key] = stored
+            }
+            tapped?.let { (_, subId) -> sends.filter { it.id !in simOf }.forEach { simOf[it.id] = subId } }
             tapped = null
             world.radio.handOvers.drop(seenHandOvers).forEach {
                 assertEquals("${where()}: SIM not chosen", simOf[it.sent.first().send], it.subId)
@@ -371,7 +530,14 @@ class DraftRandomTest {
         }
 
         private fun checkTexts(sends: List<SendRow>) {
-            val draft = world.draftText()?.split("\n").orEmpty()
+            // Not at every step: opening a chat also moves a draft to it.
+            val shown =
+                if (random.nextInt(3) == 0) {
+                    runBlocking { world.sender.drafts.open(chat) }?.body?.split("\n").orEmpty()
+                } else {
+                    emptyList()
+                }
+            val draft = runBlocking { world.dao.drafts() }.flatMap { it.body.split("\n") }
             // A send given back still names its row, until that is seen to be gone.
             val dates = sends.map { it.messageDateMs }.toSet()
             val rows = world.store.rows.values
@@ -383,7 +549,6 @@ class DraftRandomTest {
                     .distinctBy { it.dateMs }
                     .flatMap { it.body.split("\n") }
             val ours = draft + inSends + loose
-            val shown = runBlocking { world.sender.drafts.open(CHAT) }?.body?.split("\n").orEmpty()
             val gone =
                 world.radio.handOvers
                     .flatMap { it.parts.joinToString("").split("\n") }
@@ -399,12 +564,14 @@ class DraftRandomTest {
                 assertTrue("${where()}: $count places of $it", isThere)
             }
             assertTrue("${where()}: sent and a draft again", (draft + shown).none { it in gone })
+            val back = (draft + shown).filter { it in cleared }
+            assertTrue("${where()}: cleared and back: $back", back.isEmpty())
         }
 
         private fun where() = "seed $seed:$acts"
     }
 
     private companion object {
-        const val FAILURES = 14
+        const val FAILURES = 20
     }
 }

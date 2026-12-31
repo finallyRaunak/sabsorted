@@ -11,51 +11,19 @@ import kotlinx.coroutines.flow.map
 import java.util.concurrent.atomic.AtomicLong
 
 /**
- * The draft of a chat as the box is to show it. Keep [seen] and [fromStore] with the box and give them back with
- * each save. A box that shows a draft takes a later one when its [seen] is greater.
- */
-class ShownDraft(
-    val recipients: List<String>,
-    val body: String,
-    val files: String?,
-    val seen: Long,
-    /** Set where this is the draft another app left in Android's store, which is not ours yet. */
-    val fromStore: StoreDraft? = null,
-) {
-    override fun toString() = "ShownDraft(content hidden)"
-}
-
-/** What the box holds. Empty [recipients] leave those of the draft. */
-@Suppress("LongParameterList") // One value for each thing the box knows.
-class BoxText(
-    val chatKey: String,
-    val recipients: List<String>,
-    val body: String,
-    val files: String? = null,
-    val seen: Long = 0,
-    val fromStore: StoreDraft? = null,
-    /** The save before a send: a shown draft of another app is then copied also when it was not edited. */
-    val isForSend: Boolean = false,
-) {
-    override fun toString() = "BoxText(content hidden)"
-}
-
-/** [OVERTAKEN]: the box was saved or sent since this was read, so nothing is to be said. */
-enum class SaveEnd { SAVED, OVERTAKEN, NOT_SAVED }
-
-/**
  * The drafts, one for each chat. Ours is the main copy: in user.db, so that it needs neither the SMS role nor
  * Android's store.
  *
  * A save of the box can arrive late, after a later one or after its text was sent, and the box may not show yet
  * what was put into its draft from elsewhere. So each save carries the mark taken when the box was read, and
- * what it had seen.
+ * what it had seen. What a screen has to do is written beside [BoxText].
  */
 @Suppress("TooManyFunctions") // Each is one thing done with a draft.
 class Drafts internal constructor(
     private val databases: DatabaseAccess,
     private val records: SendRecords,
     private val store: StoreDrafts,
+    private val moves: DraftMoves,
     private val lock: SendLock,
     private val clock: () -> Long,
 ) {
@@ -64,17 +32,21 @@ class Drafts internal constructor(
         val number: Long,
         val text: String,
         val isBefore: Boolean,
-        val storeId: Long? = null,
+        /** The draft of another app that [text] is a copy of. */
+        val from: StoreDraft? = null,
     )
 
+    /** Our draft as read. While not [isSettled] the notes beside it cannot be written, and it is left as it is. */
     private class Own(
         val row: DraftRow?,
+        val isSettled: Boolean,
     )
 
     private val order = AtomicLong()
 
     // All three are read and changed under the send lock alone.
-    private val taken = HashMap<String, Long>()
+    // When the draft of a chat last went into a message, or was cleared.
+    private val ended = HashMap<String, Long>()
     private val saved = HashMap<String, Long>()
     private val changes = HashMap<String, MutableList<Change>>()
 
@@ -91,8 +63,11 @@ class Drafts internal constructor(
         threadIds: Set<Long> = emptySet(),
     ): ShownDraft? =
         lock.locked {
+            val gathered = gather(chatKey)
+            val own = own(chatKey)
+            // With no draft under this key, one that is or may be under an old key is not an empty box.
+            if (own == null || (own.row == null && gathered?.isLeft != false)) throw DatabaseUnavailable()
             store.removeDone()
-            val own = own(chatKey) ?: throw DatabaseUnavailable()
             own.row?.let { shown(it) } ?: foreign(chatKey, threadIds)
         }
 
@@ -106,29 +81,45 @@ class Drafts internal constructor(
     suspend fun save(
         box: BoxText,
         version: Long,
-    ): SaveEnd =
+    ): SaveResult =
         lock.locked {
             val chatKey = box.chatKey
-            if (version < maxOf(taken[chatKey] ?: 0, saved[chatKey] ?: 0)) {
-                SaveEnd.OVERTAKEN
-            } else {
-                saved[chatKey] = version
-                write(box)
+            val endedAt = ended[chatKey] ?: 0
+            when {
+                version < maxOf(endedAt, saved[chatKey] ?: 0) -> {
+                    answer(SaveEnd.OVERTAKEN, now(chatKey))
+                }
+
+                box.seen != 0L && box.seen < endedAt -> {
+                    answer(SaveEnd.OUTDATED, now(chatKey))
+                }
+
+                else -> {
+                    saved[chatKey] = version
+                    write(box)
+                }
             }
         }
 
-    /** Text another app gave for this chat: it goes after what is kept, and sends nothing. False when not saved. */
+    /**
+     * Text another app gave for this chat: it goes after what is kept, and sends nothing. [handIn] names this one
+     * hand-over, so that the same one arriving again, also after a restart, is not added twice. False when not
+     * saved.
+     */
     suspend fun appendFromOutside(
         chatKey: String,
         recipients: List<String>,
         body: String,
+        handIn: String,
     ): Boolean =
         lock.locked {
-            val own = own(chatKey)
+            gather(chatKey)
+            val own = own(chatKey)?.takeIf { it.isSettled }
+            val isTaken = if (own == null) null else store.isHandedIn(handIn)
             when {
                 body.isEmpty() -> true
-                own == null -> false
-                else -> append(chatKey, recipients, body, own.row)
+                own == null || isTaken == null -> false
+                else -> isTaken || append(chatKey, recipients, body, handIn, own.row)
             }
         }
 
@@ -142,10 +133,7 @@ class Drafts internal constructor(
     internal suspend fun sending(
         chatKey: String,
         dateMs: Long,
-    ): Boolean {
-        own(chatKey)
-        return store.sentIn(chatKey, dateMs)
-    }
+    ): Boolean = own(chatKey)?.isSettled == true && store.sentIn(chatKey, dateMs)
 
     /**
      * The text of [chatKey] went into a send that was tapped at [tapMark]: what was read from the box before the
@@ -155,7 +143,7 @@ class Drafts internal constructor(
         chatKey: String,
         tapMark: Long,
     ) {
-        taken[chatKey] = maxOf(tapMark, taken[chatKey] ?: 0)
+        ended[chatKey] = maxOf(tapMark, ended[chatKey] ?: 0)
         changes.remove(chatKey)
     }
 
@@ -195,99 +183,129 @@ class Drafts internal constructor(
 
     private fun latest(chatKey: String) = changes[chatKey]?.last()?.number ?: 0
 
+    // What moves here is new to a box of this chat, and takes with it what was added under the old key.
+    private suspend fun gather(chatKey: String): Gathered? =
+        moves.gather(chatKey)?.also { gathered ->
+            gathered.moved.forEach {
+                changes.remove(it.from)
+                changed(chatKey, Change(boxRead(), it.text, isBefore = !it.isAfter))
+            }
+        }
+
     // Null when the database cannot be read, which is not the same as no draft.
-    private suspend fun own(chatKey: String): Own? =
-        records.read { Own(it.draft(chatKey)) }?.also { store.confirm(chatKey, it.row?.body) }
+    private suspend fun own(chatKey: String): Own? {
+        val read = records.read { Own(it.draft(chatKey), isSettled = false) } ?: return null
+        return Own(read.row, store.settle(chatKey, read.row?.body))
+    }
+
+    private suspend fun now(chatKey: String) = own(chatKey)?.row?.let { shown(it) }
 
     private fun shown(row: DraftRow) =
-        ShownDraft(
-            row.recipients.split('\n').filter { it.isNotEmpty() },
-            row.body,
-            row.attachmentFiles,
-            latest(row.chatKey),
-        )
+        ShownDraft(recipientsOf(row.recipients), row.body, row.attachmentFiles, boxRead())
+
+    private fun recipientsOf(lines: String) = lines.split('\n').filter { it.isNotEmpty() }
 
     private suspend fun foreign(
         chatKey: String,
         threadIds: Set<Long>,
     ) = store.find(chatKey, threadIds)?.let {
-        ShownDraft(listOf(it.address).filter(String::isNotEmpty), it.body, null, latest(chatKey), it)
+        ShownDraft(listOf(it.address).filter(String::isNotEmpty), it.body, null, boxRead(), it)
     }
 
-    private suspend fun write(box: BoxText): SaveEnd {
-        val own = own(box.chatKey) ?: return SaveEnd.NOT_SAVED
-        // What the box has not shown is added again, or it would be written over.
-        val body =
-            changes[box.chatKey]
-                .orEmpty()
-                .filter { it.number > box.seen && (it.storeId == null || it.storeId != box.fromStore?.id) }
-                .fold(box.body) { text, change ->
-                    if (change.isBefore) joined(change.text, text) else joined(text, change.text)
-                }
-        val from = box.fromStore?.takeUnless(store::isCopied)
+    private suspend fun write(box: BoxText): SaveResult {
+        val own = own(box.chatKey)?.takeIf { it.isSettled } ?: return notSaved()
+        val body = withUnshown(box)
+        val from = box.fromStore
         val isAsShown = body == from?.body && box.files == null
         val isUntouched = isAsShown && own.row == null && !box.isForSend
         return when {
             // Shown and not touched: it stays where it is, and is not copied.
-            from != null && isUntouched -> SaveEnd.SAVED
+            isUntouched -> answer(SaveEnd.SAVED, ShownDraft(box.recipients, body, null, boxRead(), from))
 
-            from != null && !store.note(box.chatKey, from, body) -> SaveEnd.NOT_SAVED
+            body.isEmpty() && box.files == null -> clear(box, own.row)
+
+            from != null && !store.note(box.chatKey, from, body) -> notSaved()
 
             else -> put(box, body, own.row)
         }
     }
 
+    // What the box has not shown is added again, or it would be written over.
+    private fun withUnshown(box: BoxText) =
+        changes[box.chatKey]
+            .orEmpty()
+            .filter { it.number > box.seen && !box.holds(it.from) }
+            .fold(box.body) { text, change ->
+                if (change.isBefore) joined(change.text, text) else joined(text, change.text)
+            }
+
     private suspend fun put(
         box: BoxText,
         body: String,
         old: DraftRow?,
-    ): SaveEnd {
-        val isEmpty = body.isEmpty() && box.files == null
-        val isWritten =
-            records.change { dao ->
-                if (isEmpty) {
-                    dao.deleteDraft(box.chatKey)
-                } else {
-                    val to = if (box.recipients.isEmpty()) old?.recipients.orEmpty() else lines(box.recipients)
-                    dao.putDraft(DraftRow(box.chatKey, to, body, box.files, old?.simSlot, clock()))
-                }
-            } != null
-        if (isWritten) store.confirm(box.chatKey, body)
-        val wasShown = old != null || box.fromStore != null
-        if (isWritten && isEmpty && wasShown) store.cleared(box.chatKey)
-        return if (isWritten) SaveEnd.SAVED else SaveEnd.NOT_SAVED
+    ): SaveResult {
+        val to = if (box.recipients.isEmpty()) old?.recipients.orEmpty() else lines(box.recipients)
+        val row = DraftRow(box.chatKey, to, body, box.files, old?.simSlot, clock())
+        if (records.change { it.putDraft(row) } == null) return notSaved()
+        store.settle(box.chatKey, body)
+        return answer(SaveEnd.SAVED, shown(row))
     }
 
+    // Only a box that showed a draft clears one.
+    private suspend fun clear(
+        box: BoxText,
+        old: DraftRow?,
+    ): SaveResult {
+        val wasShown = old != null || box.fromStore != null
+        val isDeleted =
+            (!wasShown || store.clearing(box.chatKey, box.fromStore, old?.body)) &&
+                records.change { it.deleteDraft(box.chatKey) } != null
+        if (!isDeleted) {
+            store.abandon(box.chatKey)
+            return notSaved()
+        }
+        if (wasShown) {
+            store.settle(box.chatKey, null)
+            store.removeDone()
+            ended[box.chatKey] = boxRead()
+        }
+        // What was added to it went with it, and is not to be added again.
+        changes.remove(box.chatKey)
+        return answer(SaveEnd.SAVED, null)
+    }
+
+    private fun notSaved() = answer(SaveEnd.NOT_SAVED, null)
+
+    private fun answer(
+        end: SaveEnd,
+        draft: ShownDraft?,
+    ) = SaveResult(end, draft, draft?.seen ?: boxRead())
+
+    @Suppress("LongParameterList") // One value for each thing handed in.
     private suspend fun append(
         chatKey: String,
         recipients: List<String>,
         body: String,
+        handIn: String,
         old: DraftRow?,
     ): Boolean {
         // With no draft of ours, the one of another app is the kept one.
         val from = if (old == null) store.find(chatKey, emptySet()) else null
         val text = joined(old?.body ?: from?.body.orEmpty(), body)
-        if (from != null && !store.note(chatKey, from, text)) return false
+        val isNoted =
+            (from == null || store.note(chatKey, from, text)) && store.noteHandIn(chatKey, handIn, text)
+        if (!isNoted) return false
         val to = old?.recipients?.takeIf { it.isNotEmpty() } ?: lines(recipients)
         val row = DraftRow(chatKey, to, text, old?.attachmentFiles, old?.simSlot, clock())
         val isWritten = records.change { it.putDraft(row) } != null
         if (isWritten) {
-            store.confirm(chatKey, text)
+            store.settle(chatKey, text)
             val number = boxRead()
-            if (from != null) changed(chatKey, Change(number, from.body, isBefore = true, storeId = from.id))
+            if (from != null) changed(chatKey, Change(number, from.body, isBefore = true, from = from))
             changed(chatKey, Change(number, body, isBefore = false))
         }
         return isWritten
     }
 
     private fun lines(recipients: List<String>) = recipients.joinToString("\n")
-
-    private fun joined(
-        first: String,
-        then: String,
-    ) = when {
-        first.isEmpty() -> then
-        then.isEmpty() -> first
-        else -> "$first\n$then"
-    }
 }

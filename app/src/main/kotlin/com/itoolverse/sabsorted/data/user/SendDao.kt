@@ -108,11 +108,12 @@ interface SendDao {
     @Query("SELECT * FROM draft WHERE chat_key = :chatKey")
     fun draftChanges(chatKey: String): Flow<DraftRow?>
 
-    @Query("SELECT state FROM send WHERE chat_key = :chatKey AND message_date_ms = :dateMs")
-    suspend fun statesAt(
-        chatKey: String,
-        dateMs: Long,
-    ): List<SendState>
+    @Query("SELECT * FROM draft")
+    suspend fun drafts(): List<DraftRow>
+
+    /** The sends of messages dated [dateMs]. */
+    @Query("SELECT * FROM send WHERE message_date_ms = :dateMs")
+    suspend fun sendsDated(dateMs: Long): List<SendRow>
 
     @Query("SELECT * FROM chat_sim WHERE chat_key = :chatKey")
     suspend fun chatSim(chatKey: String): ChatSimRow?

@@ -36,14 +36,16 @@ class Sender(
     private val timer: UndoTimer,
     private val clock: () -> Long,
     private val io: CoroutineDispatcher,
-    copied: CopiedDrafts,
+    notes: DraftNotes,
     draftKeys: DraftKeys,
     lock: Mutex = Mutex(),
 ) : Sending {
     private val records = SendRecords(databases)
     private val rows = StoreRows(store, records, messages)
     private val sendLock = SendLock(lock, io)
-    val drafts = Drafts(databases, records, StoreDrafts(store, records, copied, draftKeys), sendLock, clock)
+    private val storeDrafts = StoreDrafts(store, records, notes, draftKeys)
+    val drafts =
+        Drafts(databases, records, storeDrafts, DraftMoves(records, storeDrafts, draftKeys, clock), sendLock, clock)
     val sims = SimChoice(records, port, choices, io)
     private val undoing = Undo(records, rows, drafts)
     private val handOver = HandOver(records, store, port, access, results, choices, clock)
@@ -79,16 +81,19 @@ class Sender(
 
     /**
      * Sends the draft of [chatKey], which must have been saved. The screen empties its box at the tap itself, not
-     * when this returns, and puts the text back when the answer is [SendStart.NotSaved]. [seen] is that of the
-     * draft the box shows.
+     * when this returns; what it does with each answer is written beside [BoxText]. [seen] is that of the draft
+     * the box shows. [tappedAt] is [Drafts.boxRead] taken at the tap, which the emptied box has as its seen once
+     * the draft was taken: what is given back to it later is greater, and so is put before what has been typed
+     * since.
      */
     suspend fun fromBox(
         chatKey: String,
         recipients: List<String>,
         subId: Int,
         seen: Long,
+        tappedAt: Long,
     ): SendStart {
-        val tap = Tap(drafts.boxRead(), seen, leaves.get())
+        val tap = Tap(tappedAt, seen, leaves.get())
         return locked { startFromBox(chatKey, recipients.distinct(), subId, tap) }
     }
 
