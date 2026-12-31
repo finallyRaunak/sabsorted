@@ -44,6 +44,9 @@ class FakeReceiveTables {
 
     var refuses = false
 
+    /** Asked before each call that the app makes: to fail it, as the provider may, by throwing. */
+    var beforeCall: () -> Unit = {}
+
     init {
         SCHEMA.forEach(connection::execSQL)
     }
@@ -111,6 +114,7 @@ class FakeReceiveTables {
             override fun messages(): RowSource {
                 val all = source("pdu", null)
                 return RowSource { columns, selection, order ->
+                    beforeCall()
                     check(!failsPictureQueries) { "made-up failure" }
                     all.open(columns, selection, order).also { pictureRowsGiven += it.count }
                 }
@@ -118,8 +122,10 @@ class FakeReceiveTables {
 
             override fun addresses(mmsId: Long) = source("addr", "msg_id=$mmsId")
 
-            override fun insertNotice(values: Map<String, Any>): Long =
-                if (refuses) 0 else add("pdu", values + ("creator" to creator))
+            override fun insertNotice(values: Map<String, Any>): Long {
+                beforeCall()
+                return if (refuses) 0 else add("pdu", values + ("creator" to creator))
+            }
 
             override fun insertAddress(
                 mmsId: Long,
@@ -136,6 +142,7 @@ class FakeReceiveTables {
             override fun messages(kind: MessageKind): RowSource {
                 val all = source(tableOf(kind), null)
                 return RowSource { columns, selection, order ->
+                    beforeCall()
                     check(!failsSmsQueries || kind != MessageKind.SMS) { "made-up failure" }
                     all.open(columns, selection, order)
                 }
@@ -148,12 +155,14 @@ class FakeReceiveTables {
                 seen: Boolean,
                 selection: String,
             ): Int {
+                beforeCall()
                 if (refuses) return 0
                 connection.execSQL("UPDATE ${tableOf(kind)} SET seen=${if (seen) 1 else 0} WHERE $selection")
                 return query("SELECT changes() AS n").single().number("n")!!.toInt()
             }
 
             override fun insert(sms: NewSms): Long {
+                beforeCall()
                 if (refuses) return 0
                 val values =
                     mutableMapOf<String, Any?>(

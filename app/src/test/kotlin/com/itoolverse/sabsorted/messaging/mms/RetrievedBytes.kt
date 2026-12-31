@@ -31,6 +31,7 @@ private fun ByteArrayOutputStream.headers(
     from: String?,
     to: List<String>,
     status: Int?,
+    subject: String? = null,
 ) {
     octets(0x8C, 0x84, 0x98)
     string("T-server")
@@ -44,6 +45,10 @@ private fun ByteArrayOutputStream.headers(
         octets(0x97)
         string("$it/TYPE=PLMN")
     }
+    if (subject != null) {
+        octets(0x96)
+        string(subject)
+    }
     if (status != null) octets(0x99, status)
 }
 
@@ -52,10 +57,11 @@ internal fun retrievedMessage(
     vararg parts: Pair<String, ByteArray>,
     from: String? = LAB_SENDER,
     to: List<String> = listOf("+915550000009"),
+    subject: String? = null,
 ): ByteArray =
     ByteArrayOutputStream()
         .apply {
-            headers(from, to, status = null)
+            headers(from, to, status = null, subject)
             // Mixed multipart.
             octets(0x84, 0xA3)
             uintvar(parts.size)

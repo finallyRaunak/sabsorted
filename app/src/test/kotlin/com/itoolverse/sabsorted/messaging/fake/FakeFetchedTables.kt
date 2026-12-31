@@ -25,11 +25,15 @@ internal class FakeFetchedTables(
     var failsQueriesByTransaction = false
     var failsPartReads = false
 
+    /** Asked before each call of Android's: to fail it, as the provider may, by throwing. */
+    var beforeCall: () -> Unit = {}
+
     override fun messages(
         columns: Array<String>,
         selection: String,
         arguments: List<String>,
     ): List<Row> {
+        beforeCall()
         check(!failsQueriesByTransaction || "tr_id=?" !in selection) { "made-up failure" }
         val where = bound(selection)
         return android.query("SELECT ${columns.joinToString()} FROM pdu WHERE $where ORDER BY _id", arguments)
@@ -51,6 +55,7 @@ internal class FakeFetchedTables(
 
     @Suppress("ReturnCount") // One for each way of refusing.
     override fun insertMessage(values: Map<String, Any>): Long {
+        beforeCall()
         if (refusedMessages > 0) {
             refusedMessages--
             return 0
@@ -63,13 +68,17 @@ internal class FakeFetchedTables(
     override fun insertAddress(
         mmsId: Long,
         values: Map<String, Any>,
-    ): Long = if (android.refuses || isTooLarge(values)) 0 else android.add("addr", values + ("msg_id" to mmsId))
+    ): Long {
+        beforeCall()
+        return if (android.refuses || isTooLarge(values)) 0 else android.add("addr", values + ("msg_id" to mmsId))
+    }
 
     @Suppress("ReturnCount") // One for each way of refusing.
     override fun insertPart(
         mmsId: Long,
         values: Map<String, Any>,
     ): Long {
+        beforeCall()
         if (refusedParts > 0) {
             refusedParts--
             return 0
@@ -89,8 +98,10 @@ internal class FakeFetchedTables(
     override fun writePart(
         partId: Long,
         data: ByteArray,
-    ): Boolean =
-        hasFile(typeOf(partId)) && android.change("UPDATE part SET data=? WHERE _id=$partId", listOf(data)) == 1
+    ): Boolean {
+        beforeCall()
+        return hasFile(typeOf(partId)) && android.change("UPDATE part SET data=? WHERE _id=$partId", listOf(data)) == 1
+    }
 
     private fun typeOf(partId: Long) = android.query("SELECT ct FROM part WHERE _id=$partId").single().text("ct")!!
 
@@ -112,6 +123,7 @@ internal class FakeFetchedTables(
         selection: String,
         arguments: List<String>,
     ): Int {
+        beforeCall()
         if (refusesUpdates || isTooLarge(values)) return 0
         val set = values.keys.joinToString { "$it=?" }
         return android.change("UPDATE pdu SET $set WHERE ${bound(selection)}", values.values.toList() + arguments)
@@ -121,6 +133,7 @@ internal class FakeFetchedTables(
         selection: String,
         arguments: List<String>,
     ): Int {
+        beforeCall()
         if (refusesDeletes) return 0
         val where = bound(selection)
         val ids = android.query("SELECT _id FROM pdu WHERE $where", arguments).map { it.number("_id")!! }

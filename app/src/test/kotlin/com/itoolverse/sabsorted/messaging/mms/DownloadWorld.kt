@@ -50,7 +50,10 @@ internal const val MINUTE = 60_000L
 internal const val PLACE = "http://mmsc.invalid/1"
 
 /** One phone: user.db, Android's store and MMS service, the alerts, and the process that fetches. */
-internal class DownloadWorld : Closeable {
+internal class DownloadWorld(
+    /** What the downloader is given for its files, in place of the real ones over this folder. */
+    inner: (MmsFiles, java.io.File) -> MmsFiles = { real, _ -> real },
+) : Closeable {
     private val folder = TemporaryFolder().apply { create() }
     private val disk = MemoryDisk()
     val driver = CrashingDriver(GuardedDriver(disk))
@@ -59,7 +62,8 @@ internal class DownloadWorld : Closeable {
     val tables = FakeFetchedTables(android)
     val pictures = fakePictureStore(android, phone)
     val messages = TablesMessageStore(android, tables, phone)
-    val files = FolderMmsFiles(folder.newFolder("mms"))
+    private val mmsFolder = folder.newFolder("mms")
+    val files: MmsFiles = inner(FolderMmsFiles(mmsFolder), mmsFolder)
     val port = FakeMmsPort()
     val state = FakeAlertStateFile(AlertState())
     val work = NotedWork()
@@ -78,6 +82,9 @@ internal class DownloadWorld : Closeable {
     var points = 0
         private set
     var dieAt = Int.MAX_VALUE
+
+    /** Where user.db and the fetched files are. */
+    val userFolder get() = folder.root
 
     val alerts =
         FakeMessageAlerts(

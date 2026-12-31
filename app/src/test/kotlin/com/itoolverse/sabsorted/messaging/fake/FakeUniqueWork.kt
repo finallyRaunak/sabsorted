@@ -8,6 +8,9 @@ import com.itoolverse.sabsorted.data.sync.UniqueWork
 class FakeUniqueWork : UniqueWork {
     val jobs = HashMap<String, OneTimeWorkRequest>()
 
+    /** Every job that was asked for, also one that another has since taken the place of. */
+    val asked = mutableListOf<Pair<String, OneTimeWorkRequest>>()
+
     /** The next call throws. */
     var fails = false
 
@@ -17,6 +20,7 @@ class FakeUniqueWork : UniqueWork {
         request: OneTimeWorkRequest,
     ) {
         check(!fails) { "made up failure" }
+        asked += name to request
         if (policy != ExistingWorkPolicy.KEEP || name !in jobs) jobs[name] = request
     }
 

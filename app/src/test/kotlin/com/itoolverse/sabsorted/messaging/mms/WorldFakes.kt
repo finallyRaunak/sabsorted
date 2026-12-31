@@ -49,6 +49,9 @@ internal class NotedWork : UniqueWork {
     val policies = mutableListOf<ExistingWorkPolicy>()
     var cancels = 0
 
+    /** Every job that was asked for. */
+    val asked = mutableListOf<Pair<String, OneTimeWorkRequest>>()
+
     override fun enqueue(
         name: String,
         policy: ExistingWorkPolicy,
@@ -56,6 +59,7 @@ internal class NotedWork : UniqueWork {
     ) {
         this.name = name
         policies += policy
+        asked += name to request
         this.request = request
     }
 
