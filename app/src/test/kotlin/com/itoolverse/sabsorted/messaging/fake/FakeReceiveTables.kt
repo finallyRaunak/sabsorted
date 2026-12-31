@@ -80,6 +80,9 @@ class FakeReceiveTables {
     /** The query of a picture message's rows fails. */
     var failsPictureQueries = false
 
+    /** The query of the SMS table fails. */
+    var failsSmsQueries = false
+
     private val threads = mutableListOf<String>()
 
     /** The values of one column of a picture message, as text. */
@@ -128,7 +131,13 @@ class FakeReceiveTables {
 
     internal val tables: ReceiveTables =
         object : ReceiveTables {
-            override fun messages(kind: MessageKind) = source(tableOf(kind), null)
+            override fun messages(kind: MessageKind): RowSource {
+                val all = source(tableOf(kind), null)
+                return RowSource { columns, selection, order ->
+                    check(!failsSmsQueries || kind != MessageKind.SMS) { "made-up failure" }
+                    all.open(columns, selection, order)
+                }
+            }
 
             override fun addresses(mmsId: Long) = source("addr", "msg_id=$mmsId")
 

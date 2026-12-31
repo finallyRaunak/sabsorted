@@ -12,7 +12,10 @@ private const val UNSEEN = "seen=0 AND read=0"
 
 private val SMS_FOUND_COLUMNS = arrayOf("_id", "date", "seen", "address", "body", "sub_id")
 private val SMS_UNSEEN_COLUMNS = arrayOf("_id", "date", "date_sent", "sub_id", "creator", "address", "body")
-private val MMS_UNSEEN_COLUMNS = arrayOf("_id", "date", "date_sent", "sub_id", "creator")
+
+// `m_type` of a picture message that is not downloaded yet.
+private const val NOTICE_TYPE = 130L
+private val MMS_UNSEEN_COLUMNS = arrayOf("_id", "date", "date_sent", "sub_id", "creator", "m_type")
 
 /** [ReceiveStore] over Android's telephony provider. */
 @Suppress("TooManyFunctions") // One for each thing asked of the store.
@@ -146,6 +149,7 @@ class AndroidReceiveStore internal constructor(
         row.number("date_sent")?.takeIf { it > 0 }?.let { it * unitMs },
         row.subId,
         row.text("creator"),
+        kind == MessageKind.MMS && row.number("m_type") == NOTICE_TYPE,
     )
 
     // A message is given without its sender rather than not at all.

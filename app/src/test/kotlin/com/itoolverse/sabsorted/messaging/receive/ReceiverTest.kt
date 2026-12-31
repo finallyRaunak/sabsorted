@@ -3,6 +3,7 @@ package com.itoolverse.sabsorted.messaging.receive
 import com.itoolverse.sabsorted.data.model.MessageKind
 import com.itoolverse.sabsorted.data.model.MessageRef
 import com.itoolverse.sabsorted.messaging.alert.AlertContent
+import com.itoolverse.sabsorted.messaging.alert.AlertEnd
 import com.itoolverse.sabsorted.messaging.alert.AlertKey
 import com.itoolverse.sabsorted.messaging.alert.AlertState
 import com.itoolverse.sabsorted.messaging.alert.AlertWay
@@ -31,7 +32,7 @@ class ReceiverTest {
     fun savedThenAlertedThenSortedAndNothingElseBefore() {
         harness.deliver(sms("See you at six"))
 
-        assertEquals(listOf("insert", "lowerTo", "isRepeat", "post", "setSeen", "sorted"), harness.events)
+        assertEquals(listOf("lowerTo", "insert", "lowerTo", "isRepeat", "post", "setSeen", "sorted"), harness.events)
         val alert = harness.alerts.posted.single()
         assertEquals("SMS:1:$NOW", alert.key.tag)
         assertEquals(AlertContent.TEXT, alert.content)
@@ -41,7 +42,7 @@ class ReceiverTest {
         assertEquals(NOW, alert.listDateMs)
         assertEquals(5L, alert.receivedElapsedMs)
         assertTrue(harness.store.isSeen(harness.store.smsRef(1)))
-        assertEquals(NOW - DAY, harness.floor.now())
+        assertEquals(NOW, harness.floor.now())
         assertFalse(harness.isAnyInHand)
     }
 
@@ -267,7 +268,8 @@ class ReceiverTest {
         val alert = harness.alerts.posted.single()
         assertEquals(AlertContent.NOT_KEPT_UNREADABLE, alert.content)
         assertTrue(alert.key is AlertKey.LastCopy)
-        assertNull(harness.floor.now())
+        // Lowered before it was known that nothing could be kept, which only widens what is looked at.
+        assertEquals(NOW, harness.floor.now())
     }
 
     @Test
@@ -467,5 +469,54 @@ class ReceiverTest {
                     .message as HeldMessage.RawSms
             ).isCopy,
         )
+    }
+
+    // The first copy is not yet marked as alerted, and the second is a repeat all the same.
+    @Test
+    fun theSameDeliveryTwiceBeforeTheFirstAlertIsConfirmedRingsOnce() {
+        harness.alerts.confirms = false
+
+        harness.deliver(sms("See you at six"))
+        harness.deliver(sms("See you at six"))
+        assertEquals(1, harness.alerts.posted.size)
+        assertTrue(harness.isAnyInHand)
+        harness.alerts.confirmAll()
+        harness.alerts.confirmAll()
+
+        assertEquals(listOf(AlertWay.SOUND, AlertWay.HOLD_BACK), harness.alerts.posted.map { it.way })
+        assertEquals(1, harness.alerts.sounds.size)
+        assertTrue(harness.store.isSeen(harness.store.smsRef(2)))
+        assertFalse(harness.isAnyInHand)
+    }
+
+    @Test
+    fun theSecondCopyAlertsWhenTheFirstTurnsOutNotShown() {
+        harness.alerts.confirms = false
+        repeat(3) { harness.deliver(sms("See you at six")) }
+
+        harness.alerts.end = AlertEnd.NOT_SHOWING
+        harness.alerts.confirmAll()
+        harness.alerts.end = AlertEnd.SHOWING
+        repeat(3) { harness.alerts.confirmAll() }
+
+        assertEquals(
+            listOf(AlertWay.SOUND, AlertWay.SOUND, AlertWay.HOLD_BACK),
+            harness.alerts.posted.map { it.way },
+        )
+        assertEquals(1, harness.alerts.sounds.size)
+        assertFalse(harness.isAnyInHand)
+    }
+
+    // Its alert then shows on an ordinary channel, which the late check must know after the process ends.
+    @Test
+    fun aQuickCheckThatFailsIsNotedAndOneThatAnswersIsNot() {
+        harness.deliver(sms("See you at six"))
+        assertFalse(harness.floor.isUnchecked(NOW))
+
+        harness.broken.add("sorter")
+        harness.clock = NOW + 5_000
+        harness.deliver(sms("See you at seven"))
+
+        assertTrue(harness.floor.isUnchecked(NOW + 5_000))
     }
 }

@@ -302,6 +302,32 @@ abstract class DerivedDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     protected abstract suspend fun insertContacts(contacts: List<KnownContactRow>)
 
+    /**
+     * Unread rows of [inbox] protected as a code and not yet `code_alerted`: listed since [sinceMs], or above
+     * the id given for their kind, whatever their date.
+     */
+    @Query(
+        "SELECT * FROM message WHERE code_protected = 1 AND code_alerted = 0 AND is_read = 0 AND box = :inbox " +
+            "AND (list_date_ms >= :sinceMs OR (kind = :sms AND provider_id > :aboveSms) " +
+            "OR (kind = :mms AND provider_id > :aboveMms)) ORDER BY list_date_ms",
+    )
+    @Suppress("LongParameterList") // The last three only name the constants of the query.
+    abstract suspend fun unalertedCodes(
+        sinceMs: Long,
+        aboveSms: Long,
+        aboveMms: Long,
+        inbox: MessageBox = MessageBox.INBOX,
+        sms: MessageKind = MessageKind.SMS,
+        mms: MessageKind = MessageKind.MMS,
+    ): List<MessageRow>
+
+    @Query("UPDATE message SET code_alerted = 1 WHERE kind = :kind AND provider_id = :id AND date_ms = :dateMs")
+    abstract suspend fun setCodeAlerted(
+        kind: MessageKind,
+        id: Long,
+        dateMs: Long,
+    ): Int
+
     @Query("SELECT COUNT(*) FROM message")
     abstract suspend fun count(): Int
 }

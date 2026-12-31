@@ -19,6 +19,7 @@ class InHand {
     private val lock = ReentrantLock()
     private val changed = lock.newCondition()
     private val hands = mutableSetOf<TakenHand>()
+    private val waiting = mutableMapOf<MessageRef, MutableList<() -> Unit>>()
 
     /** True while a message is in hand that has no row yet. */
     val hasUnsaved: Boolean
@@ -31,6 +32,15 @@ class InHand {
     }
 
     fun holds(ref: MessageRef): Boolean = lock.withLock { hands.any { it.ref == ref } }
+
+    /** Calls [then] once no hand holds [ref]. False, and no call, when none holds it now. */
+    fun afterRelease(
+        ref: MessageRef,
+        then: () -> Unit,
+    ): Boolean =
+        lock.withLock {
+            holds(ref).also { if (it) waiting.getOrPut(ref) { mutableListOf() }.add(then) }
+        }
 
     /**
      * Blocks until no message is in hand, [limitMs] at most. Hands taken by the calling thread do not count:
@@ -60,10 +70,16 @@ class InHand {
 
         override fun savedAs(ref: MessageRef) = lock.withLock { this.ref = ref }
 
-        override fun release() =
-            lock.withLock {
-                hands.remove(this)
-                changed.signalAll()
-            }
+        override fun release() {
+            val due =
+                lock.withLock {
+                    val isHeld = hands.remove(this)
+                    changed.signalAll()
+                    val ref = ref?.takeIf { isHeld && !holds(it) }
+                    ref?.let { waiting.remove(it) }.orEmpty()
+                }
+            // Outside the lock. What one throws stops neither the others nor the release.
+            due.forEach { runCatching(it) }
+        }
     }
 }

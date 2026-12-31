@@ -55,8 +55,9 @@ class ProcessEndedTest {
 
     @Test
     fun aSavedMessageIsNeverMarkedBeforeItsAlert() {
-        assertEquals("insert", After(0, 0, isMarked = false, hasFloor = false), endBefore("insert", false))
-        assertEquals("lowerTo", After(1, 0, isMarked = false, hasFloor = false), endBefore("lowerTo", false))
+        // The floor is lowered before the save, for the very first message of all.
+        assertEquals("lowerTo", After(0, 0, isMarked = false, hasFloor = false), endBefore("lowerTo", false))
+        assertEquals("insert", After(0, 0, isMarked = false, hasFloor = true), endBefore("insert", false))
         assertEquals("state", After(1, 0, isMarked = false, hasFloor = true), endBefore("state", false))
         assertEquals("alerts", After(1, 0, isMarked = false, hasFloor = true), endBefore("alerts", false))
         assertEquals("post", After(1, 0, isMarked = false, hasFloor = true), endBefore("post", false))
@@ -66,8 +67,8 @@ class ProcessEndedTest {
 
     @Test
     fun aRefusedMessageIsHeldFromTheMomentItIsWritten() {
-        assertEquals("hold", After(0, 0, isMarked = false, hasFloor = false), endBefore("hold", true))
-        assertEquals("lowerTo", After(0, 1, isMarked = false, hasFloor = false), endBefore("lowerTo", true))
+        assertEquals("lowerTo", After(0, 0, isMarked = false, hasFloor = false), endBefore("lowerTo", true))
+        assertEquals("hold", After(0, 0, isMarked = false, hasFloor = true), endBefore("hold", true))
         assertEquals("post", After(0, 1, isMarked = false, hasFloor = true), endBefore("post", true))
         assertEquals("markAlerted", After(0, 1, isMarked = false, hasFloor = true), endBefore("markAlerted", true))
         assertEquals("sorted", After(0, 1, isMarked = true, hasFloor = true), endBefore("sorted", true))
