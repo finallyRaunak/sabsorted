@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <string name="app_name" translatable="false">SabSorted</string>
     <string name="home_tagline">Sab SMS, sorted.</string>
 
@@ -33,8 +33,8 @@
     <string name="alert_possible_scam">Possible scam</string>
     <string name="alert_moved_to_spam">Moved to Spam</string>
     <string name="alert_empty">Empty message</string>
-    <string name="settings_hide_on_lock">Hide content on the lock screen</string>
-    <string name="settings_hide_on_lock_about">For messages that arrive while the phone is locked. Otherwise your phone\'s own setting applies.</string>
+    <string name="settings_hide_on_lock" tools:ignore="UnusedResources">Hide content on the lock screen</string>
+    <string name="settings_hide_on_lock_about" tools:ignore="UnusedResources">For messages that arrive while the phone is locked. Otherwise your phone\'s own setting applies.</string>
     <string name="alert_copy">Copy %1$s</string>
     <string name="alert_copy_code">Copy code</string>
     <string name="alert_reply">Reply</string>
