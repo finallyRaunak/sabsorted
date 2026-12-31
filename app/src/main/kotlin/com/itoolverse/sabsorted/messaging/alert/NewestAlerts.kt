@@ -14,6 +14,7 @@ private fun NewAlert.codeValues() =
  * [alerts], remembering the newest alert given under each tag. Everyone posts and updates through this; whoever
  * holds an alert to post it again later does that with [again].
  */
+@Suppress("TooManyFunctions") // The calls of MessageAlerts that carry an alert, and what is kept of each.
 class NewestAlerts(
     private val alerts: MessageAlerts,
 ) : MessageAlerts by alerts {
@@ -36,9 +37,9 @@ class NewestAlerts(
         alerts.postMissed(alert, done)
     }
 
+    // One that lacks a code of the kept one is older than it: what is on the screen says more.
     override fun update(alert: NewAlert) {
-        keep(alert)
-        alerts.update(alert)
+        if (keepUnlessPoorer(alert)) passOn(alert)
     }
 
     override fun replace(
@@ -57,14 +58,16 @@ class NewestAlerts(
     }
 
     /**
-     * [MessageAlerts.update] with the newest known of [alert]. No lock is held over it, so that nothing new ever
-     * waits for this: one given meanwhile is updated after.
+     * [MessageAlerts.update] with the newest known of [alert]. No lock is held over an update, so that nothing new
+     * ever waits for one: an alert given meanwhile is updated after.
      */
-    fun again(alert: NewAlert) {
-        var given = latest(alert.key) ?: alert
+    fun again(alert: NewAlert) = passOn(latest(alert.key) ?: alert)
+
+    private fun passOn(first: NewAlert) {
+        var given = first
         do {
             alerts.update(given)
-            val newer = latest(alert.key)?.takeIf { it !== given }
+            val newer = latest(first.key)?.takeIf { it !== given }
             given = newer ?: given
         } while (newer != null)
     }
@@ -82,6 +85,13 @@ class NewestAlerts(
         synchronized(newest) {
             val kept = newest[alert.key.tag]
             if (kept == null || !kept.codeValues().containsAll(alert.codeValues())) keep(alert)
+        }
+
+    private fun keepUnlessPoorer(alert: NewAlert) =
+        synchronized(newest) {
+            val isPoorer = newest[alert.key.tag]?.let { !alert.codeValues().containsAll(it.codeValues()) } == true
+            if (!isPoorer) keep(alert)
+            !isPoorer
         }
 
     // Kept before it is passed on, so that whatever is passed on after an older one is seen by [again].

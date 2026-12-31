@@ -146,6 +146,79 @@ class NewestAlertsTest {
         assertEquals(false, tag in rig.android.tags)
     }
 
+    private fun shownCodes(key: AlertKey): List<String>? {
+        val shown = rig.android.posting(key.tag) as Posting.Message
+        return shown.alert.codes
+            ?.codes
+            ?.map { it.value }
+    }
+
+    private val plain = made(body = "Code 1111")
+    private val coded = made(body = "Code 1111", codes = codes("1111"))
+
+    @Test
+    fun `an older update during the post of the code does not take it`() {
+        settle { post(plain) {} }
+        rig.android.beforePost = {
+            rig.android.beforePost = {}
+            overPoster.update(plain)
+        }
+
+        settle { post(coded) {} }
+        settle { again(plain) }
+
+        assertEquals(listOf("1111"), shownCodes(plain.key))
+    }
+
+    @Test
+    fun `an older update given after the code is neither passed on nor kept`() {
+        settle { post(coded) {} }
+        val posted = rig.android.posts.size
+
+        settle { update(plain) }
+        assertEquals(posted, rig.android.posts.size)
+
+        settle { again(plain) }
+        assertEquals(listOf("1111"), shownCodes(plain.key))
+    }
+
+    @Test
+    fun `an update that the code overtakes is followed by the code`() {
+        settle { post(plain) {} }
+        rig.android.onAllowed = {
+            rig.android.onAllowed = {}
+            overPoster.post(coded) {}
+        }
+
+        settle { update(plain) }
+
+        assertEquals(listOf("1111"), shownCodes(plain.key))
+    }
+
+    @Test
+    fun `an update with the same codes or more goes on`() {
+        settle { post(coded) {} }
+
+        settle { update(made(body = "same", codes = codes("1111"))) }
+        assertEquals("same", onScreen().body)
+
+        settle { update(made(body = "more", codes = codes("1111", "2222"))) }
+        assertEquals("more", onScreen().body)
+    }
+
+    @Test
+    fun `once forgotten or removed, a plain update goes on`() {
+        newest.post(coded) {}
+        newest.forget(coded.key)
+        newest.update(plain)
+        newest.post(coded) {}
+        newest.remove(coded.key)
+        newest.update(plain)
+
+        val passed = listOf("post Code 1111", "update Code 1111")
+        assertEquals(passed + listOf("post Code 1111", "remove", "update Code 1111"), calls)
+    }
+
     @Test
     fun `every call reaches the alerts`() {
         newest.post(made(body = "a")) {}

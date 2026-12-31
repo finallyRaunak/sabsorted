@@ -3,6 +3,7 @@ package com.itoolverse.sabsorted.messaging.alert
 import com.itoolverse.sabsorted.messaging.fake.AlertRig
 import com.itoolverse.sabsorted.messaging.fake.alert
 import com.itoolverse.sabsorted.messaging.fake.code
+import com.itoolverse.sabsorted.messaging.fake.rowKey
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -95,6 +96,62 @@ class PosterSlowTest {
         )
 
         assertEquals(emptyList<String>(), lost(old.drop(2)))
+    }
+
+    // A problem that Android lists very late keeps the worker at work, and the summary shows meanwhile.
+    private fun countedWithASummaryListedAfter(ms: Long): List<NewAlert> {
+        val problem = AlertKey.Problem(ProblemKind.UNSENT, 1)
+        val late = mapOf(problem.tag to SLOW_MS, SUMMARY_TAG to ms)
+        rig.android.delay = { late[it] ?: 0 }
+        val counted = rig.ordinary(30L..31L)
+        rig.poster.problem(problem, null)
+        rig.poster.count(counted.map { it.key to it.listDateMs }, rig.done(counted[0].key))
+        return counted
+    }
+
+    private fun swipeSummary() {
+        val heard = checkNotNull(rig.android.posting(SUMMARY_TAG)).heard
+        rig.android.dismiss(SUMMARY_TAG)
+        rig.poster.dismissed(SUMMARY_TAG, heard)
+        rig.executor.runAll()
+    }
+
+    // Given up and then listed in the same run of the worker: what it counts is told, and a swipe ends it.
+    @Test
+    fun aSummaryListedVeryLateStillTellsWhatItCounts() {
+        listOf(8_000L, 10_000L).forEach { ms ->
+            val rig = PosterSlowTest()
+            val counted = rig.countedWithASummaryListedAfter(ms)
+            rig.rig.executor.runAll()
+
+            assertEquals("$ms", listOf(true, true), counted.map(rig.rig::isSeen))
+
+            rig.swipeSummary()
+            repeat(2) { rig.remove(rowKey(99)) }
+
+            assertFalse("$ms", SUMMARY_TAG in rig.rig.android.tags)
+        }
+    }
+
+    // One counted as the late summary is first seen is not in it: it is not told by that one.
+    @Test
+    fun aSummaryListedLateTellsNothingOfWhatWasCountedSince() {
+        val counted = countedWithASummaryListedAfter(8_000)
+        val since = alert(32)
+        val start = rig.clock.now()
+        rig.android.onList = {
+            if (rig.clock.now() - start >= 8_000) {
+                rig.android.onList = {}
+                rig.android.shedUpdates = Int.MAX_VALUE
+                rig.poster.count(listOf(since.key to 32L), rig.done(since.key))
+            }
+        }
+
+        rig.executor.runAll()
+
+        assertEquals(listOf(true, true), counted.map(rig::isSeen))
+        assertFalse(rig.isSeen(since))
+        assertTrue(isCounted(since.key.tag))
     }
 
     // Only a listed one can give way: an older code that Android has and does not list yet stays.

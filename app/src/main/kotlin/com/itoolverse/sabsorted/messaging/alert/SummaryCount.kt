@@ -209,6 +209,8 @@ internal class SummaryCount(
         }
         // Seen after all: the next change to it is waited for as long as the first was.
         if (shown != null && unshown?.let { shown.stamp >= it } == true) {
+            // It is also told of now: nothing else would, with its tries given back.
+            stamp = stamp ?: unshown
             unshown = null
             tries = 0
         }
