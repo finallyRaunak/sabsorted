@@ -164,7 +164,11 @@ class SendPrivacyTest {
         everyWay("time up") {
             it.world.undoMs = UNDO_MS
             it.sent()
-            runBlocking { it.world.timers.last().second() }
+            runBlocking {
+                it.world.timers
+                    .last()
+                    .second()
+            }
         }
         everyWay("left the app") {
             it.world.undoMs = UNDO_MS
@@ -194,7 +198,8 @@ class SendPrivacyTest {
     }
 
     private fun Sending.call() {
-        val outside = OutsideIntent(RESPOND, "smsto:$MARK_NUMBER", mapOf<String, Any?>(TEXT_EXTRA to BODY)::get) { null }
+        val extras = mapOf<String, Any?>(TEXT_EXTRA to BODY)
+        val outside = OutsideIntent(RESPOND, "smsto:$MARK_NUMBER", extras::get) { null }
         val call = replyCall(outside, false, world.radio.elapsed)
         watch.look("toString: call", call)
         watch.look("toString: intent", outside)

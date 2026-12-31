@@ -69,9 +69,17 @@ class PictureSendPrivacyTest {
         phone: PictureWorld,
     ) {
         phone.given.forEach { watch.look("request address: $path", it.address.toUriString()) }
-        phone.world.work.jobs.forEach { (name, request) -> watch.work(path, name, request) }
+        phone.world.work.jobs
+            .forEach { (name, request) -> watch.work(path, name, request) }
         phone.fileNames().forEach { watch.look("file name: $path", it) }
-        watch.files(path, phone.files.file("any").parentFile!!.parentFile!!, ::mayHold)
+        watch.files(
+            path,
+            phone.files
+                .file("any")
+                .parentFile!!
+                .parentFile!!,
+            ::mayHold,
+        )
         watch.files(path, phone.world.folderRoot, ::mayHold)
         watch.alerts(path, emptyList(), chats)
         chats.clear()

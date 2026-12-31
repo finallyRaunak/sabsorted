@@ -12,7 +12,6 @@ import java.lang.reflect.Modifier
 import java.util.jar.JarFile
 
 private const val APP = "com.itoolverse.sabsorted."
-private const val PLAIN = "plain"
 private const val DEPTH = 3
 
 /**
@@ -41,7 +40,12 @@ private val MAY_BE_SAID: Map<String, String> =
     )
 
 /** Made by a build tool from our classes, and holding no state of a message; and the debug build's experiments. */
-private val NOT_OURS = Regex("""(_Impl|_Factory|Hilt_|Dagger|_HiltModules|_GeneratedInjector|_MembersInjector|\.R\$|\.R$|BuildConfig|\.lab\.)""")
+private val NOT_OURS =
+    Regex(
+        listOf("_Impl", "_Factory", "Hilt_", "Dagger", "_HiltModules", "_GeneratedInjector", "_MembersInjector")
+            .plus(listOf("""\.R\$""", """\.R$""", "BuildConfig", """\.lab\."""))
+            .joinToString("|"),
+    )
 
 class ToStringTest {
     private val filler = Filler({ classes }, MAY_BE_SAID)
@@ -68,7 +72,10 @@ class ToStringTest {
     private val speaking =
         classes.filter {
             !it.isInterface && !it.isEnum && !Modifier.isAbstract(it.modifiers) &&
-                it.getMethod("toString").declaringClass.name.startsWith(APP)
+                it
+                    .getMethod("toString")
+                    .declaringClass.name
+                    .startsWith(APP)
         }
 
     @Test

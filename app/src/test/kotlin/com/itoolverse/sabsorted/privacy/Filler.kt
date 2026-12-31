@@ -46,6 +46,7 @@ internal class Filler(
         if (value != null) field.set(made, value)
     }
 
+    @Suppress("ReturnCount") // One for each kind of type that has no value here.
     @Suppress("CyclomaticComplexMethod") // One line for each kind of field.
     fun value(
         type: Type,
@@ -75,6 +76,7 @@ internal class Filler(
         }
     }
 
+    @Suppress("ReturnCount") // One for each kind of type that has no value here.
     private fun arrayOfType(
         component: Type,
         depth: Int,
@@ -82,7 +84,12 @@ internal class Filler(
     ): Any? {
         val raw = (if (component is ParameterizedType) component.rawType else component) as? Class<*> ?: return null
         val one = value(component, depth, text) ?: return null
-        return java.lang.reflect.Array.newInstance(raw, 1).also { java.lang.reflect.Array.set(it, 0, one) }
+        return java.lang.reflect.Array
+            .newInstance(raw, 1)
+            .also {
+                java.lang.reflect.Array
+                    .set(it, 0, one)
+            }
     }
 
     private fun concrete(type: Class<*>): Class<*>? =
@@ -90,7 +97,8 @@ internal class Filler(
             type
         } else {
             classes().firstOrNull {
-                type.isAssignableFrom(it) && !it.isInterface && !Modifier.isAbstract(it.modifiers) && !it.isAnonymousClass
+                type.isAssignableFrom(it) && !it.isInterface && !Modifier.isAbstract(it.modifiers) &&
+                    !it.isAnonymousClass
             }
         }
 

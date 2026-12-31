@@ -91,6 +91,14 @@ internal class Trip(
     var isHit = false
         private set
 
+    /**
+     * Counts from 0 again, so that each part of a long path has a call that fails in the same run: far fewer runs,
+     * each with several failures.
+     */
+    fun nextPart() {
+        count = 0
+    }
+
     fun step() {
         if (isArmed && count++ == at) {
             isHit = true

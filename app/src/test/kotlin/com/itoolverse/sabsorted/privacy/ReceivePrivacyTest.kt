@@ -96,8 +96,7 @@ private class Phone(
 
     fun deliver(raw: IncomingSms) = receiver.deliver(raw, harness.inHand.take())
 
-    fun announce(raw: IncomingSms) =
-        SecondChance(harness, receiver) { true }.announced(raw, harness.inHand.take())
+    fun announce(raw: IncomingSms) = SecondChance(harness, receiver) { true }.announced(raw, harness.inHand.take())
 
     fun notice(bytes: ByteArray) = receiver.notice({ notices }, bytes, 2, harness.inHand.take())
 
@@ -106,19 +105,20 @@ private class Phone(
     /** As a new process: what is held is put into the store, and the job for what still waits is set. */
     fun retry() {
         receiver = newReceiver()
-        val held = HoldRetry(
-            parts = harness,
-            receiver = receiver,
-            inHand = harness.inHand,
-            notices = { FakeHeldNotices() },
-            reader = reader,
-            appVersion = 8,
-            access =
-                object : SmsAccess {
-                    override fun isReady() = true
-                },
-            memory = HoldMemory(),
-        )
+        val held =
+            HoldRetry(
+                parts = harness,
+                receiver = receiver,
+                inHand = harness.inHand,
+                notices = { FakeHeldNotices() },
+                reader = reader,
+                appVersion = 8,
+                access =
+                    object : SmsAccess {
+                        override fun isReady() = true
+                    },
+                memory = HoldMemory(),
+            )
         HeldRetries(held::waitingSince, work, clock = { NOW }).now()
     }
 }
