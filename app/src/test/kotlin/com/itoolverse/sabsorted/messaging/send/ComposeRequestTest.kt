@@ -168,6 +168,14 @@ class ComposeRequestTest {
                 "content://$OWN.provider/x",
                 "content:///x",
                 "content:x",
+                "content://sms\\x/inbox",
+                "content://media\\..\\sms/inbox",
+                "content://sms /inbox",
+                "content://media/a b",
+                "content://media/a\u0000",
+                "content://media%5Cx/1",
+                "content://SMS/inbox",
+                "content://com.android.blockednumber/blocked",
                 "content://media/" + "a".repeat(5_000),
             )
 
@@ -229,6 +237,26 @@ class ComposeRequestTest {
         assertEquals(MOST_TEXT, request.body.length)
         assertEquals(setOf(ComposeCut.TEXT, ComposeCut.SUBJECT), request.cut)
         assertEquals(emptySet<ComposeCut>(), share(TEXT_EXTRA to "a".repeat(MOST_TEXT)).cut)
+    }
+
+    @Test
+    fun whatIsLeftOutOfALongTextIsSaidAlsoWhenWhatStaysIsShort() {
+        val text = "a" + "\u0000".repeat(3 * MOST_TEXT) + "end"
+
+        val one = share(TEXT_EXTRA to text)
+        val listed = share(TEXT_EXTRA to arrayListOf(text, "more"))
+
+        assertEquals("a", one.body)
+        assertEquals(setOf(ComposeCut.TEXT), one.cut)
+        assertEquals(setOf(ComposeCut.TEXT), listed.cut)
+    }
+
+    @Test
+    fun aNumberCutInHalfByTheLengthOfTheLinkIsNotTaken() {
+        val request = parse("sms:" + ",".repeat(199_990) + PHONE)
+
+        assertEquals(emptyList<String>(), request.recipients)
+        assertEquals(setOf(ComposeCut.RECIPIENTS), request.cut)
     }
 
     @Test

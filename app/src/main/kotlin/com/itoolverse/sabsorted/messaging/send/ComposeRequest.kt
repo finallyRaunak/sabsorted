@@ -30,6 +30,7 @@ private val GUARDED =
         "call_log",
         "call_log_shadow",
         "com.android.voicemail",
+        "com.android.blockednumber",
     )
 
 /** The part of a request that was too long or too many, and was left off. The person is to be told. */
@@ -98,13 +99,16 @@ internal fun isAttachable(
     address: String,
     ownPackage: String,
 ): Boolean {
-    if (!address.startsWith("content://") || address.length > MOST_ADDRESS) return false
+    if (!address.startsWith("content://") || address.length > MOST_ADDRESS || address.any(::isOdd)) return false
     val written = address.removePrefix("content://").takeWhile { it !in "/?#" }
     // What stands before an @ names a user of the phone, not the provider.
     val authority = percentDecoded(written).substringAfterLast('@').lowercase()
     val isOurs = authority == ownPackage || authority.startsWith("$ownPackage.")
-    return authority.isNotEmpty() && authority !in GUARDED && !isOurs
+    return authority.isNotEmpty() && authority.none(::isOdd) && authority !in GUARDED && !isOurs
 }
+
+// Android ends the authority at a backslash too; the others no address of a provider holds as written.
+private fun isOdd(char: Char) = char == '\\' || char.isWhitespace() || char.isISOControl()
 
 /**
  * Reads [intent]; whatever is in it, the answer is a request within limits. Of several texts one is taken: the
