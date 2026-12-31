@@ -38,7 +38,7 @@ private fun AlertSources.isLockedNow() = runCatching { lock.isLocked() }.getOrDe
 
 /** The text of a plain alert: the only copy has it always, another only where nothing hides it. */
 private fun AlertSources.plainText(alert: NewAlert): String? {
-    if (alert.content == AlertContent.LAST_COPY) return alert.body?.take(BODY_CHARS)
+    if (alert.content == AlertContent.LAST_COPY) return shown(alert.body, BODY_CHARS, keepLines = true)
     val isHidden = AlertFacts(privacyNow(), isLocked = isLockedNow()).isContentHidden(alert)
     return if (isHidden) null else shown(alert.body, BODY_CHARS, keepLines = true)
 }
@@ -89,6 +89,8 @@ class AndroidAlertBuilder(
     }
 
     private fun facts(posting: Posting): AlertFacts {
+        // Before the lock is read: a screen that goes off meanwhile then finds this alert among those to change.
+        if (posting is Posting.Message) runCatching { sources.built(posting.alert) }
         val facts =
             AlertFacts(
                 privacy = sources.privacyNow(),
@@ -98,7 +100,6 @@ class AndroidAlertBuilder(
                 isReduced = runCatching { sources.isReduced() }.getOrDefault(false),
             )
         if (posting !is Posting.Message) return facts
-        runCatching { sources.built(posting.alert) }
         return facts.copy(
             name = runCatching { sources.nameOf(posting.alert) }.getOrNull(),
             sim = simFor(posting, facts),

@@ -46,6 +46,7 @@ class AlertBuilderTest {
     private var isLocked = false
     private var lockFails = false
     private val told = mutableListOf<NewAlert>()
+    private val order = mutableListOf<String>()
     private val asked = mutableListOf<String>()
     private val dropped = mutableListOf<String>()
     private val words = FakeAlertWords()
@@ -73,8 +74,8 @@ class AlertBuilderTest {
                 AlertSources(
                     privacy = { privacy.also { check(!privacyFails) } },
                     replySims = replySims,
-                    lock = { isLocked.also { check(!lockFails) } },
-                    built = { told.add(it) },
+                    lock = { isLocked.also { order.add("lock read") }.also { check(!lockFails) } },
+                    built = { told.add(it).also { order.add("told") } },
                 ),
             icon = { if (iconFails) error("no icon") else android.R.drawable.ic_dialog_info },
         )
@@ -218,6 +219,23 @@ class AlertBuilderTest {
         assertEquals(listOf("1111", "2222"), listOf(first, second).map { it.title.toString() })
         val spoken = (first.title as Spanned).getSpans(0, first.title.length, TtsSpan::class.java).single()
         assertEquals("<copy 1111>", spoken.args.getString(TtsSpan.ARG_TEXT))
+    }
+
+    // A screen that goes off between the two must find the alert already told of.
+    @Test
+    fun `a message is told of before the lock is read`() {
+        build(made())
+
+        assertEquals(listOf("told", "lock read"), order.take(2))
+    }
+
+    @Test
+    fun `the last copy in a plain alert is cleaned like any other`() {
+        wordsFail = true
+
+        val shown = build(made(AlertKey.LastCopy("x", 1), body = "Pay\u202E me", content = AlertContent.LAST_COPY))
+
+        assertEquals("Pay me", shown.text())
     }
 
     @Test

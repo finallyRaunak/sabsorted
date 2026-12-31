@@ -9,7 +9,7 @@ private const val MOST_KEPT = 25
 private const val APART_MS = 250L
 
 /**
- * [update] changes a showing alert without a sound. [later] runs its work after [APART_MS] or so, off the main
+ * [update], which is [NewestAlerts.again], changes a showing alert without a sound. [later] runs its work after [APART_MS] or so, off the main
  * thread if it can. Call [note] for every alert built, [forget] for one dismissed or read, and [changed] when
  * the phone was unlocked or its screen went off.
  */
@@ -47,7 +47,8 @@ class LockWatch(
             synchronized(kept) {
                 turns.clear()
                 kept.keys.reversed().forEach { turns.add(Turn(it)) }
-                !isWaiting
+                // Claimed here, under the lock, so that two threads never start two rounds.
+                (!isWaiting).also { isWaiting = true }
             }
         if (isIdle) next()
     }
@@ -70,7 +71,15 @@ class LockWatch(
             } else {
                 // One just posted may not be listed yet, so it has a second look before it is dropped.
                 synchronized(kept) {
-                    if (turn.isSecondLook) kept.remove(turn.tag) else turns.add(Turn(turn.tag, isSecondLook = true))
+                    // Not one noted since this look began.
+                    if (turn.isSecondLook) {
+                        kept.remove(
+                            turn.tag,
+                            alert,
+                        )
+                    } else {
+                        turns.add(Turn(turn.tag, isSecondLook = true))
+                    }
                 }
             }
         }

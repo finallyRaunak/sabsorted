@@ -29,10 +29,14 @@ private const val REMEMBERED = 100
 
 // An answer can be quicker than the posting of the alert it is for, so it waits for the alert to be listed.
 private const val LOOKS = 20
+private const val LOOK_MS = 200L
+
+// The alert of an unanswered question is not held for longer.
+private const val GIVE_UP_MS = 60_000L
 
 /**
  * Asks for a chat's SIM once for each alert and updates the alert when the answer is in. [ask] must return at
- * once and answer later, on any thread. [later] runs its work after a short wait.
+ * once and answer later, on any thread. [later] runs its work after [delayMs]. [update] is [NewestAlerts.again].
  */
 class AskedReplySims(
     private val simCount: () -> Int,
@@ -40,7 +44,7 @@ class AskedReplySims(
     private val slotOf: (subId: Int) -> Int?,
     private val isShowing: (AlertKey) -> Boolean,
     private val update: (NewAlert) -> Unit,
-    private val later: (() -> Unit) -> Unit,
+    private val later: (delayMs: Long, work: () -> Unit) -> Unit,
 ) : ReplySims {
     /** [alert] is the newest built under the tag, or null once it has no use for the answer. */
     private class Question(
@@ -81,10 +85,28 @@ class AskedReplySims(
         if (isNew) {
             val isAsked = runCatching { ask(chatKey) { answered(question, named(it)) } }.isSuccess
             if (!isAsked) synchronized(questions) { question.answer = ReplySim.OpenChat }
+            if (synchronized(questions) { question.answer == null }) giveUpLater(tag, question)
         }
         return synchronized(questions) {
             // With the answer in, this building shows it: nothing older is to be posted over it.
             question.answer?.also { question.alert = null } ?: ReplySim.NotYet.also { question.isLeft = true }
+        }
+    }
+
+    // Forgotten altogether, so that a later building asks again.
+    private fun giveUpLater(
+        tag: String,
+        question: Question,
+    ) {
+        runCatching {
+            later(GIVE_UP_MS) {
+                synchronized(questions) {
+                    if (question.answer == null) {
+                        question.alert = null
+                        questions.remove(tag, question)
+                    }
+                }
+            }
         }
     }
 
@@ -124,7 +146,7 @@ class AskedReplySims(
                 // Read again: the alert may have been built anew or dismissed since.
                 synchronized(questions) { question.alert.also { question.alert = null } }?.let(update)
             } else if (looks < LOOKS) {
-                later { deliver(question, looks + 1) }
+                later(LOOK_MS) { deliver(question, looks + 1) }
             } else {
                 synchronized(questions) { question.alert = null }
             }

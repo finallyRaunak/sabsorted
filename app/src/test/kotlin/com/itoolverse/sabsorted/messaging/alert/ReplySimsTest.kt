@@ -12,6 +12,7 @@ class ReplySimsTest {
     private val updated = mutableListOf<NewAlert>()
     private var isShowing = true
     private val waits = ArrayDeque<() -> Unit>()
+    private val timers = mutableListOf<Pair<Long, () -> Unit>>()
     private val replySims =
         AskedReplySims(
             simCount = { sims },
@@ -19,7 +20,7 @@ class ReplySimsTest {
             slotOf = { it + 10 },
             isShowing = { isShowing },
             update = { updated.add(it) },
-            later = { waits.add(it) },
+            later = { ms, work -> if (ms < 1_000) waits.add(work) else timers.add(ms to work) },
         )
 
     @Test
@@ -60,6 +61,37 @@ class ReplySimsTest {
     }
 
     @Test
+    fun `a question not answered within a minute is given up`() {
+        replySims.of(made())
+
+        timers.single().also { assertEquals(60_000L, it.first) }.second()
+
+        assertEquals(false, replySims.isHolding(madeKey().tag))
+        asked.single()(SimAnswer.Use(1))
+        assertEquals(0, updated.size)
+    }
+
+    @Test
+    fun `one built after a question was given up asks again`() {
+        replySims.of(made())
+        timers.single().second()
+
+        replySims.of(made())
+
+        assertEquals(2, asked.size)
+    }
+
+    @Test
+    fun `a minute that ends after the answer gives up nothing`() {
+        replySims.of(made())
+        asked.single()(SimAnswer.Use(1))
+        timers.single().second()
+
+        assertEquals(ReplySim.Direct(1, 11), replySims.of(made()))
+        assertEquals(1, asked.size)
+    }
+
+    @Test
     fun `an alert that never shows is forgotten`() {
         isShowing = false
         replySims.of(made())
@@ -90,7 +122,7 @@ class ReplySimsTest {
                 slotOf = { 1 },
                 isShowing = { true.also { built = sims.of(made(body = "newer")) } },
                 update = { updated.add(it) },
-                later = {},
+                later = { _, _ -> },
             )
         sims.of(made(body = "older"))
 
@@ -188,7 +220,7 @@ class ReplySimsTest {
                 { 2 },
                 { true },
                 { updated.add(it) },
-            ) { it() }
+            ) { _, work -> work() }
 
         assertEquals(ReplySim.Direct(1, 2), atOnce.of(made()))
         assertEquals(0, updated.size)
@@ -196,7 +228,8 @@ class ReplySimsTest {
 
     @Test
     fun `a question that fails opens the chat`() {
-        val failing = AskedReplySims({ 2 }, { _, _ -> error("x") }, { 2 }, { true }, { updated.add(it) }) { it() }
+        val failing =
+            AskedReplySims({ 2 }, { _, _ -> error("x") }, { 2 }, { true }, { updated.add(it) }) { _, work -> work() }
 
         assertEquals(ReplySim.OpenChat, failing.of(made()))
     }
