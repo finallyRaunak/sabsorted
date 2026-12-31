@@ -97,4 +97,21 @@ class MissedPostingTest {
 
         assertEquals(1, calls.takeWhile { it != "post" }.count { it == "unseen" })
     }
+
+    @Test
+    fun aCodeAmongFortyWaitsForItsOwnReadAloneWhereverItIs() =
+        listOf(0, 20, 39).forEach { place ->
+            val phone = CheckWorld()
+            repeat(40) { n -> phone.sms(body = if (n == place) OTP else "hello $n", at = NOW - 50_000 + n) }
+            val calls = mutableListOf<String>()
+            phone.whileSorting = { phone.store.onCall = { calls += it } }
+            phone.alerts.onPost = { calls += "post" }
+
+            phone.missed()
+
+            assertEquals("at $place", 1, calls.takeWhile { it != "post" }.count { it == "unseen" })
+            assertEquals("at $place", 2, calls.count { it == "unseen" })
+            assertEquals("at $place", 1, phone.alerts.posted.size)
+            assertEquals("at $place", 39, phone.alerts.counted.size)
+        }
 }
