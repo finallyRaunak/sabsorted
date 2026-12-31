@@ -35,36 +35,53 @@ class OpenReplies(
 ) {
     private val file = File(folder, FILE)
 
-    @Synchronized
-    fun add(reply: OpenReply) = write(read().orEmpty() + reply)
+    /** The answers that are not in the file yet: it could not be read or written. */
+    private val waiting = ArrayList<OpenReply>()
 
     @Synchronized
-    fun all(): List<OpenReply> = read().orEmpty()
+    fun add(reply: OpenReply) {
+        waiting += reply
+        bringUpToDate()
+    }
+
+    @Synchronized
+    fun all(): List<OpenReply> = bringUpToDate()
 
     @Synchronized
     fun remove(dateMs: Long) {
-        val all = read() ?: return
-        write(all.filterNot { it.dateMs == dateMs })
+        waiting.removeAll { it.dateMs == dateMs }
+        bringUpToDate(without = dateMs)
     }
 
-    // Null where the file cannot be read: nothing is then written over it.
+    // Returns all that is held, and writes the file where that differs from it. A file that cannot be read is
+    // never written over.
+    private fun bringUpToDate(without: Long? = null): List<OpenReply> {
+        val stored = read() ?: return waiting.toList()
+        val oldest = clock() - KEPT_MS
+        val all = (stored + waiting).filter { it.dateMs >= oldest && it.dateMs != without }
+        if (all != stored && write(all)) waiting.clear()
+        return all
+    }
+
+    // Null where the file cannot be read.
     private fun read(): List<OpenReply>? =
         quietly(null) {
-            val oldest = clock() - KEPT_MS
             file
                 .takeIf { it.exists() }
                 ?.readLines()
                 .orEmpty()
                 .mapNotNull(::replyOf)
-                .filter { it.dateMs >= oldest }
         }
 
-    private fun write(all: List<OpenReply>) {
+    private fun write(all: List<OpenReply>): Boolean {
         val lines =
             all.joinToString("") {
                 "${it.dateMs} ${it.heard} ${coded(it.tag)} ${it.chatKey?.let(::coded) ?: NONE} ${coded(it.text)}\n"
             }
-        quietly(Unit) { files.replace(file, lines) }
+        return quietly(false) {
+            files.replace(file, lines)
+            true
+        }
     }
 
     @Suppress("MagicNumber") // The places of write.

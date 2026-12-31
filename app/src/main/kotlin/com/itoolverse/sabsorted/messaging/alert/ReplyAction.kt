@@ -4,6 +4,7 @@ package com.itoolverse.sabsorted.messaging.alert
 
 import com.itoolverse.sabsorted.data.store.MessageStore
 import com.itoolverse.sabsorted.messaging.send.DraftKeys
+import com.itoolverse.sabsorted.messaging.send.Looked
 import com.itoolverse.sabsorted.messaging.send.OpenReplies
 import com.itoolverse.sabsorted.messaging.send.OpenReply
 import com.itoolverse.sabsorted.messaging.send.Replied
@@ -51,15 +52,33 @@ class ReplyAction(
     /** The dates of the answers this process took: [recover] leaves them alone. */
     private val begun: MutableSet<Long> = ConcurrentHashMap.newKeySet()
 
+    /** The dates this process gave out. An open answer with another date is one that an ended process left. */
+    private val given: MutableSet<Long> = ConcurrentHashMap.newKeySet()
+
     suspend fun reply(want: AlertWant) {
         val row = want.key as? AlertKey.Row
         val text = want.text
         if (row == null || text.isNullOrBlank()) return show(want.tag)
-        val date = replies.date()
+        val left = leftOf(want, text)
+        val date = left?.dateMs ?: replies.date().also { given += it }
         begun += date
-        val asTyped = OpenReply(date, want.tag, want.heard, want.chatKey, text)
-        open.add(asTyped)
-        order.withLock { answer(want, row, asTyped) }
+        val asTyped = left ?: OpenReply(date, want.tag, want.heard, want.chatKey, text)
+        if (left == null) open.add(asTyped)
+        order.withLock { answer(want, row, asTyped, isLeft = left != null) }
+    }
+
+    // The same intent given again to a new process is the same answer, under the date it was first given. Not
+    // where a send is saved under that date and the answer was let go: then this may be another try.
+    private suspend fun leftOf(
+        want: AlertWant,
+        text: String,
+    ): OpenReply? {
+        val left =
+            open.all().firstOrNull {
+                it.dateMs !in given && it.tag == want.tag && it.heard == want.heard && it.text == text
+            } ?: return null
+        val isSame = taken.dateOf(whatOf(left)) != null || replies.look(left.dateMs) == Looked.Nothing
+        return left.takeIf { isSame }
     }
 
     /** At the start of a process: keeps and tells each answer that an ended one did not finish. Sends nothing. */
@@ -72,6 +91,7 @@ class ReplyAction(
         want: AlertWant,
         row: AlertKey.Row,
         reply: OpenReply,
+        isLeft: Boolean,
     ) {
         val what = whatOf(reply)
         if (what in done) {
@@ -85,7 +105,9 @@ class ReplyAction(
         val found = answers.find(row)
         val message = found.answerable()
         val (chatKey, answered) = answers.typed(reply, want.subId, found, noted, isFirst)
-        val isDealtWith = answered != Answered.Unknown && conclude(what, chatKey, answered)
+        // An answer that an ended process left, with nothing to say of it here, may still have to be kept.
+        val isOpen = answered == Answered.Unknown || (isLeft && answered == Answered.Nothing)
+        val isDealtWith = !isOpen && conclude(what, chatKey, answered)
         // Where it is not known, or the person could not be told, the next start sees to it.
         if (isDealtWith) open.remove(reply.dateMs) else begun -= reply.dateMs
         show(want.tag)

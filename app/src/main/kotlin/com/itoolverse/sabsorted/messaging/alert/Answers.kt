@@ -86,6 +86,7 @@ internal class Answers(
         val before = if (noted == null) Looked.Nothing else replies.look(noted)
         val message = found.answerable()
         var chatKey = reply.chatKey
+        val dateMs = noted ?: reply.dateMs
         val answered =
             unlessSaved(before) {
                 when {
@@ -93,15 +94,15 @@ internal class Answers(
                         val asked = asked(message, reply.text)
                         chatKey = asked.chatKey
                         if (asked.isToKeep) {
-                            keep(asked, handIn(reply))
+                            keep(asked, handIn(reply, dateMs))
                         } else {
-                            send(asked, subId, noted ?: reply.dateMs, isFirst)
+                            send(asked, subId, dateMs, isFirst)
                         }
                     }
 
                     // The store cannot say whether the message is there: the text goes to the chat the alert named.
                     found == Find.Unreadable -> {
-                        keepIn(reply.chatKey, reply.text, handIn(reply))
+                        keepIn(reply.chatKey, reply.text, handIn(reply, dateMs))
                     }
 
                     // Taken before, and the message is gone since: there is nothing more to say of it.
@@ -128,11 +129,11 @@ internal class Answers(
                 val row = markedKey(reply.tag) as? AlertKey.Row
                 val message = row?.let { find(it) }?.answerable()
                 if (message == null) {
-                    keepIn(reply.chatKey, reply.text, handIn(reply))
+                    keepIn(reply.chatKey, reply.text, handIn(reply, dateMs))
                 } else {
                     val asked = asked(message, reply.text)
                     chatKey = asked.chatKey
-                    if (asked.isToKeep) keep(asked, handIn(reply)) else keepUnsent(asked, dateMs)
+                    if (asked.isToKeep) keep(asked, handIn(reply, dateMs)) else keepUnsent(asked, dateMs)
                 }
             }
         return chatKey to answered
@@ -245,8 +246,12 @@ private suspend fun (suspend (String) -> SimAnswer).pick(
     return only.takeIf { isThere && isTheChats }
 }
 
-// Names the answer to the drafts, so that it is not added twice. No text is in it.
-private fun handIn(reply: OpenReply) = "alert ${reply.tag} ${reply.heard} ${reply.text.hashCode()}"
+// Names one answer to the drafts, so that it is not added twice. By its date, not its text: the same words typed
+// again are another answer.
+private fun handIn(
+    reply: OpenReply,
+    dateMs: Long,
+) = "alert ${reply.tag} ${reply.heard} $dateMs"
 
 // [otherwise] only where nothing of the answer is saved yet.
 private suspend fun unlessSaved(
