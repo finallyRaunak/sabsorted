@@ -5,14 +5,11 @@ import com.itoolverse.sabsorted.data.db.orNull
 import com.itoolverse.sabsorted.data.store.MessageStore
 import com.itoolverse.sabsorted.data.store.SendStore
 import com.itoolverse.sabsorted.data.store.SmsAccess
-import com.itoolverse.sabsorted.data.user.DraftRow
 import com.itoolverse.sabsorted.data.user.SendRow
 import com.itoolverse.sabsorted.data.user.SendState
 import com.itoolverse.sabsorted.messaging.hand.Step
 import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicLong
@@ -39,13 +36,17 @@ class Sender(
     private val timer: UndoTimer,
     private val clock: () -> Long,
     private val io: CoroutineDispatcher,
+    notes: DraftNotes,
+    draftKeys: DraftKeys,
     internal val lock: Mutex = Mutex(),
 ) : Sending {
     private val records = SendRecords(databases)
     private val rows = StoreRows(store, records, messages)
-
-    /** Shared with what sends picture messages, which takes the same [lock]. */
-    internal val drafts = Drafts(records, clock)
+    private val sendLock = SendLock(lock, io)
+    private val storeDrafts = StoreDrafts(store, records, notes, draftKeys)
+    val drafts =
+        Drafts(databases, records, storeDrafts, DraftMoves(records, storeDrafts, draftKeys, clock), sendLock, clock)
+    val sims = SimChoice(records, port, choices, io)
     private val undoing = Undo(records, rows, drafts)
     private val handOver = HandOver(records, store, port, access, results, choices, clock)
     private val batch = Batch(records, rows, handOver, undoing)
@@ -68,6 +69,7 @@ class Sender(
     /** What a tap saw, taken before it waits for the lock. */
     private class Tap(
         val draftMark: Long,
+        val seen: Long,
         val leaves: Long,
     )
 
@@ -77,24 +79,21 @@ class Sender(
         val leaves: Long,
     )
 
-    /** Take it when the text is read from the box, and give it to [saveDraft] with that text. */
-    fun boxRead(): Long = drafts.mark()
-
-    suspend fun saveDraft(
-        mark: Long,
-        draft: DraftRow,
-    ): Boolean = locked { drafts.save(mark, draft) }
-
     /**
      * Sends the draft of [chatKey], which must have been saved. The screen empties its box at the tap itself, not
-     * when this returns, and puts the text back when the answer is [SendStart.NotSaved].
+     * when this returns; what it does with each answer is written beside [BoxText]. [seen] is that of the draft
+     * the box shows. [tappedAt] is [Drafts.boxRead] taken at the tap, which the emptied box has as its seen once
+     * the draft was taken: what is given back to it later is greater, and so is put before what has been typed
+     * since.
      */
     suspend fun fromBox(
         chatKey: String,
         recipients: List<String>,
         subId: Int,
+        seen: Long,
+        tappedAt: Long,
     ): SendStart {
-        val tap = Tap(drafts.mark(), leaves.get())
+        val tap = Tap(tappedAt, seen, leaves.get())
         return locked { startFromBox(chatKey, recipients.distinct(), subId, tap) }
     }
 
@@ -106,7 +105,13 @@ class Sender(
         sendId: Long,
         subId: Int?,
         seenAttempt: Int,
-    ): Boolean = locked { retrying.run(sendId, subId, seenAttempt, waiting.keys) }
+    ): Boolean =
+        locked {
+            val isHanded = retrying.run(sendId, subId, seenAttempt, waiting.keys)
+            // A SIM named for another try is the person's choice for the chat.
+            if (isHanded && subId != null) records.send(sendId)?.let { sims.remember(it.chatKey, subId) }
+            isHanded
+        }
 
     /** True when the text is back in the box. */
     suspend fun undo(sendId: Long): Boolean =
@@ -140,14 +145,16 @@ class Sender(
 
     override suspend fun reply(reply: Reply): ReplyEnd = locked { startReply(reply) }
 
-    // Stands until the SIM of a chat is chosen here: the reply then opens the chat.
-    override suspend fun simFor(chatKey: String): SimAnswer = SimAnswer.Ask
+    override suspend fun simFor(chatKey: String): SimAnswer = sims.forChat(chatKey)
 
     override suspend fun result(
         address: ResultAddress,
         code: Int,
         error: Int?,
-    ) = results.result(address, code, error)
+    ) {
+        results.result(address, code, error)
+        drafts.removeSent()
+    }
 
     override suspend fun delivery(
         address: ResultAddress,
@@ -157,11 +164,10 @@ class Sender(
     override suspend fun recover() {
         locked { recovery.run(waiting.keys) }
         withContext(io) { Step.running(STEP) { results.settle() } }
+        drafts.removeSent()
     }
 
-    // A screen that is left must not stop the work half done; only the wait for the lock can be given up.
-    private suspend fun <T> locked(work: suspend () -> T): T =
-        withContext(io) { Step.running(STEP) { lock.withLock { withContext(NonCancellable) { work() } } } }
+    private suspend fun <T> locked(work: suspend () -> T): T = sendLock.locked(work)
 
     // Later than the one before, so that no two messages of this process share a date.
     private fun nextDateMs() = maxOf(clock(), lastDateMs + 1).also { lastDateMs = it }
@@ -171,13 +177,14 @@ class Sender(
         recipients: List<String>,
         body: String,
         subId: Int?,
+        dateMs: Long = nextDateMs(),
     ) = Outgoing(
         chatKey,
         recipients,
         body,
         subId,
         port.sims()?.firstOrNull { it.subId == subId }?.slot,
-        nextDateMs(),
+        dateMs,
     )
 
     private fun waitingWith(sendId: Long) = waiting.entries.firstOrNull { sendId in it.value.sendIds }?.key
@@ -200,32 +207,38 @@ class Sender(
         subId: Int,
         tap: Tap,
     ): SendStart {
-        var refusal: SendStart = SendStart.NotSaved
-        val sends =
-            records.change { dao ->
-                val draft = dao.draft(chatKey)
-                when {
-                    draft?.attachmentFiles != null -> {
-                        refusal = SendStart.HasAttachments
-                        null
-                    }
+        val dateMs = nextDateMs()
+        val refusal =
+            when {
+                drafts.isNewerThan(chatKey, tap.seen) -> SendStart.DraftChanged
 
-                    draft == null || draft.body.isBlank() -> {
-                        refusal = SendStart.NoDraft
-                        null
-                    }
+                // Noted first: a draft of another app that was copied into this one must not show again.
+                !drafts.sending(chatKey, dateMs) -> SendStart.NotSaved
 
-                    else -> {
-                        dao.deleteDraft(chatKey)
-                        dao.create(outgoing(chatKey, recipients, draft.body, subId), owner)
-                    }
-                }
+                else -> null
             }
-        return if (sends == null) {
-            refusal
-        } else {
-            drafts.taken(chatKey, tap.draftMark)
-            begin(sends, tap)
+        return refusal ?: takeDraft(chatKey, recipients, subId, tap, dateMs)
+    }
+
+    private suspend fun takeDraft(
+        chatKey: String,
+        recipients: List<String>,
+        subId: Int,
+        tap: Tap,
+        dateMs: Long,
+    ): SendStart {
+        val took =
+            records.takeDraft(chatKey, owner) { body -> outgoing(chatKey, recipients, body, subId, dateMs) }
+        return when (took) {
+            is Took.Nothing -> {
+                took.why
+            }
+
+            is Took.Sends -> {
+                drafts.taken(chatKey, tap.draftMark)
+                sims.remember(chatKey, subId)
+                begin(took.sends, tap)
+            }
         }
     }
 

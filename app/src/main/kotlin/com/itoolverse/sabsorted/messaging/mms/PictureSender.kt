@@ -53,6 +53,7 @@ class PictureSender(
 
     private class Tap(
         val draftMark: Long,
+        val seen: Long,
         val leaves: Long,
     )
 
@@ -68,18 +69,22 @@ class PictureSender(
     )
 
     /**
-     * Sends the draft of [chatKey], text and files, which must have been saved. [asGroup] is null to go by the
-     * setting. [isListConfirmed]: the person has said that [recipients] holds only others, after
-     * [PictureRefusal.OwnNumberUnknown] or [PictureRefusal.OwnNumberUnclear].
+     * Sends the draft of [chatKey], text and files, which must have been saved. [seen] and [tappedAt] are as for
+     * [Sender.fromBox], and so is what a screen does with the answer.
+     * [asGroup] is null to go by the setting. [isListConfirmed]: the person has said that [recipients] holds only
+     * others, after [PictureRefusal.OwnNumberUnknown] or [PictureRefusal.OwnNumberUnclear].
      */
+    @Suppress("LongParameterList") // One for each thing the screen knows at the tap.
     suspend fun fromBox(
         chatKey: String,
         recipients: List<String>,
         subId: Int,
+        seen: Long,
+        tappedAt: Long,
         asGroup: Boolean? = null,
         isListConfirmed: Boolean = false,
     ): PictureStart {
-        val tap = Tap(drafts.mark(), waits.leaves())
+        val tap = Tap(tappedAt, seen, waits.leaves())
         return withContext(parts.io) {
             Step.running(STEP) {
                 val draft = records.read { it.draft(chatKey) }
@@ -159,28 +164,45 @@ class PictureSender(
         tap: Tap,
     ): PictureStart {
         val chatKey = prepared.draft.chatKey
-        var refusal: PictureStart = PictureStart.NotSaved
         val send = row(prepared)
-        val isSaved =
-            send != null &&
-                records.change { dao ->
-                    val draft = dao.draft(chatKey)
-                    if (draft == null) refusal = PictureStart.NoDraft
-                    // Changed while the pictures were made smaller: what was made is not what the box holds.
-                    val isSame =
-                        draft != null &&
-                            draft.body == prepared.draft.body &&
-                            draft.attachmentFiles == prepared.draft.attachmentFiles
-                    if (!isSame) return@change null
-                    dao.deleteDraft(chatKey)
-                    dao.create(send, owner)
-                } != null
-        if (send == null || !isSaved) {
+        val refusal =
+            when {
+                send == null -> PictureStart.NotSaved
+
+                drafts.isNewerThan(chatKey, tap.seen) -> PictureStart.DraftChanged
+
+                // Noted first: a draft of another app that was copied into this one must not show again.
+                !drafts.sending(chatKey, send.messageDateMs) -> PictureStart.NotSaved
+
+                else -> take(prepared.draft, send)
+            }
+        if (send == null || refusal != null) {
             parts.files.delete(prepared.file)
-            return refusal
+            return refusal ?: PictureStart.NotSaved
         }
         drafts.taken(chatKey, tap.draftMark)
+        send.simSubId?.let { parts.sender.sims.remember(chatKey, it) }
         return waits.begin(send, tap.leaves, lastChoices?.undoMs ?: UNREAD_UNDO_MS)
+    }
+
+    /** Null when [send] took the place of the draft, which must be [made] still. */
+    private suspend fun take(
+        made: DraftRow,
+        send: SendRow,
+    ): PictureStart? {
+        var refusal: PictureStart = PictureStart.NotSaved
+        val isTaken =
+            records.change { dao ->
+                val draft = dao.draft(made.chatKey)
+                if (draft == null) refusal = PictureStart.NoDraft
+                // Changed while the pictures were made smaller: what was made is not what the box holds.
+                val isSame =
+                    draft != null && draft.body == made.body && draft.attachmentFiles == made.attachmentFiles
+                if (!isSame) return@change null
+                dao.deleteDraft(made.chatKey)
+                dao.create(send, owner)
+            } != null
+        return refusal.takeUnless { isTaken }
     }
 
     /** The send as it is saved, its prints made of the row that the store will be given. */
@@ -227,7 +249,15 @@ class PictureSender(
         sendId: Long,
         subId: Int?,
         seenAttempt: Int,
-    ): PictureStart = locked { retrying.run(sendId, subId, seenAttempt, waits.ids) }
+    ): PictureStart =
+        locked {
+            val start = retrying.run(sendId, subId, seenAttempt, waits.ids)
+            // A SIM named for another try is the person's choice for the chat.
+            if (start is PictureStart.HandedOver && subId != null) {
+                records.send(sendId)?.let { parts.sender.sims.remember(it.chatKey, subId) }
+            }
+            start
+        }
 
     /** At each start: settles what an ended process left, and hands nothing over. */
     suspend fun recover() {

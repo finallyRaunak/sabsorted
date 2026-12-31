@@ -16,7 +16,9 @@ import com.itoolverse.sabsorted.messaging.send.ResultRecorder
 import com.itoolverse.sabsorted.messaging.send.SendWorld
 import com.itoolverse.sabsorted.messaging.send.UndoTimer
 import com.itoolverse.sabsorted.messaging.send.attempts
+import com.itoolverse.sabsorted.messaging.send.boxRead
 import com.itoolverse.sabsorted.messaging.send.problemOf
+import com.itoolverse.sabsorted.messaging.send.saveDraft
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.junit.rules.TemporaryFolder
@@ -307,9 +309,8 @@ internal class PictureWorld : Closeable {
     fun draft(
         text: String,
         chat: String = GROUP,
-        files: String? = null,
     ) = runBlocking {
-        val row = DraftRow(chat, "$ASHA\n$RAVI", text, files, updatedAt = 0)
+        val row = DraftRow(chat, "$ASHA\n$RAVI", text, updatedAt = 0)
         world.sender.saveDraft(world.sender.boxRead(), row)
     }
 
@@ -333,7 +334,8 @@ internal class PictureWorld : Closeable {
         vararg to: String = arrayOf(ASHA, RAVI),
         chat: String = GROUP,
         subId: Int = 1,
-    ) = runBlocking { sender.fromBox(chat, to.toList(), subId) }
+        seen: Long = Long.MAX_VALUE,
+    ) = runBlocking { sender.fromBox(chat, to.toList(), subId, seen, world.sender.boxRead()) }
 
     /** Android's answer for the hand-over [index]. */
     fun answer(

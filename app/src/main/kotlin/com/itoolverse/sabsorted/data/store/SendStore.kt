@@ -19,6 +19,18 @@ class OutboxRow(
     val dateMs: Long,
 )
 
+/** A draft in Android's store. SabSorted writes none, so another app left it. [address] is empty where none is told. */
+class StoreDraft(
+    val id: Long,
+    val threadId: Long?,
+    val address: String,
+    val body: String,
+    val dateMs: Long,
+    val subId: Int?,
+) {
+    override fun toString() = "StoreDraft(content hidden)"
+}
+
 /**
  * What sending writes to Android's store and reads from it. Every call checks the SMS role and the permission,
  * blocks its thread and throws nothing. "Sent side" is the sent, outbox, failed and queued boxes.
@@ -55,4 +67,13 @@ interface SendStore {
     ): StoreAnswer<Boolean>
 
     fun outboxRows(): StoreAnswer<List<OutboxRow>>
+
+    /** Every SMS draft, newest first. */
+    fun drafts(): StoreAnswer<List<StoreDraft>>
+
+    /** As [delete], and only while the row is still a draft: one that was sent since is left alone. */
+    fun deleteDraft(
+        ref: MessageRef,
+        sms: OutgoingSms,
+    ): StoreAnswer<Boolean>
 }

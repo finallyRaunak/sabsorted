@@ -126,10 +126,12 @@ internal class PictureWaiting(
 
     /** Only while the send waits: the message is then in the box again and its row and encoded copy go. */
     suspend fun takeBack(send: SendRow): Boolean {
+        // Where the notes of the draft cannot be settled, the message stays in the chat as "Not sent".
+        val isSafe = drafts.canPutBack(send.chatKey)
         val given =
             records.change { dao ->
                 val current = dao.send(send.id)
-                if (current == null || current.state != SendState.UNDO_WAIT) return@change null
+                if (!isSafe || current == null || current.state != SendState.UNDO_WAIT) return@change null
                 dao.move(current.id, SendState.UNDO_WAIT, SendState.DRAFT)
                 drafts.putBack(dao, listOf(current))
                 current

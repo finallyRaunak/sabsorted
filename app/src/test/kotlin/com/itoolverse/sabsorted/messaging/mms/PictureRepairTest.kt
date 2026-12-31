@@ -139,14 +139,6 @@ class PictureRepairTest {
         }
 
     @Test
-    fun aSaveOfAnOldScreenBringsBackNoFiles() =
-        PictureWorld().use { phone ->
-            phone.draft("typed", files = "a-old\timage/jpeg\tx.jpg")
-
-            assertEquals(null, phone.draftRow()!!.attachmentFiles)
-        }
-
-    @Test
     fun aFullDiskAtAttachingIsNotAFileThatCannotBeRead() =
         PictureWorld().use { phone ->
             phone.files.isFull = true

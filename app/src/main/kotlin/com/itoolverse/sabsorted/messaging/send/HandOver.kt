@@ -107,6 +107,7 @@ internal class HandOver(
         partCount: Int,
     ): Boolean =
         records.change { dao ->
+            if (results.holdsSuccess(send.id)) return@change null
             // A success that was stored and not yet worked into the state: it went.
             val stored = stateOf(dao.parts(send.id).attempts(), isWaitOver = true)
             if (stored == SendState.SENT || stored == SendState.DELIVERED) return@change null

@@ -44,6 +44,12 @@ interface ReceiveStore {
         seen: Boolean,
     ): Boolean
 
+    /** `seen` of the message with this id and date. Null when there is none or the store cannot be asked. */
+    fun isSeen(
+        ref: MessageRef,
+        dateMs: Long,
+    ): Boolean?
+
     /**
      * Saves a received SMS, unread and unseen. Its id, or 0 when the store refused it. It tries even without
      * the role or the permission: a save is never given up on a check.

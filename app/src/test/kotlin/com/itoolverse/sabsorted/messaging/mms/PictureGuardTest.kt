@@ -105,6 +105,8 @@ class PictureGuardTest {
             step++
             assertTrue("no such place", step < 100)
         }
+        // The process is dead: the test goes on in its place.
+        phone.world.dieAt = Int.MAX_VALUE
         phone.files.delete(phone.sends().single().pduFile!!)
 
         phone.restart()
@@ -120,6 +122,7 @@ class PictureGuardTest {
         try {
             phone.send()
         } catch (ignored: Killed) {
+            phone.world.dieAt = Int.MAX_VALUE
             val send = phone.sends().singleOrNull()
             return send != null && send.providerId == null && phone.rows().isEmpty()
         }

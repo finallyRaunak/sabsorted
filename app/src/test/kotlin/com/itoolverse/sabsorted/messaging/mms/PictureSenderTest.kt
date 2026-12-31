@@ -8,6 +8,7 @@ import com.itoolverse.sabsorted.messaging.send.RESULT_ACCEPTED
 import com.itoolverse.sabsorted.messaging.send.SendReason
 import com.itoolverse.sabsorted.messaging.send.SendStart
 import com.itoolverse.sabsorted.messaging.send.attempts
+import com.itoolverse.sabsorted.messaging.send.fromBox
 import com.itoolverse.sabsorted.messaging.send.problemOf
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -331,7 +332,7 @@ class PictureSenderTest {
         phone.draft("made up words")
 
         assertEquals(PictureStart.Refused(PictureRefusal.OwnNumberUnknown), phone.send())
-        runBlocking { phone.sender.fromBox(GROUP, listOf(ASHA, RAVI), 1, isListConfirmed = true) }
+        runBlocking { phone.sender.fromBox(GROUP, listOf(ASHA, RAVI), 1, Long.MAX_VALUE, 0, isListConfirmed = true) }
 
         assertEquals(listOf(ASHA, RAVI), phone.given.single().to)
     }

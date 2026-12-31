@@ -50,6 +50,9 @@ sealed interface PictureStart {
     /** The message is back in the box and the person is told. */
     data object GivenBack : PictureStart
 
+    /** The draft holds text or files the box has not shown. Nothing is sent: show the draft first. */
+    data object DraftChanged : PictureStart
+
     data object NoDraft : PictureStart
 
     data object NoRole : PictureStart

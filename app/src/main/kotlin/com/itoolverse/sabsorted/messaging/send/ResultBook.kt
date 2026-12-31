@@ -96,8 +96,10 @@ class ResultBook(
     override suspend fun bringUpToDate(sendId: Long): Boolean {
         (writeUnwritten().toSet() - sendId).forEach { workOut(it) }
         val isUpToDate = workOut(sendId)
-        return isUpToDate && unwritten.none { it.isSuccess && it.address.send == sendId }
+        return isUpToDate && !holdsSuccess(sendId)
     }
+
+    override fun holdsSuccess(sendId: Long) = unwritten.any { it.isSuccess && it.address.send == sendId }
 
     override suspend fun settle() =
         locked {

@@ -34,7 +34,7 @@ internal fun run(
                     withTimeoutOrNull(LIMIT_MS) {
                         app.step(op)
                         app.checkSoon()
-                        app.checkAlerted()
+                        app.checkAlerted(op)
                         true
                     } ?: throw Wrong("a step hangs", "$op")
                 }
