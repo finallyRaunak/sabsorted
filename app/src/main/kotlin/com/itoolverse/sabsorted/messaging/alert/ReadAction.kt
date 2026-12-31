@@ -41,16 +41,19 @@ class ReadAction(
 
 /**
  * An alert that was tapped, swiped or answered. [dismissed] is the poster's, which notes the message as alerted;
- * [forget] and [drop] are those of the lock watch and of the Reply button's SIM.
+ * [forget] and [drop] are those of the lock watch and of the Reply button's SIM, and [forgetNewest] is
+ * [NewestAlerts.forget].
  */
 class AlertSettling(
     private val dismissed: (tag: String, heard: Long) -> Unit,
     private val forget: (AlertKey) -> Unit,
     private val drop: (tag: String) -> Unit,
+    private val forgetNewest: (AlertKey) -> Unit,
 ) {
     fun settle(want: AlertWant) {
         runCatching { dismissed(want.tag, want.heard) }
         want.key?.let { runCatching { forget(it) } }
         runCatching { drop(want.tag) }
+        want.key?.let { runCatching { forgetNewest(it) } }
     }
 }

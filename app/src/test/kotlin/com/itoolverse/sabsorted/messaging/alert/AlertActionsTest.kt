@@ -18,6 +18,7 @@ class AlertActionsTest {
     private val dismissed = mutableListOf<Pair<String, Long>>()
     private val forgotten = mutableListOf<String>()
     private val dropped = mutableListOf<String>()
+    private val forgottenNewest = mutableListOf<String>()
     private val copies = mutableListOf<Pair<String?, Boolean>>()
 
     private val settling =
@@ -25,6 +26,7 @@ class AlertActionsTest {
             dismissed = { tag, heard -> dismissed += tag to heard },
             forget = { forgotten += it.tag },
             drop = { dropped += it },
+            forgetNewest = { forgottenNewest += it.tag },
         )
 
     private val actions =
@@ -69,6 +71,7 @@ class AlertActionsTest {
         assertEquals(listOf(tag to 7L), dismissed)
         assertEquals(listOf(tag), forgotten)
         assertEquals(listOf(tag), dropped)
+        assertEquals(listOf(tag), forgottenNewest)
     }
 
     private fun assertUntouched() {

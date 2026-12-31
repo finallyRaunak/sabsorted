@@ -225,6 +225,10 @@ internal class SendWorld : Closeable {
                 watch?.watchSending()
             }
 
+            override fun retrying(sendId: Long) {
+                watch?.retrying(sendId)
+            }
+
             override suspend fun look() {
                 watch?.look()
             }
@@ -275,6 +279,9 @@ internal class SendWorld : Closeable {
         store.beforeCall = { point() }
     }
 
+    /** Whether each "not sent" was told as sure. */
+    val sureness = mutableListOf<Boolean>()
+
     /** What the person was told of a quick reply. */
     val told = mutableListOf<Told>()
 
@@ -294,6 +301,8 @@ internal class SendWorld : Closeable {
         isChatOnScreen: (String) -> Boolean = { false },
     ) = FailedSends(databases, alerts, folder.root, files, isChatOnScreen) { now }.also { watch = it }
 
+    fun openReplies() = OpenReplies(folder.root, files) { now }
+
     fun newQuickReply(replies: ReplySends = sender.replies) =
         QuickReply(
             replies = replies,
@@ -310,7 +319,8 @@ internal class SendWorld : Closeable {
             override fun unsent(
                 chatKey: String?,
                 sendId: Long?,
-            ) = tell(Told.UNSENT)
+                isSure: Boolean,
+            ) = tell(Told.UNSENT).also { sureness += isSure }
 
             override fun lost(chatKey: String?) = tell(Told.LOST)
 

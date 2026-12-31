@@ -1,6 +1,7 @@
 package com.itoolverse.sabsorted.messaging.send
 
 import com.itoolverse.sabsorted.data.user.SendRow
+import com.itoolverse.sabsorted.data.user.SendState
 import com.itoolverse.sabsorted.messaging.alert.AlertKey
 import com.itoolverse.sabsorted.messaging.alert.MessageAlerts
 import com.itoolverse.sabsorted.messaging.alert.ProblemKind
@@ -21,6 +22,8 @@ class FailedSendsTest {
     private val onScreen = mutableSetOf<String>()
     private val told = mutableListOf<Pair<AlertKey.Problem, String?>>()
     private var dies = false
+    private var failsAfterPosting = 0
+    private val sureAtPosting = mutableListOf<Boolean>()
 
     private val recorded =
         object : MessageAlerts by alerts {
@@ -29,13 +32,16 @@ class FailedSendsTest {
                 chatKey: String?,
             ) {
                 if (dies) throw Killed()
+                if (key.kind == ProblemKind.UNSENT) sureAtPosting += failed.isSendSure(key)
+                world.failsNextFiles = failsAfterPosting
+                failsAfterPosting = 0
                 told += key to chatKey
                 alerts.problem(key, chatKey)
                 alerts.listed += key.tag
             }
         }
 
-    private var failed = world.newFailedSends(recorded) { it in onScreen }
+    private var failed: FailedSends = world.newFailedSends(recorded) { it in onScreen }
 
     @After
     fun close() = world.close()
@@ -193,6 +199,88 @@ class FailedSendsTest {
 
         assertFalse(alerts.isShowing(many))
         assertEquals(0, failed.count())
+    }
+
+    @Test
+    fun itIsKnownToBeSureBeforeTheAlertIsBuilt() {
+        send()
+
+        fail()
+
+        assertEquals(listOf(true), sureAtPosting)
+    }
+
+    @Test
+    fun aRetryIsNotSureUntilItFailsAgain() {
+        val send = send()
+        fail()
+        world.radio.throwsAfterRecording = true
+
+        runBlocking { world.sender.retry(send.id, null, send.attempt) }
+        look()
+
+        assertFalse(failed.isSendSure(key(send.id)))
+    }
+
+    @Test
+    fun aNoteThatCouldNotBeWrittenIsWrittenAtTheNextLook() {
+        send()
+        failsAfterPosting = 1
+        fail()
+
+        look()
+        restart()
+        world.waitRunsOut()
+
+        assertEquals(1, told.size)
+    }
+
+    // The process ends once Android has the message, before the note of the watch is made.
+    private fun handOverAndDie(): Long {
+        world.draft(TEXT, chat(1))
+        world.atSend = { world.dieAt = world.points + 1 }
+        runCatching { runBlocking { world.sender.fromBox(chat(1), listOf(chat(1)), 1) } }
+        world.atSend = {}
+        restart()
+        return world.sends().single().id
+    }
+
+    @Test
+    fun aFailureAfterAHandOverThatWasNeverNotedIsTold() {
+        val id = handOverAndDie()
+
+        fail()
+
+        assertEquals(listOf(key(id) to chat(1)), told)
+    }
+
+    /** The process ends [point] steps into the failure. True where it got through before that. */
+    private fun failsAndEndsAt(point: Int): Boolean {
+        val id = handOverAndDie()
+        world.dieAt = world.points + point
+        runCatching { fail() }
+        val isThrough = world.points < world.dieAt
+        restart()
+        world.waitRunsOut()
+
+        // Posted and not yet noted as told, it is posted again, under the same tag.
+        val isFailed = world.states().single() == SendState.FAILED
+        if (isFailed) assertEquals("point $point", listOf(key(id) to chat(1)), told.distinct())
+        return isThrough
+    }
+
+    @Test
+    fun aFailureLeftUnworkedByAnEndedProcessIsToldAtTheStart() {
+        var point = 0
+        var isThrough = false
+        while (!isThrough) {
+            val phone = FailedSendsTest()
+            try {
+                isThrough = phone.failsAndEndsAt(++point)
+            } finally {
+                phone.close()
+            }
+        }
     }
 
     // Both are asked while an alert is built, where no file is read.

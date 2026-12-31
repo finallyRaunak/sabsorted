@@ -60,7 +60,7 @@ class AlertActionsRandomTest {
 
         private fun actions() =
             AlertActions(
-                settling = AlertSettling({ tag, _ -> rig.dismissed += tag }, {}, {}),
+                settling = AlertSettling({ tag, _ -> rig.dismissed += tag }, {}, {}, {}),
                 copy = { _, _ -> },
                 read =
                     ReadAction(
@@ -79,7 +79,13 @@ class AlertActionsRandomTest {
             val date = if (random.nextInt(4) == 0) CAME_MS else dates.getValue(id)
             val kind = if (random.nextInt(4) == 0) TapKind.MARK_READ else TapKind.REPLY
             val text = "made-up answer $seed ${++texts}".takeIf { kind == TapKind.REPLY }
-            val extras = mapOf(EXTRA_TAG to "SMS:$id:$date", EXTRA_HEARD to 7L, EXTRA_SUB to 1 + random.nextInt(2))
+            val extras =
+                mapOf(
+                    EXTRA_TAG to "SMS:$id:$date",
+                    EXTRA_HEARD to 7L,
+                    EXTRA_SUB to 1 + random.nextInt(2),
+                    EXTRA_CHAT to sender(id, date).takeIf { random.nextInt(4) != 0 },
+                )
             return alertWant(kind.name, extras::get) { text }!!.also { given += it }
         }
 
@@ -111,6 +117,24 @@ class AlertActionsRandomTest {
             rig.world.radio.handOvers
                 .filter { it.parts.joinToString("") == text }
 
+        // What cannot be read for the length of one step.
+        private fun hide() {
+            if (random.nextInt(6) == 0) rig.world.databasesThere.userThere = false
+            if (random.nextInt(8) == 0) rig.incoming.ready = false
+            // And what stops being readable on the way: once the text is divided, or as Android is called.
+            if (random.nextInt(8) == 0) rig.world.atParts = { rig.world.databasesThere.userThere = false }
+            if (random.nextInt(8) == 0) rig.world.atSend = { rig.world.databasesThere.userThere = false }
+        }
+
+        private fun show(): Boolean {
+            rig.world.atParts = {}
+            rig.world.atSend = {}
+            val wasHidden = !rig.world.databasesThere.userThere || !rig.incoming.ready
+            rig.world.databasesThere.userThere = true
+            rig.incoming.ready = true
+            return wasHidden
+        }
+
         private fun restart() {
             rig.restart()
             runBlocking { rig.world.sender.recover() }
@@ -124,6 +148,7 @@ class AlertActionsRandomTest {
             val saidBefore = rig.said.size
             val row = want.key as AlertKey.Row
             named += row.ref.id to row.arrivedMs
+            hide()
             val isDying = random.nextInt(4) == 0
             if (isDying) rig.world.dieAt = rig.world.points + 1 + random.nextInt(25)
             val isTwice = random.nextInt(4) == 0
@@ -142,6 +167,9 @@ class AlertActionsRandomTest {
             } else {
                 rig.world.dieAt = Int.MAX_VALUE
             }
+            // Everything can be read again, and the next start sees to what was left.
+            val wasHidden = show()
+            if (wasHidden) restart()
             check(want, "seed $seed, step $step", isFirst, saidBefore, isDead)
         }
 
@@ -159,7 +187,11 @@ class AlertActionsRandomTest {
                 handed.forEach {
                     assertEquals("$at: to another", sender(row.ref.id, row.arrivedMs), it.address)
                 }
-                val isTold = rig.said.size > saidBefore
+                val new = rig.said.drop(saidBefore)
+                if (handed.isNotEmpty()) {
+                    assertTrue("$at: sent and told as lost, hidden or dead=$isDead", Said.LOST !in new)
+                }
+                val isTold = new.isNotEmpty()
                 when {
                     handed.isNotEmpty() -> sent++
                     isTold -> told++

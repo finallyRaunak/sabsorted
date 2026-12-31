@@ -6,6 +6,8 @@ import com.itoolverse.sabsorted.messaging.fake.StoreCall
 import com.itoolverse.sabsorted.messaging.send.Reply
 import com.itoolverse.sabsorted.messaging.send.ReplyOutcome
 import com.itoolverse.sabsorted.messaging.send.ReplySends
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -283,7 +285,6 @@ class ReplyActionTest {
     @Test
     fun aReplyThatAnEndedProcessNeverSavedIsToldAtTheNextStart() {
         rig.add()
-        rig.makeKey()
         rig.world.diesAtFileWrite = 2
         runCatching { rig.reply() }
         rig.restart()
@@ -292,7 +293,8 @@ class ReplyActionTest {
         rig.recover()
 
         assertEquals(emptyList<Int>(), sims())
-        assertEquals(listOf(Said.LOST), rig.said)
+        assertEquals(listOf(Said.UNSENT), rig.said)
+        assertTrue(rig.isKept())
     }
 
     @Test
@@ -304,6 +306,139 @@ class ReplyActionTest {
         rig.recover()
 
         assertEquals(emptyList<Said>(), rig.said)
+    }
+
+    // A broadcast is not given again: the text is on disk before anything is waited for.
+    @Test
+    fun aProcessThatEndsWhileTheSendLockIsHeldKeepsTheAnswerAtTheNextStart() {
+        rig.add()
+        runBlocking {
+            rig.world.lock.lock()
+            val waiting = launch(start = CoroutineStart.UNDISPATCHED) { rig.action.reply(rig.want()) }
+            waiting.cancel()
+            rig.world.lock.unlock()
+        }
+        rig.restart()
+
+        rig.recover()
+        rig.recover()
+
+        assertEquals(emptyList<Int>(), sims())
+        assertEquals(listOf(Said.UNSENT), rig.said)
+        assertTrue(rig.isKept())
+    }
+
+    @Test
+    fun theSameTextTypedAgainAfterItWasKeptIsSent() {
+        rig.add()
+        rig.world.radio.takeOut(2)
+        rig.reply(rig.want(subId = 2))
+
+        rig.reply(rig.want(subId = 1))
+
+        assertEquals(listOf(1), sims())
+    }
+
+    @Test
+    fun aStoreThatCannotBeReadKeepsTheTextAsTheDraftOfTheChat() {
+        rig.add()
+        rig.incoming.ready = false
+
+        rig.reply()
+
+        assertNotSent(Said.UNSENT)
+        assertEquals(ANSWERED, rig.world.draftText(ASKED_BY))
+    }
+
+    @Test
+    fun aSentAnswerIsNotToldAsLostWhileTheDatabaseCannotBeRead() {
+        rig.add()
+        rig.world.atSend = { rig.world.dieAt = rig.world.points + 1 }
+        runCatching { rig.reply() }
+        rig.world.atSend = {}
+        rig.restart()
+        rig.world.databasesThere.userThere = false
+
+        rig.recover()
+        rig.world.databasesThere.userThere = true
+        rig.restart()
+        rig.recover()
+
+        assertEquals(1, sims().size)
+        assertFalse(Said.LOST in rig.said)
+    }
+
+    @Test
+    fun whatSurelyDidNotGoIsToldAsSure() {
+        rig.add()
+        rig.world.radio.takeOut(2)
+        rig.reply(rig.want(subId = 2))
+        rig.privacy = AlertPrivacy(appLock = true)
+        rig.reply(rig.want("made-up second"))
+        rig.addGroup(9)
+        rig.privacy = AlertPrivacy()
+        rig.reply(rig.want("made-up third", tag = "MMS:9:$CAME_MS"))
+
+        assertEquals(listOf(true, true), rig.sureness)
+        assertEquals(listOf(Said.CHOOSE_SIM, Said.UNSENT, Said.UNSENT), rig.said)
+    }
+
+    // The process ends once Android has the message; no result comes.
+    @Test
+    fun whatMayHaveGoneIsNotToldAsSure() {
+        rig.add()
+        rig.world.atSend = { rig.world.dieAt = rig.world.points + 1 }
+        runCatching { rig.reply() }
+        rig.world.atSend = {}
+        rig.restart()
+        rig.world.waitRunsOut()
+
+        rig.recover()
+
+        assertEquals(listOf(false), rig.sureness)
+    }
+
+    @Test
+    fun aNoticeThatCouldNotBePostedIsToldAtTheNextStart() {
+        rig.add()
+        rig.world.radio.takeOut(2)
+        rig.failsNotices = true
+        rig.reply(rig.want(subId = 2))
+        rig.failsNotices = false
+        rig.restart()
+
+        rig.recover()
+        rig.recover()
+
+        assertEquals(listOf(Said.UNSENT), rig.said)
+        assertEquals(listOf(true), rig.sureness)
+    }
+
+    @Test
+    fun recoverLeavesAloneAReplyThatThisProcessHasTaken() {
+        rig.add()
+        rig.add(id = 2)
+        runBlocking {
+            rig.world.lock.lock()
+            launch(start = CoroutineStart.UNDISPATCHED) { rig.action.reply(rig.want()) }
+            launch(start = CoroutineStart.UNDISPATCHED) { rig.action.recover() }
+            val second = rig.want("made-up second", tag = "SMS:2:$CAME_MS")
+            launch(start = CoroutineStart.UNDISPATCHED) { rig.action.reply(second) }
+            rig.world.lock.unlock()
+        }
+
+        assertEquals(2, sims().size)
+        assertEquals(emptyList<Said>(), rig.said)
+    }
+
+    @Test
+    fun aStoreThatCannotBeReadAndNoChatNamedIsToldAsLost() {
+        rig.add()
+        rig.incoming.ready = false
+
+        rig.reply(rig.want(chat = null))
+
+        assertEquals(listOf(Said.LOST), rig.said)
     }
 }
 
@@ -330,7 +465,7 @@ class ReplyDeathTest {
                 assertTrue("point $point: $handed", handed <= 1)
                 // Before the first note is on disk there is nothing to know the answer by; nothing has gone either.
                 if (rig.world.folderRoot
-                        .resolve("alert_replies")
+                        .resolve("open_replies")
                         .exists()
                 ) {
                     noted++

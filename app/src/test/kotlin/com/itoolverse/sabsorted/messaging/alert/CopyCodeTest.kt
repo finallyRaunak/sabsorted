@@ -213,4 +213,66 @@ class CopyCodeTest {
 
         assertEquals(1, alerts.posted.size)
     }
+
+    private fun updating(made: () -> Unit) {
+        privacy = automatic
+        made()
+        while (waiting.isNotEmpty()) waiting.removeAt(0).run()
+    }
+
+    private fun found(codes: List<String> = listOf("111111")) =
+        alert(codes = codes, way = AlertWay.SILENT, received = null)
+
+    @Test
+    fun aCodeThatOnlySortingFoundIsCopiedOnce() {
+        val posting = posting()
+        updating {
+            posting.post(alert(codes = emptyList())) {}
+            alerts.listed += found().key.tag
+            posting.update(found())
+            posting.update(found())
+        }
+
+        assertEquals(listOf("111111"), copied)
+    }
+
+    @Test
+    fun anUpdateDoesNotCopyWhatTheAlertAlreadyHadOrAnAlertThatIsNotShowing() {
+        val posting = posting()
+        isLocked = true
+        updating { posting.post(alert()) {} }
+        isLocked = false
+        alerts.listed += found().key.tag
+        updating {
+            posting.update(found())
+            posting.update(alert(id = 2, date = 2000, way = AlertWay.SILENT, received = null))
+        }
+
+        assertEquals(emptyList<String>(), copied)
+    }
+
+    @Test
+    fun aCodeIsNeverCopiedBeforeItsAlertIsGiven() {
+        privacy = automatic
+        val order = mutableListOf<List<String>>()
+        val seeing =
+            object : MessageAlerts by alerts {
+                override fun post(
+                    alert: NewAlert,
+                    done: (AlertEnd) -> Unit,
+                ) {
+                    order += copied.toList()
+                }
+
+                override fun update(alert: NewAlert) {
+                    order += copied.toList()
+                }
+            }
+        val posting = AutoCopyingAlerts(seeing, copy, Executor { it.run() })
+
+        posting.post(alert()) {}
+
+        assertEquals(listOf(emptyList<String>()), order)
+        assertEquals(listOf("111111"), copied)
+    }
 }

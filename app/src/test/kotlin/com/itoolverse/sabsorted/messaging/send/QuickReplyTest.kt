@@ -2,6 +2,7 @@ package com.itoolverse.sabsorted.messaging.send
 
 import com.itoolverse.sabsorted.data.model.MessageBox
 import com.itoolverse.sabsorted.data.user.SendState
+import com.itoolverse.sabsorted.messaging.alert.AlertKey
 import com.itoolverse.sabsorted.messaging.alert.ProblemKind
 import com.itoolverse.sabsorted.messaging.fake.FakeMessageAlerts
 import com.itoolverse.sabsorted.messaging.fake.StoreCall
@@ -297,20 +298,40 @@ class QuickReplyTest {
     }
 
     @Test
+    fun aQuickReplyThatSurelyDidNotGoIsToldAsSure() {
+        oneSim()
+        quick =
+            world.newQuickReply(
+                object : ReplySends by world.sender.replies {
+                    override suspend fun send(
+                        reply: Reply,
+                        dateMs: Long,
+                    ): ReplyOutcome = error("made-up")
+                },
+            )
+
+        deliver()
+
+        assertEquals(listOf(true), world.sureness)
+    }
+
+    @Test
     fun theAlertsAreThoseOfTheContractAndALostTextHasItsOwn() {
         val alerts = FakeMessageAlerts()
         val lost = mutableListOf<String?>()
-        val notices = AlertReplyNotices(alerts) { lost += it }
+        val sure = mutableListOf<AlertKey.Problem>()
+        val notices = AlertReplyNotices(alerts, { lost += it }) { sure += it }
 
         notices.chooseSim(CALLER)
-        notices.unsent(CALLER, 7)
-        notices.unsent(CALLER, null)
+        notices.unsent(CALLER, 7, isSure = true)
+        notices.unsent(CALLER, null, isSure = false)
         notices.lost(CALLER)
 
         val kinds = listOf(ProblemKind.CHOOSE_SIM, ProblemKind.UNSENT, ProblemKind.UNSENT)
         assertEquals(kinds, alerts.problems.map { it.kind })
         assertEquals(7, alerts.problems[1].id)
         assertEquals(listOf<String?>(CALLER), lost)
+        assertEquals(listOf(alerts.problems[1]), sure)
     }
 
     @Test

@@ -89,6 +89,7 @@ class ResultBook(
     }
 
     override suspend fun bringUpToDate(sendId: Long): Boolean {
+        failures.retrying(sendId)
         (writeUnwritten().toSet() - sendId).forEach { workOut(it) }
         val isUpToDate = workOut(sendId)
         return isUpToDate && !holdsSuccess(sendId)

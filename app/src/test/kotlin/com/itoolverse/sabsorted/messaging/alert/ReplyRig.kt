@@ -33,6 +33,8 @@ internal class ReplyRig : AutoCloseable {
     var isReduced = false
 
     val said = mutableListOf<Said>()
+    val sureness = mutableListOf<Boolean>()
+    var failsNotices = false
     val dismissed = mutableListOf<String>()
     val refreshed = mutableListOf<String>()
 
@@ -50,7 +52,7 @@ internal class ReplyRig : AutoCloseable {
             simFor = world.sender::simFor,
             keys = world.draftKeys,
             taken = world.journal("quick_replies"),
-            open = world.journal("alert_replies", keptMs = 86_400_000),
+            open = world.openReplies(),
             keepDraft = world.sender.drafts::appendFromOutside,
             notices =
                 object : ReplyNotices {
@@ -59,11 +61,13 @@ internal class ReplyRig : AutoCloseable {
                     override fun unsent(
                         chatKey: String?,
                         sendId: Long?,
-                    ) = tell(Said.UNSENT)
+                        isSure: Boolean,
+                    ) = tell(Said.UNSENT).also { sureness += isSure }
 
                     override fun lost(chatKey: String?) = tell(Said.LOST)
 
                     private fun tell(what: Said) {
+                        check(!failsNotices) { "made-up" }
                         world.point()
                         said += what
                         world.point()
@@ -76,7 +80,7 @@ internal class ReplyRig : AutoCloseable {
                         override fun isReady() = hasRole
                     },
                 ),
-            settling = AlertSettling({ tag, _ -> dismissed += tag }, {}, {}),
+            settling = AlertSettling({ tag, _ -> dismissed += tag }, {}, {}, {}),
             refresh = { refreshed += it },
             privacy = { privacy },
             isReduced = { isReduced },
@@ -123,9 +127,10 @@ internal class ReplyRig : AutoCloseable {
         tag: String = "SMS:1:$CAME_MS",
         heard: Long = 7,
         subId: Int? = 1,
+        chat: String? = ASKED_BY,
     ) = alertWant(
         TapKind.REPLY.name,
-        mapOf(EXTRA_TAG to tag, EXTRA_HEARD to heard, EXTRA_SUB to subId)::get,
+        mapOf(EXTRA_TAG to tag, EXTRA_HEARD to heard, EXTRA_SUB to subId, EXTRA_CHAT to chat)::get,
     ) { text }!!
 
     fun reply(want: AlertWant = want()) = runBlocking { action.reply(want) }

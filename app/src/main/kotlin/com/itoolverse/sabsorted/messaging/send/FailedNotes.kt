@@ -34,9 +34,14 @@ internal class FailedNotes(
 ) {
     private val file = File(folder, FILE)
 
+    /** What could not be written yet: it stands for the file until it is. */
+    private var unwritten: List<FailedNote>? = null
+
+    val isBehind get() = unwritten != null
+
     /** Null where the file cannot be read: nothing is then written over it. */
     fun read(): List<FailedNote>? =
-        quietly(null) {
+        unwritten ?: quietly(null) {
             val oldest = clock() - KEPT_MS
             file
                 .takeIf { it.exists() }
@@ -48,7 +53,8 @@ internal class FailedNotes(
 
     fun write(notes: List<FailedNote>) {
         val text = notes.joinToString("") { "${it.id} ${it.attempt} ${it.state} ${it.atMs}\n" }
-        quietly(Unit) { files.replace(file, text) }
+        val isWritten = quietly(false) { files.replace(file, text).let { true } }
+        unwritten = if (isWritten) null else notes
     }
 
     @Suppress("MagicNumber") // The places of write.

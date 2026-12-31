@@ -64,7 +64,7 @@ class CopyCode(
     private val notices: CopyNotices,
     private val sdk: Int = Build.VERSION.SDK_INT,
 ) {
-    private val done = LinkedHashSet<String>()
+    private val done = LinkedHashSet<Long>()
 
     /** The tap on a button. [unlockFirst] is what the button was built with. */
     fun button(
@@ -94,24 +94,32 @@ class CopyCode(
         return end
     }
 
-    /** "Copy codes automatically": the first code of a message just received, once, and without a word. */
-    fun automatically(alert: NewAlert) {
+    /**
+     * "Copy codes automatically": the first code of a message just received, once, and without a word. A code
+     * that only sorting found comes with an update of the alert ([isUpdate]), and is copied then.
+     */
+    fun automatically(
+        alert: NewAlert,
+        isUpdate: Boolean = false,
+    ) {
         val isWithText = alert.content == AlertContent.TEXT || alert.content == AlertContent.LAST_COPY
-        val isNew = alert.way != AlertWay.HOLD_BACK && alert.receivedElapsedMs != null
         val code =
             alert.codes
                 ?.codes
                 ?.firstOrNull()
                 ?.value
-        if (!isWithText || !isNew || code == null) return
+        if (!isWithText || code == null) return
+        // Each message has one chance, at the first of its alerts that has a code: posted again, or updated, it
+        // must not take the place of what the person has copied since.
+        val isFirst = isFirst(alert.listDateMs)
+        val isNew = alert.way != AlertWay.HOLD_BACK && (isUpdate || alert.receivedElapsedMs != null)
         val chosen = privacyNow()
         val isAllowed =
             chosen.copyCodesAutomatically && !chosen.appLock && (chosen.copyCodesWhileLocked || !isLocked())
-        // Posted again, it must not take the place of what the person has copied since.
-        if (isAllowed && isFirst("${alert.listDateMs} $code")) put(code)
+        if (isFirst && isNew && isAllowed) put(code)
     }
 
-    private fun isFirst(of: String) =
+    private fun isFirst(of: Long) =
         synchronized(done) {
             done.add(of).also { if (done.size > REMEMBERED) done.remove(done.first()) }
         }
@@ -151,7 +159,15 @@ class AutoCopyingAlerts(
         copyLater(new)
     }
 
-    private fun copyLater(alert: NewAlert) {
-        runCatching { background.execute { copy.automatically(alert) } }
+    override fun update(alert: NewAlert) {
+        alerts.update(alert)
+        // Only an alert that is showing changes.
+        later { if (alerts.isShowing(alert.key)) copy.automatically(alert, isUpdate = true) }
+    }
+
+    private fun copyLater(alert: NewAlert) = later { copy.automatically(alert) }
+
+    private fun later(work: () -> Unit) {
+        runCatching { background.execute(work) }
     }
 }
