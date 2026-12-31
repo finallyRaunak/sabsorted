@@ -11,7 +11,9 @@ import com.itoolverse.sabsorted.data.store.MessageStore
 import com.itoolverse.sabsorted.data.store.PictureStore
 import com.itoolverse.sabsorted.data.store.SmsAccess
 import com.itoolverse.sabsorted.data.sync.UniqueWork
+import com.itoolverse.sabsorted.messaging.alert.AlertKey
 import com.itoolverse.sabsorted.messaging.receive.BoundedCheck
+import com.itoolverse.sabsorted.messaging.receive.Heard
 import com.itoolverse.sabsorted.messaging.receive.ReceiveParts
 import kotlinx.coroutines.sync.Mutex
 
@@ -44,6 +46,8 @@ class DownloadParts(
     /** One for the process, taken before the writer lock and never held while Android fetches. */
     val lock: Mutex = processLock,
     val checks: BoundedCheck = BoundedCheck(),
+    /** What this process noted of an alert as it was posted; null where it noted nothing. */
+    val heard: (AlertKey) -> Heard? = { null },
 ) {
     companion object {
         val processLock = Mutex()

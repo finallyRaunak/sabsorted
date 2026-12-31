@@ -33,9 +33,9 @@ class DownloadAlertTest {
     private fun keyOf(ref: MessageRef) = AlertKey.Row(ref, dateMs)
 
     /** A notice with its alert showing, then asked for. */
-    private fun shownNotice(): MessageRef {
+    private fun shownNotice(way: AlertWay = AlertWay.SOUND): MessageRef {
         val notice = world.notice()
-        world.alerts.post(noticeAlert(notice, dateMs)) {}
+        world.alertNotice(notice, dateMs, way)
         world.fetch(notice)
         return notice
     }
@@ -114,7 +114,7 @@ class DownloadAlertTest {
     @Test
     fun aCodeSoundsOnceWhenTheNoticeMadeNoSound() {
         world.state.state = mutedSender()
-        val notice = shownNotice()
+        val notice = shownNotice(AlertWay.SILENT)
 
         world.answer(textMessage(CODE))
         world.recover()
@@ -168,7 +168,7 @@ class DownloadAlertTest {
     @Test
     fun aGroupMessageThatCannotBeStoredAlertsUnderTheKeyOfTheWholeChat() {
         world.state.state = mutedSender()
-        shownNotice()
+        shownNotice(AlertWay.SILENT)
         world.tables.refusedMessages = 2
 
         world.answer(groupMessage(CODE))
@@ -188,6 +188,55 @@ class DownloadAlertTest {
         assertFalse(isGroupChat(key))
     }
 
+    private fun lastWay() =
+        world.alerts.posted
+            .last()
+            .way
+
+    @Test
+    fun aCodeSoundsWhenTheSenderWasMutedOnlyUntilTheDownload() {
+        world.state.state = mutedSender()
+        shownNotice(AlertWay.SILENT)
+        world.state.state = AlertState()
+
+        world.answer(textMessage(CODE))
+
+        assertEquals(AlertWay.SOUND, lastWay())
+    }
+
+    @Test
+    fun aCodeSoundsThoughTheMuteEndedAndTheProcessStartedAgain() {
+        world.state.state = mutedSender()
+        shownNotice(AlertWay.SILENT)
+        world.state.state = AlertState()
+        world.restart()
+
+        world.answer(textMessage(CODE))
+
+        assertEquals(AlertWay.SOUND, lastWay())
+    }
+
+    @Test
+    fun aSenderMutedAfterTheNoticeSoundedStaysSilent() {
+        shownNotice()
+        world.state.state = mutedSender()
+
+        world.answer(textMessage(CODE))
+
+        assertEquals(AlertWay.SILENT, lastWay())
+    }
+
+    // Nothing tells a later process whether the notice sounded.
+    @Test
+    fun aCodeSoundsOnceMoreRatherThanNeverAfterARestart() {
+        shownNotice()
+        world.restart()
+
+        world.answer(textMessage(CODE))
+
+        assertEquals(AlertWay.SOUND, lastWay())
+    }
+
     @Test
     fun aBlockedSenderStaysQuiet() {
         world.state.state = AlertState(blocked = mutedSender().muted)
@@ -202,7 +251,7 @@ class DownloadAlertTest {
     @Test
     fun aCodeThatCannotBeStoredSoundsOnceUnderTheNoticesTag() {
         world.state.state = mutedSender()
-        val notice = shownNotice()
+        val notice = shownNotice(AlertWay.SILENT)
         world.tables.refusedMessages = 2
 
         world.answer(textMessage(CODE))
@@ -229,6 +278,7 @@ class DownloadAlertTest {
 internal fun noticeAlert(
     ref: MessageRef,
     atMs: Long,
+    way: AlertWay = AlertWay.SOUND,
 ) = NewAlert(
     key = AlertKey.Row(ref, atMs),
     chatKey = null,
@@ -236,7 +286,7 @@ internal fun noticeAlert(
     body = null,
     codes = null,
     channel = AlertChannel.OTHER,
-    way = AlertWay.SOUND,
+    way = way,
     listDateMs = atMs,
     receivedElapsedMs = null,
     subId = 1,

@@ -46,6 +46,15 @@ class RecordedAlertsTest {
         assertEquals(emptyList<AlertKey.Row>(), onCodes)
     }
 
+    // A muted sender's code is on that channel too, and nobody heard it.
+    @Test
+    fun anAlertPostedSilentlyOnTheCodesChannelIsNotNotedAsHeard() {
+        recorded.post(alert(AlertChannel.CODES, AlertWay.SILENT)) {}
+
+        assertEquals(Heard.SILENT, memory.of(key))
+        assertEquals(listOf(key), onCodes)
+    }
+
     @Test
     fun whatDidNotShowIsNotNoted() {
         alerts.end = AlertEnd.NOT_SHOWING

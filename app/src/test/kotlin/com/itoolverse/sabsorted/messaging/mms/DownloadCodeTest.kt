@@ -25,7 +25,7 @@ class DownloadCodeTest {
         state.state = AlertState(muted = setOf(key))
         val notice = notice(isSeen = false)
         val atMs = now / 1_000 * 1_000
-        alerts.post(noticeAlert(notice, atMs)) {}
+        alertNotice(notice, atMs, AlertWay.SILENT)
         fetch(notice)
     }
 

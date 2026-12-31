@@ -21,6 +21,7 @@ import com.itoolverse.sabsorted.data.user.MessageDecisionRow
 import com.itoolverse.sabsorted.data.user.UserDatabase
 import com.itoolverse.sabsorted.messaging.alert.AlertKey
 import com.itoolverse.sabsorted.messaging.alert.AlertState
+import com.itoolverse.sabsorted.messaging.alert.AlertWay
 import com.itoolverse.sabsorted.messaging.alert.MessageAlerts
 import com.itoolverse.sabsorted.messaging.alert.NewAlert
 import com.itoolverse.sabsorted.messaging.alert.SeenMarks
@@ -36,9 +37,11 @@ import com.itoolverse.sabsorted.messaging.fake.TablesMessageStore
 import com.itoolverse.sabsorted.messaging.fake.fakeFetchedStore
 import com.itoolverse.sabsorted.messaging.fake.fakePictureStore
 import com.itoolverse.sabsorted.messaging.receive.AlertFloor
+import com.itoolverse.sabsorted.messaging.receive.AlertMemory
 import com.itoolverse.sabsorted.messaging.receive.BoundedCheck
 import com.itoolverse.sabsorted.messaging.receive.HeldFiles
 import com.itoolverse.sabsorted.messaging.receive.ReceiveParts
+import com.itoolverse.sabsorted.messaging.receive.RecordedAlerts
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import org.junit.Assert.assertEquals
@@ -101,6 +104,9 @@ internal class DownloadWorld(
             },
         )
 
+    /** What this process has heard its alerts do. */
+    private var memory = AlertMemory()
+
     private val opened = mutableListOf<UserDatabase>()
     private var database: UserDatabase = open()
     private val databases =
@@ -116,7 +122,7 @@ internal class DownloadWorld(
 
             override fun alertStateFile() = state
 
-            override fun messageAlerts(): MessageAlerts = noted
+            override fun messageAlerts(): MessageAlerts = RecordedAlerts(noted, memory) {}
 
             override fun messageSorter() = SORTER
 
@@ -196,6 +202,7 @@ internal class DownloadWorld(
                 isBeingDeleted = { it in deleting },
                 lock = Mutex(),
                 checks = BoundedCheck(limitMs = 10_000),
+                heard = { memory.of(it) },
             ),
         )
 
@@ -203,6 +210,7 @@ internal class DownloadWorld(
     fun restart() {
         dieAt = Int.MAX_VALUE
         database = open()
+        memory = AlertMemory()
         downloader = newDownloader()
     }
 
@@ -221,6 +229,13 @@ internal class DownloadWorld(
         if (isSeen) pictures.setSeen(ref, atMs / 1_000 * 1_000, true)
         return ref
     }
+
+    /** The alert of a notice, posted as receiving posts it. */
+    fun alertNotice(
+        ref: MessageRef,
+        atMs: Long,
+        way: AlertWay = AlertWay.SOUND,
+    ) = RecordedAlerts(alerts, memory) {}.post(noticeAlert(ref, atMs, way)) {}
 
     fun fetch(
         notice: MessageRef,

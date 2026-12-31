@@ -12,6 +12,7 @@ import com.itoolverse.sabsorted.messaging.alert.AlertEnd
 import com.itoolverse.sabsorted.messaging.alert.AlertKey
 import com.itoolverse.sabsorted.messaging.alert.AlertWay
 import com.itoolverse.sabsorted.messaging.alert.NewAlert
+import com.itoolverse.sabsorted.messaging.receive.Heard
 import com.itoolverse.sabsorted.messaging.receive.Judged
 import com.itoolverse.sabsorted.messaging.receive.Kept
 import com.itoolverse.sabsorted.messaging.receive.SavedMessage
@@ -62,14 +63,17 @@ internal class DownloadAlerts(
         return judge(saved, parts.receiving, parts.checks)
     }
 
-    /** Whether the alert of the notice made a sound. One that was never confirmed did not, as far as is known. */
-    private suspend fun didSound(notice: WaitingNotice): Boolean {
-        val told = Told(notice.sender, null, notice.subId, notice.dateMs, null)
-        return notice.isSeen && judged(keyOf(notice).ref, told).way == AlertWay.SOUND
+    /**
+     * Whether the alert of the notice made a sound, as noted when it was posted: today's rules may say otherwise.
+     * Where nothing was noted, as after a restart, it did not: a code heard twice is better than one never heard.
+     */
+    private fun didSound(notice: WaitingNotice): Boolean {
+        val heard = parts.heard(keyOf(notice))
+        return heard == Heard.SOUNDED || heard == Heard.ON_CODES
     }
 
     /** A code that nothing has sounded for yet, from a sender who is not blocked. */
-    private suspend fun needsSound(
+    private fun needsSound(
         judged: Judged,
         notice: WaitingNotice,
         download: Download,
