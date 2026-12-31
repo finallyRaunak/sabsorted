@@ -62,7 +62,7 @@ class FailedSends(
     private val notes = FailedNotes(folder, files, clock)
     private val order = Mutex()
 
-    /** Told in this process, noted before the alert is built. */
+    /** What the builder of an alert asks for, kept in memory: it reads no file. Filled before an alert is posted. */
     private val sure: MutableSet<Long> = ConcurrentHashMap.newKeySet()
 
     @Volatile
@@ -119,17 +119,17 @@ class FailedSends(
             }
             val all = kept + tell(failed, kept)
             if (isCountedGone && all.none { it.state == State.COUNTED }) removeCounting()
+            sure += all.filter { it.state.isTold }.map { it.id }
+            counted = all.count { it.state == State.COUNTED }
             if (all != before) notes.write(all)
         }
     }
 
     /** How many sends the counting alert stands for. */
-    fun count(): Int = counted.takeIf { it > 0 } ?: notes.read().orEmpty().count { it.state == State.COUNTED }
+    fun count(): Int = counted
 
     /** Whether the alert [key] may say "Not sent": it was posted for a send that failed. */
-    fun isSendSure(key: AlertKey.Problem): Boolean =
-        key.kind == ProblemKind.UNSENT &&
-            (key.id in sure || notes.read().orEmpty().any { it.id == key.id && it.state != State.WATCHED })
+    fun isSendSure(key: AlertKey.Problem): Boolean = key.kind == ProblemKind.UNSENT && key.id in sure
 
     // Another attempt takes away what was said of the last.
     private fun watch(send: SendRow) {

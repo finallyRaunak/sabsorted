@@ -195,6 +195,23 @@ class FailedSendsTest {
         assertEquals(0, failed.count())
     }
 
+    // Both are asked while an alert is built, where no file is read.
+    @Test
+    fun whatTheBuilderAsksIsInMemoryOnceTheNoteWasLookedAt() {
+        failAll(4)
+        val first = send(5)
+        world.now += TEN_MINUTES + 1
+        fail(4)
+        restart()
+
+        assertEquals(0, failed.count())
+        assertFalse(failed.isSendSure(key(first.id)))
+        look()
+
+        assertEquals(4, failed.count())
+        assertTrue(failed.isSendSure(key(first.id)))
+    }
+
     @Test
     fun theNoteHoldsNoTextAndNoNumber() {
         send()
