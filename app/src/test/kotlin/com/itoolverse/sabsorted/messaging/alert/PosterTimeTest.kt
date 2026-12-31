@@ -1,6 +1,7 @@
 package com.itoolverse.sabsorted.messaging.alert
 
 import com.itoolverse.sabsorted.messaging.fake.AlertRig
+import com.itoolverse.sabsorted.messaging.fake.Burst
 import com.itoolverse.sabsorted.messaging.fake.alert
 import com.itoolverse.sabsorted.messaging.fake.code
 import org.junit.Assert.assertEquals
@@ -168,5 +169,42 @@ class PosterTimeTest {
             }
 
         assertEquals("${faults.size} seeds", emptyList<String>(), faults.take(5))
+    }
+
+    // Codes faster than notes of two seconds can be written: the newest are listed. With the summary off, each that
+    // is heard is heard within two notes and 1.5 s; with one that does not show, every give-way costs a note until
+    // it is given up, and more time. One left unheard came while a note or a give-way was under way, and newer
+    // ones took the places. How many, and how long, is pinned here.
+    @Test
+    fun aBurstOfCodesIntoAFewPlacesIsHeardInItsTime() {
+        val off = 2 * MARK_MS + 1_500
+        val unshowable = 11_000L
+        val faults =
+            listOf(
+                Case(100, false, 6, off),
+                Case(100, true, 15, unshowable),
+                Case(700, false, 0, off),
+                Case(700, true, 11, unshowable),
+                Case(1_500, false, 0, off),
+                Case(1_500, true, 6, unshowable),
+            ).mapNotNull(::burstFault)
+
+        assertEquals(emptyList<String>(), faults)
+    }
+
+    private class Case(
+        val everyMs: Long,
+        val isUnshowable: Boolean,
+        val mayGoUnheard: Int,
+        val mayTakeMs: Long,
+    )
+
+    private fun burstFault(case: Case): String? {
+        val burst = Burst(case.everyMs, case.isUnshowable, MARK_MS).play()
+        val longest = burst.heardAfter.values.max()
+        val isWell =
+            burst.unheard.size <= case.mayGoUnheard && longest <= case.mayTakeMs && burst.newestMissing.isEmpty()
+        return "${case.everyMs} ${case.isUnshowable}: ${burst.unheard.size} unheard, longest $longest"
+            .takeUnless { isWell }
     }
 }

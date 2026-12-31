@@ -33,6 +33,9 @@ internal class Notes(
 
     fun isWritten(tag: String) = tag in written
 
+    /** Told of, with its note still to be written. */
+    fun isOwed(tag: String) = tag in owed
+
     /**
      * [tag] counts as alerted. [dones] are told [end] once that is noted, or given up. [hadOwnAlert]: should the
      * note not take, it is taken again when asked, rather than alerted once more.

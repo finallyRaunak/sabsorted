@@ -107,12 +107,15 @@ internal class AlertRoom(
     // Whether the summary takes over what gives way, to count it.
     private fun isSummaryTaking() = desk.isSummaryAllowed && !summary.isUnshown
 
+    // Alerted, as far as this process knows by itself: noted, or about to be.
+    private fun isTold(tag: String) = desk.notes.isWritten(tag) || desk.notes.isOwed(tag)
+
     // On the word of no number, only one that will not go untold: no problem, which no summary counts, and with no
-    // summary to take it over only one noted as alerted, or of whose note nothing can be learnt: a code matters
-    // more. One not asked about yet may be such.
+    // summary to take it over only one alerted, or of whose note nothing can be learnt: a code matters more. One
+    // not asked about yet may be such.
     private fun mayGoBlind(victim: Victim) =
         victim.kind != Kind.PROBLEM &&
-            (isSummaryTaking() || desk.notes.isWritten(victim.tag) || storedSays[victim.tag] != false)
+            (isSummaryTaking() || isTold(victim.tag) || storedSays[victim.tag] != false)
 
     /**
      * Asks the store about the one that would give way to [item], when this process does not know it has been
@@ -120,7 +123,7 @@ internal class AlertRoom(
      */
     fun askMark(item: Item): Boolean {
         val next = if (isFreeing() || isSummaryTaking()) null else victimFor(item, isBlind = true)?.tag
-        val unknown = next?.takeUnless { desk.notes.isWritten(it) || it in storedSays } ?: return false
+        val unknown = next?.takeUnless { isTold(it) || it in storedSays } ?: return false
         storedSays[unknown] = desk.isNoted(unknown) != false
         return true
     }

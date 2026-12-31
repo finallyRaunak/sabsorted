@@ -17,6 +17,9 @@ private const val POSTS = 3
 /** The longest a code is taken to wait for a place after it was handed over: a few hangs of the phone. */
 private const val WAIT_MS = 100_000L
 
+/** A post Android loses is made good within this, with a note already under way. */
+private const val LOST_MS = 3_000L
+
 /** Where the world stands when all is quiet. */
 class Quiet(
     val isCalm: Boolean,
@@ -42,6 +45,9 @@ class WorldBook(
     /** No longer to be shown: swiped, tapped, removed, lost by the phone or held back. */
     val gone = mutableSetOf<String>()
     val dismissed = mutableSetOf<String>()
+
+    /** Of those swiped or tapped, the ones a code was found in since: they wait for a place again. */
+    val foundSinceSwiped = mutableSetOf<String>()
     val heldBack = mutableSetOf<String>()
 
     /** Removed or tapped after it was confirmed: nothing may bring it back. */
@@ -85,7 +91,8 @@ class WorldBook(
         messages.values.any {
             val tag = it.key.tag
             (it.channel == AlertChannel.CODES || tag.startsWith("LAST:")) && android.listedFor(tag) == null &&
-                tag !in dismissed && tag !in closed && clock.now() - (handedAt[tag] ?: -WAIT_MS) < WAIT_MS
+                (tag !in dismissed || tag in foundSinceSwiped) && tag !in closed &&
+                clock.now() - (handedAt[tag] ?: -WAIT_MS) < WAIT_MS
         }
 
     /** Alerts whose note as seen was refused. */
@@ -177,6 +184,7 @@ class WorldBook(
     fun heard(posting: Posting) {
         if (posting is Posting.Summary) heardInSummary.addAll(summaries[posting.stamp].orEmpty())
         if (posting is Posting.Summary && ++summaryNoises > 2) fault(11, "the summary made a third noise", SUMMARY_TAG)
+        if (clock.now() <= (dropped[posting.tag]?.until ?: -1)) dropped.remove(posting.tag)
         if (!posting.again && toggled.remove(posting.tag)) allowedSounds.merge(posting.tag, 1, Int::plus)
     }
 
@@ -238,8 +246,23 @@ class WorldBook(
         tag: String,
         arrivals: Int,
     ) {
-        if (!android.holds(tag)) fault(7, "$tag dropped with ${android.size} kept, $arrivals new", tag)
+        if (android.holds(tag)) return
+        val what = "$tag dropped with ${android.size} kept, $arrivals new"
+        // Posted in the middle of something of the worker's, such as a cancel not yet done: it may be dropped, if
+        // Android takes it, with its sound, within the time a lost post has (R3).
+        if (isNested()) {
+            dropped[tag] = Dropped(clock.now() + LOST_MS, what)
+        } else {
+            fault(7, what, tag)
+        }
     }
+
+    private class Dropped(
+        val until: Long,
+        val what: String,
+    )
+
+    private val dropped = mutableMapOf<String, Dropped>()
 
     /** The laws that hold once all is quiet. */
     fun check(at: Quiet) {
@@ -256,6 +279,7 @@ class WorldBook(
         checkSounds()
         checkOrder(at, listed)
         checkSummary(listed, counted)
+        dropped.forEach { (tag, drop) -> fault(7, drop.what, tag) }
         mustBeGone.filter { it in listed }.forEach { fault(4, "$it was not cancelled after a late post", it) }
         closed.filter { it in listed }.forEach { fault(6, "$it came back", it) }
         ends.forEachIndexed { call, told -> if (told.size != 1) fault(8, "call $call was told $told") }

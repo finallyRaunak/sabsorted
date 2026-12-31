@@ -1,6 +1,7 @@
 package com.itoolverse.sabsorted.messaging.alert
 
 import com.itoolverse.sabsorted.messaging.fake.AlertRig
+import com.itoolverse.sabsorted.messaging.fake.Burst
 import com.itoolverse.sabsorted.messaging.fake.alert
 import com.itoolverse.sabsorted.messaging.fake.code
 import org.junit.Assert.assertEquals
@@ -148,5 +149,34 @@ class PosterBlindMarkTest {
         rig.post(code(100, received = 100))
 
         assertEquals(emptyList<String>(), rig.marks.reads)
+    }
+
+    // No note is written while a code is urgent, so a burst leaves them all owed: an owed one may give way.
+    @Test
+    fun everyCodeOfABurstIsHeardAndTheNewestAreListed() {
+        val faults =
+            listOf(100L, 700L, 1_500L).flatMap { every ->
+                listOf(false, true).mapNotNull { isUnshowable ->
+                    val burst = Burst(every, isUnshowable, markMs = 10).play()
+                    "$every $isUnshowable: unheard ${burst.unheard}, newest missing ${burst.newestMissing}"
+                        .takeIf { burst.unheard.isNotEmpty() || burst.newestMissing.isNotEmpty() }
+                }
+            }
+
+        assertEquals(emptyList<String>(), faults)
+    }
+
+    @Test
+    fun aDeathBeforeTheOwedNoteIsWrittenLeavesTheOneThatGaveWayUnseen() {
+        rig.android.off.add("summary")
+        rig.android.onCancelled = { rig.life.dieAt = rig.life.effects }
+        val codes = (1L..KEPT + 1).map { code(it, received = it) }
+        rig.queue(codes)
+        rig.executor.runAll()
+        rig.restart()
+
+        val gone = codes.filter { it.key.tag in rig.android.cancels }
+        assertEquals(1, gone.size)
+        assertEquals(false, rig.marks.holds(gone.single().key))
     }
 }

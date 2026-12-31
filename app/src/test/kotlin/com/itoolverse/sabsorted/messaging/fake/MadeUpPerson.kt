@@ -64,6 +64,7 @@ class MadeUpPerson(
     ) {
         val stood = if (tag == SUMMARY_TAG) book.stoodFor() else setOf(tag)
         book.dismissed.addAll(stood)
+        book.foundSinceSwiped.removeAll(stood)
         book.gone.addAll(stood)
         book.messages[tag]?.let { alert ->
             // Gone before any look could see it, so the poster may take it for lost and post it once more.

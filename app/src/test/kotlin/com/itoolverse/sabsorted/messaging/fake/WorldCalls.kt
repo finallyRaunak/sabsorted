@@ -198,6 +198,7 @@ class WorldCalls(
         val received = alert.listDateMs.takeIf { it >= firstOfProcess }
         val asCode = alert(alert.listDateMs, true, alert.listDateMs, received, key = alert.key)
         upgraded.add(tag)
+        if (tag in book.dismissed) book.foundSinceSwiped.add(tag)
         if (alert.way == AlertWay.SILENT) book.silentFirst.add(tag)
         book.messages[tag] = asCode
         book.allowedSounds.merge(tag, 1, Int::plus)
