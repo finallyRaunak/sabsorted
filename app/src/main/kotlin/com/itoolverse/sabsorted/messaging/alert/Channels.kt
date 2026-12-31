@@ -51,8 +51,10 @@ class AlertChannels(
     fun ensureAll() {
         val channels =
             AlertChannelId.entries.map {
-                NotificationChannel(it.id, context.getString(it.title), it.importance).apply {
-                    description = context.getString(it.about)
+                // Without its channel an alert is dropped, so one is made even where its name cannot be read.
+                val name = runCatching { context.getString(it.title) }.getOrDefault(it.id)
+                NotificationChannel(it.id, name, it.importance).apply {
+                    description = runCatching { context.getString(it.about) }.getOrNull()
                 }
             }
         context.getSystemService(NotificationManager::class.java).createNotificationChannels(channels)

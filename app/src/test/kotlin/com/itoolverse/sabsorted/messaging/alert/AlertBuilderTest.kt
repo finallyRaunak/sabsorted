@@ -6,6 +6,8 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.RemoteInput
 import android.content.Context
+import android.content.ContextWrapper
+import android.content.res.Resources
 import android.os.Bundle
 import android.os.Parcel
 import androidx.test.core.app.ApplicationProvider
@@ -318,6 +320,18 @@ class AlertBuilderTest {
         assertEquals(NotificationManager.IMPORTANCE_DEFAULT, made.getValue("other").importance)
         assertNotNull(made.getValue("other").sound)
         assertTrue(made.values.all { it.name.isNotBlank() && !it.description.isNullOrBlank() })
+    }
+
+    @Test
+    fun `names that cannot be read do not keep the channels from being made`() {
+        val broken =
+            object : ContextWrapper(context) {
+                override fun getResources(): Resources = error("no resources")
+            }
+
+        AlertChannels(broken).ensureAll()
+
+        assertEquals(AlertChannelId.entries.size, manager.notificationChannels.size)
     }
 
     @Test
