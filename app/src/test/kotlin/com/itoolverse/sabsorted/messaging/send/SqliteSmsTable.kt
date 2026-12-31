@@ -5,6 +5,7 @@ import androidx.sqlite.SQLiteStatement
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
 import com.itoolverse.sabsorted.data.store.SmsTable
+import com.itoolverse.sabsorted.data.store.StoreDraft
 
 /** The columns of Android's SMS table that sending touches, in a real SQLite, so that each selection is run. */
 internal class SqliteSmsTable : SmsTable {
@@ -18,7 +19,7 @@ internal class SqliteSmsTable : SmsTable {
     init {
         connection.execSQL(
             "CREATE TABLE sms (_id INTEGER PRIMARY KEY, address TEXT, body TEXT, date INTEGER, " +
-                "type INTEGER, read INTEGER, seen INTEGER, sub_id INTEGER DEFAULT -1)",
+                "type INTEGER, read INTEGER, seen INTEGER, sub_id INTEGER DEFAULT -1, thread_id INTEGER)",
         )
     }
 
@@ -61,6 +62,28 @@ internal class SqliteSmsTable : SmsTable {
         called()
         return prepared("SELECT _id, date FROM sms WHERE $selection ORDER BY _id", arguments) { statement ->
             buildList { while (statement.step()) add(statement.getLong(0) to statement.getLong(1)) }
+        }
+    }
+
+    override fun drafts(): List<StoreDraft> {
+        called()
+        val columns = "_id, thread_id, address, body, date, sub_id"
+        val sql = "SELECT $columns FROM sms WHERE type=3 ORDER BY date DESC, _id DESC"
+        return prepared(sql, emptyList()) { row ->
+            buildList {
+                while (row.step()) {
+                    add(
+                        StoreDraft(
+                            id = row.getLong(0),
+                            threadId = if (row.isNull(1)) null else row.getLong(1),
+                            address = if (row.isNull(2)) "" else row.getText(2),
+                            body = if (row.isNull(3)) "" else row.getText(3),
+                            dateMs = row.getLong(4),
+                            subId = row.getInt(5).takeIf { it >= 0 },
+                        ),
+                    )
+                }
+            }
         }
     }
 

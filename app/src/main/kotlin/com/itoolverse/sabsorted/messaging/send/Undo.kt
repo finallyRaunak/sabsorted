@@ -13,10 +13,13 @@ internal class Undo(
      * not: the sends are as they were.
      */
     suspend fun giveBack(operationId: Long): Boolean {
+        val chat = records.read { it.sendsOf(operationId) }?.firstOrNull()?.chatKey
+        // Where the notes of the draft cannot be settled, the text stays in the chat as "Not sent".
+        val isSafe = chat != null && drafts.canPutBack(chat)
         val given =
             records.change { dao ->
                 val sends = dao.sendsOf(operationId)
-                if (sends.isEmpty() || sends.any { it.state != SendState.UNDO_WAIT }) return@change null
+                if (!isSafe || sends.isEmpty() || sends.any { it.state != SendState.UNDO_WAIT }) return@change null
                 sends.forEach { dao.move(it.id, SendState.UNDO_WAIT, SendState.DRAFT) }
                 drafts.putBack(dao, sends)
                 sends

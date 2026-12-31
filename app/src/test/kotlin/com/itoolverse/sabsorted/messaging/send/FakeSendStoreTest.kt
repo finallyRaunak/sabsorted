@@ -1,5 +1,6 @@
 package com.itoolverse.sabsorted.messaging.send
 
+import com.itoolverse.sabsorted.data.store.OutgoingSms
 import com.itoolverse.sabsorted.data.store.StoreAnswer
 import com.itoolverse.sabsorted.messaging.fake.FakeSendStore
 import com.itoolverse.sabsorted.messaging.fake.StoreCall
@@ -15,6 +16,8 @@ class FakeSendStoreTest : SendStoreContract() {
     override fun loseAccess() {
         store.hasAccess = false
     }
+
+    override fun leaveDraft(sms: OutgoingSms) = store.leaveDraft(sms.address, sms.body, sms.dateMs)
 
     override fun loseTheInsertAnswer() {
         store.losesInsertAnswer = true

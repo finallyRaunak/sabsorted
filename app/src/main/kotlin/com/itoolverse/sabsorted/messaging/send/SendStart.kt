@@ -1,5 +1,7 @@
 package com.itoolverse.sabsorted.messaging.send
 
+import com.itoolverse.sabsorted.data.settings.NewChatSim
+
 /** What became of a tap on Send. */
 sealed interface SendStart {
     /** The undo time is running. */
@@ -28,6 +30,9 @@ sealed interface SendStart {
      */
     data object GivenBack : SendStart
 
+    /** The draft holds text the box has not shown, from elsewhere. Nothing is sent: show the draft first. */
+    data object DraftChanged : SendStart
+
     /** The box holds nothing to send, as after a second tap. */
     data object NoDraft : SendStart
 
@@ -45,6 +50,7 @@ sealed interface SendStart {
 data class SendChoices(
     val undoMs: Long = 0,
     val deliveryReports: Boolean = false,
+    val newChatSim: NewChatSim = NewChatSim.PHONE_DEFAULT,
 )
 
 /** Calls [work] after [delayMs], while the process lives and no longer. */

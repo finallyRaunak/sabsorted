@@ -6,9 +6,11 @@ import androidx.sqlite.SQLiteException
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
 import com.itoolverse.sabsorted.data.db.GuardedDriver
+import com.itoolverse.sabsorted.data.db.SafeFiles
 import com.itoolverse.sabsorted.data.db.openUser
 import com.itoolverse.sabsorted.data.fake.CrashingDriver
 import com.itoolverse.sabsorted.data.fake.OpenDatabases
+import com.itoolverse.sabsorted.data.settings.NewChatSim
 import com.itoolverse.sabsorted.data.store.SmsAccess
 import com.itoolverse.sabsorted.data.user.DraftRow
 import com.itoolverse.sabsorted.data.user.SendRow
@@ -23,11 +25,30 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import org.junit.rules.TemporaryFolder
 import java.io.Closeable
+import java.io.File
 import java.util.concurrent.Executor
 
 internal const val CHAT = "+910000000001"
 internal const val TEXT = "made-up text"
 internal const val UNDO_MS = 5_000L
+
+// The box as these tests use it: it has seen whatever there was when it was read.
+internal fun Sender.boxRead() = drafts.boxRead()
+
+internal suspend fun Sender.saveDraft(
+    mark: Long,
+    draft: DraftRow,
+): Boolean {
+    val recipients = draft.recipients.split('\n')
+    val box = BoxText(draft.chatKey, recipients, draft.body, draft.attachmentFiles, seen = mark)
+    return drafts.save(box, mark).end == SaveEnd.SAVED
+}
+
+internal suspend fun Sender.fromBox(
+    chatKey: String,
+    recipients: List<String>,
+    subId: Int,
+) = fromBox(chatKey, recipients, subId, seen = Long.MAX_VALUE, tappedAt = drafts.boxRead())
 
 /** Ends the process. An Error, so that nothing of ours takes it for a failure to handle. */
 internal class Killed : Error("made-up death")
@@ -71,6 +92,66 @@ internal class SendWorld : Closeable {
     /** True for a call of user.db that is to fail. */
     var failsDatabaseCall: () -> Boolean = { false }
     var choicesFail = false
+    var newChatSim = NewChatSim.PHONE_DEFAULT
+
+    /** A write of the file of copied drafts throws while this is true. */
+    var failsFiles = false
+
+    /** Set, writes of that file succeed that many times and then fail. */
+    var failsFilesAfter: Int? = null
+
+    /** The next writes of that file fail, this many of them. */
+    var failsNextFiles = 0
+
+    /** The process ends at this write of that file, counted from 1. */
+    var diesAtFileWrite = 0
+
+    private val files =
+        object : SafeFiles() {
+            override fun write(
+                file: File,
+                text: String,
+            ) {
+                point()
+                if (diesAtFileWrite > 0 && --diesAtFileWrite == 0) {
+                    dieAt = points
+                    throw Killed()
+                }
+                if (failsNextFiles > 0) {
+                    failsNextFiles--
+                    error("made up failure")
+                }
+                check(!failsFiles && failsFilesAfter != 0) { "made up failure" }
+                failsFilesAfter = failsFilesAfter?.dec()
+                super.write(file, text)
+            }
+
+            override fun sync(path: File) = Unit
+        }
+    var failsFileReads = false
+
+    /** How a number is keyed; in these tests the key of a chat is its number until this is changed. */
+    var keyRule: (String) -> String = { it }
+
+    private val keys =
+        object : DraftKeys {
+            override suspend fun chatKey(
+                address: String,
+                subId: Int?,
+            ) = keyRule(address)
+
+            override suspend fun chatKeyNow(recipients: List<String>) =
+                recipients.map(keyRule).sorted().joinToString(",")
+        }
+
+    /** Every file of the folder but the database, as one text. */
+    fun filesText() =
+        folder.root
+            .listFiles()
+            .orEmpty()
+            .filterNot { it.name.startsWith("user.db") }
+            .joinToString("\n") { it.name + "\n" + it.readText() }
+
     val lock = Mutex()
 
     var undoMs = 0L
@@ -85,8 +166,15 @@ internal class SendWorld : Closeable {
         private set
     var dieAt = Int.MAX_VALUE
 
+    val isDead get() = points >= dieAt
+
     private val port =
         object : SmsPort by radio {
+            override fun parts(
+                text: String,
+                subId: Int,
+            ): List<String> = radio.parts(text, subId).also { atParts() }
+
             override fun send(
                 address: String,
                 parts: List<String>,
@@ -102,6 +190,9 @@ internal class SendWorld : Closeable {
         }
 
     val work = FakeUniqueWork()
+
+    /** Run once the text is divided: after every check of a send, before its commit. */
+    var atParts: () -> Unit = {}
 
     /** Run as Android is about to be called. */
     var atSend: () -> Unit = {}
@@ -135,6 +226,8 @@ internal class SendWorld : Closeable {
 
             override suspend fun bringUpToDate(sendId: Long) = book.bringUpToDate(sendId)
 
+            override fun holdsSuccess(sendId: Long) = book.holdsSuccess(sendId)
+
             override suspend fun settle() {
                 isSettled = true
                 book.settle()
@@ -153,7 +246,8 @@ internal class SendWorld : Closeable {
     val databasesThere get() = databases
 
     fun point() {
-        if (++points == dieAt) throw Killed()
+        // Everything after that point fails too: what catches the end of the process does not carry on.
+        if (++points >= dieAt) throw Killed()
     }
 
     private fun open() = openUser(folder.root.resolve("user.db").path, driver)
@@ -184,11 +278,17 @@ internal class SendWorld : Closeable {
             results = results,
             choices = {
                 check(!choicesFail) { "made up failure" }
-                SendChoices(undoMs, reports)
+                SendChoices(undoMs, reports, newChatSim)
             },
             timer = { delayMs, work -> timers += delayMs to work },
             clock = { now },
             io = Dispatchers.Unconfined,
+            notes =
+                DraftNotes(folder.root, files) {
+                    check(!failsFileReads) { "made up failure" }
+                    it.readText()
+                },
+            draftKeys = keys,
             lock = lock,
         )
 

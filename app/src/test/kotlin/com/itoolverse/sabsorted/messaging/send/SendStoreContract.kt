@@ -32,6 +32,9 @@ abstract class SendStoreContract {
 
     protected abstract fun loseAccess()
 
+    /** A draft as another app leaves it. */
+    protected abstract fun leaveDraft(sms: OutgoingSms): Long
+
     /** The next insert writes its row and then fails. */
     protected abstract fun loseTheInsertAnswer()
 
@@ -148,6 +151,34 @@ abstract class SendStoreContract {
     }
 
     @Test
+    fun draftsAreThoseInTheDraftBoxAlone() {
+        store.insertFailed(sms())
+        val draft = leaveDraft(sms(body = "Unfinished.", dateMs = 7_000, subId = null))
+
+        val read = store.drafts().value().single()
+
+        assertEquals(draft, read.id)
+        assertEquals(NUMBER, read.address)
+        assertEquals("Unfinished.", read.body)
+        assertEquals(7_000L, read.dateMs)
+        assertEquals(null, read.subId)
+    }
+
+    @Test
+    fun aDraftIsDeletedOnlyWhileItIsThatDraft() {
+        val draft = leaveDraft(sms())
+        val sent = store.insertFailed(sms())
+
+        assertTrue(store.deleteDraft(ref(draft), sms(body = "Another.")).value())
+        assertEquals(MessageBox.DRAFT, boxOf(draft))
+        // The same message no longer a draft is a message, and stays.
+        assertTrue(store.deleteDraft(ref(sent), sms()).value())
+        assertEquals(MessageBox.FAILED, boxOf(sent))
+        assertTrue(store.deleteDraft(ref(draft), sms()).value())
+        assertEquals(null, boxOf(draft))
+    }
+
+    @Test
     fun withoutAccessNothingIsWrittenAndItIsSaid() {
         val id = store.insertFailed(sms())
         loseAccess()
@@ -157,6 +188,8 @@ abstract class SendStoreContract {
         assertTrue(store.find(sms()) === StoreAnswer.NoAccess)
         assertTrue(store.delete(ref(id), sms()) === StoreAnswer.NoAccess)
         assertTrue(store.outboxRows() === StoreAnswer.NoAccess)
+        assertTrue(store.drafts() === StoreAnswer.NoAccess)
+        assertTrue(store.deleteDraft(ref(id), sms()) === StoreAnswer.NoAccess)
         assertEquals(MessageBox.FAILED, boxOf(id))
     }
 }

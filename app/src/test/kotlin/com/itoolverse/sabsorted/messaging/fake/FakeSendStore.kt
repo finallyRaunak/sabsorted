@@ -7,6 +7,7 @@ import com.itoolverse.sabsorted.data.store.OutboxRow
 import com.itoolverse.sabsorted.data.store.OutgoingSms
 import com.itoolverse.sabsorted.data.store.SendStore
 import com.itoolverse.sabsorted.data.store.StoreAnswer
+import com.itoolverse.sabsorted.data.store.StoreDraft
 
 private val SENT_SIDE = setOf(MessageBox.SENT, MessageBox.OUTBOX, MessageBox.FAILED, MessageBox.QUEUED)
 
@@ -16,11 +17,12 @@ class FakeRow(
     val dateMs: Long,
     var subId: Int?,
     var box: MessageBox,
+    val threadId: Long? = null,
 ) {
     fun isMessage(sms: OutgoingSms) = address == sms.address && body == sms.body && dateMs == sms.dateMs
 }
 
-enum class StoreCall { INSERT, FIND, SET_BOX, DELETE, OUTBOX }
+enum class StoreCall { INSERT, FIND, SET_BOX, DELETE, OUTBOX, DRAFTS, DELETE_DRAFT }
 
 /**
  * Android's store as [SendStore] shows it. [beforeCall] may take access away, change the rows or throw, so that
@@ -87,6 +89,37 @@ class FakeSendStore : SendStore {
                 .filterValues { it.box == MessageBox.OUTBOX }
                 .map { (id, row) -> OutboxRow(MessageRef(MessageKind.SMS, id), row.dateMs) }
         }
+
+    override fun drafts(): StoreAnswer<List<StoreDraft>> =
+        answer(StoreCall.DRAFTS) {
+            rows
+                .filterValues { it.box == MessageBox.DRAFT }
+                .map { (id, row) -> StoreDraft(id, row.threadId, row.address, row.body, row.dateMs, row.subId) }
+                .sortedByDescending { it.dateMs }
+        }
+
+    override fun deleteDraft(
+        ref: MessageRef,
+        sms: OutgoingSms,
+    ): StoreAnswer<Boolean> =
+        answer(StoreCall.DELETE_DRAFT, whenRefused = StoreAnswer.Rows(false)) {
+            require(ref.kind == MessageKind.SMS)
+            val row = rows[ref.id]
+            if (row?.box == MessageBox.DRAFT && row.isMessage(sms)) rows.remove(ref.id)
+            rows[ref.id]?.let { it.box != MessageBox.DRAFT || !it.isMessage(sms) } ?: true
+        }
+
+    /** A draft as another app leaves it. */
+    fun leaveDraft(
+        address: String,
+        body: String,
+        dateMs: Long,
+        threadId: Long? = null,
+    ): Long {
+        val id = (rows.keys.maxOrNull() ?: 0) + 1
+        rows[id] = FakeRow(address, body, dateMs, null, MessageBox.DRAFT, threadId)
+        return id
+    }
 
     private fun allows(call: StoreCall): Boolean {
         calls += call

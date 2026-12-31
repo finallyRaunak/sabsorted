@@ -5,6 +5,7 @@ import androidx.room3.Insert
 import androidx.room3.OnConflictStrategy
 import androidx.room3.Query
 import androidx.room3.Update
+import kotlinx.coroutines.flow.Flow
 
 /** Sends, their parts, drafts and the SIM of a chat. Every change of a state names the state it expects. */
 @Dao
@@ -103,6 +104,22 @@ interface SendDao {
 
     @Query("DELETE FROM draft WHERE chat_key = :chatKey")
     suspend fun deleteDraft(chatKey: String)
+
+    @Query("SELECT * FROM draft WHERE chat_key = :chatKey")
+    fun draftChanges(chatKey: String): Flow<DraftRow?>
+
+    @Query("SELECT * FROM draft")
+    suspend fun drafts(): List<DraftRow>
+
+    /** The sends of messages dated [dateMs]. */
+    @Query("SELECT * FROM send WHERE message_date_ms = :dateMs")
+    suspend fun sendsDated(dateMs: Long): List<SendRow>
+
+    @Query("SELECT * FROM chat_sim WHERE chat_key = :chatKey")
+    suspend fun chatSim(chatKey: String): ChatSimRow?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun putChatSim(row: ChatSimRow)
 
     @Query("SELECT * FROM send_part WHERE send_id = :sendId AND attempt = :attempt AND part_index = :partIndex")
     suspend fun part(
