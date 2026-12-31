@@ -1,5 +1,10 @@
 package com.itoolverse.sabsorted.messaging.alert
 
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.content.Context
+import androidx.annotation.StringRes
+import com.itoolverse.sabsorted.R
 import com.itoolverse.sabsorted.parser.AlertChannel
 
 // Android's numbers: with no sound and no pop-up, with a sound, and with both.
@@ -14,17 +19,45 @@ private const val HIGH = 4
 enum class AlertChannelId(
     val id: String,
     val importance: Int,
+    @param:StringRes val title: Int,
+    @param:StringRes val about: Int,
 ) {
-    CODES("codes", HIGH),
-    PEOPLE("people", HIGH),
-    MONEY("money", DEFAULT),
-    ORDERS("orders", DEFAULT),
-    OFFERS("offers", LOW),
+    CODES("codes", HIGH, R.string.channel_codes, R.string.channel_codes_about),
+    PEOPLE("people", HIGH, R.string.channel_people, R.string.channel_people_about),
+    MONEY("money", DEFAULT, R.string.channel_money, R.string.channel_money_about),
+    ORDERS("orders", DEFAULT, R.string.channel_orders, R.string.channel_orders_about),
+    OFFERS("offers", LOW, R.string.channel_offers, R.string.channel_offers_about),
 
     // With a sound: the poster judges by it whether a code already seen here has rung.
-    OTHER("other", DEFAULT),
-    SPAM("spam", LOW),
-    PROBLEMS("problems", HIGH),
+    OTHER("other", DEFAULT, R.string.channel_other, R.string.channel_other_about),
+    SPAM("spam", LOW, R.string.channel_spam, R.string.channel_spam_about),
+    PROBLEMS("problems", HIGH, R.string.channel_problems, R.string.channel_problems_about),
+}
+
+/**
+ * Makes the channels. The lead calls [ensureAll] at each start and when the phone's language changes, which
+ * renames them; a channel that is there keeps what the person set.
+ */
+class AlertChannels(
+    private val context: Context,
+) {
+    @Volatile
+    private var isMade = false
+
+    fun ensure() {
+        if (!isMade) ensureAll()
+    }
+
+    fun ensureAll() {
+        val channels =
+            AlertChannelId.entries.map {
+                NotificationChannel(it.id, context.getString(it.title), it.importance).apply {
+                    description = context.getString(it.about)
+                }
+            }
+        context.getSystemService(NotificationManager::class.java).createNotificationChannels(channels)
+        isMade = true
+    }
 }
 
 internal fun AlertChannel.own(): AlertChannelId =

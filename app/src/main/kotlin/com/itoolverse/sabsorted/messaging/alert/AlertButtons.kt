@@ -35,7 +35,7 @@ object AlertButtons {
                 .orEmpty()
                 .mapNotNull { shown(it.value, CODE_CHARS) }
         val unlockFirst = privacy.appLock || !privacy.copyCodesWhileLocked
-        val copy = tap(posting, TapKind.COPY).copy(unlockFirst = unlockFirst)
+        val copy = tap(posting, TapKind.COPY).copy(unlockFirst = unlockFirst, asksApp = privacy.appLock)
         // Under app lock neither the codes nor how many there are is told. A last copy shows its text all the same.
         return if (privacy.appLock && !isLastCopy) {
             if (codes.isEmpty()) emptyList() else listOf(copy)

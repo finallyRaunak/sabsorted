@@ -103,6 +103,14 @@ class AlertButtonsTest {
     }
 
     @Test
+    fun `only app lock sends copy through the app`() {
+        val code = made(codes = codes("1111"))
+
+        assertEquals(false, buttons(code).first().asksApp)
+        assertEquals(true, buttons(code, AlertPrivacy(appLock = true)).first().asksApp)
+    }
+
+    @Test
     fun `reply waits for the SIM, names it, or opens the chat`() {
         assertEquals(listOf(read), kinds(buttons(made(), sim = ReplySim.NotYet)))
         assertEquals(listOf(TapKind.CHAT, read), kinds(buttons(made(), sim = ReplySim.OpenChat)))

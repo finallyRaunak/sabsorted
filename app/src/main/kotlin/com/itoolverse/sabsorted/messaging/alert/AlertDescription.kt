@@ -34,6 +34,8 @@ data class AlertTap(
     val subId: Int? = null,
     val slot: Int? = null,
     val chatKey: String? = null,
+    /** The app lock is on: the app is to ask for it before it does this. */
+    val asksApp: Boolean = false,
 ) {
     override fun toString() = "AlertTap($kind, $tag, $index)"
 }
