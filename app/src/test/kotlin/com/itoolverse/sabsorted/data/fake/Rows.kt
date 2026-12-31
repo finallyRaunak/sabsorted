@@ -6,6 +6,7 @@ import com.itoolverse.sabsorted.data.model.MessageKind
 import com.itoolverse.sabsorted.data.model.MessagePlace
 import com.itoolverse.sabsorted.data.user.MessageDecisionRow
 import com.itoolverse.sabsorted.parser.Category
+import com.itoolverse.sabsorted.parser.Reason
 
 /** A sorted row in the inbox. Keys and prints are made up and only have to differ. */
 @Suppress("LongParameterList") // One for each thing a test varies.
@@ -29,6 +30,7 @@ fun messageRow(
     ruleCategory: Category? = Category.GENERAL,
     keyAssumed: Boolean = false,
     partyMark: Long? = null,
+    reason: Reason? = null,
 ) = MessageRow(
     rowId = rowId,
     kind = kind,
@@ -63,7 +65,7 @@ fun messageRow(
     sortedAt = null,
     tags = "",
     category = category,
-    reason = null,
+    reason = reason,
     placement = placement,
     warnings = "",
 )

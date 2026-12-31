@@ -12,7 +12,10 @@ private const val UNSEEN = "seen=0 AND read=0"
 
 private val SMS_FOUND_COLUMNS = arrayOf("_id", "date", "seen", "address", "body", "sub_id")
 private val SMS_UNSEEN_COLUMNS = arrayOf("_id", "date", "date_sent", "sub_id", "creator", "address", "body")
-private val MMS_UNSEEN_COLUMNS = arrayOf("_id", "date", "date_sent", "sub_id", "creator")
+
+// `m_type` of a picture message that is not downloaded yet.
+private const val NOTICE_TYPE = 130L
+private val MMS_UNSEEN_COLUMNS = arrayOf("_id", "date", "date_sent", "sub_id", "creator", "m_type")
 
 /** [ReceiveStore] over Android's telephony provider. */
 @Suppress("TooManyFunctions") // One for each thing asked of the store.
@@ -49,6 +52,11 @@ class AndroidReceiveStore internal constructor(
         sinceMs: Long,
     ): StoreAnswer<List<FoundRow>> = answer { matching(sms, "date>=$sinceMs", sameSim = true) }
 
+    override fun findSmsAnyText(
+        sms: NewSms,
+        sinceMs: Long,
+    ): StoreAnswer<List<FoundRow>> = answer { matching(sms, "date>=$sinceMs", sameSim = true, anyText = true) }
+
     override fun isRepeat(
         ref: MessageRef,
         sms: NewSms,
@@ -69,6 +77,7 @@ class AndroidReceiveStore internal constructor(
         sms: NewSms,
         condition: String,
         sameSim: Boolean,
+        anyText: Boolean = false,
     ): List<FoundRow> {
         val sent = sms.sentAtMs?.takeIf { it > 0 }
         val sentIs = if (sent == null) "(date_sent IS NULL OR date_sent=0)" else "date_sent=$sent"
@@ -76,7 +85,7 @@ class AndroidReceiveStore internal constructor(
         return rows(MessageKind.SMS, SMS_FOUND_COLUMNS, selection) { row ->
             val isSame =
                 row.text("address").orEmpty() == sms.sender.orEmpty() &&
-                    row.text("body") == sms.body &&
+                    (anyText || row.text("body") == sms.body) &&
                     (!sameSim || sms.subId == null || row.subId == sms.subId)
             if (isSame) FoundRow(row.id, row.number("date") ?: 0, row.number("seen") == 1L) else null
         }.filterNotNull()
@@ -140,6 +149,7 @@ class AndroidReceiveStore internal constructor(
         row.number("date_sent")?.takeIf { it > 0 }?.let { it * unitMs },
         row.subId,
         row.text("creator"),
+        kind == MessageKind.MMS && row.number("m_type") == NOTICE_TYPE,
     )
 
     // A message is given without its sender rather than not at all.

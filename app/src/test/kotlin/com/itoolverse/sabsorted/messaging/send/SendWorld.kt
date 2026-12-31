@@ -1,0 +1,284 @@
+package com.itoolverse.sabsorted.messaging.send
+
+import androidx.sqlite.SQLiteConnection
+import androidx.sqlite.SQLiteDriver
+import androidx.sqlite.SQLiteException
+import androidx.sqlite.driver.bundled.BundledSQLiteDriver
+import androidx.sqlite.execSQL
+import com.itoolverse.sabsorted.data.db.GuardedDriver
+import com.itoolverse.sabsorted.data.db.openUser
+import com.itoolverse.sabsorted.data.fake.CrashingDriver
+import com.itoolverse.sabsorted.data.fake.OpenDatabases
+import com.itoolverse.sabsorted.data.store.SmsAccess
+import com.itoolverse.sabsorted.data.user.DraftRow
+import com.itoolverse.sabsorted.data.user.SendRow
+import com.itoolverse.sabsorted.data.user.SendState
+import com.itoolverse.sabsorted.data.user.UserDatabase
+import com.itoolverse.sabsorted.messaging.fake.FakeSendStore
+import com.itoolverse.sabsorted.messaging.fake.FakeSmsPort
+import com.itoolverse.sabsorted.messaging.fake.FakeUniqueWork
+import com.itoolverse.sabsorted.messaging.fake.SentRowsStore
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
+import org.junit.rules.TemporaryFolder
+import java.io.Closeable
+import java.util.concurrent.Executor
+
+internal const val CHAT = "+910000000001"
+internal const val TEXT = "made-up text"
+internal const val UNDO_MS = 5_000L
+
+/** Ends the process. An Error, so that nothing of ours takes it for a failure to handle. */
+internal class Killed : Error("made-up death")
+
+/**
+ * One database in memory that outlives the process: closing does nothing, so that the next process finds what
+ * was committed. A file, with a wait for the disk at each commit, is too slow for the runs here.
+ */
+private class MemoryDisk : SQLiteDriver {
+    private var connection: SQLiteConnection? = null
+
+    override fun open(fileName: String): SQLiteConnection {
+        val kept = connection ?: BundledSQLiteDriver().open(":memory:").also { connection = it }
+        // What a process that died had not committed is gone.
+        runCatching { kept.execSQL("ROLLBACK") }
+        return object : SQLiteConnection by kept {
+            override fun close() = Unit
+        }
+    }
+
+    fun close() {
+        connection?.close()
+    }
+}
+
+/** One phone: user.db, Android's store and radio, and the process that sends. */
+internal class SendWorld : Closeable {
+    // Only for the lock file that Room makes beside a database.
+    private val folder = TemporaryFolder().apply { create() }
+    private val disk = MemoryDisk()
+    val driver = CrashingDriver(GuardedDriver(disk))
+    val store = FakeSendStore()
+    val radio = FakeSmsPort()
+    private var database: UserDatabase = open()
+    private val databases =
+        object : OpenDatabases({ database }, { error("no derived data here") }) {
+            override suspend fun <T> user(work: suspend (UserDatabase) -> T): T? =
+                if (failsDatabaseCall()) null else super.user(work)
+        }
+
+    /** True for a call of user.db that is to fail. */
+    var failsDatabaseCall: () -> Boolean = { false }
+    var choicesFail = false
+    val lock = Mutex()
+
+    var undoMs = 0L
+    var reports = false
+    var now = 1_000_000L
+    var timers = mutableListOf<Pair<Long, suspend () -> Unit>>()
+    val handedOverSeen = mutableListOf<Long>()
+    var isSettled = false
+
+    /** Counts the places where the process can end; it ends at [dieAt]. */
+    var points = 0
+        private set
+    var dieAt = Int.MAX_VALUE
+
+    private val port =
+        object : SmsPort by radio {
+            override fun send(
+                address: String,
+                parts: List<String>,
+                subId: Int,
+                sent: List<ResultAddress>,
+                delivered: List<ResultAddress>?,
+            ) {
+                point()
+                atSend()
+                radio.send(address, parts, subId, sent, delivered)
+                point()
+            }
+        }
+
+    val work = FakeUniqueWork()
+
+    /** Run as Android is about to be called. */
+    var atSend: () -> Unit = {}
+
+    /** Where the calls of WorkManager run. */
+    var waitRunsOn = Executor { it.run() }
+    var book = newBook()
+        private set
+
+    private val results =
+        object : ResultRecorder {
+            override suspend fun result(
+                address: ResultAddress,
+                code: Int,
+                error: Int?,
+            ) = book.result(address, code, error)
+
+            override suspend fun delivery(
+                address: ResultAddress,
+                status: Int,
+            ) = book.delivery(address, status)
+
+            override fun handingOver() = book.handingOver()
+
+            override suspend fun notHandedOver() = book.notHandedOver()
+
+            override suspend fun handedOver(sendId: Long) {
+                handedOverSeen += sendId
+                book.handedOver(sendId)
+            }
+
+            override suspend fun bringUpToDate(sendId: Long) = book.bringUpToDate(sendId)
+
+            override suspend fun settle() {
+                isSettled = true
+                book.settle()
+            }
+        }
+
+    var sender = newSender()
+        private set
+
+    init {
+        driver.onStep = { _, _ -> point() }
+        store.beforeCall = { point() }
+    }
+
+    val dao get() = database.sends()
+    val databasesThere get() = databases
+
+    fun point() {
+        if (++points == dieAt) throw Killed()
+    }
+
+    private fun open() = openUser(folder.root.resolve("user.db").path, driver)
+
+    private fun newBook() =
+        ResultBook(
+            databases = databases,
+            store = store,
+            messages = SentRowsStore(store),
+            bootCount = radio::bootCount,
+            elapsedMs = radio::elapsedMs,
+            wait = ResultWait(work) { waitRunsOn.execute(it) },
+            clock = { now },
+            io = Dispatchers.Unconfined,
+            lock = lock,
+        )
+
+    private fun newSender() =
+        Sender(
+            databases = databases,
+            store = store,
+            messages = SentRowsStore(store),
+            port = port,
+            access =
+                object : SmsAccess {
+                    override fun isReady() = store.hasAccess
+                },
+            results = results,
+            choices = {
+                check(!choicesFail) { "made up failure" }
+                SendChoices(undoMs, reports)
+            },
+            timer = { delayMs, work -> timers += delayMs to work },
+            clock = { now },
+            io = Dispatchers.Unconfined,
+            lock = lock,
+        )
+
+    /** The process ends and another starts over the same files and phone. */
+    fun restart() {
+        dieAt = Int.MAX_VALUE
+        database.close()
+        database = open()
+        timers = mutableListOf()
+        book = newBook()
+        sender = newSender()
+    }
+
+    fun draft(
+        text: String = TEXT,
+        chat: String = CHAT,
+    ) = runBlocking {
+        sender.saveDraft(sender.boxRead(), draftRow(text, chat))
+    }
+
+    fun draftRow(
+        text: String,
+        chat: String = CHAT,
+    ) = DraftRow(chat, chat, text, updatedAt = now)
+
+    fun draftText(chat: String = CHAT) = runBlocking { dao.draft(chat)?.body }
+
+    /** The next call of user.db fails. */
+    fun failNextDatabaseCall() {
+        failsDatabaseCall = { true.also { failsDatabaseCall = { false } } }
+    }
+
+    /** Android's answer for every part of the hand-over [index]; each of [codes] is one part's. */
+    fun answer(
+        index: Int,
+        vararg codes: Int,
+    ) = runBlocking {
+        val handOver = radio.handOvers[index]
+        handOver.sent.forEachIndexed { part, address ->
+            sender.result(address, codes.getOrElse(part) { codes.last() }, null)
+        }
+    }
+
+    fun report(
+        index: Int,
+        status: Int,
+    ) = runBlocking {
+        radio.handOvers[index]
+            .delivered
+            .orEmpty()
+            .forEach { sender.delivery(it, status) }
+    }
+
+    fun operationStates() = runBlocking { sends().map { dao.operation(it.operationId)?.state } }
+
+    /** Running time passes and the job runs. */
+    fun waitRunsOut(passedMs: Long = RESULT_WAIT_MS) {
+        radio.elapsed += passedMs
+        runBlocking { results.settle() }
+    }
+
+    fun sends(): List<SendRow> = runBlocking { dao.unsettled(SendState.entries, emptyList()) }
+
+    fun states() = sends().map { it.state }
+
+    fun boxes() = store.rows.values.map { it.box }
+
+    /** The time passes and the undo timer fires. */
+    fun fire(lateMs: Long = 0) {
+        val (delayMs, work) = timers.removeAt(0)
+        radio.elapsed += delayMs + lateMs
+        runBlocking { work() }
+    }
+
+    /** The statement starting with [start] fails the [times]th time it runs. */
+    fun failStatement(
+        start: String,
+        times: Int,
+    ) {
+        var seen = 0
+        driver.onStep = { _, sql ->
+            if (sql.startsWith(start) && ++seen == times) {
+                throw SQLiteException("Error code: 13, message: made-up full disk")
+            }
+        }
+    }
+
+    override fun close() {
+        database.close()
+        disk.close()
+        folder.delete()
+    }
+}

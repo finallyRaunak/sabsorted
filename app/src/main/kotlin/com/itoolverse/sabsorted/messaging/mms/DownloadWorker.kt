@@ -1,0 +1,90 @@
+// When fetching goes on by itself: one job of WorkManager that is given nothing but its name.
+
+package com.itoolverse.sabsorted.messaging.mms
+
+import android.content.Context
+import androidx.work.Constraints
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingWorkPolicy
+import androidx.work.ListenableWorker
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequest
+import androidx.work.WorkerParameters
+import com.itoolverse.sabsorted.data.sync.UniqueWork
+import com.itoolverse.sabsorted.data.user.OperationRow
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.util.concurrent.TimeUnit
+
+internal const val PICTURE_WORK = "picture-messages"
+
+/** A fetch with no result after this long of running time is taken for lost. */
+private const val LOST_AFTER_MINUTES = 10L
+internal val LOST_AFTER_MS = TimeUnit.MINUTES.toMillis(LOST_AFTER_MINUTES)
+
+private const val FIVE = 5L
+private const val QUARTER = 15L
+private const val HOUR = 60L
+private const val SIX_HOURS = 360L
+
+// Minutes.
+private val DELAYS_MS = listOf(1L, FIVE, QUARTER, HOUR, SIX_HOURS).map(TimeUnit.MINUTES::toMillis)
+private val SOONEST_MS = TimeUnit.MINUTES.toMillis(1)
+
+/** After the [attempt]th try, which is counted from 1. */
+internal fun delayMs(attempt: Int): Long = DELAYS_MS[(attempt - 1).coerceIn(0, DELAYS_MS.lastIndex)]
+
+/** The delay after the one [operation] last waited, where tries are not counted. */
+internal fun nextDelayMs(operation: OperationRow): Long {
+    val last = operation.nextTryAt?.let { it - operation.updatedAt } ?: 0
+    return DELAYS_MS.firstOrNull { it > last } ?: DELAYS_MS.last()
+}
+
+/** When something is next to be done. */
+internal class Due(
+    val atMs: Long,
+    val needsNetwork: Boolean,
+)
+
+/** Sets the job for what is due first, and none when nothing waits. */
+internal class DownloadSchedule(
+    private val work: UniqueWork,
+    private val clock: () -> Long,
+) {
+    /** True while the job itself runs: it must neither cancel nor take the place of its own run. */
+    var isInJob = false
+
+    fun plan(dues: List<Due>) {
+        val first = dues.minByOrNull { it.atMs }
+        if (first == null) {
+            if (!isInJob) work.cancel(PICTURE_WORK)
+            return
+        }
+        val network = if (first.needsNetwork) NetworkType.CONNECTED else NetworkType.NOT_REQUIRED
+        val request =
+            OneTimeWorkRequest
+                .Builder(DownloadWorker::class.java)
+                .setInitialDelay((first.atMs - clock()).coerceAtLeast(SOONEST_MS), TimeUnit.MILLISECONDS)
+                .setConstraints(Constraints.Builder().setRequiredNetworkType(network).build())
+                .build()
+        val policy = if (isInJob) ExistingWorkPolicy.APPEND_OR_REPLACE else ExistingWorkPolicy.REPLACE
+        work.enqueue(PICTURE_WORK, policy, request)
+    }
+}
+
+/** Implemented by the application: how the worker and the receiver of results get at the downloads. */
+interface DownloadSource {
+    fun downloads(): Downloader
+}
+
+class DownloadWorker(
+    context: Context,
+    params: WorkerParameters,
+) : CoroutineWorker(context, params) {
+    override suspend fun doWork(): ListenableWorker.Result =
+        withContext(Dispatchers.IO) {
+            val source = applicationContext as? DownloadSource ?: return@withContext ListenableWorker.Result.failure()
+            source.downloads().due { isStopped }
+            ListenableWorker.Result.success()
+        }
+}

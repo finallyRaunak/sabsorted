@@ -34,6 +34,7 @@ internal class RowSource(
     val likeness: Likeness = Likeness.OTHER,
     /** Every part that could be read for [old] can be read now: the message is a print of it. */
     val isAllStillRead: Boolean = false,
+    val mayRing: Boolean = false,
 ) {
     /**
      * What [old] holds against hiding goes on: a protected code, what holds it back from sender and word rules,
@@ -46,7 +47,10 @@ internal class RowSource(
      * another code: a second alert is better than none.
      */
     val isAlerted
-        get() = old?.codeAlerted == true && (old.exactPrint == facts.exactPrint || isAllStillRead)
+        get() =
+            // Only a code that may not have sounded yet is left to ring. A row that is there keeps what it had.
+            (!mayRing && old?.exactPrint != facts.exactPrint) ||
+                (old?.codeAlerted == true && (old.exactPrint == facts.exactPrint || isAllStillRead))
 }
 
 internal fun rowFor(

@@ -8,6 +8,7 @@ import com.itoolverse.sabsorted.data.model.MessageKind
 import com.itoolverse.sabsorted.data.store.KeptRow
 import com.itoolverse.sabsorted.data.store.NewSms
 import com.itoolverse.sabsorted.data.store.OpenRows
+import com.itoolverse.sabsorted.data.store.PictureTables
 import com.itoolverse.sabsorted.data.store.ReceiveTables
 import com.itoolverse.sabsorted.data.store.Row
 import com.itoolverse.sabsorted.data.store.RowSource
@@ -17,10 +18,13 @@ private val SCHEMA =
         "CREATE TABLE sms (_id INTEGER PRIMARY KEY, address TEXT, body TEXT, date INTEGER, " +
             "date_sent INTEGER DEFAULT 0, sub_id INTEGER DEFAULT -1, type INTEGER, read INTEGER DEFAULT 0, " +
             "seen INTEGER DEFAULT 0, creator TEXT)",
-        "CREATE TABLE pdu (_id INTEGER PRIMARY KEY, date INTEGER, date_sent INTEGER DEFAULT 0, " +
+        "CREATE TABLE pdu (_id INTEGER PRIMARY KEY AUTOINCREMENT, date INTEGER, date_sent INTEGER DEFAULT 0, " +
             "sub_id INTEGER DEFAULT -1, msg_box INTEGER, m_type INTEGER, read INTEGER DEFAULT 0, " +
-            "seen INTEGER DEFAULT 0, creator TEXT)",
-        "CREATE TABLE addr (_id INTEGER PRIMARY KEY, msg_id INTEGER, address TEXT, type INTEGER)",
+            "seen INTEGER DEFAULT 0, creator TEXT, tr_id TEXT, ct_l TEXT, exp INTEGER, m_size INTEGER, " +
+            "sub TEXT, sub_cs INTEGER, v INTEGER, thread_id INTEGER, ct_t TEXT)",
+        "CREATE TABLE part (_id INTEGER PRIMARY KEY, mid INTEGER, seq INTEGER, ct TEXT, cid TEXT, cl TEXT, " +
+            "name TEXT, chset INTEGER, text TEXT, data BLOB)",
+        "CREATE TABLE addr (_id INTEGER PRIMARY KEY, msg_id INTEGER, address TEXT, type INTEGER, charset INTEGER)",
     )
 
 /**
@@ -67,9 +71,73 @@ class FakeReceiveTables {
         column: String,
     ): Long? = query("SELECT $column FROM ${tableOf(kind)} WHERE _id=$id").single().number(column)
 
+    /** Android takes no address of a picture message. */
+    var refusesAddresses = false
+
+    /** How many rows of picture messages were handed to the picture store. */
+    var pictureRowsGiven = 0
+
+    /** The query of a picture message's rows fails. */
+    var failsPictureQueries = false
+
+    /** The query of the SMS table fails. */
+    var failsSmsQueries = false
+
+    private val threads = mutableListOf<String>()
+
+    /** The values of one column of a picture message, as text. */
+    fun pictureText(
+        id: Long,
+        column: String,
+    ): String? = query("SELECT $column FROM pdu WHERE _id=$id").single().text(column)
+
+    fun count(table: String): Long = query("SELECT COUNT(*) AS n FROM $table").single().number("n")!!
+
+    /** The address rows of a picture message, as "type address charset". */
+    fun addressesOf(id: Long): List<String> =
+        query("SELECT type, address, charset FROM addr WHERE msg_id=$id ORDER BY _id").map {
+            "${it.number("type")} ${it.text("address")} ${it.number("charset")}"
+        }
+
+    fun thread(address: String): Long {
+        if (address !in threads) threads.add(address)
+        return threads.indexOf(address) + 1L
+    }
+
+    internal val pictureTables: PictureTables =
+        object : PictureTables {
+            override fun messages(): RowSource {
+                val all = source("pdu", null)
+                return RowSource { columns, selection, order ->
+                    check(!failsPictureQueries) { "made-up failure" }
+                    all.open(columns, selection, order).also { pictureRowsGiven += it.count }
+                }
+            }
+
+            override fun addresses(mmsId: Long) = source("addr", "msg_id=$mmsId")
+
+            override fun insertNotice(values: Map<String, Any>): Long =
+                if (refuses) 0 else add("pdu", values + ("creator" to creator))
+
+            override fun insertAddress(
+                mmsId: Long,
+                values: Map<String, Any>,
+            ): Long = if (refuses || refusesAddresses) 0 else add("addr", values + ("msg_id" to mmsId))
+
+            override fun threadOf(address: String): Long = thread(address)
+
+            override fun addressOfThread(threadId: Long): String? = threads.getOrNull(threadId.toInt() - 1)
+        }
+
     internal val tables: ReceiveTables =
         object : ReceiveTables {
-            override fun messages(kind: MessageKind) = source(tableOf(kind), null)
+            override fun messages(kind: MessageKind): RowSource {
+                val all = source(tableOf(kind), null)
+                return RowSource { columns, selection, order ->
+                    check(!failsSmsQueries || kind != MessageKind.SMS) { "made-up failure" }
+                    all.open(columns, selection, order)
+                }
+            }
 
             override fun addresses(mmsId: Long) = source("addr", "msg_id=$mmsId")
 
@@ -101,7 +169,7 @@ class FakeReceiveTables {
 
     private fun tableOf(kind: MessageKind) = if (kind == MessageKind.SMS) "sms" else "pdu"
 
-    private fun add(
+    internal fun add(
         table: String,
         values: Map<String, Any?>,
     ): Long {
@@ -119,11 +187,12 @@ class FakeReceiveTables {
         value: Any?,
     ) = when (value) {
         null -> bindNull(index)
+        is ByteArray -> bindBlob(index, value)
         is Number -> bindLong(index, value.toLong())
         else -> bindText(index, value.toString())
     }
 
-    private fun source(
+    internal fun source(
         table: String,
         always: String?,
     ) = RowSource { columns, selection, order ->
@@ -135,8 +204,27 @@ class FakeReceiveTables {
         Listed(query(sql))
     }
 
-    private fun query(sql: String): List<Row> =
+    /** A statement that changes rows, with the arguments of its marks. How many rows changed. */
+    internal fun change(
+        sql: String,
+        arguments: List<Any?> = emptyList(),
+    ): Int {
         connection.prepare(sql).use { statement ->
+            arguments.forEachIndexed { index, value -> statement.bind(index + 1, value) }
+            statement.step()
+        }
+        return query("SELECT changes() AS n").single().number("n")!!.toInt()
+    }
+
+    internal fun bytes(sql: String): ByteArray? =
+        connection.prepare(sql).use { if (it.step() && !it.isNull(0)) it.getBlob(0) else null }
+
+    internal fun query(
+        sql: String,
+        arguments: List<Any?> = emptyList(),
+    ): List<Row> =
+        connection.prepare(sql).use { statement ->
+            arguments.forEachIndexed { index, value -> statement.bind(index + 1, value) }
             buildList {
                 while (statement.step()) {
                     val values =

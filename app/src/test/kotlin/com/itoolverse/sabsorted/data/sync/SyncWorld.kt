@@ -79,6 +79,17 @@ class SyncWorld(
     val phoneState = FakePhoneState()
 
     var sorted = 0
+
+    /** What the writer told of as just sorted. */
+    val sortedRefs = mutableListOf<MessageRef>()
+
+    /** Those of them that a rebuild wrote. */
+    val rebuiltRefs = mutableListOf<MessageRef>()
+
+    /** What sync asks to tell whether a code may still ring. */
+    var floorMs: Long? = null
+    val others = mutableSetOf<MessageRef>()
+    var ringClock = 0L
     val facts = mutableListOf<SenderFacts>()
 
     /** Runs before each full sort, to change something meanwhile or to fail. */
@@ -250,6 +261,11 @@ class SyncWorld(
                 phone,
                 own,
                 phone,
+                sortedRows = { refs, isRebuild ->
+                    sortedRefs.addAll(refs)
+                    if (isRebuild) rebuiltRefs.addAll(refs)
+                },
+                codeRing = CodeRing({ floorMs }, { it in others }, { ringClock }),
             )
         import = FirstImport(store, databases, writer, phone, pageSize)
         contacts = ContactChanges(phone, databases, lock, phone, own)
