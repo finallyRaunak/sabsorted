@@ -19,8 +19,8 @@ import com.itoolverse.sabsorted.messaging.fake.LIST_DATE
 import com.itoolverse.sabsorted.messaging.fake.MADE_NUMBER
 import com.itoolverse.sabsorted.messaging.fake.codes
 import com.itoolverse.sabsorted.messaging.fake.made
-import com.itoolverse.sabsorted.messaging.fake.posting
 import com.itoolverse.sabsorted.messaging.fake.madeKey
+import com.itoolverse.sabsorted.messaging.fake.posting
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull

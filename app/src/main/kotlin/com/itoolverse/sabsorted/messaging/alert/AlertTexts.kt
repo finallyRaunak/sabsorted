@@ -71,11 +71,26 @@ private fun AlertWords.standIn(
 ): String =
     word(
         when (alert.content) {
-            AlertContent.PICTURE_WAITING -> Word.PICTURE_WAITING
-            AlertContent.UNREADABLE -> Word.UNREADABLE
-            AlertContent.UNREADABLE_PICTURE -> Word.UNREADABLE_PICTURE
-            AlertContent.NOT_KEPT_UNREADABLE -> Word.NOT_KEPT_UNREADABLE
-            AlertContent.NOT_KEPT_PICTURE -> Word.NOT_KEPT_PICTURE
+            AlertContent.PICTURE_WAITING -> {
+                Word.PICTURE_WAITING
+            }
+
+            AlertContent.UNREADABLE -> {
+                Word.UNREADABLE
+            }
+
+            AlertContent.UNREADABLE_PICTURE -> {
+                Word.UNREADABLE_PICTURE
+            }
+
+            AlertContent.NOT_KEPT_UNREADABLE -> {
+                Word.NOT_KEPT_UNREADABLE
+            }
+
+            AlertContent.NOT_KEPT_PICTURE -> {
+                Word.NOT_KEPT_PICTURE
+            }
+
             AlertContent.TEXT, AlertContent.LAST_COPY -> {
                 when {
                     isHidden -> Word.NEW_MESSAGE

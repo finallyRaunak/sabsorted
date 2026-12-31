@@ -18,6 +18,7 @@ private const val PLAIN_TITLE = "SabSorted"
 private const val QUIET_GROUP = "quiet:"
 
 /** What an alert needs to know from the rest of the app. Each answers at once: no database, file or contacts. */
+@Suppress("LongParameterList") // One for each thing asked of the rest of the app.
 class AlertSources(
     val privacy: () -> AlertPrivacy,
     val replySims: ReplySims,

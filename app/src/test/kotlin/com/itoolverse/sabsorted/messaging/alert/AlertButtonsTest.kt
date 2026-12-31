@@ -2,8 +2,8 @@ package com.itoolverse.sabsorted.messaging.alert
 
 import com.itoolverse.sabsorted.messaging.fake.codes
 import com.itoolverse.sabsorted.messaging.fake.made
-import com.itoolverse.sabsorted.messaging.fake.posting
 import com.itoolverse.sabsorted.messaging.fake.madeKey
+import com.itoolverse.sabsorted.messaging.fake.posting
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -123,7 +123,10 @@ class AlertButtonsTest {
     fun `while locked, with hiding on the lock screen off, both copy buttons are there`() {
         val shown = OPEN.copy(hideOnLockScreen = false)
 
-        assertEquals(listOf(copy, copy, reply), kinds(buttons(made(codes = codes("1111", "2222")), shown, isLocked = true)))
+        assertEquals(
+            listOf(copy, copy, reply),
+            kinds(buttons(made(codes = codes("1111", "2222")), shown, isLocked = true)),
+        )
     }
 
     @Test

@@ -5,8 +5,8 @@ import com.itoolverse.sabsorted.messaging.fake.LIST_DATE
 import com.itoolverse.sabsorted.messaging.fake.MADE_NUMBER
 import com.itoolverse.sabsorted.messaging.fake.codes
 import com.itoolverse.sabsorted.messaging.fake.made
-import com.itoolverse.sabsorted.messaging.fake.posting
 import com.itoolverse.sabsorted.messaging.fake.madeKey
+import com.itoolverse.sabsorted.messaging.fake.posting
 import com.itoolverse.sabsorted.parser.AlertChannel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -21,6 +21,7 @@ class AlertTextsTest {
     private val open = AlertPrivacy()
     private val locked = AlertPrivacy(appLock = true)
 
+    @Suppress("LongParameterList") // Each test names only what it turns.
     private fun of(
         posting: Posting,
         privacy: AlertPrivacy = open,
@@ -160,7 +161,12 @@ class AlertTextsTest {
         // The first code rides in the intent of Copy, which no one else can read.
         val read = listOfNotNull(shown.title, shown.text, shown.subText, shown.publicTitle)
         assertFalse((read + shown.buttons.map { it.label }).any { "482913" in it || "771100" in it || "Secret" in it })
-        assertEquals("482913", shown.buttons.first().tap.code)
+        assertEquals(
+            "482913",
+            shown.buttons
+                .first()
+                .tap.code,
+        )
     }
 
     @Test
