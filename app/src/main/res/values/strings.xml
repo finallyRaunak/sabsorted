@@ -44,6 +44,11 @@
     <string name="alert_header">New messages</string>
     <string name="alert_not_sent">Not sent</string>
     <string name="alert_not_sent_text">Your message is kept in the chat.</string>
+    <string name="alert_not_sent_many_text">Your messages are kept in their chats.</string>
+    <plurals name="alert_not_sent_count">
+        <item quantity="one">%d message not sent</item>
+        <item quantity="other">%d messages not sent</item>
+    </plurals>
     <string name="alert_maybe_sent">Not sure if sent</string>
     <string name="alert_maybe_sent_text">Your message may not have been sent. Check the chat.</string>
     <string name="alert_choose_sim">Choose a SIM</string>

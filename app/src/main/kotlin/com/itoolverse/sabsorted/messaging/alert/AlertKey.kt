@@ -3,7 +3,7 @@ package com.itoolverse.sabsorted.messaging.alert
 import com.itoolverse.sabsorted.data.model.MessageRef
 
 /** Problems the person is told of. */
-enum class ProblemKind { UNSENT, CHOOSE_SIM, STORAGE_REFUSED, STORAGE_LOW, ROLE_LOST, REPLY_LOST }
+enum class ProblemKind { UNSENT, CHOOSE_SIM, STORAGE_REFUSED, STORAGE_LOW, ROLE_LOST, REPLY_LOST, UNSENT_MANY }
 
 /**
  * Which alert it is. [tag] holds ids and times only, as other apps can read it: never a sender, text or print.

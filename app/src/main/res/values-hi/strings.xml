@@ -43,6 +43,11 @@
     <string name="alert_header">नए संदेश</string>
     <string name="alert_not_sent">नहीं भेजा गया</string>
     <string name="alert_not_sent_text">आपका संदेश चैट में रखा है।</string>
+    <string name="alert_not_sent_many_text">आपके मैसेज उनकी चैट में रखे हैं।</string>
+    <plurals name="alert_not_sent_count">
+        <item quantity="one">%d मैसेज नहीं भेजा गया</item>
+        <item quantity="other">%d मैसेज नहीं भेजे गए</item>
+    </plurals>
     <string name="alert_maybe_sent">पता नहीं भेजा गया या नहीं</string>
     <string name="alert_maybe_sent_text">हो सकता है आपका संदेश न गया हो। चैट देखें।</string>
     <string name="alert_choose_sim">SIM चुनें</string>

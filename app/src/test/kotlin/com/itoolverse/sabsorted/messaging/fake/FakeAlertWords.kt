@@ -14,5 +14,7 @@ class FakeAlertWords : AlertWords {
 
     override fun summary(count: Int) = "<$count more>"
 
+    override fun notSentCount(count: Int) = "<$count not sent>"
+
     override fun lastCopyPart(part: Int) = "<only copy, part $part>"
 }

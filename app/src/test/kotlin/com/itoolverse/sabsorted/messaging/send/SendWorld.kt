@@ -16,6 +16,7 @@ import com.itoolverse.sabsorted.data.user.DraftRow
 import com.itoolverse.sabsorted.data.user.SendRow
 import com.itoolverse.sabsorted.data.user.SendState
 import com.itoolverse.sabsorted.data.user.UserDatabase
+import com.itoolverse.sabsorted.messaging.alert.MessageAlerts
 import com.itoolverse.sabsorted.messaging.fake.FakeSendStore
 import com.itoolverse.sabsorted.messaging.fake.FakeSmsPort
 import com.itoolverse.sabsorted.messaging.fake.FakeUniqueWork
@@ -214,6 +215,21 @@ internal class SendWorld : Closeable {
     /** Run as Android is about to be called. */
     var atSend: () -> Unit = {}
 
+    private val watched =
+        object : SendWatch {
+            override suspend fun watch(sendId: Long) {
+                watch?.watch(sendId)
+            }
+
+            override suspend fun watchSending() {
+                watch?.watchSending()
+            }
+
+            override suspend fun look() {
+                watch?.look()
+            }
+        }
+
     /** Where the calls of WorkManager run. */
     var waitRunsOn = Executor { it.run() }
     var book = newBook()
@@ -270,6 +286,14 @@ internal class SendWorld : Closeable {
         keptMs: Long = 3_600_000L,
     ) = ReplyJournal(folder.root, DraftNotes(folder.root, files), files, name, keptMs) { now }
 
+    /** Told of the sends, as the alerts of the app are. */
+    var watch: SendWatch? = null
+
+    fun newFailedSends(
+        alerts: MessageAlerts,
+        isChatOnScreen: (String) -> Boolean = { false },
+    ) = FailedSends(databases, alerts, folder.root, files, isChatOnScreen) { now }.also { watch = it }
+
     fun newQuickReply(replies: ReplySends = sender.replies) =
         QuickReply(
             replies = replies,
@@ -318,6 +342,7 @@ internal class SendWorld : Closeable {
             clock = { now },
             io = Dispatchers.Unconfined,
             lock = lock,
+            failures = watched,
         )
 
     private fun newSender() =

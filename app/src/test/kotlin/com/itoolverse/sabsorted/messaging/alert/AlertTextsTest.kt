@@ -17,7 +17,7 @@ import org.junit.Test
 private const val SECRET_BODY = "Secret words 482913"
 
 class AlertTextsTest {
-    private val texts = AlertTexts(FakeAlertWords())
+    private val texts = AlertTexts(FakeAlertWords()) { 20 }
     private val open = AlertPrivacy()
     private val locked = AlertPrivacy(appLock = true)
 
@@ -337,6 +337,15 @@ class AlertTextsTest {
         assertEquals("<NOT_SENT_TEXT>", problem(ProblemKind.UNSENT, isSendSure = true).text)
         assertEquals("<MAYBE_SENT>", problem(ProblemKind.UNSENT).title)
         assertEquals("<MAYBE_SENT_TEXT>", problem(ProblemKind.UNSENT).text)
+    }
+
+    @Test
+    fun `several that were not sent are one alert that counts them and opens the app`() {
+        val shown = problem(ProblemKind.UNSENT_MANY, chatKey = null)
+
+        assertEquals("<20 not sent>", shown.title)
+        assertEquals("<NOT_SENT_MANY_TEXT>", shown.text)
+        assertEquals(TapKind.APP, shown.content.kind)
     }
 
     @Test
