@@ -7,6 +7,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** The phone state file could not be read. */
 class PhoneStateUnavailable : Exception("phone state unavailable")
@@ -112,12 +113,19 @@ private fun bySim(stored: String): Pair<Int, String>? {
 /**
  * A damaged [file] is kept in [damagedFolder]. What follows it says so, has no confirmed bin limit and no
  * consent, and automatic removal waits (DATA-40). The app lock is on, because it may have been.
+ *
+ * [onAlertsChanged] is called after a save that changed a SIM's set country, and once at most for a damaged file
+ * that is replaced; it must not wait for this file.
  */
 class PhoneStateStore(
     file: File,
     damagedFolder: File,
     scope: CoroutineScope = CoroutineScope(Dispatchers.IO + SupervisorJob()),
+    private val onAlertsChanged: () -> Unit = {},
 ) : PhoneStateRepository {
+    // Where the replacement cannot be written the damage is found again at each read, and whoever is told reads.
+    private val isDamageTold = AtomicBoolean()
+
     private val preferences =
         PreferencesFile(
             file,
@@ -126,10 +134,21 @@ class PhoneStateStore(
             PHONE_STATE_FIELDS,
             ::PhoneStateUnavailable,
             DamagedFolder(damagedFolder),
-            ::afterDamage,
+            {
+                if (isDamageTold.compareAndSet(false, true)) onAlertsChanged()
+                afterDamage()
+            },
         )
 
     override val state: Flow<PhoneState> = preferences.values
 
-    override suspend fun update(change: (PhoneState) -> PhoneState) = preferences.update(change)
+    override suspend fun update(change: (PhoneState) -> PhoneState): Boolean {
+        var isCountryChanged = false
+        val isSaved =
+            preferences.update { before ->
+                change(before).also { isCountryChanged = it.simCountries != before.simCountries }
+            }
+        if (isSaved && isCountryChanged) onAlertsChanged()
+        return isSaved
+    }
 }

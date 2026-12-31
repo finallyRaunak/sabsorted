@@ -23,6 +23,7 @@ internal class DecisionsFile(
     private val newGenerationId: () -> String,
     private val driver: SQLiteDriver,
     private val files: SafeFiles,
+    private val onReplaced: () -> Unit,
 ) {
     private val marker = DamageMarker(file, damaged, files)
     private val folder = files.folderOf(file)
@@ -31,6 +32,9 @@ internal class DecisionsFile(
     private var broken = false
 
     private var movedOnOpen = false
+
+    /** A damaged one was set aside, and its successor not yet made. */
+    private var isSetAside = false
 
     /** `quick_check` has passed in this process. */
     private var checked = false
@@ -103,7 +107,10 @@ internal class DecisionsFile(
         settingAside = true
         try {
             val done = marker.setAside { tell() }
-            if (done) broken = false
+            if (done) {
+                broken = false
+                isSetAside = true
+            }
             return done
         } finally {
             settingAside = false
@@ -154,6 +161,10 @@ internal class DecisionsFile(
         files.sync(fresh)
         files.move(fresh, file)
         files.sync(folder)
+        if (replaces || isSetAside) {
+            isSetAside = false
+            onReplaced()
+        }
         return true
     }
 }

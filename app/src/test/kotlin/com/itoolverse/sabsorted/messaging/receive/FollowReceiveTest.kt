@@ -31,7 +31,7 @@ class FollowReceiveTest {
         val ref = store.smsRef(store.android.addSms("body" to "hi", "creator" to OWN_PACKAGE))
         val reduced = ReducedState(EndRecordFile(File(folder.root, "ends")), { NOW }, 7, { 1 }, { 1 })
         val start =
-            MessagingStart(reduced, { done.add("sort") }) {
+            MessagingStart(reduced, { done.add("sort") }, {}) {
                 done.add("${it.word} ${phone.state.first().isSmsCreatorTrusted}")
             }
         val follow =

@@ -13,6 +13,7 @@ import com.itoolverse.sabsorted.data.fake.CrashingDriver
 import com.itoolverse.sabsorted.data.fake.FakeImports
 import com.itoolverse.sabsorted.data.fake.FakeMessageStore
 import com.itoolverse.sabsorted.data.fake.FakePhone
+import com.itoolverse.sabsorted.data.fake.NO_HOOK
 import com.itoolverse.sabsorted.data.identity.OwnNumbers
 import com.itoolverse.sabsorted.data.model.MessageRef
 import com.itoolverse.sabsorted.data.repository.ImportProgress
@@ -142,7 +143,7 @@ internal class SequenceApp(
         val catchUp = CatchUp(access, lock, phone, phone)
         val countries = Countries(settings, phone)
         val decisions = DecisionWriter(access, store, countries, phone, own, phone)
-        repo = StoredDecisionRepository(access, decisions, catchUp) {}
+        repo = StoredDecisionRepository(access, decisions, catchUp, NO_HOOK) {}
         val sorting = MessageSorting(SenderFactsReader(phone, store, phone, own), countries, own, phone)
         val ring = CodeRing({ floorMs }, { live[it]?.uid?.isOthers == true }, phone::nowMs)
         val writer =

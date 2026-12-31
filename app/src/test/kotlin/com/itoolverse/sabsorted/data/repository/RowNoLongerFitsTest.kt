@@ -4,6 +4,7 @@
 package com.itoolverse.sabsorted.data.repository
 
 import com.itoolverse.sabsorted.data.fake.MADE_UP_TIME
+import com.itoolverse.sabsorted.data.fake.NO_HOOK
 import com.itoolverse.sabsorted.data.fake.filePart
 import com.itoolverse.sabsorted.data.fake.storedMms
 import com.itoolverse.sabsorted.data.fake.storedSms
@@ -37,7 +38,7 @@ class RowNoLongerFitsTest {
 
     private val world by lazy { ListWorld(sync) }
 
-    private val person by lazy { StoredDecisionRepository(sync.databases, sync.decisions, sync.catchUp) {} }
+    private val person by lazy { StoredDecisionRepository(sync.databases, sync.decisions, sync.catchUp, NO_HOOK) {} }
 
     private suspend fun started() {
         sync.startup.run()

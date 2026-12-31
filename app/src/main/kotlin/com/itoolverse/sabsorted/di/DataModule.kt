@@ -210,7 +210,11 @@ object DataModule {
         catchUp: CatchUp,
         rebuild: Rebuild,
         app: CoroutineScope,
-    ): DecisionRepository = StoredDecisionRepository(databases, writer, catchUp) { app.launch { rebuild.run() } }
+    ): DecisionRepository =
+        // To be replaced by the hook that keeps the alert snapshot.
+        StoredDecisionRepository(databases, writer, catchUp, { _, write -> write() }) {
+            app.launch { rebuild.run() }
+        }
 
     @Provides
     @Singleton
