@@ -130,14 +130,10 @@ internal class SendSide(
     private val journal = ReplyJournal(phone.folder, notes, phone.files, clock = { phone.now })
 
     private val notices: ReplyNotices =
-        AlertReplyNotices(
-            alerts = alerts,
-            lost = { chatKey ->
-                phone.toldLost += chatKey
-                alerts.problem(AlertKey.Problem(ProblemKind.REPLY_LOST, ++phone.problems), chatKey)
-            },
-            sure = failed::nowSure,
-        )
+        AlertReplyNotices(failed) { chatKey ->
+            phone.toldLost += chatKey
+            alerts.problem(AlertKey.Problem(ProblemKind.REPLY_LOST, ++phone.problems), chatKey)
+        }
     val quickReply =
         QuickReply(sender.replies, smsPort::sims, keys, journal, notices, isReduced = {
             receive.reduced.isOn
