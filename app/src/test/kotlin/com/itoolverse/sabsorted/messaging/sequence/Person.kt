@@ -1,0 +1,185 @@
+// What the person does: writing and sending, the buttons of an alert, rules about senders, the app itself.
+
+package com.itoolverse.sabsorted.messaging.sequence
+
+import android.content.Intent
+import android.provider.Telephony
+import com.itoolverse.sabsorted.data.repository.DecisionOutcome
+import com.itoolverse.sabsorted.data.settings.UndoTime
+import com.itoolverse.sabsorted.data.user.SendState
+import com.itoolverse.sabsorted.data.user.SenderList
+import com.itoolverse.sabsorted.messaging.alert.AlertKey
+import com.itoolverse.sabsorted.messaging.alert.EXTRA_CHAT
+import com.itoolverse.sabsorted.messaging.alert.EXTRA_HEARD
+import com.itoolverse.sabsorted.messaging.alert.EXTRA_SUB
+import com.itoolverse.sabsorted.messaging.alert.EXTRA_TAG
+import com.itoolverse.sabsorted.messaging.alert.Posting
+import com.itoolverse.sabsorted.messaging.alert.TapKind
+import com.itoolverse.sabsorted.messaging.alert.alertWant
+import com.itoolverse.sabsorted.messaging.mms.TextPick
+import com.itoolverse.sabsorted.messaging.mms.photo
+import com.itoolverse.sabsorted.messaging.send.BoxText
+import com.itoolverse.sabsorted.messaging.send.OutsideIntent
+import com.itoolverse.sabsorted.messaging.send.replyCall
+
+private fun World.tapped(
+    way: Way,
+    chat: String,
+): Tapped {
+    val n = ++model.made
+    return Tapped("made-up ${way.name.lowercase()} m$n.", way, chat).also {
+        it.tappedIn = process
+        it.troublesAtTap = model.troubles
+        model.taps += it
+        note("  taps $way m$n to ${chat.takeLast(1)}")
+    }
+}
+
+private fun World.ran(
+    tap: Tapped,
+    work: suspend Process.() -> Unit,
+) {
+    if (background(work)) {
+        tap.isDone = true
+    } else if (phone.isDead) {
+        tap.deaths++
+    }
+}
+
+// What has come back to the box goes when the person writes something else there.
+private fun World.overwrite(chat: String) {
+    val draft = process.databases.userNow { it.sends().draft(keyOf(chat)) } ?: return
+    model.taps.filter { it.text in draft.body }.forEach { it.isOverwritten = true }
+}
+
+internal fun World.sendFromBox(step: Step) {
+    val chat = SENDERS[step.a % SENDERS.size]
+    background {
+        phone.settings.update {
+            it.copy(undoTime = if (step.b % 3 == 0) UndoTime.OFF else UndoTime.entries.last())
+        }
+    }
+    if (phone.user.isUnreadable || phone.user.held != null) return
+    overwrite(chat)
+    val tap = tapped(Way.BOX, chat)
+    ran(tap) {
+        val drafts = send.sender.drafts
+        val mark = drafts.boxRead()
+        drafts.save(BoxText(keyOf(chat), listOf(chat), tap.text, seen = mark), mark)
+        send.sender.fromBox(keyOf(chat), listOf(chat), 1, seen = drafts.boxRead(), tappedAt = drafts.boxRead())
+    }
+}
+
+internal fun World.sendPicture(step: Step) {
+    val chat = SENDERS[step.a % SENDERS.size]
+    if (phone.user.isUnreadable || phone.user.held != null) return
+    overwrite(chat)
+    val tap = tapped(Way.PICTURE, chat)
+    ran(tap) {
+        val drafts = send.sender.drafts
+        val mark = drafts.boxRead()
+        drafts.save(BoxText(keyOf(chat), listOf(chat), tap.text, seen = mark), mark)
+        send.attachments.attach(keyOf(chat), listOf(chat), TextPick(photo(4_000), "image/jpeg", "a.jpg"), 1, emptySet())
+        send.pictureSender.fromBox(keyOf(chat), listOf(chat), 1, drafts.boxRead(), drafts.boxRead())
+    }
+}
+
+private fun World.sends() = process.databases.userNow { it.sends().unsettled(SendState.entries, emptyList()) }
+
+internal fun World.undo(step: Step) {
+    val waiting = sends().filter { it.state == SendState.UNDO_WAIT }
+    if (waiting.isEmpty()) return
+    val send = waiting[step.a % waiting.size]
+    note("  undo")
+    background { this.send.sender.undo(send.id) }
+}
+
+internal fun World.retry(step: Step) {
+    val failed = sends().filter { it.state == SendState.FAILED || it.state == SendState.UNKNOWN }
+    if (failed.isEmpty()) return
+    val row = failed[step.a % failed.size]
+    model.taps.filter { it.text == row.body }.forEach { it.retries++ }
+    note("  retry ${row.body}")
+    background {
+        if (row.kind.name == "MMS") {
+            send.pictureSender.retry(row.id, 1, row.attempt)
+        } else {
+            send.sender.retry(row.id, 1, row.attempt)
+        }
+    }
+}
+
+internal fun World.alertTap(step: Step) {
+    val alerts = listed().mapNotNull { (tag, posting) -> (posting as? Posting.Message)?.let { tag to it } }
+    if (alerts.isEmpty()) return
+    val (tag, posting) = alerts[step.a % alerts.size]
+    val alert = posting.alert
+    val extras =
+        mapOf(EXTRA_TAG to tag, EXTRA_HEARD to posting.heard, EXTRA_SUB to 1, EXTRA_CHAT to alert.chatKey)
+    // Only a message that has its row can be answered or marked read: the others have no such button.
+    val kind =
+        when (if (alert.key is AlertKey.Row) step.b % 5 else 3 + step.b % 2) {
+            0, 1 -> TapKind.REPLY
+            2 -> TapKind.MARK_READ
+            3 -> TapKind.COPY
+            else -> TapKind.SWIPED
+        }
+    val chat = alert.chatKey?.removePrefix("PHONE_NUMBER:")
+    val tap = chat?.takeIf { kind == TapKind.REPLY && alert.sender != null }?.let { tapped(Way.REPLY, it) }
+    if (tap == null) {
+        note("  $kind on ${tag.substringBefore(':')}")
+        // The person has seen what they act on.
+        if (kind == TapKind.SWIPED) phone.android.dismiss(tag)
+    }
+    val want = alertWant(kind.name, extras::get) { tap?.text } ?: return
+    if (tap == null) background { send.actions.on(want) } else ran(tap) { send.actions.on(want) }
+}
+
+internal fun World.callReply(step: Step) {
+    val chat = SENDERS[step.a % SENDERS.size]
+    val tap = tapped(Way.CALL, chat)
+    val intent =
+        OutsideIntent(
+            "android.intent.action.RESPOND_VIA_MESSAGE",
+            "smsto:$chat",
+            { name -> tap.text.takeIf { name == Intent.EXTRA_TEXT } },
+            { null },
+        )
+    val call = replyCall(intent, false, phone.clock.now())
+    ran(tap) { send.quickReply.handle(call) {} }
+    // Android gives the intent again to the process that comes after one which ended with it.
+    if (phone.isDead) {
+        model.redeliver = { ran(tap) { send.quickReply.handle(replyCall(intent, true, phone.clock.now())) {} } }
+    }
+}
+
+internal fun World.rule(step: Step) {
+    val sender = SENDERS[step.a % SENDERS.size]
+    val list = if (step.b % 2 == 0) SenderList.BLOCKED else SenderList.MUTED
+    val saved = if (list == SenderList.BLOCKED) model.blocked else model.muted
+    val on = step.b % 6 < 4
+    note("  $list ${sender.takeLast(1)} = $on")
+    // A rule is made on a screen: the app is open, and has looked for missed alerts before the tap.
+    open()
+    // Unknown while it is being made: what is lifted may already count as lifted.
+    if (!on) saved -= sender
+    if (on) (if (list == SenderList.BLOCKED) model.everBlocked else model.everMuted) += sender
+    background {
+        val decided = data.decisions.setOnList(keyOf(sender), list, on)
+        if (decided.outcome != DecisionOutcome.DONE) return@background
+        if (on) {
+            saved += sender
+            model.savedAtDeath["$list $sender"] = model.deaths
+        } else {
+            // One asked for earlier, which waited for the database, has been saved before this one.
+            saved -= sender
+        }
+    }
+}
+
+internal fun World.roleToggle() {
+    phone.role = !phone.role
+    note("  role ${phone.role}")
+    val isSmsApp = phone.role
+    background { events.on(Telephony.Sms.Intents.ACTION_DEFAULT_SMS_PACKAGE_CHANGED, isSmsApp) }
+}
