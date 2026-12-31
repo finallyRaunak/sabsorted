@@ -104,6 +104,27 @@ class QuickReplyTest {
         assertEquals(listOf(Told.CHOOSE_SIM), world.told)
     }
 
+    // Two names are a choice that cannot be told, not no choice.
+    @Test
+    fun twoDifferentNamesOnAPhoneWithOneSimAsk() {
+        oneSim()
+
+        deliver(call(extras = arrayOf(TEXT_EXTRA to TEXT, INDEX_EXTRA to 1, "subscription" to 2)))
+
+        assertKept()
+        assertEquals(listOf(Told.CHOOSE_SIM), world.told)
+    }
+
+    @Test
+    fun theSameNameTwiceOrBesideNoneIsOneName() {
+        listOf(2 to 2, 2 to -1, "1" to 2).forEach { (first, older) ->
+            deliver(call(extras = arrayOf(TEXT_EXTRA to TEXT, INDEX_EXTRA to first, "subscription" to older)))
+            world.radio.elapsed += 60_000
+        }
+
+        assertEquals(listOf(2, 2, 2), sims())
+    }
+
     @Test
     fun aSimIdThatIsNoneIsNoName() {
         oneSim()

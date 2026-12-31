@@ -28,6 +28,8 @@ class ReplyCall(
     val isAgain: Boolean,
     val cameMs: Long,
     val isUnreadable: Boolean,
+    /** The request names two SIMs that are not the same: [subId] is then null. */
+    val isTwoSims: Boolean = false,
 ) {
     override fun toString() = "ReplyCall(content hidden)"
 }
@@ -55,6 +57,7 @@ fun replyCall(
         isAgain = isAgain,
         cameMs = cameMs,
         isUnreadable = read.isFailure,
+        isTwoSims = named.size > 1,
     )
 }
 
@@ -195,10 +198,10 @@ class QuickReply(
         val active = runCatching { sims() }.getOrNull()
         // The SIM the call names, or none: only where it names none does the one SIM of the phone stand for it.
         val sim =
-            if (call.subId == null) {
+            if (call.subId == null && !call.isTwoSims) {
                 active?.singleOrNull()?.subId
             } else {
-                call.subId.takeIf { named -> active.orEmpty().any { it.subId == named } }
+                call.subId?.takeIf { named -> active.orEmpty().any { it.subId == named } }
             }
         // Something is wrong with the app itself: it sends nothing, and asks for no SIM.
         val isShut = runCatching { isReduced() }.getOrDefault(true)

@@ -697,7 +697,7 @@ The same states and steps apply, with the differences below. The message and its
 
 Android's own call service [sends such a reply itself](https://android.googlesource.com/platform/packages/services/Telecomm/+/refs/heads/android17-release/src/com/android/server/telecom/RespondViaSmsManager.java). The app is asked only by a call app, such as a phone maker's, that hands it to the SMS app.
 
-- The SIM the request names is used if it is in the phone, also on a phone with one SIM; if it is not, nothing is sent: the text is kept in the chat and an alert asks to choose a SIM. Where none is named (no id, a negative one, or not a number), the only SIM is used, and with two nothing is sent and the same alert asks.
+- The SIM the request names is used if it is in the phone, also on a phone with one SIM; if it is not, nothing is sent: the text is kept in the chat and an alert asks to choose a SIM. A request that names two different SIMs is kept and asked about in the same way. Where none is named (no id, a negative one, or not a number), the only SIM is used, and with two nothing is sent and the same alert asks.
 - It is handed over at most once. A request given again after the app died is only kept. The same text to the same numbers on the same SIM within 2 seconds of one that was sent is ignored.
 - A text that was cut, or is for more people than can be sent to, is not sent in part. What cannot be sent is kept and told; what cannot be kept is told as lost.
 
