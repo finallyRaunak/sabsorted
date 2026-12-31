@@ -33,7 +33,9 @@ internal data class Evidence(
     val notePrint: String?,
     /** There was a row when the page was sorted, and there is none now. */
     val isRowGone: Boolean,
-)
+) {
+    override fun toString() = "Evidence(content hidden)"
+}
 
 /**
  * The doubted messages of one write that were read again. Such a reading is newer than the evidence it was
