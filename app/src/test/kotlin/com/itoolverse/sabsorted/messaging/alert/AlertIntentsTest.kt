@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -102,6 +103,15 @@ class AlertIntentsTest {
         assertEquals("+910000012345", sent.getStringExtra(EXTRA_CHAT))
         assertEquals(3, sent.getIntExtra(EXTRA_SUB, -1))
         assertEquals(1, sent.getIntExtra(EXTRA_INDEX, -1))
+    }
+
+    @Test
+    fun `the answer says whether its button showed the SIM`() {
+        val shown = intents.of(AlertTap(TapKind.REPLY, "SMS:1:10", 40, subId = 3, slot = 2)).sent()
+        val notShown = intents.of(AlertTap(TapKind.REPLY, "SMS:2:10", 40, subId = 3)).sent()
+
+        assertTrue(shown.getBooleanExtra(EXTRA_SIM_SHOWN, false))
+        assertFalse(notShown.getBooleanExtra(EXTRA_SIM_SHOWN, true))
     }
 
     @Test
