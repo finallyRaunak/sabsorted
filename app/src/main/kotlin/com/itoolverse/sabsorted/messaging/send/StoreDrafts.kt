@@ -76,16 +76,16 @@ internal class StoreDrafts(
         shown: StoreDraft?,
         old: String?,
     ): Boolean {
+        // Where it cannot be told whether the chat has a copy, it is cleared as any other.
         val chat = notes.hash(chatKey)
-        val mark = if (old == null) NO_ROW else notes.hash(old)
-        val print = shown?.let(::printOf)
-        val isHashed = mark != null && (shown == null || print != null)
-        val held = chat?.takeIf { isHashed }?.let { held(it) } ?: return false
+        val held = chat?.let { held(it) } ?: return true
+        val mark = old?.let(notes::hash) ?: NO_ROW
+        val print = shown?.let(::printOf).orEmpty()
         return notes.change { all ->
             val marked = all.copies.map { if (it in held) it.copy(clearing = mark) else it }
             val added =
                 if (shown != null && all.copies.none { it.isOf(shown) }) {
-                    listOf(Copied(chat, shown.id, shown.dateMs, print.orEmpty(), pending = NEVER, clearing = mark))
+                    listOf(Copied(chat, shown.id, shown.dateMs, print, pending = NEVER, clearing = mark))
                 } else {
                     emptyList()
                 }
@@ -93,18 +93,15 @@ internal class StoreDrafts(
         }
     }
 
-    /** The delete that [clearing] announced was not made. */
-    fun abandon(chatKey: String) {
+    /** Whether a draft of another app is noted as copied into the draft of [chatKey]. */
+    fun holdsCopy(chatKey: String): Boolean {
         val chat = notes.hash(chatKey)
-        notes.change { all ->
-            val copies = all.copies.map { if (it.chat == chat) it.copy(clearing = null) else it }
-            all.copy(copies = copies.filterNot { it.chat == chat && it.pending == NEVER && it.clearing == null })
-        }
+        return notes.read()?.copies?.any { it.chat == chat } == true
     }
 
     /**
      * Brings the notes of [chatKey] in line with [body], its draft now or null for none. False when that could not
-     * be written: then the draft is not to be changed.
+     * be written: then a draft that holds a copy is not to be changed, and no text is appended or put back.
      */
     fun settle(
         chatKey: String,
@@ -117,13 +114,7 @@ internal class StoreDrafts(
         return notes.change { all ->
             Notes(
                 all.copies.mapNotNull { if (it.chat == chat) settled(it, print) else it },
-                all.handIns.mapNotNull {
-                    when {
-                        it.chat != chat || it.pending == null -> it
-                        it.pending == print -> it.copy(pending = null)
-                        else -> null
-                    }
-                },
+                all.handIns.map { if (it.chat == chat && it.pending == print) it.copy(pending = null) else it },
             )
         }
     }
@@ -143,12 +134,15 @@ internal class StoreDrafts(
         }
     }
 
-    /** The draft of [chatKey] goes into a message dated [dateMs]. False when that could not be noted. */
+    /**
+     * The draft of [chatKey] goes into a message dated [dateMs]. False when a copy is known to be in it and that
+     * could not be noted. Where it cannot be told, it is sent: a copy that shows again is the smaller harm.
+     */
     suspend fun sentIn(
         chatKey: String,
         dateMs: Long,
     ): Boolean {
-        val held = notes.hash(chatKey)?.let { held(it) } ?: return false
+        val held = notes.hash(chatKey)?.let { held(it) } ?: return true
         return notes.change { all ->
             all.copy(copies = all.copies.map { if (it in held) it.copy(sentDateMs = dateMs) else it })
         }
@@ -168,27 +162,15 @@ internal class StoreDrafts(
         notes.change { it.copy(copies = it.copies - gone.toSet()) }
     }
 
-    /** Before the draft of [from] moves to [to], where [body] will hold it: its notes are written for [to]. */
+    /** Before the draft of [from] moves to [to]: the notes of what it holds go with it. */
     suspend fun adopt(
         from: String,
         to: String,
-        body: String,
     ): Boolean {
-        val old = notes.hash(from)
         val new = notes.hash(to)
-        val pending = notes.hash(body)
-        val held = old?.takeIf { new != null && pending != null }?.let { held(it) } ?: return false
-        val moving = held.map { it.copy(chat = new.orEmpty(), pending = pending) }
-        return notes.change { all ->
-            val replaced = all.copies.filterNot { it.chat == new && moving.any { m -> m.print == it.print } }
-            all.copy(copies = replaced + moving)
-        }
-    }
-
-    /** After the move: what was held under [chatKey] is held under its new key. */
-    suspend fun forget(chatKey: String) {
-        val held = notes.hash(chatKey)?.let { held(it) } ?: return
-        notes.change { it.copy(copies = it.copies - held) }
+        val held = notes.hash(from)?.let { held(it) }
+        if (new == null || held == null) return true
+        return notes.change { all -> all.copy(copies = all.copies.map { if (it in held) it.copy(chat = new) else it }) }
     }
 
     /** Null when that cannot be told. */
@@ -218,7 +200,7 @@ internal class StoreDrafts(
         notes
             .read()
             ?.copies
-            ?.filter { it.chat == chat && !it.isCleared }
+            ?.filter { it.chat == chat }
             ?.filter { entry -> statesOf(entry)?.all { it == SendState.DRAFT } != false }
             ?.toSet()
 
@@ -226,7 +208,7 @@ internal class StoreDrafts(
     private suspend fun statesOf(entry: Copied): List<SendState>? {
         val date = entry.sentDateMs ?: return null
         val sends = records.read { it.sendsDated(date) }
-        return sends?.filter { notes.hash(it.chatKey) == entry.chat }?.map { it.state } ?: listOf(SendState.UNKNOWN)
+        return sends?.map { it.state } ?: listOf(SendState.UNKNOWN)
     }
 
     private suspend fun isSent(entry: Copied): Boolean {

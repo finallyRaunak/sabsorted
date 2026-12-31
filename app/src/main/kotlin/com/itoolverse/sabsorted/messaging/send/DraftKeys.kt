@@ -17,8 +17,11 @@ interface DraftKeys {
         subId: Int?,
     ): String?
 
-    /** The keys that today's rules give a chat with [recipients], one for each country a SIM may stand for. */
-    suspend fun chatKeys(recipients: List<String>): Set<String>
+    /**
+     * The key that today's rules give a chat with [recipients]. Null where it depends on the country of a SIM: a
+     * number in local form may be another person's in another country.
+     */
+    suspend fun chatKeyNow(recipients: List<String>): String?
 }
 
 /** Made by the same function that keys a stored message, so that one chat is never two. */
@@ -32,11 +35,9 @@ class NumberDraftKeys(
         subId: Int?,
     ): String = keyOf(listOf(address), subId?.let { simCountries()[it] }, OwnNumbers())
 
-    override suspend fun chatKeys(recipients: List<String>): Set<String> {
-        val own = ownNumbers()
-        // With the country of no SIM known, a number without one is read as for a message with no known SIM.
-        val countries: Collection<String?> = simCountries().values.ifEmpty { listOf(null) }
-        return countries.map { keyOf(recipients, it, own) }.toSet()
+    override suspend fun chatKeyNow(recipients: List<String>): String? {
+        val isAnywhereTheSame = recipients.all { it.trim().startsWith("+") }
+        return if (isAnywhereTheSame) keyOf(recipients, country = null, ownNumbers()) else null
     }
 
     // Several people make a group, whose key leaves out the own number.

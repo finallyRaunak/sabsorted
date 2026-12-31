@@ -96,7 +96,6 @@ class DraftGuardsTest {
             leave()
             save("edited", open())
             val shown = open()
-            world.staysDead = true
             world.dieAt = world.points + point
             val end = runCatching { save("", shown) }.getOrNull()
             world.restart()

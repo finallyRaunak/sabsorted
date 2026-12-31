@@ -158,7 +158,6 @@ class DraftFixTest {
             leave()
             save("edited", open())
             changeKey()
-            world.staysDead = true
             world.dieAt = world.points + point
             runCatching { open(NEW_KEY) }
             world.restart()
@@ -197,7 +196,6 @@ class DraftFixTest {
         for (point in 1..60) {
             world.close()
             world = SendWorld()
-            world.staysDead = true
             world.dieAt = world.points + point
             runCatching { append("shared", "intent") }
             world.restart()
@@ -245,9 +243,10 @@ class DraftFixTest {
         world.failsFileReads = true
 
         assertEquals(SaveEnd.SAVED, save("typed", chat = "+910000000002").end)
-        assertEquals(SaveEnd.NOT_SAVED, save("", open()).end)
+        // Whether there is a copy cannot be told: cleared as any other, and theirs stays.
+        assertEquals(SaveEnd.SAVED, save("", open()).end)
 
-        assertEquals("edited", world.draftText())
+        assertEquals(listOf(THEIRS), theirs())
         assertEquals(before, world.filesText())
     }
 

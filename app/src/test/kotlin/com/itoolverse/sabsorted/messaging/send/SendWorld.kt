@@ -100,6 +100,9 @@ internal class SendWorld : Closeable {
     /** Set, writes of that file succeed that many times and then fail. */
     var failsFilesAfter: Int? = null
 
+    /** The next writes of that file fail, this many of them. */
+    var failsNextFiles = 0
+
     /** The process ends at this write of that file, counted from 1. */
     var diesAtFileWrite = 0
 
@@ -110,7 +113,14 @@ internal class SendWorld : Closeable {
                 text: String,
             ) {
                 point()
-                if (diesAtFileWrite > 0 && --diesAtFileWrite == 0) throw Killed()
+                if (diesAtFileWrite > 0 && --diesAtFileWrite == 0) {
+                    dieAt = points
+                    throw Killed()
+                }
+                if (failsNextFiles > 0) {
+                    failsNextFiles--
+                    error("made up failure")
+                }
                 check(!failsFiles && failsFilesAfter != 0) { "made up failure" }
                 failsFilesAfter = failsFilesAfter?.dec()
                 super.write(file, text)
@@ -130,8 +140,8 @@ internal class SendWorld : Closeable {
                 subId: Int?,
             ) = keyRule(address)
 
-            override suspend fun chatKeys(recipients: List<String>) =
-                setOf(recipients.map(keyRule).sorted().joinToString(","))
+            override suspend fun chatKeyNow(recipients: List<String>) =
+                recipients.map(keyRule).sorted().joinToString(",")
         }
 
     /** Every file of the folder but the database, as one text. */
@@ -155,9 +165,6 @@ internal class SendWorld : Closeable {
     var points = 0
         private set
     var dieAt = Int.MAX_VALUE
-
-    /** Set, everything after that point fails too: what catches the end of the process does not carry on. */
-    var staysDead = false
 
     val isDead get() = points >= dieAt
 
@@ -239,7 +246,8 @@ internal class SendWorld : Closeable {
     val databasesThere get() = databases
 
     fun point() {
-        if (++points == dieAt || (staysDead && isDead)) throw Killed()
+        // Everything after that point fails too: what catches the end of the process does not carry on.
+        if (++points >= dieAt) throw Killed()
     }
 
     private fun open() = openUser(folder.root.resolve("user.db").path, driver)

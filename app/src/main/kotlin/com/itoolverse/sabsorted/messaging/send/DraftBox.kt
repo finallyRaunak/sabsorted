@@ -15,8 +15,9 @@ import com.itoolverse.sabsorted.data.store.StoreDraft
  *    and fromStore as they were, and save again.
  *    SAVED with no draft: take the answer's seen, drop fromStore, keep what the person has typed since.
  *    OVERTAKEN: nothing to do.
- *    OUTDATED: the draft was sent or cleared elsewhere since this box took one, so its text may be that one.
- *    Nothing was saved. Show the answer, and do not drop the box's own text without the person's say.
+ *    OUTDATED: the draft was sent, or cleared by another box, since this box took one. Nothing was saved. The
+ *    box keeps the text it has, after the answer's where there is a draft, takes the answer's seen, drops
+ *    fromStore, and tells the person. It is saved with their next change. A box's own clear never does this.
  *    NOT_SAVED: tell the person, keep the box as it is.
  * 4. Take what Drafts.observe gives only when the box has nothing unsaved and the seen given is greater than the
  *    box's. With something unsaved, save first.
@@ -54,6 +55,8 @@ class BoxText(
 ) {
     override fun toString() = "BoxText(content hidden)"
 
+    internal fun withoutStore() = BoxText(chatKey, recipients, body, files, seen, fromStore = null, isForSend)
+
     // The box holds a copy only when it showed that draft as it was copied: its app may have written it anew.
     internal fun holds(copy: StoreDraft?): Boolean {
         val shown = fromStore
@@ -64,8 +67,8 @@ class BoxText(
 }
 
 /**
- * [OVERTAKEN]: a later read of the box was saved or sent already. [OUTDATED]: the box has not taken a draft since
- * the chat's draft was sent or cleared, so its text may be that one, and it is not saved.
+ * [OVERTAKEN]: a later read of the box was saved or sent already. [OUTDATED]: the chat's draft was sent, or
+ * cleared by another box, since this one took a draft, so its text may be that one, and it is not saved.
  */
 enum class SaveEnd { SAVED, OVERTAKEN, OUTDATED, NOT_SAVED }
 

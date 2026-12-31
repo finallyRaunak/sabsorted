@@ -27,28 +27,25 @@ class Drafts internal constructor(
     private val lock: SendLock,
     private val clock: () -> Long,
 ) {
-    /** Text that the box did not put into its draft itself, given back or from outside. */
-    private class Change(
-        val number: Long,
-        val text: String,
-        val isBefore: Boolean,
-        /** The draft of another app that [text] is a copy of. */
-        val from: StoreDraft? = null,
-    )
-
     /** Our draft as read. While not [isSettled] the notes beside it cannot be written, and it is left as it is. */
     private class Own(
         val row: DraftRow?,
         val isSettled: Boolean,
     )
 
+    /** A send, or a box that emptied the draft: then [by] is what that box had seen. */
+    private class End(
+        val mark: Long,
+        val by: Long?,
+    )
+
     private val order = AtomicLong()
 
     // All three are read and changed under the send lock alone.
-    // When the draft of a chat last went into a message, or was cleared.
-    private val ended = HashMap<String, Long>()
+    // What last ended the draft of a chat.
+    private val ended = HashMap<String, End>()
     private val saved = HashMap<String, Long>()
-    private val changes = HashMap<String, MutableList<Change>>()
+    private val unshown = Unshown()
 
     /** Take it when the text is read from the box, and give it to [save] with that text. */
     fun boxRead(): Long = order.incrementAndGet()
@@ -84,19 +81,23 @@ class Drafts internal constructor(
     ): SaveResult =
         lock.locked {
             val chatKey = box.chatKey
-            val endedAt = ended[chatKey] ?: 0
+            val end = ended[chatKey]
+            // The box that emptied the draft has not taken the answer yet: what it holds is newer than that.
+            val isOwnClear = end != null && box.seen == end.by
+            val isOld = end != null && !isOwnClear && box.seen != 0L && box.seen < end.mark
             when {
-                version < maxOf(endedAt, saved[chatKey] ?: 0) -> {
-                    answer(SaveEnd.OVERTAKEN, now(chatKey))
+                version < (saved[chatKey] ?: 0) -> {
+                    answer(SaveEnd.OVERTAKEN, own(chatKey)?.row?.let { shown(it) })
                 }
 
-                box.seen != 0L && box.seen < endedAt -> {
-                    answer(SaveEnd.OUTDATED, now(chatKey))
+                isOld -> {
+                    outdated(chatKey)
                 }
 
                 else -> {
                     saved[chatKey] = version
-                    write(box)
+                    // What it showed of another app went with its own clear.
+                    write(if (isOwnClear) box.withoutStore() else box)
                 }
             }
         }
@@ -127,13 +128,22 @@ class Drafts internal constructor(
     internal fun isNewerThan(
         chatKey: String,
         seen: Long,
-    ) = latest(chatKey) > seen
+    ) = unshown.isNewerThan(chatKey, seen)
 
     /** Before the draft of [chatKey] goes into a message dated [dateMs]. Under the lock. */
     internal suspend fun sending(
         chatKey: String,
         dateMs: Long,
-    ): Boolean = own(chatKey)?.isSettled == true && store.sentIn(chatKey, dateMs)
+    ): Boolean {
+        own(chatKey)
+        return store.sentIn(chatKey, dateMs)
+    }
+
+    /**
+     * Whether text may be put back into the draft of [chatKey]: a note of it that cannot be settled would be lost
+     * by that. Under the lock.
+     */
+    internal suspend fun canPutBack(chatKey: String): Boolean = own(chatKey)?.isSettled == true
 
     /**
      * The text of [chatKey] went into a send that was tapped at [tapMark]: what was read from the box before the
@@ -143,8 +153,9 @@ class Drafts internal constructor(
         chatKey: String,
         tapMark: Long,
     ) {
-        ended[chatKey] = maxOf(tapMark, ended[chatKey] ?: 0)
-        changes.remove(chatKey)
+        saved[chatKey] = maxOf(tapMark, saved[chatKey] ?: 0)
+        ended[chatKey] = End(tapMark, by = null)
+        unshown.remove(chatKey)
     }
 
     /** Puts the text of [sends], one message, before what the box holds now. Call inside a transaction. */
@@ -170,25 +181,15 @@ class Drafts internal constructor(
     internal fun gaveBack(
         chatKey: String,
         text: String,
-    ) = changed(chatKey, Change(boxRead(), text, isBefore = true))
+    ) = unshown.add(chatKey, boxRead(), text, isBefore = true)
 
     internal suspend fun removeSent() = lock.locked { store.removeDone() }
-
-    private fun changed(
-        chatKey: String,
-        change: Change,
-    ) {
-        changes.getOrPut(chatKey) { mutableListOf() } += change
-    }
-
-    private fun latest(chatKey: String) = changes[chatKey]?.last()?.number ?: 0
 
     // What moves here is new to a box of this chat, and takes with it what was added under the old key.
     private suspend fun gather(chatKey: String): Gathered? =
         moves.gather(chatKey)?.also { gathered ->
             gathered.moved.forEach {
-                changes.remove(it.from)
-                changed(chatKey, Change(boxRead(), it.text, isBefore = !it.isAfter))
+                unshown.add(chatKey, boxRead(), it.text, isBefore = !it.isAfter)
             }
         }
 
@@ -198,7 +199,11 @@ class Drafts internal constructor(
         return Own(read.row, store.settle(chatKey, read.row?.body))
     }
 
-    private suspend fun now(chatKey: String) = own(chatKey)?.row?.let { shown(it) }
+    // Not "no draft" while ours cannot be read: the box would write its old text over it.
+    private suspend fun outdated(chatKey: String): SaveResult {
+        val own = own(chatKey) ?: return notSaved()
+        return answer(SaveEnd.OUTDATED, own.row?.let { shown(it) })
+    }
 
     private fun shown(row: DraftRow) =
         ShownDraft(recipientsOf(row.recipients), row.body, row.attachmentFiles, boxRead())
@@ -213,8 +218,9 @@ class Drafts internal constructor(
     }
 
     private suspend fun write(box: BoxText): SaveResult {
-        val own = own(box.chatKey)?.takeIf { it.isSettled } ?: return notSaved()
-        val body = withUnshown(box)
+        // A draft that no copy of another app is in saves whether or not its notes can be written.
+        val own = own(box.chatKey)?.takeIf { it.isSettled || !store.holdsCopy(box.chatKey) } ?: return notSaved()
+        val body = unshown.addedTo(box)
         val from = box.fromStore
         val isAsShown = body == from?.body && box.files == null
         val isUntouched = isAsShown && own.row == null && !box.isForSend
@@ -229,15 +235,6 @@ class Drafts internal constructor(
             else -> put(box, body, own.row)
         }
     }
-
-    // What the box has not shown is added again, or it would be written over.
-    private fun withUnshown(box: BoxText) =
-        changes[box.chatKey]
-            .orEmpty()
-            .filter { it.number > box.seen && !box.holds(it.from) }
-            .fold(box.body) { text, change ->
-                if (change.isBefore) joined(change.text, text) else joined(text, change.text)
-            }
 
     private suspend fun put(
         box: BoxText,
@@ -259,18 +256,15 @@ class Drafts internal constructor(
         val wasShown = old != null || box.fromStore != null
         val isDeleted =
             (!wasShown || store.clearing(box.chatKey, box.fromStore, old?.body)) &&
-                records.change { it.deleteDraft(box.chatKey) } != null
-        if (!isDeleted) {
-            store.abandon(box.chatKey)
-            return notSaved()
-        }
+                (old == null || records.change { it.deleteDraft(box.chatKey) } != null)
+        if (!isDeleted) return notSaved()
         if (wasShown) {
             store.settle(box.chatKey, null)
             store.removeDone()
-            ended[box.chatKey] = boxRead()
+            ended[box.chatKey] = End(boxRead(), by = box.seen)
         }
         // What was added to it went with it, and is not to be added again.
-        changes.remove(box.chatKey)
+        unshown.remove(box.chatKey)
         return answer(SaveEnd.SAVED, null)
     }
 
@@ -301,8 +295,8 @@ class Drafts internal constructor(
         if (isWritten) {
             store.settle(chatKey, text)
             val number = boxRead()
-            if (from != null) changed(chatKey, Change(number, from.body, isBefore = true, from = from))
-            changed(chatKey, Change(number, body, isBefore = false))
+            if (from != null) unshown.add(chatKey, number, from.body, isBefore = true, from = from)
+            unshown.add(chatKey, number, body, isBefore = false)
         }
         return isWritten
     }

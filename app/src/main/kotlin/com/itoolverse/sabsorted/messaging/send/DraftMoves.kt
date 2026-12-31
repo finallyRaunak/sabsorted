@@ -46,8 +46,7 @@ internal class DraftMoves(
         chatKey: String,
     ): Boolean {
         val recipients = row.recipients.split('\n').filter { it.isNotEmpty() }
-        val now = if (recipients.isEmpty()) null else orNull { keys.chatKeys(recipients) }
-        return now != null && chatKey in now && row.chatKey !in now
+        return recipients.isNotEmpty() && orNull { keys.chatKeyNow(recipients) } == chatKey
     }
 
     // Two sets of files cannot be one draft, and stay apart. Both drafts are settled before either changes.
@@ -80,13 +79,11 @@ internal class DraftMoves(
                 updatedAt = clock(),
             )
         val isMoved =
-            store.adopt(old.chatKey, to, body) &&
+            store.adopt(old.chatKey, to) &&
                 records.change { dao ->
                     dao.putDraft(row)
                     dao.deleteDraft(old.chatKey)
                 } != null
-        store.settle(to, if (isMoved) body else kept?.body)
-        if (isMoved) store.forget(old.chatKey)
         return if (isMoved) Moved(old.chatKey, old.body, isAfter = kept != null) else null
     }
 }

@@ -16,10 +16,10 @@ import kotlin.random.Random
 
 private val SEEDS = 0 until 150
 private const val ACTS = 20
-private val NUMBERS = listOf(CHAT, "+910000000002")
+private val NUMBERS = listOf(CHAT, "+910000000002", "+910000000003")
 
 /**
- * Two chats on one phone, in a random order: typing and erasing, saves that arrive late and out of order, sends,
+ * Three chats on one phone, two of which may become one, in a random order: typing and erasing, saves that arrive late and out of order, sends,
  * undo, leaving, text from outside and the same handed in again, drafts of another app and their being written
  * anew, keys that change, ends of the process, failing writes of the database and of the notes, and SIMs taken
  * out and put back. A text is a line of its own, so that each can be followed. The screen does what is written
@@ -54,6 +54,21 @@ class DraftRandomTest {
         private val random = Random(seed)
         private var number = CHAT
         private val timesRekeyed = HashMap<String, Int>()
+
+        /** The number whose key another takes on where two chats have become one. */
+        private val joined = HashMap<String, String>()
+
+        /** Every key each number has had. */
+        private val keysOf = HashMap<String, MutableSet<String>>()
+
+        /** The number each text was written, shared or left for. */
+        private val numberOf = HashMap<String, String>()
+
+        /**
+         * What may show once more, as what was done with it may not have been noted while the notes failed: a
+         * draft of another app that was there, and a shared text that was in a draft. Nothing of them is lost.
+         */
+        private val mayShowAgain = mutableSetOf<String>()
         private val keys = mutableSetOf(CHAT)
         private var box = Box(seen = 0)
 
@@ -100,6 +115,7 @@ class DraftRandomTest {
                 "switch" to ::switch,
                 "switch" to ::switch,
                 "rekey" to ::rekey,
+                "join" to ::join,
                 "send" to ::send,
                 "send" to ::send,
                 "send" to ::send,
@@ -122,11 +138,14 @@ class DraftRandomTest {
 
         private val chat get() = keyOf(number)
 
-        private fun keyOf(number: String) = timesRekeyed[number]?.let { "$it:$number" } ?: number
+        private fun keyOf(number: String): String {
+            val of = joined[number] ?: number
+            return timesRekeyed[of]?.let { "$it:$of" } ?: of
+        }
 
         fun play() {
             world.keyRule = ::keyOf
-            world.staysDead = true
+            NUMBERS.forEach { keysOf[it] = mutableSetOf(it) }
             emptyBox()
             load()
             repeat(ACTS) {
@@ -142,6 +161,8 @@ class DraftRandomTest {
             // Time passes; no two messages of one chat are written in the same millisecond.
             world.now += 1_000
             arm(failure)
+            val isNotesFailing = failure in NOTES_FAILURES
+            if (isNotesFailing) expose()
             val isKilled =
                 try {
                     run()
@@ -150,7 +171,15 @@ class DraftRandomTest {
                     true
                 }
             disarm()
+            if (isNotesFailing) expose()
             if (isKilled) startAgain()
+        }
+
+        private fun expose() {
+            val shared = handIns.map { it.second }.toSet()
+            val inDrafts = runBlocking { world.dao.drafts() }.flatMap { it.body.split("\n") }
+            mayShowAgain += inDrafts.filter { it in shared }
+            mayShowAgain += theirDrafts().map { it.value.body }
         }
 
         private fun arm(failure: Int) {
@@ -227,7 +256,11 @@ class DraftRandomTest {
             isLoaded = false
         }
 
-        private fun next() = "t${count++}".also { all += it }
+        private fun next(of: String = number) =
+            "t${count++}".also {
+                all += it
+                numberOf[it] = of
+            }
 
         private fun save(
             what: Box,
@@ -312,16 +345,29 @@ class DraftRandomTest {
 
         private fun switch() {
             leaveScreen()
-            number = NUMBERS.first { it != number }
+            number = NUMBERS.filter { it != number }.random(random)
             keys += chat
             load()
         }
 
         private fun rekey() {
             leaveScreen()
-            val of = NUMBERS.random(random)
+            val of = NUMBERS.random(random).let { joined[it] ?: it }
             timesRekeyed[of] = (timesRekeyed[of] ?: 0) + 1
-            keys += keyOf(of)
+            keysChanged()
+        }
+
+        // As where two ways of writing one number turn out to be the same.
+        private fun join() {
+            if (joined.isNotEmpty()) return
+            leaveScreen()
+            joined[NUMBERS[1]] = NUMBERS[0]
+            keysChanged()
+        }
+
+        private fun keysChanged() {
+            NUMBERS.forEach { keysOf.getValue(it) += keyOf(it) }
+            keys += NUMBERS.map(::keyOf)
             // A save of a screen for the old key that is still on its way is not played.
             late.clear()
             load()
@@ -346,7 +392,7 @@ class DraftRandomTest {
         }
 
         private fun read() {
-            if (isLoaded) late += Save(chat, box, world.sender.drafts.boxRead())
+            if (isLoaded && box.text() != clean) late += Save(chat, box, world.sender.drafts.boxRead())
         }
 
         private fun deliver() {
@@ -475,7 +521,7 @@ class DraftRandomTest {
         // The other app writes its draft anew, under us: the same row, with the same date or another.
         private fun rewrite() {
             val (id, row) = theirDrafts().randomOrNull(random) ?: return
-            val text = next()
+            val text = next(row.address)
             // What it held before is that app's to drop, unless we have copied it.
             if (row.body !in wasOurs) kept -= row.body
             val date = if (random.nextBoolean()) row.dateMs else world.now + count
@@ -548,6 +594,7 @@ class DraftRandomTest {
                     .filter { it.box != MessageBox.DRAFT && it.dateMs !in dates }
                     .distinctBy { it.dateMs }
                     .flatMap { it.body.split("\n") }
+            checkChats(sends)
             val ours = draft + inSends + loose
             val gone =
                 world.radio.handOvers
@@ -560,12 +607,35 @@ class DraftRandomTest {
             val places = ours.groupingBy { it }.eachCount()
             kept.forEach {
                 val count = places[it] ?: 0
-                val isThere = count == 1 || (count == 0 && (it in untouched || it in box.lines))
+                val isOnce = count == 1 || (count == 0 && (it in untouched || it in box.lines))
+                val isThere = isOnce || (it in mayShowAgain && (count > 0 || it in box.lines))
                 assertTrue("${where()}: $count places of $it", isThere)
             }
-            assertTrue("${where()}: sent and a draft again", (draft + shown).none { it in gone })
-            val back = (draft + shown).filter { it in cleared }
+            val returned = (draft + shown).filterNot { it in mayShowAgain }
+            assertTrue("${where()}: sent and a draft again", returned.none { it in gone })
+            val back = returned.filter { it in cleared }
             assertTrue("${where()}: cleared and back: $back", back.isEmpty())
+        }
+
+        // A text is only ever in a chat that its number has, or has had.
+        private fun checkChats(sends: List<SendRow>) {
+            val held =
+                runBlocking { world.dao.drafts() }.map { it.chatKey to it.body } +
+                    sends.map { it.chatKey to it.body.orEmpty() }
+            held.forEach { (key, body) ->
+                body.split("\n").filter { it in numberOf }.forEach {
+                    val of = numberOf.getValue(it)
+                    val had = keysOf.getValue(of) + joinedKeys(of)
+                    assertTrue("${where()}: $it of $of in the chat $key", key in had)
+                }
+            }
+        }
+
+        // Chats that became one hold each other's texts from then on, also under keys each had.
+        private fun joinedKeys(number: String): Set<String> {
+            val of = joined[number] ?: number
+            val group = NUMBERS.filter { (joined[it] ?: it) == of }
+            return if (group.size == 1) emptySet() else group.flatMap { keysOf.getValue(it) }.toSet()
         }
 
         private fun where() = "seed $seed:$acts"
@@ -573,5 +643,6 @@ class DraftRandomTest {
 
     private companion object {
         const val FAILURES = 20
+        val NOTES_FAILURES = setOf(5, 10, 11, 12)
     }
 }
