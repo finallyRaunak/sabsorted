@@ -159,6 +159,8 @@ internal fun World.rule(step: Step) {
     val saved = if (list == SenderList.BLOCKED) model.blocked else model.muted
     val on = step.b % 6 < 4
     note("  $list ${sender.takeLast(1)} = $on")
+    // A rule is made on a screen: the app is open, and has looked for missed alerts before the tap.
+    open()
     // Unknown while it is being made: what is lifted may already count as lifted.
     if (!on) saved -= sender
     if (on) (if (list == SenderList.BLOCKED) model.everBlocked else model.everMuted) += sender
