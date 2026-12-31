@@ -135,9 +135,9 @@ private class Reading(
         val subject = cleaned(text(Intent.EXTRA_SUBJECT).ifEmpty { link?.subject.orEmpty() })
         return ComposeRequest(
             recipients = few(numbers.mapNotNull(::asNumber)),
-            notNumbers = few(others.map { cut(cleaned(it), MOST_NAMED, ComposeCut.RECIPIENTS) }),
-            body = cut(body, MOST_TEXT, ComposeCut.TEXT),
-            subject = cut(subject, MOST_SUBJECT, ComposeCut.SUBJECT),
+            notNumbers = few(others.map { shortened(cleaned(it), MOST_NAMED, ComposeCut.RECIPIENTS) }),
+            body = shortened(body, MOST_TEXT, ComposeCut.TEXT),
+            subject = shortened(subject, MOST_SUBJECT, ComposeCut.SUBJECT),
             attachments = attachments(),
             cut = cut,
             refusedAttachments = refused,
@@ -170,7 +170,7 @@ private class Reading(
         return once.take(MOST_RECIPIENTS)
     }
 
-    private fun cut(
+    private fun shortened(
         text: String,
         most: Int,
         what: ComposeCut,

@@ -52,7 +52,7 @@ internal data class Notes(
 )
 
 /**
- * A small file of [folder], the app's private storage, used under the send lock alone. It holds no text, number
+ * A small file of [folder], the app's private storage, written under the send lock alone. It holds no text, number
  * or chat key: each is a keyed hash, with a random key of this install in a file beside it, so that none can be
  * tried out.
  *
@@ -70,6 +70,7 @@ class DraftNotes(
     private var key: SecretKeySpec? = null
 
     /** Null while the key cannot be read, or a new one not be kept. */
+    @Synchronized // Asked also outside the send lock: two first calls must not make two keys.
     internal fun hash(text: String): String? {
         val secret = key ?: loaded()?.also { key = it } ?: return null
         val mac = Mac.getInstance(ALGORITHM).apply { init(secret) }

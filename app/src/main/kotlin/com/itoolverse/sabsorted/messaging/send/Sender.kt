@@ -53,6 +53,19 @@ class Sender(
     private val retrying = Retry(records, rows, handOver, results)
     private val recovery = SendRecovery(records, rows, store, messages)
     private val owner = UUID.randomUUID().toString()
+    val replies: ReplySends =
+        SenderReplies(
+            records,
+            rows,
+            batch,
+            store,
+            sendLock,
+            owner,
+            outgoing = { reply, dateMs ->
+                outgoing(reply.chatKey, reply.recipients.distinct(), reply.body, reply.subId, dateMs)
+            },
+            nextDateMs = ::nextDateMs,
+        )
 
     /**
      * The operations whose undo time is counted here, oldest first. Only these can be undone
@@ -143,7 +156,12 @@ class Sender(
             }
         }
 
-    override suspend fun reply(reply: Reply): ReplyEnd = locked { startReply(reply) }
+    override suspend fun reply(reply: Reply): ReplyEnd =
+        when (replies.send(reply, replies.date()).end) {
+            Replied.HANDED_ON, Replied.PARTLY -> ReplyEnd.HANDED_ON
+            Replied.KEPT -> ReplyEnd.KEPT
+            Replied.LOST -> ReplyEnd.LOST
+        }
 
     override suspend fun simFor(chatKey: String): SimAnswer = sims.forChat(chatKey)
 
@@ -310,18 +328,5 @@ class Sender(
         val isInTime = isSameBoot && late != null && late <= LATE_LIMIT_MS
         val sends = if (isInTime) records.read { it.sendsOf(operation) } else null
         if (sends == null) records.failWaiting(operation) else batch.handAll(sends)
-    }
-
-    private suspend fun startReply(reply: Reply): ReplyEnd {
-        val recipients = reply.recipients.distinct()
-        if (recipients.isEmpty() || reply.body.isBlank()) return ReplyEnd.LOST
-        val message = outgoing(reply.chatKey, recipients, reply.body, reply.subId)
-        val sends = records.change { it.create(message, owner) }
-        return if (sends == null) rows.keep(message) else handOverReply(sends)
-    }
-
-    private suspend fun handOverReply(sends: List<SendRow>): ReplyEnd {
-        val end = if (batch.addRows(sends)) batch.handAll(sends) else batch.giveBackOrFail(sends)
-        return if (end is SendStart.HandedOver) ReplyEnd.HANDED_ON else ReplyEnd.KEPT
     }
 }

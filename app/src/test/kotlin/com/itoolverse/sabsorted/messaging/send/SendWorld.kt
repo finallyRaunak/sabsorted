@@ -74,6 +74,8 @@ private class MemoryDisk : SQLiteDriver {
     }
 }
 
+internal enum class Told { CHOOSE_SIM, UNSENT, LOST }
+
 /** One phone: user.db, Android's store and radio, and the process that sends. */
 internal class SendWorld : Closeable {
     // Only for the lock file that Room makes beside a database.
@@ -241,6 +243,37 @@ internal class SendWorld : Closeable {
         driver.onStep = { _, _ -> point() }
         store.beforeCall = { point() }
     }
+
+    /** What the person was told of a quick reply. */
+    val told = mutableListOf<Told>()
+
+    fun newQuickReply(replies: ReplySends = sender.replies) =
+        QuickReply(
+            replies = replies,
+            sims = radio::sims,
+            keys = keys,
+            journal = ReplyJournal(folder.root, DraftNotes(folder.root, files), files) { now },
+            notices = notices,
+            elapsedMs = radio::elapsedMs,
+        )
+
+    private val notices =
+        object : ReplyNotices {
+            override fun chooseSim(chatKey: String) = tell(Told.CHOOSE_SIM)
+
+            override fun unsent(
+                chatKey: String?,
+                sendId: Long?,
+            ) = tell(Told.UNSENT)
+
+            override fun lost(chatKey: String?) = tell(Told.LOST)
+
+            private fun tell(what: Told) {
+                point()
+                told += what
+                point()
+            }
+        }
 
     val dao get() = database.sends()
     val databasesThere get() = databases
