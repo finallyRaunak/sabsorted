@@ -22,6 +22,7 @@ import com.itoolverse.sabsorted.data.user.OperationState
 import com.itoolverse.sabsorted.data.user.OperationType
 import com.itoolverse.sabsorted.data.user.SendRow
 import com.itoolverse.sabsorted.data.user.SendState
+import kotlin.coroutines.cancellation.CancellationException
 import kotlin.random.Random
 
 /** One that was just added. [transactionId] is the row's own, of a picture message. */
@@ -39,11 +40,22 @@ internal class UnsentRecords(
 ) {
     private fun isUnsent(added: Added) = added.sendState != null && added.message.box == MessageBox.FAILED
 
-    /** For the hold that adds them. A database that is not to be had leaves them without. */
+    /**
+     * For the hold that adds them, which must not throw once a message is in: its messages would go without their
+     * rows. One without a record shows as "Not sure if sent".
+     */
     suspend fun write(added: List<Added>) {
         val unsent = added.filter(::isUnsent)
         if (unsent.isEmpty()) return
-        databases.user { user -> user.withWriteTransaction { unsent.forEach { insert(user, it) } } }
+        try {
+            databases.user { user -> user.withWriteTransaction { unsent.forEach { insert(user, it) } } }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (
+            @Suppress("TooGenericExceptionCaught", "SwallowedException") unwritten: Exception,
+        ) {
+            // Nothing to keep of it: its message may name content.
+        }
     }
 
     private suspend fun insert(
@@ -88,7 +100,8 @@ internal class UnsentRecords(
             val ref = one.message.ref
             val row =
                 databases.requireDerived { it.dao().rowsAt(ref.kind, listOf(ref.id)) }.singleOrNull() ?: return@forEach
-            databases.requireUser { it.restores().setSendChat(ref.kind, ref.id, row.chatKey) }
+            val exact = printsOf(one.message, own).exact
+            databases.requireUser { it.restores().setSendChat(ref.kind, ref.id, exact, row.chatKey) }
         }
     }
 }

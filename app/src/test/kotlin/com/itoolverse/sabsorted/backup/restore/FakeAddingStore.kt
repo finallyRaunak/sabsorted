@@ -43,6 +43,17 @@ internal class FakeAddingStore(
     /** A draft whose row is written and whose addresses are refused. */
     var halfDraft = false
 
+    /** A write that is done and answered as failed, as a provider that is wrong about it does. */
+    var lostInsert = false
+    var lostMove = false
+
+    /** The next writes of a message only, where above 0, that are done and answered as failed. */
+    var loseNext = 0
+
+    var refuseDelete = false
+
+    private fun isLost(always: Boolean) = always || (loseNext > 0).also { if (it) loseNext-- }
+
     private fun isBad(text: String?) = badWord?.let { text?.contains(it) } == true
 
     /** Runs after each write, to let something happen in between. */
@@ -101,7 +112,7 @@ internal class FakeAddingStore(
                         isRead = sms.isRead,
                     ),
                 )
-                id
+                if (isLost(lostInsert)) 0L else id
             }
         }
 
@@ -189,7 +200,7 @@ internal class FakeAddingStore(
         write("moveToBox", false) {
             val message = stored(id)?.takeIf { it.box == MessageBox.DRAFT && trIds[id] == trId }
             if (message != null) replace(message, box = box, isRead = isRead)
-            message != null
+            message != null && !isLost(lostMove)
         }
 
     override fun deleteDraft(
@@ -197,6 +208,7 @@ internal class FakeAddingStore(
         trId: String,
     ): Boolean =
         write("deleteDraft", false) {
+            if (refuseDelete) return@write false
             val message = stored(id)
             if (message?.box == MessageBox.DRAFT && trIds[id] == trId) store.remove(message.ref)
             stored(id)?.box != MessageBox.DRAFT

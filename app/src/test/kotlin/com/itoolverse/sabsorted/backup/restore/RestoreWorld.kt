@@ -19,6 +19,7 @@ import com.itoolverse.sabsorted.data.model.MessageRef
 import com.itoolverse.sabsorted.data.model.StoredMessage
 import com.itoolverse.sabsorted.data.settings.AppSettings
 import com.itoolverse.sabsorted.data.settings.SettingsRepository
+import com.itoolverse.sabsorted.data.store.PhoneClock
 import com.itoolverse.sabsorted.data.store.StoreAnswer
 import com.itoolverse.sabsorted.data.sync.PassEnd
 import com.itoolverse.sabsorted.data.sync.SyncWorld
@@ -127,6 +128,9 @@ internal class RestoreWorld : ExternalResource() {
     lateinit var engine: RestoreEngine
     var free = Long.MAX_VALUE
 
+    /** Runs each time a restore asks for the time. */
+    var onNow: () -> Unit = {}
+
     /** What the look for the waiting notes' messages answers, where set, in the place of looking. */
     var unmatchedEnd: PassEnd? = null
 
@@ -168,8 +172,12 @@ internal class RestoreWorld : ExternalResource() {
                 .first()
                 .toOwnNumbers()
         }
+        val clock =
+            object : PhoneClock by sync.phone {
+                override fun nowMs() = sync.phone.nowMs().also { onNow() }
+            }
         val phone =
-            RestorePhone(sync.store, adding, sync.phone, sync.phone, sync.phone, own, freeBytes = { free })
+            RestorePhone(sync.store, adding, sync.phone, clock, sync.phone, own, freeBytes = { free })
         val data =
             RestoreData(
                 sync.databases,

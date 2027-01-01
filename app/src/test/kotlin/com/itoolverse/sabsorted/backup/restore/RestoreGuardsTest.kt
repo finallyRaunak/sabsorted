@@ -185,7 +185,7 @@ class RestoreGuardsTest {
 
             restore()
 
-            assertEquals("PAUSED" to "STORE_UNREADABLE", state().toString() to problem())
+            assertEquals("PAUSED" to "DATA_UNAVAILABLE", state().toString() to problem())
             assertTrue(messages().isEmpty())
         }
 

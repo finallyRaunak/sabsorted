@@ -221,10 +221,18 @@ internal class Adding(
                     ?.takeIf { isWhole(it, wanted) }
             }
         var moved: Added? = null
+        var isSilent = false
         if (found != null) {
             check(0)
             hold {
-                if (phone.adding.moveToBox(made.id, made.trId, wanted.box, wanted.isRead)) {
+                var isMoved = phone.adding.moveToBox(made.id, made.trId, wanted.box, wanted.isRead)
+                // A store can be wrong about what it did, and a second try would put the message in twice.
+                if (!isMoved) {
+                    val rows = (phone.adding.rowsWith(made.trId) as? StoreAnswer.Rows)?.value
+                    isSilent = rows == null
+                    isMoved = rows.orEmpty().any { it.id == made.id && !it.isDraft }
+                }
+                if (isMoved) {
                     val inBox = found.movedTo(wanted)
                     moved = Added(inBox, message.sendState, made.trId)
                 }
@@ -232,6 +240,11 @@ internal class Adding(
             }
         }
         draft = null
+        if (isSilent) {
+            // Its id stays written down. The next run finds the message, or removes the draft.
+            check(0)
+            throw Halt(RestoreProblem.STORE_UNREADABLE)
+        }
         val done = moved
         if (done == null) {
             // Without the role or the space that is the reason, not the message.
@@ -298,22 +311,27 @@ internal class Adding(
     }
 
     // One hold. Returns those the store refused; those not asked for stay to be added at a later run.
+    @Suppress("CyclomaticComplexMethod") // Each is one way a single hold can end.
     private suspend fun insert(batch: List<FileMessage>): List<FileMessage> {
         val refused = mutableListOf<FileMessage>()
         val inStore = LinkedHashMap<Int, Added>()
         var isSilent = false
         var asked = 0
         hold {
+            // Rows above this one are written from here on.
+            val mark = (phone.store.highestIds() as? StoreAnswer.Rows)?.value?.sms
+            isSilent = mark == null
             val ids = LinkedHashMap<Long, FileMessage>()
-            for (message in batch) {
+            for (message in if (mark == null) emptyList() else batch) {
                 if (run.isStopped() || !phone.access.isReady()) break
                 asked++
                 val id = phone.adding.insertSms(smsOf(message.message))
                 if (id > 0) ids[id] = message else refused += message
             }
+            if (mark != null && refused.isNotEmpty()) isSilent = !findWritten(mark, refused, ids)
             val refs = ids.keys.map { MessageRef(MessageKind.SMS, it) }
             val answer = if (refs.isEmpty()) StoreAnswer.Rows(emptyList()) else phone.store.read(refs)
-            isSilent = answer !is StoreAnswer.Rows
+            isSilent = isSilent || answer !is StoreAnswer.Rows
             val found = (answer as? StoreAnswer.Rows)?.value.orEmpty().associateBy { it.ref.id }
             ids.forEach { (id, message) ->
                 // Silent: noted as inserted, so that no code of it rings and no chat leaves the archive.
@@ -332,6 +350,33 @@ internal class Adding(
         if (isSilent) throw Halt(RestoreProblem.STORE_UNREADABLE)
         if (asked < batch.size) check(0)
         return refused
+    }
+
+    // One that was written although the store said it was not: an equal row of this hold that no other has. It
+    // moves from [refused] to [ids]. False where the store does not say.
+    @Suppress("ReturnCount") // No answer, and nothing to look through.
+    private suspend fun findWritten(
+        mark: Long,
+        refused: MutableList<FileMessage>,
+        ids: MutableMap<Long, FileMessage>,
+    ): Boolean {
+        val stubs = phone.store.stubs(MessageKind.SMS, mark, MOST_ADDED * 2) as? StoreAnswer.Rows ?: return false
+        val refs = stubs.value.map { it.ref }.filterNot { it.id in ids }
+        if (refs.isEmpty()) return true
+        val rows = phone.store.read(refs) as? StoreAnswer.Rows ?: return false
+        refused.toList().forEach { message ->
+            val written =
+                rows.value.firstOrNull {
+                    it.ref.id !in ids &&
+                        it.box == message.message.box &&
+                        printsOf(it, own).exact == run.pairing.printOf(message.n)
+                }
+            if (written != null) {
+                ids[written.ref.id] = message
+                refused.remove(message)
+            }
+        }
+        return true
     }
 
     private fun isSame(

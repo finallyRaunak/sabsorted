@@ -77,10 +77,14 @@ abstract class RestoreDao {
     )
 
     /** The chat of the send record made for a message this restore added. */
-    @Query("UPDATE send SET chat_key = :chatKey WHERE kind = :kind AND provider_id = :providerId")
+    @Query(
+        "UPDATE send SET chat_key = :chatKey " +
+            "WHERE kind = :kind AND provider_id = :providerId AND exact_print = :exactPrint",
+    )
     abstract suspend fun setSendChat(
         kind: MessageKind,
         providerId: Long,
+        exactPrint: String,
         chatKey: String,
     )
 

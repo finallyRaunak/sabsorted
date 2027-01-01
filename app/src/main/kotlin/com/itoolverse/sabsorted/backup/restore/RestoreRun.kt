@@ -152,7 +152,11 @@ internal class RestoreRun(
         scratch: Scratch,
     ): BinLimit? {
         // So that no note stays on an id whose message is gone, and may be given to one that is added.
-        ensure(data.lightPass())
+        val passed = data.lightPass()
+        if (passed == PassEnd.FAILED && phone.store.highestIds() is StoreAnswer.Rows) {
+            throw Halt(RestoreProblem.DATA_UNAVAILABLE)
+        }
+        ensure(passed)
         val own = phone.ownNumbers()
         val keeps = host.xmlKeeps.takeIf { state.source == RestoreSource.XML }
         val (pairing, gone) = goThrough(source, phone, scratch, own, keeps, ::go)
