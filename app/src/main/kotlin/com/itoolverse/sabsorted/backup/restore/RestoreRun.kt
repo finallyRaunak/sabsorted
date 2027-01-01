@@ -17,6 +17,7 @@ import com.itoolverse.sabsorted.data.store.StoreAnswer
 import com.itoolverse.sabsorted.data.sync.PassEnd
 import com.itoolverse.sabsorted.data.user.RestoreSource
 import com.itoolverse.sabsorted.data.user.RestoreStateRow
+import com.itoolverse.sabsorted.messaging.receive.readOrNull
 import java.util.Locale
 
 internal fun idText(id: ByteArray): String = id.joinToString("") { "%02x".format(Locale.ROOT, it) }
@@ -265,7 +266,9 @@ internal class RestoreRun(
 
     // The file's limit counts only where it was there and saved. Removal from the bin is suspended until then.
     private suspend fun applySettings(values: Map<String, String>): BinLimit? {
-        val allowed = values.filterKeys(SETTINGS_FROM_A_FILE::contains)
+        val isLimitTheirs = hasPersonChosen()
+        val allowed =
+            values.filterKeys { it in SETTINGS_FROM_A_FILE && !(isLimitTheirs && it == "bin_limit") }
         if (allowed.isEmpty()) return null
         // Each value is offered as every type the settings are kept as; a field takes the one it is.
         val typed =
@@ -285,5 +288,12 @@ internal class RestoreRun(
                 }
             }
         return allowed["bin_limit"]?.let { named<BinLimit>(it) }.takeIf { isSaved }
+    }
+
+    // The restore emptied the confirmed limit as it began: one there now was confirmed by the person since. Where that
+    // cannot be told, it is taken to be so.
+    private suspend fun hasPersonChosen(): Boolean {
+        val phone = data.phoneState.readOrNull() ?: return true
+        return phone.confirmedBinLimit != null
     }
 }
