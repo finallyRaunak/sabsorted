@@ -505,6 +505,24 @@ def folder(bench, out):
         answer.get("end"), answer.get("problem"), files(bench), state.get("records")))
 
 
+# The backup the app finds by itself.
+
+def newest(bench, out):
+    empty_store(bench)
+    seed(bench, 20)
+    bench.start_app_data()
+    ask(bench, "bkp-backup", LONG, protect=False)
+    seed(bench, 10)
+    bench.sleep(65)  # A name is to the minute.
+    ask(bench, "bkp-backup", LONG, protect=False)
+    for step, found in (("newest", 0), ("before it", 1)):
+        say("%s: %s messages" % (step, restore(bench, found=found, lookOnly=True).get("inFile")))
+    name = bench.ask("sh -c 'ls -t %s/sabsorted-backup-*.ssbak'" % BACKUPS).split()[0]
+    bench.shell("su 0 sh -c 'echo damaged > %s'" % name)
+    say("newest damaged: %s" % restore(bench, found=0, lookOnly=True).get("problem"))
+    say("older than it: %s messages" % restore(bench, found=1, lookOnly=True).get("inFile"))
+
+
 # Row 11.
 
 def xml(bench, out):
@@ -675,7 +693,7 @@ def cut_large(bench, out, messages):
 
 
 PARTS_OF = {"source": source, "target": target, "damage": damage, "clock": clock, "role": role, "reuse": reuse,
-            "full": full, "folder": folder, "xml": xml, "hostile": hostile, "huge": huge, "large": large}
+            "full": full, "folder": folder, "newest": newest, "xml": xml, "hostile": hostile, "huge": huge, "large": large}
 
 
 def main(argv=None):

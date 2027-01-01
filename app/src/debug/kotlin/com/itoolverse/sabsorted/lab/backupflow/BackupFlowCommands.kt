@@ -8,6 +8,7 @@ import android.content.Context
 import android.os.Bundle
 import android.provider.Telephony
 import com.itoolverse.sabsorted.backup.PhoneExportContent
+import com.itoolverse.sabsorted.backup.restore.BackupFinder
 import com.itoolverse.sabsorted.backup.restore.Restores
 import com.itoolverse.sabsorted.backup.run.AndroidBackupPlaces
 import com.itoolverse.sabsorted.backup.run.BackupRunner
@@ -53,6 +54,8 @@ internal interface BackupFlowEntryPoint {
     fun exportContent(): PhoneExportContent
 
     fun phoneState(): PhoneStateRepository
+
+    fun finder(): BackupFinder
 
     fun restores(): Restores
 

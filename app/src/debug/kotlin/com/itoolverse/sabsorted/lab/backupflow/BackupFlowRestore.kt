@@ -15,6 +15,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 
 private const val DEFAULT_WAIT_SECONDS = 80
+private const val NOT_ASKED = -1
 private const val MILLIS_IN_SECOND = 1_000L
 
 /**
@@ -62,6 +63,14 @@ private suspend fun Call.chosenFile(): Pair<FileToRestore, Boolean>? {
     if (args.getBoolean("xml")) {
         val uri = Uri.fromFile(File(folderOf(context), "export.xml")).toString()
         return FileToRestore(RestoreSource.XML, uri) to false
+    }
+    // The one the app finds by itself: 0 the newest, 1 the one before it.
+    val found = args.getInt("found", NOT_ASKED)
+    if (found != NOT_ASKED) {
+        val finder = entry.finder()
+        val newest = finder.find().newestFirst.firstOrNull() ?: return null
+        val taken = if (found == 0) newest else finder.olderThan(newest.file) ?: return null
+        return taken.file to args.getBoolean("protect")
     }
     val name = args.getString("file")
     if (name != null) {
