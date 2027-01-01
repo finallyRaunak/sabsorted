@@ -6,6 +6,7 @@ import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -24,11 +25,14 @@ class MediaFolderTest {
         folder.write(file.uri)!!.use { it.write(byteArrayOf(1, 2, 3)) }
         assertArrayEquals(byteArrayOf(1, 2, 3), folder.open(file.uri)!!.use { it.readBytes() })
 
+        assertTrue(checkNotNull(folder.list()).single { it.file.uri == file.uri }.file.isPending)
+
         val shown = folder.publish(file)
 
         assertNotNull(shown)
         val listed = checkNotNull(folder.list()).single { it.file.name == checkNotNull(shown).name }
         assertEquals(3L, listed.size)
+        assertFalse(listed.file.isPending)
         // Under another name it is left alone.
         assertTrue(folder.remove(file.uri, "another.ssbak"))
         assertNotNull(folder.open(file.uri)?.use { it.read() })

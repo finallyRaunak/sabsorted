@@ -22,6 +22,13 @@ abstract class RestoreDao {
     )
     abstract suspend fun unfinished(): List<OperationRow>
 
+    /** How often the whole of the file with [headerHash] has been restored, its choices too. */
+    @Query(
+        "SELECT COUNT(*) FROM restore_state r JOIN operation o ON o.id = r.operation_id " +
+            "WHERE r.header_hash = :headerHash AND r.messages_only = 0 AND o.state = 'DONE'",
+    )
+    abstract suspend fun timesDone(headerHash: String): Int
+
     @Insert
     abstract suspend fun insertOperation(row: OperationRow)
 

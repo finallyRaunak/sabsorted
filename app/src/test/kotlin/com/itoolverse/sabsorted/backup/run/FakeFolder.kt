@@ -98,7 +98,11 @@ class FakeFolder : BackupPlaces {
             true
         }
 
-    override fun find() = at("find") { FoundFiles(files.map { FoundFile(it.key, it.value.name) }, !isThere) }
+    override fun find() =
+        at("find") {
+            val found = files.map { (uri, file) -> FoundFile(uri, file.name, isPending = !file.isPublished) }
+            FoundFiles(found, !isThere)
+        }
 
     override fun freeBytes() = free
 

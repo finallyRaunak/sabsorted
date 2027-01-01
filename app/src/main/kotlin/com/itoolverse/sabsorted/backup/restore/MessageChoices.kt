@@ -90,6 +90,8 @@ internal class MessageChoices(
     private val catchUp: CatchUp,
     private val clock: PhoneClock,
     private val own: OwnNumbers,
+    /** The same file was restored before. */
+    private val isKnown: Boolean,
 ) {
     /** Decisions left out for a name this version does not know. */
     var unknown = 0
@@ -248,10 +250,14 @@ internal class MessageChoices(
                     .filter { it.exactPrint == base.exactPrint }
             val print =
                 scratch.rows("SELECT print FROM file WHERE n = ?", n) { it.getText(0) }.single()
-            if (held.count(hidden::isOn) >= inFile(print, hidden.column)) return false
+            if (isSettled(held) || held.count(hidden::isOn) >= inFile(print, hidden.column)) return false
             // A copy the person acted on may be one they showed again, and counts against the file's.
             return held.count { it.decidedAt != null } < inFile(print, "decided")
         }
+
+        // Of a file restored before, every choice was taken or left then. Taken now, one could hide a message to make
+        // up for a twin that the person has shown since.
+        private fun isSettled(held: List<MessageDecisionRow>) = isKnown && held.any { it.decidedAt != null }
 
         private fun identical(message: StoredMessage): Int {
             val print = printsOf(message, own).exact
@@ -268,7 +274,7 @@ internal class MessageChoices(
             if (note.correctedCategory != null && named<Category>(note.correctedCategory) == null) unknown++
             if (note.fingerprint == null || print == null || note.date == null) return
             val held = user.dao().notesByFingerprint(listOf(note.fingerprint)).filter { it.exactPrint == print }
-            if (!isWanted(note, held)) return
+            if (isSettled(held) || !isWanted(note, held)) return
             val hide = Hidden.entries.filterTo(HashSet()) { it.of(note) != null && isRoomFor(it, print, held) }
             val row =
                 MessageDecisionRow(

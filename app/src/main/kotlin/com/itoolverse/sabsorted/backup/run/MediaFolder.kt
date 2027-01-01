@@ -14,14 +14,20 @@ import androidx.core.net.toUri
 import java.io.InputStream
 import java.io.OutputStream
 
-private val COLUMNS =
-    arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME, MediaStore.MediaColumns.SIZE)
+private const val PENDING = 3
 
 /** Documents/SabSorted through the media store, which shows an app only the files it made itself. */
 @RequiresApi(Build.VERSION_CODES.Q)
 internal class MediaFolder(
     private val resolver: ContentResolver,
 ) : FolderFiles {
+    private val columns =
+        arrayOf(
+            MediaStore.MediaColumns._ID,
+            MediaStore.MediaColumns.DISPLAY_NAME,
+            MediaStore.MediaColumns.SIZE,
+            MediaStore.MediaColumns.IS_PENDING,
+        )
     private val collection: Uri = MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
     private val path = "${Environment.DIRECTORY_DOCUMENTS}/$FOLDER_NAME/"
 
@@ -64,7 +70,7 @@ internal class MediaFolder(
     override fun list(): List<Listed>? =
         query(collection, "${MediaStore.MediaColumns.RELATIVE_PATH}=?", arrayOf(path)) {
             val uri = ContentUris.withAppendedId(collection, it.getLong(0))
-            Listed(FoundFile(uri.toString(), it.getString(1).orEmpty()), it.getLong(2))
+            Listed(FoundFile(uri.toString(), it.getString(1).orEmpty(), it.getInt(PENDING) == 1), it.getLong(2))
         }?.filter { isBackupName(it.file.name) }
 
     private fun nameOf(uri: Uri) = query(uri) { it.getString(1) }?.firstOrNull()
@@ -89,7 +95,7 @@ internal class MediaFolder(
             } else {
                 MediaStore.setIncludePending(uri)
             }
-        return resolver.query(asked, COLUMNS, extras, null)?.use { cursor ->
+        return resolver.query(asked, columns, extras, null)?.use { cursor ->
             buildList { while (cursor.moveToNext()) add(read(cursor)) }
         }
     }
