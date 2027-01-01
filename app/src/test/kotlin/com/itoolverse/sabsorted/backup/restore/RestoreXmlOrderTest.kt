@@ -2,7 +2,12 @@ package com.itoolverse.sabsorted.backup.restore
 
 import com.itoolverse.sabsorted.backup.FakeContent
 import com.itoolverse.sabsorted.backup.FakeUnsent
+import com.itoolverse.sabsorted.backup.PhoneContent
 import com.itoolverse.sabsorted.backup.PhoneExportContent
+import com.itoolverse.sabsorted.backup.file.BackupReader
+import com.itoolverse.sabsorted.backup.file.BackupWriter
+import com.itoolverse.sabsorted.backup.file.Protection
+import com.itoolverse.sabsorted.backup.file.Unlock
 import com.itoolverse.sabsorted.backup.xml.XmlExporter
 import com.itoolverse.sabsorted.backup.xml.XmlSource
 import com.itoolverse.sabsorted.backup.xml.addr
@@ -153,20 +158,78 @@ class RestoreXmlOrderTest {
             }
         }
 
-    // As the earlier version exported a message whose layout is second, and as it imported one: in file order.
-    @Test
-    fun `an export made before parts were ordered finds its message`() =
-        world.run {
-            val xml = xmlOf(part("0", 1), part("-1", 0))
-            sync.store.add(
-                storedMms(
-                    dateMs = TIME,
-                    parts = listOf(textPart(0, "Made-up words"), StoredPart(1, "application/smil", SMIL, 7, null)),
-                ),
-            )
-            from(xml)
+    /** The backup file of what is on the phone now. */
+    private suspend fun RestoreWorld.backedUp(): ByteArray {
+        val out = ByteArrayOutputStream()
+        val phone =
+            PhoneContent(sync.store, content, FakeUnsent(), { OwnNumbers() }, File(scratchFolder, "spool"))
+        BackupWriter(out, Protection.None, 1, "made-up").use { writer ->
+            writer.write(manifest())
+            phone.messages { message ->
+                writer.write(message.record)
+                message.parts.forEach { part ->
+                    part.open().use { writer.part(message.record.n, part.index, part.size, it) }
+                }
+            }
+            writer.finish()
+        }
+        return out.toByteArray()
+    }
 
-            assertEquals(0, counts(RestoreSource.XML).toAdd)
+    private suspend fun RestoreWorld.take(
+        source: RestoreSource,
+        backup: ByteArray,
+        xml: String,
+    ) {
+        if (source == RestoreSource.XML) {
+            from(xml)
+        } else {
+            files.real = { BackupReader().source({ backup.inputStream() }, Unlock.None) }
+        }
+        restore(source)
+    }
+
+    // A layout first, last and in the middle; taken one file after the other, both ways round.
+    private fun oneFileThenTheOther(isEmptyFirst: Boolean) =
+        world.run {
+            val both = listOf(RestoreSource.BACKUP, RestoreSource.XML)
+            val layouts = listOf(listOf(0, 1), listOf(1, 0), listOf(1, 0, 3), listOf(3, 0, 1, 4))
+            val cases = layouts.flatMap { listOf(it to both, it to both.reversed()) }
+            cases.forEachIndexed { at, (kinds, order) ->
+                sync.store.clear()
+                onPhone(at + 1L, kinds)
+                val backup = backedUp()
+                val xml = exported()
+                if (isEmptyFirst) sync.store.clear()
+
+                (order + order.first()).forEach { source ->
+                    take(source, backup, xml)
+                    assertEquals("parts $kinds, $order, at $source", 1, messages().size)
+                }
+            }
+        }
+
+    @Test
+    fun `a backup and an export add a message once to an empty phone`() = oneFileThenTheOther(isEmptyFirst = true)
+
+    @Test
+    fun `a backup and an export add nothing to the phone they came from`() = oneFileThenTheOther(isEmptyFirst = false)
+
+    // Other apps may number every part 0 and put the layout last, or give it no number.
+    @Test
+    fun `a file with its layout last is added once, and found where it stands so`() =
+        world.run {
+            listOf("0", null).forEach { number ->
+                sync.store.clear()
+                val xml = xmlOf(part(number, 1), part(number, 0))
+                addsNothingTwice(xml, "numbered $number", isOnPhone = false)
+                assertEquals(listOf("text/plain", "application/smil"), messages().single().parts.map { it.contentType })
+
+                sync.store.clear()
+                onPhone(1, listOf(1, 0))
+                from(xml)
+                assertEquals(0, counts(RestoreSource.XML).toAdd)
+            }
         }
 
     @Test

@@ -99,6 +99,21 @@ class XmlSourceTest {
     }
 
     @Test
+    fun aLayoutWithNoNumberKeepsItsPlaceInTheFile() {
+        fun layout(number: String?) =
+            "<part ${number?.let { "seq=\"$it\"" }.orEmpty()} ct=\"application/smil\" text=\"s\" />"
+        val first = textPartAt("0", "a")
+        val second = textPartAt("1", "b")
+
+        assertEquals(listOf("s", "a", "b"), texts(layout(null), first, second))
+        assertEquals(listOf("a", "s", "b"), texts(first, layout(null), second))
+        assertEquals(listOf("a", "b", "s"), texts(first, second, layout(null)))
+        // A number of its own places it, wherever it stands.
+        assertEquals(listOf("s", "a", "b"), texts(first, second, layout("-1")))
+        assertEquals(listOf("a", "s", "b"), texts(first, second, layout("0")))
+    }
+
+    @Test
     fun theBytesOfAPartMoveWithIt() {
         fun data(
             seq: Int,

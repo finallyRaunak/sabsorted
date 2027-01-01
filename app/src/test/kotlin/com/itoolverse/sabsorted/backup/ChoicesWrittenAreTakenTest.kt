@@ -97,6 +97,19 @@ internal class ChoicesWrittenAreTakenTest : WrittenFileWorld() {
     }
 
     @Test
+    fun `senders take the room before rules in force`() {
+        val long = longText(1_000_000)
+        val rules = List(5) { BackupRecord.SpamNote("word", "rule-$it$long", 1) }
+        val senders = List(5) { BackupRecord.SenderNote("sender-$it$long", "blocked", 1) }
+
+        val made = write(rules + senders)
+
+        val kept = namesOf(made).map { it.substringBefore("aaa") }
+        assertEquals(5, kept.count { it.startsWith("sender-") })
+        assertEquals(2, kept.count { it.startsWith("rule-") })
+    }
+
+    @Test
     fun `senders and active rules take the room before chats and removed rules`() {
         val long = longText(1_000_000)
         val chats = List(4) { BackupRecord.ChatNote("chat-$it$long", pinnedAt = 1) }

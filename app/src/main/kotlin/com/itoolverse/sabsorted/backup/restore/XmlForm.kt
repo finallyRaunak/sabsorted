@@ -26,7 +26,7 @@ internal fun asFromXml(
         subId = message.subId,
         threadId = message.threadId,
         subject = message.subject?.takeIf { it.isNotEmpty() }?.let(keeps),
-        // In the order, and so at the places, that the import of the export gives them.
+        // As the export numbers them and the import orders them, which leaves the phone's own order.
         parts =
             inXmlOrder(message.parts.map { asFromXml(it, keeps) }) { xmlNumberOf(it.contentType, it.index) }
                 .mapIndexed { place, part -> part.at(place) },
