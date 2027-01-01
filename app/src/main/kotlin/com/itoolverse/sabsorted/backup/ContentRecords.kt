@@ -49,7 +49,12 @@ internal class ContentRecords(
         n: Int,
         message: StoredMessage,
         rows: List<ContentPart>,
-    ): Prepared = if (message.ref.kind == MessageKind.SMS) Prepared(sms(n, message)) else mms(n, message, rows)
+    ): Prepared =
+        if (message.ref.kind == MessageKind.SMS) {
+            Prepared(sms(n, message), isTooLong = isTooLongForARow(message.body))
+        } else {
+            mms(n, message, rows)
+        }
 
     private suspend fun sms(
         n: Int,
@@ -100,7 +105,7 @@ internal class ContentRecords(
                 fingerprint = whole?.fingerprint,
                 exactPrint = whole?.exact,
             )
-        return Prepared(record, parts.bytes, parts.leftOut)
+        return Prepared(record, parts.bytes, parts.leftOut, parts.isTooLong)
     }
 
     private suspend fun stateOf(message: StoredMessage): FileSendState? =
@@ -116,6 +121,10 @@ internal class ContentRecords(
 
         /** A text the file holds with a character replaced. */
         var isAltered = false
+
+        /** A text the file holds and a restore cannot add. */
+        var isTooLong = false
+            private set
         private var listedOut = 0
         private var inline = INLINE_TEXT_BYTES
         private var textRoom = MOST_MESSAGE_TEXT_BYTES
@@ -156,9 +165,11 @@ internal class ContentRecords(
             text: String,
         ) {
             var encoded = text.toByteArray()
+            val isLong = isTextual(part.contentType) && isTooLongForARow(text)
             if (encoded.size <= inline) {
                 // Half of a character pair is kept here, as the record's writer escapes it.
                 inline -= encoded.size
+                isTooLong = isTooLong || isLong
                 kept += part
                 entries += FilePart(part.index, part.contentType, name, text = text.ifEmpty { null })
                 return
@@ -170,6 +181,7 @@ internal class ContentRecords(
                 leave(part, name)
                 return
             }
+            isTooLong = isTooLong || isLong
             if (whole != text) {
                 isAltered = true
                 kept += StoredPart(part.index, part.contentType, whole, encoded.size.toLong(), null)
@@ -205,6 +217,10 @@ internal class ContentRecords(
                 file.delete()
                 leave(part, name, isUnreadable = true)
                 return
+            }
+            // Only one of more bytes than that can be of more characters: a restore reads it as text.
+            if (isTextual(part.contentType) && part.byteLength > MOST_BODY_CHARS) {
+                isTooLong = isTooLong || isTooLongForARow(file.readText())
             }
             kept += part
             entries += FilePart(part.index, part.contentType, name, size = part.byteLength)

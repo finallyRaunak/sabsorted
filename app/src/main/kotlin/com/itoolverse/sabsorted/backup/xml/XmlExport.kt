@@ -194,7 +194,7 @@ class XmlExporter(
             bytes: PartBytes,
         ) {
             out.raw("      <part")
-            out.attribute("seq", if (part.type == LAYOUT_TYPE) "-1" else part.index.toString())
+            out.attribute("seq", xmlNumberOf(part.type, part.index))
             out.attribute("ct", part.type)
             out.attribute("cl", part.name)
             val fits = !part.leftOut && withContent < limits.partsWithContent

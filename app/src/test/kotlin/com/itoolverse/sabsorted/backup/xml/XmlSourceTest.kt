@@ -99,6 +99,21 @@ class XmlSourceTest {
     }
 
     @Test
+    fun aLayoutWithNoNumberKeepsItsPlaceInTheFile() {
+        fun layout(number: String?) =
+            "<part ${number?.let { "seq=\"$it\"" }.orEmpty()} ct=\"application/smil\" text=\"s\" />"
+        val first = textPartAt("0", "a")
+        val second = textPartAt("1", "b")
+
+        assertEquals(listOf("s", "a", "b"), texts(layout(null), first, second))
+        assertEquals(listOf("a", "s", "b"), texts(first, layout(null), second))
+        assertEquals(listOf("a", "b", "s"), texts(first, second, layout(null)))
+        // A number of its own places it, wherever it stands.
+        assertEquals(listOf("s", "a", "b"), texts(first, second, layout("-1")))
+        assertEquals(listOf("a", "s", "b"), texts(first, second, layout("0")))
+    }
+
+    @Test
     fun theBytesOfAPartMoveWithIt() {
         fun data(
             seq: Int,
@@ -115,6 +130,8 @@ class XmlSourceTest {
         assertEquals(listOf(false, true, false), parts.map { it.leftOut })
         assertArrayEquals(first, got.content(1, 0))
         assertArrayEquals(second, got.content(1, 2))
+        // The bytes follow their message in the order of its parts.
+        assertEquals(listOf(0, 0, 2), got.records.filterIsInstance<BackupRecord.Chunk>().map { it.part })
     }
 
     @Test

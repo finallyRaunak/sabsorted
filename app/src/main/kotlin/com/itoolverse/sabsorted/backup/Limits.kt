@@ -11,6 +11,9 @@ import com.itoolverse.sabsorted.backup.file.MAX_ATTACHMENT_BYTES
  */
 internal const val MOST_BODY_CHARS = 500_000
 
+/** The same for the text of a picture message, which is one row too. */
+internal fun isTooLongForARow(text: String?) = text != null && text.length > MOST_BODY_CHARS
+
 /** The texts of one picture message that are kept in chunks, all of them together. A restore holds them at once. */
 internal const val MOST_MESSAGE_TEXT_BYTES = MAX_ATTACHMENT_BYTES
 

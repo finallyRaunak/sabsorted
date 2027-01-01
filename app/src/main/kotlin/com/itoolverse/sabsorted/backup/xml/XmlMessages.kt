@@ -7,6 +7,7 @@ import com.itoolverse.sabsorted.backup.file.FileBox
 import com.itoolverse.sabsorted.backup.file.FilePart
 import com.itoolverse.sabsorted.backup.file.FileParty
 import com.itoolverse.sabsorted.backup.file.SkipReason
+import com.itoolverse.sabsorted.data.identity.LAYOUT_TYPE
 
 private const val NOTHING = "null"
 private const val OTHER_SERVICE = "rcs.google.com"
@@ -57,10 +58,10 @@ internal sealed interface Built {
 // follow their message in the order of the parts.
 private fun sortByNumber(
     parts: MutableList<FilePart>,
-    numbers: List<Int>,
+    numbers: List<Long>,
     blobs: MutableList<Blob>,
 ) {
-    val order = parts.indices.sortedBy { numbers[it] }
+    val order = inXmlOrder(parts.indices.toList()) { numbers[it] }
     val placeOf = IntArray(parts.size)
     order.forEachIndexed { place, was -> placeOf[was] = place }
     val sorted = order.map { parts[it].at(placeOf[it]) }
@@ -70,6 +71,13 @@ private fun sortByNumber(
     blobs.clear()
     blobs += moved
 }
+
+// A part with no number counts as 0, as in Android's store. A layout with none stays where it is in the file.
+private fun numberOf(
+    values: Map<String, XmlValue>,
+    type: String,
+    place: Int,
+): Long = values.text("seq")?.toLongOrNull() ?: if (type == LAYOUT_TYPE) place.toLong() else 0
 
 private fun FilePart.at(place: Int) = FilePart(place, type, name, text, size, leftOut, unreadable)
 
@@ -83,7 +91,7 @@ internal class MessageDraft(
     private val blobs = ArrayList<Blob>()
 
     /** The number each of [parts] gives for its place. One that gives none counts as 0, as in Android's store. */
-    private val numbers = ArrayList<Int>()
+    private val numbers = ArrayList<Long>()
     private val addresses = ArrayList<FileParty>()
     private var kept = 0
     private var overLimit = false
@@ -149,7 +157,7 @@ internal class MessageDraft(
                 }
             }
         }
-        if (parts.size > numbers.size) numbers += values.text("seq")?.toIntOrNull() ?: 0
+        if (parts.size > numbers.size) numbers += numberOf(values, type, index)
     }
 
     private fun leaveOut(part: FilePart) {

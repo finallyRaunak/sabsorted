@@ -217,7 +217,7 @@ internal class ContentRead(
         val prepared = records.of(messages + 1, message, rows)
         messages++
         leftOut += prepared.leftOut
-        if (message.ref.kind == MessageKind.SMS && message.body.length > MOST_BODY_CHARS) tooLong++
+        if (prepared.isTooLong) tooLong++
         to(ContentMessage(prepared.record, prepared.parts, message, ownNumbers))
         // What was set aside for this message has served.
         spool.deleteRecursively()
