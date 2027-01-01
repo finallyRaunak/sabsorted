@@ -189,8 +189,10 @@ class XmlExporter(
             out.attribute("ct", part.type)
             out.attribute("cl", part.name)
             val fits = !part.leftOut && withContent < limits.partsWithContent
-            val text = part.text?.takeIf { fits }?.let(::asXmlKeeps)
-            if (text != null && text !== part.text) out.changed = true
+            // A record holds an empty text as a part with neither a text nor a size.
+            val held = part.text ?: "".takeIf { part.size == null }
+            val text = held?.takeIf { fits }?.let(::asXmlKeeps)
+            if (text != null && text !== held) out.changed = true
             when {
                 text != null && text.length <= textRoom -> {
                     textRoom -= text.length
