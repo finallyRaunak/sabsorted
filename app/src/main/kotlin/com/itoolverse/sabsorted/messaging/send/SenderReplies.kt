@@ -51,6 +51,9 @@ data class ReplyStamp(
     val hasId get() = id > 0
 }
 
+/** This stamp for a reply of which nothing can be known: no send is saved under the id it is given. */
+internal fun ReplyStamp.unknown() = ReplyStamp(dateMs, -id)
+
 /**
  * The stamp of a note that holds no id. [note] is the note itself, so that two stay apart. No send has such an id,
  * which is below zero: what the note is of is then kept again rather than taken for another's.

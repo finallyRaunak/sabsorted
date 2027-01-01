@@ -1,5 +1,6 @@
 package com.itoolverse.sabsorted.messaging.send
 
+import android.app.Activity
 import com.itoolverse.sabsorted.data.user.SendState
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -19,12 +20,14 @@ class QuickReplyAgainTest {
     @After
     fun close() = world.close()
 
-    private fun call(isAgain: Boolean = false) =
-        replyCall(
-            OutsideIntent(RESPOND_VIA_MESSAGE, "smsto:$CALLER", mapOf(TEXT_EXTRA to TEXT)::get) { null },
-            isAgain,
-            world.radio.elapsed,
-        )
+    private fun call(
+        isAgain: Boolean = false,
+        text: String = TEXT,
+    ) = replyCall(
+        OutsideIntent(RESPOND_VIA_MESSAGE, "smsto:$CALLER", mapOf(TEXT_EXTRA to text)::get) { null },
+        isAgain,
+        world.radio.elapsed,
+    )
 
     private fun deliver(call: ReplyCall = call()) = runBlocking { quick.handle(call) {} }
 
@@ -83,7 +86,75 @@ class QuickReplyAgainTest {
 
         // Its own, not the one handed over before.
         assertEquals(2, theirRows().size)
-        assertEquals(listOf(true), world.sureness)
+        assertEquals(listOf(false), world.sureness)
+    }
+
+    // The reply went, and the process ended before its note was taken away.
+    private fun sentWithItsNoteLeft() {
+        oneSim()
+        runCatching { runBlocking { quick.handle(call()) { world.dieAt = world.points + 1 } } }
+        world.restart()
+        quick = world.newQuickReply()
+        world.answer(0, Activity.RESULT_OK)
+    }
+
+    // The same words to the same caller, chosen later: that process ends at once, and this request comes again.
+    private fun saidAgainAfter(ms: Long) {
+        sentWithItsNoteLeft()
+        world.now += ms
+
+        again()
+
+        assertEquals(1, sims().size)
+        assertEquals(listOf(SendState.SENT), world.states())
+        assertEquals(listOf(Told.UNSENT), world.told)
+        assertEquals(listOf(false), world.sureness)
+    }
+
+    @Test
+    fun aNoteOfASentReplyDoesNotSilenceOneGivenHoursLater() = saidAgainAfter(HOURS_MS)
+
+    @Test
+    fun norOneGivenDaysLater() = saidAgainAfter(36 * HOURS_MS)
+
+    @Test
+    fun aSentReplyGivenAgainWithinTheHourIsNotToldOfAgain() {
+        sentWithItsNoteLeft()
+
+        again()
+
+        assertEquals(1, sims().size)
+        assertEquals(emptyList<Told>(), world.told)
+    }
+
+    // Another reply, after the clock jumped, sweeps the note of the first away.
+    @Test
+    fun aRequestWhoseNoteWasSweptIsNotSureThatNothingWent() {
+        handedOverAndEnded()
+        world.now += HOURS_MS
+        runBlocking { quick.handle(call(text = "made-up other")) {} }
+
+        again()
+
+        assertEquals(2, sims().size)
+        assertEquals(listOf(false), world.sureness)
+        assertEquals(listOf(SendState.SENDING, SendState.SENDING, SendState.UNKNOWN), world.states().sorted())
+    }
+
+    @Test
+    fun norIsOneWhoseNoteCouldNotBeWritten() {
+        oneSim()
+        world.failsFiles = true
+        world.atSend = { world.dieAt = world.points + 2 }
+        runCatching { deliver() }
+        world.atSend = {}
+        world.failsFiles = false
+
+        again()
+
+        assertEquals(1, sims().size)
+        assertEquals(listOf(false), world.sureness)
+        assertEquals(listOf(SendState.SENDING, SendState.UNKNOWN), world.states().sorted())
     }
 
     @Test

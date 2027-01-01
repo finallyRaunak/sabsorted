@@ -146,6 +146,12 @@ class QuickReply(
     private val notices: ReplyNotices,
     private val isReduced: () -> Boolean,
 ) {
+    /** What a request is saved under. [isOld]: by a note over the age at which notes are let go. */
+    private class Noted(
+        val stamp: ReplyStamp,
+        val isOld: Boolean = false,
+    )
+
     /** One request at a time, in the order they came: the service ends by the last one. */
     private val order = Mutex()
 
@@ -191,12 +197,12 @@ class QuickReply(
         if (!isNothing && isNobody) tell { notices.lost(null) }
         if (isNothing || isNobody) return NO_NOTE
         val isWhole = !call.isCut && link?.isPathCut == false && numbers.size <= MOST_RECIPIENTS
-        val stamp = stampOf(what, call.isAgain)
+        val noted = noteOf(what, call.isAgain)
         val asked = asked(call, numbers.take(MOST_RECIPIENTS), isWhole, written.any { asNumber(it) == null })
-        val outcome = attempt(asked.reply, stamp, call.isAgain)
+        val outcome = attempt(asked.reply, noted.stamp, call.isAgain)
         // Handed over to any of them: the same again at once would reach that one twice.
         if (outcome.end == Replied.HANDED_ON || outcome.end == Replied.PARTLY) sent[what] = call.cameMs
-        tell(asked, outcome, call.isAgain, isKnown = stamp.hasId)
+        tell(asked, outcome, call.isAgain, noted)
         return what
     }
 
@@ -206,15 +212,19 @@ class QuickReply(
     ) = !call.isAgain && sent[what]?.let { call.cameMs - it < TWICE_MS } == true
 
     // What this request is saved under, noted before anything is done with it.
-    private suspend fun stampOf(
+    private suspend fun noteOf(
         what: String,
         isAgain: Boolean,
-    ): ReplyStamp {
+    ): Noted {
         // An older note of the same is of another request, and must not stand for this one.
         if (!isAgain) journal.done(what)
         // The note of a request given again counts however old the clock makes it: what it saved may have gone.
-        val noted = if (isAgain) journal.stampOf(what, isOld = true) else null
-        return noted ?: replies.stamp().also { journal.begin(what, it) }
+        val found = if (isAgain) journal.stampOf(what, isOld = true) else null
+        if (found != null) return Noted(found, isOld = journal.stampOf(what) == null)
+        // Given again with no note, its first try may have gone: it is saved as one of which nothing is known.
+        val made = replies.stamp().let { if (isAgain) it.unknown() else it }
+        journal.begin(what, made)
+        return Noted(made)
     }
 
     private suspend fun asked(
@@ -264,7 +274,7 @@ class QuickReply(
         asked: Asked,
         outcome: ReplyOutcome,
         isAgain: Boolean,
-        isKnown: Boolean,
+        noted: Noted,
     ) {
         val chatKey = asked.reply.chatKey
         tell {
@@ -277,11 +287,12 @@ class QuickReply(
                     notices.chooseSim(chatKey, outcome.sendId)
                 }
 
-                outcome.end != Replied.HANDED_ON || asked.hasOthers -> {
+                // An old note may be of an earlier request with the same words, and this one never handed over.
+                outcome.end != Replied.HANDED_ON || asked.hasOthers || noted.isOld -> {
                     notices.unsent(
                         chatKey,
                         outcome.sendId,
-                        outcome.isSure && isKnown,
+                        outcome.isSure && noted.stamp.hasId,
                     )
                 }
             }
