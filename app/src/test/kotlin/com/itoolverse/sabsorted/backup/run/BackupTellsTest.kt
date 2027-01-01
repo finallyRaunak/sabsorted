@@ -1,10 +1,15 @@
 package com.itoolverse.sabsorted.backup.run
 
+import com.itoolverse.sabsorted.backup.MOST_BODY_CHARS
+import com.itoolverse.sabsorted.backup.MOST_CHOICE_CHARS
 import com.itoolverse.sabsorted.backup.file.BackupRecord
 import com.itoolverse.sabsorted.data.fake.storedMms
+import com.itoolverse.sabsorted.data.fake.storedSms
 import com.itoolverse.sabsorted.data.model.MessageKind
 import com.itoolverse.sabsorted.data.model.MessageRef
 import com.itoolverse.sabsorted.data.user.OperationState
+import com.itoolverse.sabsorted.data.user.SenderList
+import com.itoolverse.sabsorted.data.user.SenderRuleRow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -116,6 +121,21 @@ class BackupTellsTest {
         val status = status()
         assertEquals(1, status.unreadable)
         assertEquals(2, status.notSaved)
+    }
+
+    @Test
+    fun `texts too long to put back and choices left out are counted with the file`() {
+        world.store.add(storedSms(id = 2, body = "x".repeat(MOST_BODY_CHARS + 1)))
+        // One entry larger than all that a restore takes of them.
+        val key = "h:" + "M".repeat(MOST_CHOICE_CHARS.toInt())
+        world.write { db -> db.dao().upsertSenderRule(SenderRuleRow(key, SenderList.BLOCKED, 5, null, 4)) }
+
+        assertEquals(RunEnd.Done, world.run())
+
+        val record = world.records().single()
+        assertEquals(listOf(1, 1), listOf(record.tooLong, record.choicesLeftOut))
+        assertEquals(1, status().tooLong)
+        assertEquals(1, status().choicesLeftOut)
     }
 
     @Test

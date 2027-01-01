@@ -92,6 +92,10 @@ data class BackupStatus(
     val unreadable: Int? = null,
     /** A backup file could not be confirmed to be what was made, so it, or an older one, was left alone. */
     val isFileUnconfirmed: Boolean = false,
+    /** Messages the last backup holds whole and a restore cannot put back, as their text is too long. */
+    val tooLong: Int? = null,
+    /** Rules, list entries and chats the last backup is without, as a restore would not take them. */
+    val choicesLeftOut: Int? = null,
 )
 
 interface Backups {

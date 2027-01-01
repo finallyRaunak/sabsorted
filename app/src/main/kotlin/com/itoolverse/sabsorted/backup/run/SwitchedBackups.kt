@@ -115,6 +115,8 @@ class SwitchedBackups(
                 since?.takeIf { isOn && problem != BackupProblem.NOTHING_TO_BACK_UP && isOverdue(it, now) },
             unreadable = good?.unreadable,
             isFileUnconfirmed = counts.isFileUnconfirmed,
+            tooLong = good?.tooLong,
+            choicesLeftOut = good?.choicesLeftOut,
         )
     }
 

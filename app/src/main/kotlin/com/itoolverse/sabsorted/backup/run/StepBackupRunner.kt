@@ -561,6 +561,8 @@ class StepBackupRunner(
         notDownloaded = file.notDownloaded,
         notSaved = notSaved,
         unreadable = file.unreadable,
+        tooLong = file.tooLong,
+        choicesLeftOut = file.written.choicesLeftOut,
     )
 
     // Verified, what it is without, and marked when it holds less than half of the one before, in one write. False

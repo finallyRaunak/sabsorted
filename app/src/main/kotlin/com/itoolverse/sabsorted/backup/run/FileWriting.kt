@@ -32,6 +32,7 @@ internal class WrittenFile(
     val leftOutParts: Int,
     val notDownloaded: Int,
     val unreadable: Int,
+    val tooLong: Int,
 )
 
 /** What the file says of the run that made it. */
@@ -98,7 +99,7 @@ class FileWriting(
                 val written = writer.finish()
                 // Closing flushes to disk, and a failure of that has to be seen.
                 writer.close()
-                WrittenFile(written, stream.count, done.leftOutParts, done.notDownloaded, done.unreadable)
+                WrittenFile(written, stream.count, done.leftOutParts, done.notDownloaded, done.unreadable, done.tooLong)
             }
         }
     }
