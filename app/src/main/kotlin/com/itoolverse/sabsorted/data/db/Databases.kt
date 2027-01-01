@@ -9,10 +9,11 @@ import androidx.room3.migration.Migration
 import androidx.sqlite.SQLiteDriver
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import com.itoolverse.sabsorted.data.derived.DerivedDatabase
+import com.itoolverse.sabsorted.data.user.AddOperations
 import com.itoolverse.sabsorted.data.user.UserDatabase
 
-/** One for every step from a released version of user.db. There is none before version 2. */
-private val userMigrations: List<Migration> = emptyList()
+/** One for every step from an earlier version of user.db. */
+private val userMigrations: List<Migration> = listOf(AddOperations)
 
 fun openDerived(
     path: String,

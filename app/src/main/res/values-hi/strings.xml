@@ -1,4 +1,67 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="home_tagline">सब SMS, सॉर्टेड।</string>
+
+    <!-- Alerts and their channels. -->
+    <string name="channel_codes">कोड</string>
+    <string name="channel_codes_about">एक बार वाले कोड के संदेश</string>
+    <string name="channel_people">लोग</string>
+    <string name="channel_people_about">फ़ोन नंबरों से आए संदेश</string>
+    <string name="channel_money">पैसे</string>
+    <string name="channel_money_about">बैंकों के संदेश</string>
+    <string name="channel_orders">ऑर्डर</string>
+    <string name="channel_orders_about">ऑर्डर और डिलीवरी के संदेश</string>
+    <string name="channel_offers">ऑफ़र</string>
+    <string name="channel_offers_about">ऑफ़र और विज्ञापन, बिना आवाज़ के</string>
+    <string name="channel_other">बाकी संदेश</string>
+    <string name="channel_other_about">बाकी सब कुछ</string>
+    <string name="channel_spam">स्पैम</string>
+    <string name="channel_spam_about">आपके स्पैम नियमों में आए संदेश, बिना आवाज़ के</string>
+    <string name="channel_problems">दिक्कतें</string>
+    <string name="channel_problems_about">संदेश न भेजा गया हो, सहेजा न गया हो, या कोई और दिक्कत</string>
+    <string name="alert_unknown_sender">अनजान</string>
+    <string name="alert_new_message">नया संदेश</string>
+    <string name="alert_picture">तस्वीर वाला संदेश</string>
+    <string name="alert_picture_waiting">तस्वीर वाला संदेश, अभी डाउनलोड नहीं हुआ</string>
+    <string name="alert_unreadable">एक संदेश पढ़ा नहीं जा सका</string>
+    <string name="alert_unreadable_picture">एक तस्वीर वाला संदेश पढ़ा नहीं जा सका</string>
+    <string name="alert_not_kept_unreadable">एक संदेश न पढ़ा जा सका, न रखा जा सका। भेजने वाले से दोबारा भेजने को कहें।</string>
+    <string name="alert_not_kept_picture">एक तस्वीर वाला संदेश इंतज़ार में है और रखा नहीं जा सका। भेजने वाले से दोबारा भेजने को कहें।</string>
+    <string name="alert_last_copy">सहेजा नहीं गया। यही इकलौती कॉपी है</string>
+    <string name="alert_last_copy_part">इकलौती कॉपी, भाग %1$d</string>
+    <string name="alert_possible_scam">धोखा हो सकता है</string>
+    <string name="alert_moved_to_spam">स्पैम में भेजा गया</string>
+    <string name="alert_empty">खाली संदेश</string>
+    <string name="settings_hide_on_lock">लॉक स्क्रीन पर सामग्री छिपाएँ</string>
+    <string name="settings_hide_on_lock_about">उन संदेशों के लिए जो फ़ोन लॉक होने पर आते हैं। वरना आपके फ़ोन की अपनी सेटिंग लागू होती है।</string>
+    <string name="alert_copy">%1$s कॉपी करें</string>
+    <string name="alert_copy_code">कोड कॉपी करें</string>
+    <string name="alert_reply">जवाब दें</string>
+    <string name="alert_reply_sim">जवाब, SIM %1$d</string>
+    <string name="alert_mark_read">पढ़ा हुआ करें</string>
+    <string name="alert_summary_text">SabSorted में न पढ़े गए संदेश</string>
+    <string name="alert_header">नए संदेश</string>
+    <string name="alert_not_sent">नहीं भेजा गया</string>
+    <string name="alert_not_sent_text">आपका संदेश चैट में रखा है।</string>
+    <string name="alert_not_sent_many_text">आपके मैसेज उनकी चैट में रखे हैं।</string>
+    <plurals name="alert_not_sent_count">
+        <item quantity="one">%d मैसेज नहीं भेजा गया</item>
+        <item quantity="other">%d मैसेज नहीं भेजे गए</item>
+    </plurals>
+    <string name="alert_maybe_sent">पता नहीं भेजा गया या नहीं</string>
+    <string name="alert_maybe_sent_text">हो सकता है आपका संदेश न गया हो। चैट देखें।</string>
+    <string name="alert_choose_sim">SIM चुनें</string>
+    <string name="alert_choose_sim_text">नहीं भेजा गया। आपका संदेश चैट में रखा है।</string>
+    <string name="alert_storage_refused">एक संदेश नहीं मिल सका। स्टोरेज भर गई है।</string>
+    <string name="alert_storage_low">स्टोरेज लगभग भर गई है</string>
+    <string name="alert_storage_low_text">नए संदेश सहेजे जा सकें, इसलिए जगह खाली करें।</string>
+    <string name="alert_role_lost">SabSorted अब आपका SMS ऐप नहीं है। इसकी सूचनाएँ बंद हैं।</string>
+    <string name="alert_code_copied">कोड कॉपी हो गया</string>
+    <string name="alert_copy_unlock">फ़ोन अनलॉक करें, फिर दोबारा कॉपी पर टैप करें</string>
+    <string name="alert_copy_in_app">कोड कॉपी करने के लिए SabSorted खोलें</string>
+    <string name="alert_reply_lost">आपका जवाब न भेजा गया, न रखा जा सका</string>
+    <plurals name="alert_summary">
+        <item quantity="one">%1$d और संदेश</item>
+        <item quantity="other">%1$d और संदेश</item>
+    </plurals>
 </resources>

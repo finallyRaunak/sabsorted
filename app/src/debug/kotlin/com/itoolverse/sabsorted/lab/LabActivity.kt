@@ -22,7 +22,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
-import com.itoolverse.sabsorted.lab.receive.openReceiveLane
 import com.itoolverse.sabsorted.ui.theme.SabSortedTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -39,7 +38,6 @@ private fun runtimePermissions(): List<String> =
         add(Manifest.permission.RECEIVE_MMS)
         add(Manifest.permission.RECEIVE_WAP_PUSH)
         add(Manifest.permission.READ_PHONE_STATE)
-        add(Manifest.permission.READ_PHONE_NUMBERS)
         add(Manifest.permission.READ_CONTACTS)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) add(Manifest.permission.POST_NOTIFICATIONS)
         if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.P) {
@@ -80,18 +78,11 @@ class LabActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        LabComponents.enableOnEmulator(this)
         setContent {
             SabSortedTheme {
                 Lab(resumes)
             }
         }
-    }
-
-    // Not onCreate: a person who comes back to a living app must get a held message too.
-    override fun onStart() {
-        super.onStart()
-        openReceiveLane(this)
     }
 
     override fun onResume() {

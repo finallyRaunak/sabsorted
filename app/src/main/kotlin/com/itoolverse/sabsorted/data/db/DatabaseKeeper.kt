@@ -36,6 +36,9 @@ import java.util.UUID
  *
  * A damaged user.db is moved to a numbered folder in [damagedFolder] and `userDataSetAsideAt` is set; the new
  * one has a new `generation_id`. A lost derived.db is made again, after `derived_lost_at`.
+ *
+ * [onReplaced] is called when a user.db has been made in the place of a damaged one. It is called while that
+ * database is being opened, so it must not wait for any work on it.
  */
 @Suppress("LongParameterList") // Each is one thing the outside world gives.
 class DatabaseKeeper(
@@ -47,6 +50,7 @@ class DatabaseKeeper(
     driver: SQLiteDriver = GuardedDriver(BundledSQLiteDriver()),
     files: SafeFiles = SafeFiles(),
     io: CoroutineDispatcher = Dispatchers.IO,
+    onReplaced: () -> Unit = {},
 ) : DatabaseAccess {
     private val decisions =
         DecisionsFile(
@@ -58,6 +62,7 @@ class DatabaseKeeper(
             newGenerationId = newGenerationId,
             driver = driver,
             files = files,
+            onReplaced = onReplaced,
         )
     private val derivedFile = DerivedFile(File(folder, "derived.db"), driver, files, ::noteLoss)
 

@@ -3,6 +3,16 @@ package com.itoolverse.sabsorted.data.settings
 /** Whether usage data and crash reports may be collected. Nothing is until the person has answered. */
 enum class UsageConsent { NOT_ASKED, GIVEN, REFUSED }
 
+/** Rows of Android's store above these ids were saved after the clock went back, at [elapsedMs] since boot. */
+data class ClockStep(
+    val toMs: Long,
+    val fromMs: Long,
+    val elapsedMs: Long,
+    val bootCount: Int,
+    val highestSms: Long,
+    val highestMms: Long,
+)
+
 /** What holds for this phone alone and is never in a backup. Some of it is personal. */
 @Suppress("LongParameterList") // One for each thing kept.
 class PhoneState(
@@ -31,6 +41,16 @@ class PhoneState(
     val lastSeenMs: Long? = null,
     val appLock: Boolean = false,
     val usageConsent: UsageConsent = UsageConsent.NOT_ASKED,
+    /** The time from which a missed alert counts (DATA-18). */
+    val alertFloorMs: Long? = null,
+    /** The app has been the SMS app before. */
+    val hadRole: Boolean = false,
+    /** Whether Android's store says rightly who saved an SMS; null until one of ours was read back. */
+    val isSmsCreatorTrusted: Boolean? = null,
+    /** The same for picture messages. */
+    val isMmsCreatorTrusted: Boolean? = null,
+    /** The last time the clock went back by more than an hour. */
+    val clockStep: ClockStep? = null,
 ) {
     fun copy(
         simCountries: Map<Int, String> = this.simCountries,
@@ -46,6 +66,11 @@ class PhoneState(
         lastSeenMs: Long? = this.lastSeenMs,
         appLock: Boolean = this.appLock,
         usageConsent: UsageConsent = this.usageConsent,
+        alertFloorMs: Long? = this.alertFloorMs,
+        hadRole: Boolean = this.hadRole,
+        isSmsCreatorTrusted: Boolean? = this.isSmsCreatorTrusted,
+        isMmsCreatorTrusted: Boolean? = this.isMmsCreatorTrusted,
+        clockStep: ClockStep? = this.clockStep,
     ) = PhoneState(
         simCountries,
         ownNumbers,
@@ -60,6 +85,11 @@ class PhoneState(
         lastSeenMs,
         appLock,
         usageConsent,
+        alertFloorMs,
+        hadRole,
+        isSmsCreatorTrusted,
+        isMmsCreatorTrusted,
+        clockStep,
     )
 
     override fun toString() = "PhoneState(content hidden)"

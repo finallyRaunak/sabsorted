@@ -3,6 +3,7 @@
 package com.itoolverse.sabsorted.data.decisions
 
 import com.itoolverse.sabsorted.data.derived.MessageRow
+import com.itoolverse.sabsorted.data.identity.keyThatActs
 import com.itoolverse.sabsorted.data.model.MessagePlace
 import com.itoolverse.sabsorted.data.model.isIncoming
 import com.itoolverse.sabsorted.data.user.MessageDecisionRow
@@ -71,11 +72,10 @@ private fun spotOf(
     }
 }
 
-// A key that was made with India assumed may be of somebody else when a SIM of another country is in.
 internal fun actingKey(
     row: MessageRow,
     decisions: DecisionSnapshot,
-): String? = row.senderKey.takeUnless { row.keyAssumed && decisions.anyAbroad }
+): String? = keyThatActs(row.senderKey, row.keyAssumed, decisions.anyAbroad)
 
 private fun isBlocked(
     row: MessageRow,

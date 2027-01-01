@@ -18,6 +18,8 @@ class UserDaoTest {
 
     private val dao get() = databases.user.dao()
 
+    private val sends get() = databases.user.sends()
+
     private fun info(lastChange: Long) =
         DbInfoRow(generationId = "made-up", lastChange = lastChange, importedAt = null, derivedLostAt = null)
 
@@ -221,4 +223,45 @@ class UserDaoTest {
             assertNull(dao.nextChangeAfter(0))
         }
     }
+
+    private fun picture(
+        id: Long,
+        state: SendState,
+    ) = SendRow(
+        id = id,
+        operationId = id,
+        chatKey = "made-up chat",
+        recipient = "+15550000001",
+        body = "made up",
+        simSlot = 0,
+        simSubId = 1,
+        kind = MessageKind.MMS,
+        fingerprint = "f",
+        exactPrint = "e",
+        messageDateMs = id,
+        providerId = id,
+        state = state,
+    )
+
+    @Test
+    fun aStartReadsOnlyThePictureMessagesWithSomethingLeftToDo() =
+        runBlocking {
+            SendState.entries.forEachIndexed { index, state -> sends.insertSend(picture(index + 1L, state)) }
+
+            val left = sends.openPictureSends().map { it.state }.toSet()
+
+            assertEquals(SendState.entries.toSet() - SendState.SENT - SendState.DELIVERED, left)
+        }
+
+    @Test
+    fun aSentPictureMessageHasSomethingLeftWithoutARowOrWhileARowIsStillToBeMoved() =
+        runBlocking {
+            sends.insertSend(picture(1, SendState.SENT).copy(providerId = null))
+            val moving = OperationRow(2, OperationType.SEND, OperationState.DONE, "made-up", 0, 0, errorCode = "box")
+            sends.insertOperation(moving)
+            sends.insertSend(picture(2, SendState.SENT))
+            sends.insertSend(picture(3, SendState.DELIVERED))
+
+            assertEquals(setOf(1L, 2L), sends.openPictureSends().map { it.id }.toSet())
+        }
 }

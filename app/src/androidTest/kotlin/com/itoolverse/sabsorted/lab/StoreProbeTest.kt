@@ -10,8 +10,6 @@ import android.provider.Telephony.Mms
 import android.provider.Telephony.Sms
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import com.itoolverse.sabsorted.lab.receive.AndroidSmsStore
-import com.itoolverse.sabsorted.lab.receive.StoreProbes
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -54,45 +52,6 @@ class StoreProbeTest {
 
         assertEquals(0, probes.sms(unseen)?.seen)
         assertEquals(1, probes.sms(seen)?.seen)
-        assertTrue(AndroidSmsStore(context).markSeen(unseen))
-        assertEquals(1, probes.sms(unseen)?.seen)
-    }
-
-    @Test
-    fun unseenIsSetBackOnlyOnTheUnreadInboxRowOfThatTime() {
-        val store = AndroidSmsStore(context)
-        val date = now()
-        val unread = sms("Made-up probe: unread", date = date, read = false)
-        val read = sms("Made-up probe: read", date = date + 1)
-        val sent = sentSms(date + 2)
-
-        store.markUnseen(unread, date + 3)
-        store.markUnseen(read, date + 1)
-        store.markUnseen(sent, date + 2)
-        store.markUnseenArrived(date + 1)
-        store.markUnseenArrived(date + 2)
-
-        listOf(unread, read, sent).forEach { assertEquals(1, probes.sms(it)?.seen) }
-        store.markUnseen(unread, date)
-        assertEquals(0, probes.sms(unread)?.seen)
-        store.markSeen(unread)
-        store.markUnseenArrived(date)
-        assertEquals(0, probes.sms(unread)?.seen)
-    }
-
-    private fun sentSms(date: Long): Long {
-        val values =
-            ContentValues().apply {
-                put(Sms.ADDRESS, NUMBER)
-                put(Sms.BODY, "Made-up probe: sent")
-                put(Sms.DATE, date)
-                put(Sms.SEEN, 1)
-                put(Sms.READ, 0)
-            }
-        val id = insertedId(context.contentResolver.insert(Sms.Sent.CONTENT_URI, values))
-        assertTrue("The store refused a row", id > 0)
-        added += ContentUris.withAppendedId(Sms.CONTENT_URI, id)
-        return id
     }
 
     @Test

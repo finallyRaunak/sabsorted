@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="lab_app_label">SabSorted Lab</string>
-    <string name="lab_home_not_emulator">This is not an emulator, so the SMS parts of the Lab are off.</string>
+    <string name="lab_home_not_emulator">This is not an emulator, so the Lab does nothing here.</string>
     <string name="lab_home_role_held">SabSorted is the SMS app.</string>
     <string name="lab_home_role_not_held">SabSorted is not the SMS app.</string>
     <string name="lab_home_role_button">Make this the SMS app</string>

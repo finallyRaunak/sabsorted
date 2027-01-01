@@ -31,6 +31,16 @@ class SenderKey(
     override fun toString() = "SenderKey(content hidden)"
 }
 
+/**
+ * The key that rules act on. One made with a country assumed may be of somebody else while a SIM of another
+ * country is in, and then none does.
+ */
+fun keyThatActs(
+    key: String?,
+    assumed: Boolean,
+    anyAbroad: Boolean,
+): String? = key.takeUnless { assumed && anyAbroad }
+
 /** The one function that makes keys. */
 class KeyMaker(
     private val formatter: NumberFormatter,

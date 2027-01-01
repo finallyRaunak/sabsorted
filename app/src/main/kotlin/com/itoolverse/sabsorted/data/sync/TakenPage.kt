@@ -37,6 +37,8 @@ internal class IndexAtStart(
 internal class Saved(
     val state: Map<SyncKey, String>,
     private val from: Map<SyncKey, String?>,
+    /** Those whose code may still be owed its sound: none of an import's (DATA-16). */
+    val mayRing: Set<MessageRef> = emptySet(),
 ) {
     suspend fun follows(derived: DerivedDatabase) = from.all { (key, value) -> derived.dao().state(key) == value }
 }
@@ -47,6 +49,7 @@ internal class Taken(
     val index: IndexAtStart,
     decisions: DecisionSnapshot,
     val sims: CountryOfSim,
+    val rereads: Rereads,
 ) {
     val wordRulesSeq = decisions.wordRulesSeq
     val generationId = decisions.generationId

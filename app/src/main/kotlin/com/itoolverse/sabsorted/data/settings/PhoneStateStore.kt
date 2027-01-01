@@ -7,6 +7,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** The phone state file could not be read. */
 class PhoneStateUnavailable : Exception("phone state unavailable")
@@ -25,6 +26,7 @@ private const val SIM_SEPARATOR = "="
 
 /** No number holds this character. */
 private const val NUMBER_SEPARATOR = "\u0000"
+private const val STEP_SEPARATOR = ","
 private const val PURGE_SUSPENDED = "purge_suspended"
 private const val PHONE_STATE_WAS_RESET = "phone_state_was_reset"
 private const val APP_LOCK = "app_lock"
@@ -56,7 +58,31 @@ private val PHONE_STATE_FIELDS: List<PreferenceField<PhoneState, *>> =
         optionalLongField("last_seen_ms", { lastSeenMs }, { copy(lastSeenMs = it) }),
         booleanField(APP_LOCK, { appLock }, { copy(appLock = it) }),
         enumField("usage_consent", { usageConsent }, { copy(usageConsent = it) }),
+        optionalLongField("alert_floor_ms", { alertFloorMs }, { copy(alertFloorMs = it) }),
+        booleanField("had_role", { hadRole }, { copy(hadRole = it) }),
+        optionalBooleanField("is_sms_creator_trusted", { isSmsCreatorTrusted }, { copy(isSmsCreatorTrusted = it) }),
+        optionalBooleanField("is_mms_creator_trusted", { isMmsCreatorTrusted }, { copy(isMmsCreatorTrusted = it) }),
+        stringField("clock_step", { clockStep }, { copy(clockStep = it) }, ::clockStepOf, ::storedStep),
     )
+
+private fun storedStep(step: ClockStep?): String =
+    step
+        ?.run {
+            listOf(
+                toMs,
+                fromMs,
+                elapsedMs,
+                bootCount,
+                highestSms,
+                highestMms,
+            ).joinToString(STEP_SEPARATOR)
+        }.orEmpty()
+
+@Suppress("MagicNumber") // The places of storedStep.
+private fun clockStepOf(stored: String): ClockStep? =
+    stored.split(STEP_SEPARATOR).mapNotNull(String::toLongOrNull).takeIf { it.size == 6 }?.let {
+        ClockStep(it[0], it[1], it[2], it[3].toInt(), it[4], it[5])
+    }
 
 private fun afterDamage() =
     preferencesOf(
@@ -87,12 +113,19 @@ private fun bySim(stored: String): Pair<Int, String>? {
 /**
  * A damaged [file] is kept in [damagedFolder]. What follows it says so, has no confirmed bin limit and no
  * consent, and automatic removal waits (DATA-40). The app lock is on, because it may have been.
+ *
+ * [onAlertsChanged] is called after a save that changed a SIM's set country, and once at most for a damaged file
+ * that is replaced; it must not wait for this file.
  */
 class PhoneStateStore(
     file: File,
     damagedFolder: File,
     scope: CoroutineScope = CoroutineScope(Dispatchers.IO + SupervisorJob()),
+    private val onAlertsChanged: () -> Unit = {},
 ) : PhoneStateRepository {
+    // Where the replacement cannot be written the damage is found again at each read, and whoever is told reads.
+    private val isDamageTold = AtomicBoolean()
+
     private val preferences =
         PreferencesFile(
             file,
@@ -101,10 +134,21 @@ class PhoneStateStore(
             PHONE_STATE_FIELDS,
             ::PhoneStateUnavailable,
             DamagedFolder(damagedFolder),
-            ::afterDamage,
+            {
+                if (isDamageTold.compareAndSet(false, true)) onAlertsChanged()
+                afterDamage()
+            },
         )
 
     override val state: Flow<PhoneState> = preferences.values
 
-    override suspend fun update(change: (PhoneState) -> PhoneState) = preferences.update(change)
+    override suspend fun update(change: (PhoneState) -> PhoneState): Boolean {
+        var isCountryChanged = false
+        val isSaved =
+            preferences.update { before ->
+                change(before).also { isCountryChanged = it.simCountries != before.simCountries }
+            }
+        if (isSaved && isCountryChanged) onAlertsChanged()
+        return isSaved
+    }
 }

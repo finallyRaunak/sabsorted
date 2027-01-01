@@ -8,6 +8,7 @@ import com.itoolverse.sabsorted.data.fake.FakeImports
 import com.itoolverse.sabsorted.data.fake.FakeMessageStore
 import com.itoolverse.sabsorted.data.fake.FakePhone
 import com.itoolverse.sabsorted.data.fake.MADE_UP_TIME
+import com.itoolverse.sabsorted.data.fake.NO_HOOK
 import com.itoolverse.sabsorted.data.fake.OpenDatabases
 import com.itoolverse.sabsorted.data.fake.storedSms
 import com.itoolverse.sabsorted.data.identity.KeyMaker
@@ -155,7 +156,7 @@ class KeeperWorld(
         catchUp = CatchUp(keeper, lock, sims, phone)
         val countries = Countries(settings, phone)
         decisions = DecisionWriter(keeper, store, countries, phone, own, phone)
-        repo = StoredDecisionRepository(keeper, decisions, catchUp) {}
+        repo = StoredDecisionRepository(keeper, decisions, catchUp, NO_HOOK) {}
         val sorting =
             MessageSorting(
                 SenderFactsReader(phone, store, phone, own),
@@ -198,7 +199,7 @@ class KeeperWorld(
     fun stopCatchUp() {
         val none = OpenDatabases({ error("not there") }, { error("not there") })
         none.userThere = false
-        repo = StoredDecisionRepository(keeper, decisions, CatchUp(none, lock, sims, phone)) {}
+        repo = StoredDecisionRepository(keeper, decisions, CatchUp(none, lock, sims, phone), NO_HOOK) {}
     }
 
     /** The rows of these messages are written anew, so that word rules added since are tried. */

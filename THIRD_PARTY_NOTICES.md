@@ -54,6 +54,12 @@ Licence texts: [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0), [BSD-3
 | Turbine | Apache-2.0 |
 | AndroidX Test, Espresso and Compose UI test | Apache-2.0 |
 
+## Data taken from Android
+
+| What | From | Licence |
+|------|------|---------|
+| The table of content types (`CONTENT_TYPES` in `messaging/mms/pdu/Codes.kt`), the same strings in the same order | [`PduContentTypes.java`](https://android.googlesource.com/platform/frameworks/base/+/refs/heads/android17-release/telephony/common/com/google/android/mms/pdu/PduContentTypes.java), copyright 2007 Esmertec AG and The Android Open Source Project | Apache-2.0 |
+
 ## Fonts and icons
 
 Used in `design/`. None of these ship in the app yet.

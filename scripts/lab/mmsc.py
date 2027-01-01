@@ -8,6 +8,7 @@ The layouts are those of OMA-TS-MMS_ENC (the messages) and WAP-230-WSP, section 
 """
 
 import argparse
+import re
 import struct
 import sys
 import threading
@@ -133,11 +134,17 @@ def test_vectors():
 
 def headers(message):
     """The names of the headers up to Content-Type, as far as they can be read."""
-    names, at = [], 0
+    return [name for name, _ in header_values(message)]
+
+
+def header_values(message):
+    """[(name, bytes of the value)] of the headers up to Content-Type, as far as they can be read."""
+    found, at = [], 0
     while at < len(message) and message[at] >= 0x80:
-        names.append(message[at])
+        name, start = message[at], at + 1
         at += 1
-        if names[-1] == CONTENT_TYPE or at >= len(message):
+        if name == CONTENT_TYPE or at >= len(message):
+            found.append((name, b""))
             break
         first = message[at]
         if first < 31:
@@ -155,7 +162,8 @@ def headers(message):
             at = len(message) if end < 0 else end + 1
         else:
             at += 1
-    return names
+        found.append((name, message[start:at]))
+    return found
 
 
 def message_type(message):
@@ -175,12 +183,28 @@ class _Server(ThreadingHTTPServer):
         pass  # A traceback could quote content. A connection the device dropped is not an error.
 
 
+def recipients(message):
+    """The numbers a send request names, in order of size."""
+    values = [value for name, value in header_values(message) if name == TO]
+    return sorted(number.decode() for value in values for number in re.findall(rb"\+?\d{5,}", value))
+
+
+def carries(body, text, people):
+    """Whether a send request is for these numbers alone and holds this text and one JPEG picture from its first
+    bytes to its last."""
+    if recipients(body) != sorted(people):
+        return False
+    start = body.find(b"\xff\xd8\xff")
+    return text.encode("utf-8") in body and start >= 0 and body.find(b"\xff\xd9", start) > start
+
+
 class Mmsc:
     """The server. Each message has its own mode: one of MODES."""
 
     def __init__(self, port=0, slow_seconds=15):
         self.slow_seconds = slow_seconds
         self.sends = []  # How many people each send request named.
+        self.bodies = []  # Each send request as it came.
         self.acknowledgements = 0
         self._messages = {}
         self._fetches = {}
@@ -236,6 +260,7 @@ class Mmsc:
         with self._lock:
             if kind == SEND_REQ:
                 self.sends.append(headers(body).count(TO))
+                self.bodies.append(body)
             elif kind in (NOTIFY_RESP, ACKNOWLEDGE):
                 self.acknowledgements += 1
         return send_conf(_transaction_id(body)) if kind == SEND_REQ else b""

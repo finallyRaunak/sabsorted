@@ -1,5 +1,6 @@
 package com.itoolverse.sabsorted.lab
 
+import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
@@ -7,6 +8,7 @@ import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.provider.Telephony
 import androidx.test.platform.app.InstrumentationRegistry
+import com.itoolverse.sabsorted.messaging.receive.SystemReceiver
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.rules.TestRule
@@ -40,7 +42,15 @@ class SmsRoleRule : TestRule {
             override fun evaluate() {
                 assumeTrue("Only on an emulator", isLabEmulator())
                 val context = InstrumentationRegistry.getInstrumentation().targetContext
-                LabComponents.enableOnEmulator(context)
+                setSystemEvents(context, PackageManager.COMPONENT_ENABLED_STATE_DISABLED)
+                try {
+                    asTheSmsApp(context)
+                } finally {
+                    setSystemEvents(context, PackageManager.COMPONENT_ENABLED_STATE_DEFAULT)
+                }
+            }
+
+            private fun asTheSmsApp(context: Context) {
                 grantPermissions(context)
                 if (description.getAnnotation(WithoutSmsRole::class.java) != null) {
                     base.evaluate()
@@ -55,6 +65,18 @@ class SmsRoleRule : TestRule {
                 }
             }
         }
+}
+
+// It wakes when the role moves, and looks for missed alerts: the rows of the test would be marked seen.
+private fun setSystemEvents(
+    context: Context,
+    state: Int,
+) {
+    context.packageManager.setComponentEnabledSetting(
+        ComponentName(context, SystemReceiver::class.java),
+        state,
+        PackageManager.DONT_KILL_APP,
+    )
 }
 
 private fun grantPermissions(context: Context) {

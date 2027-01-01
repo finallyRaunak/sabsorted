@@ -4,7 +4,9 @@ import com.itoolverse.sabsorted.data.fake.MADE_UP_TIME
 import com.itoolverse.sabsorted.data.fake.filePart
 import com.itoolverse.sabsorted.data.fake.storedMms
 import com.itoolverse.sabsorted.data.fake.storedSms
+import com.itoolverse.sabsorted.data.identity.KeyMaker
 import com.itoolverse.sabsorted.data.identity.OwnNumbers
+import com.itoolverse.sabsorted.data.identity.printsOf
 import com.itoolverse.sabsorted.data.model.MessagePlace
 import com.itoolverse.sabsorted.data.model.Party
 import com.itoolverse.sabsorted.data.model.PartyRole
@@ -18,9 +20,11 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import kotlin.coroutines.cancellation.CancellationException
 
 internal suspend fun SyncWorld.ownNumbersKnown() = phoneState.state.first().ownNumbers
 
@@ -44,6 +48,43 @@ class OwnNumberChangeTest {
 
             group.assertFollowed("first known")
         }
+
+    // The alert's file holds the keys of muted groups. Told with no lock held: who is told may wait for either.
+    @Test
+    fun `chats that were renamed are told once the change is over, and nothing else is`() =
+        runBlocking<Unit> {
+            filled()
+            var told = 0
+            var isLocked = false
+            world.onRenamed = {
+                told++
+                isLocked = world.lock.isHeld
+            }
+            world.reported = OWN_NUMBERS
+
+            world.ownNumbers.run()
+            assertEquals(1, told)
+            assertFalse("the writer lock is free", isLocked)
+
+            world.ownNumbers.run()
+            assertEquals("nothing renamed", 1, told)
+        }
+
+    // Marks of the pages done have moved by then, and the file still has their old keys.
+    @Test
+    fun `a rename that is cancelled half way is told all the same`() {
+        var told = 0
+        runBlocking {
+            filled()
+            world.onRenamed = { told++ }
+            world.reported = OWN_NUMBERS
+            world.store.onCall = { if (it == "read") throw CancellationException("made up") }
+        }
+
+        assertThrows(CancellationException::class.java) { runBlocking { world.ownNumbers.run() } }
+
+        assertEquals(1, told)
+    }
 
     @Test
     fun `asked again, nothing is written`() =
@@ -255,6 +296,55 @@ class OwnNumberChangeTest {
             assertEquals(0, walked)
             assertEquals(OWN_NUMBERS, world.ownNumbersKnown())
             assertFalse(world.unfinished())
+        }
+
+    @Test
+    fun `no picture message is read under the lock`() =
+        runBlocking<Unit> {
+            val group = filled()
+            var locked = 0
+            world.store.onCall = { if (it == "read" && world.lock.isHeld) locked++ }
+            world.reported = OWN_NUMBERS
+
+            assertEquals(PassEnd.CLEAN, world.ownNumbers.run())
+
+            assertEquals(0, locked)
+            group.assertFollowed("read before the lock")
+        }
+
+    @Test
+    fun `an id used again between the read and the lock keeps the row of its new message`() =
+        runBlocking<Unit> {
+            val group = filled()
+            val new =
+                storedMms(
+                    id = group.plain.ref.id,
+                    parties =
+                        listOf(
+                            Party(PartyRole.FROM, phoneSender(5)),
+                            Party(PartyRole.TO, OWN),
+                            Party(PartyRole.TO, phoneSender(6)),
+                        ),
+                    dateMs = MADE_UP_TIME + 9_000,
+                )
+            var isUsedAgain = false
+            world.store.afterRead = {
+                if (!isUsedAgain) {
+                    isUsedAgain = true
+                    world.store.replace(new.ref, new)
+                    assertEquals(WriteResult.WRITTEN, world.writer.write(listOf(new), Origin.NEW))
+                }
+            }
+            world.reported = OWN_NUMBERS
+
+            assertEquals(PassEnd.CLEAN, world.ownNumbers.run())
+
+            val own = OwnNumbers(listOf(OWN))
+            val row = world.rowOf(new.ref)
+            val expected = printsOf(new, own).exact to KeyMaker(world.phone, own).chatKey(new, null)
+            assertEquals(expected, row.exactPrint to row.chatKey)
+            assertEquals(group.after, world.rowOf(group.binned.ref).chatKey)
+            assertNotNull(group.chat(group.after)?.pinnedAt)
         }
 
     @Test

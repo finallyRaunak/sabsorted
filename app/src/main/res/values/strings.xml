@@ -1,5 +1,68 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <string name="app_name" translatable="false">SabSorted</string>
     <string name="home_tagline">Sab SMS, sorted.</string>
+
+    <!-- Alerts and their channels. -->
+    <string name="channel_codes">Codes</string>
+    <string name="channel_codes_about">Messages with a one-time code</string>
+    <string name="channel_people">People</string>
+    <string name="channel_people_about">Messages from phone numbers</string>
+    <string name="channel_money">Money</string>
+    <string name="channel_money_about">Messages from banks</string>
+    <string name="channel_orders">Orders</string>
+    <string name="channel_orders_about">Messages about orders and deliveries</string>
+    <string name="channel_offers">Offers</string>
+    <string name="channel_offers_about">Offers and promotions, without sound</string>
+    <string name="channel_other">Other messages</string>
+    <string name="channel_other_about">Everything else</string>
+    <string name="channel_spam">Spam</string>
+    <string name="channel_spam_about">Messages your spam rules catch, without sound</string>
+    <string name="channel_problems">Problems</string>
+    <string name="channel_problems_about">A message not sent or not saved, and other trouble</string>
+    <string name="alert_unknown_sender">Unknown</string>
+    <string name="alert_new_message">New message</string>
+    <string name="alert_picture">Picture message</string>
+    <string name="alert_picture_waiting">Picture message, not downloaded yet</string>
+    <string name="alert_unreadable">A message could not be read</string>
+    <string name="alert_unreadable_picture">A picture message could not be read</string>
+    <string name="alert_not_kept_unreadable">A message could not be read or kept. Ask the sender to send it again.</string>
+    <string name="alert_not_kept_picture">A picture message is waiting and could not be kept. Ask the sender to send it again.</string>
+    <string name="alert_last_copy">Not saved. This is the only copy</string>
+    <string name="alert_last_copy_part">Only copy, part %1$d</string>
+    <string name="alert_possible_scam">Possible scam</string>
+    <string name="alert_moved_to_spam">Moved to Spam</string>
+    <string name="alert_empty">Empty message</string>
+    <string name="settings_hide_on_lock" tools:ignore="UnusedResources">Hide content on the lock screen</string>
+    <string name="settings_hide_on_lock_about" tools:ignore="UnusedResources">For messages that arrive while the phone is locked. Otherwise your phone\'s own setting applies.</string>
+    <string name="alert_copy">Copy %1$s</string>
+    <string name="alert_copy_code">Copy code</string>
+    <string name="alert_reply">Reply</string>
+    <string name="alert_reply_sim">Reply, SIM %1$d</string>
+    <string name="alert_mark_read">Mark read</string>
+    <string name="alert_summary_text">Unread in SabSorted</string>
+    <string name="alert_header">New messages</string>
+    <string name="alert_not_sent">Not sent</string>
+    <string name="alert_not_sent_text">Your message is kept in the chat.</string>
+    <string name="alert_not_sent_many_text">Your messages are kept in their chats.</string>
+    <plurals name="alert_not_sent_count">
+        <item quantity="one">%d message not sent</item>
+        <item quantity="other">%d messages not sent</item>
+    </plurals>
+    <string name="alert_maybe_sent">Not sure if sent</string>
+    <string name="alert_maybe_sent_text">Your message may not have been sent. Check the chat.</string>
+    <string name="alert_choose_sim">Choose a SIM</string>
+    <string name="alert_choose_sim_text">Not sent. Your message is kept in the chat.</string>
+    <string name="alert_storage_refused">A message could not be received. Storage is full.</string>
+    <string name="alert_storage_low">Storage is almost full</string>
+    <string name="alert_storage_low_text">Free up space so that new messages can be saved.</string>
+    <string name="alert_role_lost">SabSorted is no longer your SMS app. Its alerts are off.</string>
+    <string name="alert_code_copied">Code copied</string>
+    <string name="alert_copy_unlock">Unlock your phone, then tap Copy again</string>
+    <string name="alert_copy_in_app">Open SabSorted to copy the code</string>
+    <string name="alert_reply_lost">Your reply was not sent and could not be kept</string>
+    <plurals name="alert_summary">
+        <item quantity="one">%1$d more message</item>
+        <item quantity="other">%1$d more messages</item>
+    </plurals>
 </resources>

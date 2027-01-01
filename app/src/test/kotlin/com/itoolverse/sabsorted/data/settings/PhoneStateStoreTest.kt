@@ -47,6 +47,11 @@ class PhoneStateStoreTest {
                     lastSeenMs = 12,
                     appLock = true,
                     usageConsent = UsageConsent.REFUSED,
+                    alertFloorMs = 13,
+                    hadRole = true,
+                    isSmsCreatorTrusted = true,
+                    isMmsCreatorTrusted = false,
+                    clockStep = ClockStep(1, 2, 3, 4, 5, 6),
                 )
             },
         )
@@ -69,6 +74,11 @@ class PhoneStateStoreTest {
         assertEquals(12L, state.lastSeenMs)
         assertTrue(state.appLock)
         assertEquals(UsageConsent.REFUSED, state.usageConsent)
+        assertEquals(13L, state.alertFloorMs)
+        assertTrue(state.hadRole)
+        assertEquals(true, state.isSmsCreatorTrusted)
+        assertEquals(false, state.isMmsCreatorTrusted)
+        assertEquals(ClockStep(1, 2, 3, 4, 5, 6), state.clockStep)
     }
 
     @Test

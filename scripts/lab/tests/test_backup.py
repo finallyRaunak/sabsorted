@@ -238,7 +238,7 @@ class UnattendedTest(Case):
         self.c1(lab, runs=2)
 
         order = [lab.first(part) for part in (
-            "--es cmd enable", "--es cmd backup_schedule", "KEYCODE_HOME", "kill -9", "KEYCODE_SLEEP",
+            "--es cmd backup_schedule", "KEYCODE_HOME", "kill -9", "KEYCODE_SLEEP",
             "cmd jobscheduler run",
         )]
         self.assertEqual(sorted(order), order)
@@ -328,10 +328,7 @@ class ReinstallTest(Case):
         )]
         self.assertEqual(sorted(order), order)
         after = lab.lines()[lab.first("install /tmp/app.apk"):]
-        self.assertLess(
-            next(i for i, line in enumerate(after) if "cmd enable" in line),
-            next(i for i, line in enumerate(after) if "cmd backup_find" in line),
-        )
+        self.assertTrue(any("cmd backup_find" in line for line in after))
         self.assertIn("LabRestoreActivity", " ".join(after))
         rows = self.rows()
         self.assertIn("| 1 of 1 | 0 | 0, 0, 0 |", rows[0])

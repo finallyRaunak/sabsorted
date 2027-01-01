@@ -29,7 +29,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.coroutines.coroutineContext
 
-/** Picture messages read and rewritten in one turn at the lock; reading one hashes its parts. */
+/** Picture messages read at a time, and rewritten in one turn at the lock; reading one hashes its parts. */
 private const val AT_ONCE = 100
 
 /** This phone's numbers by SIM, as the phone tells them now. Null when it cannot. */
@@ -82,6 +82,8 @@ fun PhoneState.toOwnNumbers() = OwnNumbers(ownNumbers.values, earlierOwnNumbers)
  * stays, and the next run does it first.
  *
  * A number that the phone does not tell stays known. SMS are not touched: nothing of theirs hangs on it.
+ *
+ * [onRenamed] is called after a change that may have moved marks to new chat keys, with no lock held.
  */
 @Suppress("LongParameterList") // What it reads, writes and asks.
 class OwnNumberChange(
@@ -92,6 +94,7 @@ class OwnNumberChange(
     private val lock: WriterLock,
     private val countries: Countries,
     private val formatter: NumberFormatter,
+    private val onRenamed: () -> Unit = {},
 ) {
     // One change at a time, so that none takes away the mark while another has added to it.
     private val turn = Mutex()
@@ -109,9 +112,18 @@ class OwnNumberChange(
 
     /** [numbers] by SIM, also as the person typed them. Those of other SIMs stay. */
     suspend fun apply(numbers: Map<Int, String>): PassEnd =
-        turn.withLock {
-            guarded {
-                if (lock.withLock { begin(numbers.filterValues { it.isNotBlank() }) }) finish() else PassEnd.FAILED
+        run {
+            var isRenaming = false
+            try {
+                turn.withLock {
+                    guarded {
+                        val isBegun = lock.withLock { begin(numbers.filterValues { it.isNotBlank() }) }
+                        if (isBegun) finish { isRenaming = true } else PassEnd.FAILED
+                    }
+                }
+            } finally {
+                // Also after a walk that stopped half way: some marks have moved.
+                if (isRenaming) onRenamed()
             }
         }
 
@@ -129,10 +141,14 @@ class OwnNumberChange(
         }
     }
 
-    private suspend fun finish(): PassEnd {
+    private suspend fun finish(onWalk: () -> Unit): PassEnd {
         val state = settings.state.first()
         if (!state.ownNumbersUnfinished) return PassEnd.CLEAN
-        var end = if (mayTouchAnything()) walk(changeOf(state, formatter)) else PassEnd.CLEAN
+        var end = PassEnd.CLEAN
+        if (mayTouchAnything()) {
+            onWalk()
+            end = walk(changeOf(state, formatter))
+        }
         if (end == PassEnd.CLEAN && !settings.update { it.copy(ownNumbersUnfinished = false) }) end = PassEnd.FAILED
         return end
     }
@@ -152,7 +168,7 @@ class OwnNumberChange(
             when (val stubs = store.stubs(MessageKind.MMS, after, AT_ONCE)) {
                 is StoreAnswer.Rows -> {
                     val refs = stubs.value.map { it.ref }
-                    end = if (refs.isEmpty()) PassEnd.CLEAN else lock.withLock { page(refs, change) }
+                    end = if (refs.isEmpty()) PassEnd.CLEAN else page(refs, change)
                     after = refs.lastOrNull()?.id ?: after
                 }
 
@@ -164,39 +180,43 @@ class OwnNumberChange(
         return end
     }
 
-    // T1 on user.db, then T2 on derived.db. Null to go on with the next page.
+    // T1 on user.db, then T2 on derived.db. Null to go on with the next page. The messages are read before the
+    // lock is taken, so that a new one does not wait: a row or note of another message that took an id since
+    // then is not one of what was read, and is left alone.
     private suspend fun page(
         refs: List<MessageRef>,
         change: Change,
     ): PassEnd? {
         val read = store.read(refs)
         if (read !is StoreAnswer.Rows) return endOf(read)
-        val rows = databases.requireDerived { it.rowsOf(read.value) }
-        val renamed =
-            databases.requireUser { user ->
-                user.withWriteTransaction {
-                    val notes = user.notesAt(refs)
-                    val all =
-                        read.value.map { message ->
-                            val note =
-                                notes[message.ref]?.takeIf {
-                                    it.recipe == PRINT_RECIPE && isPrintOf(it.exactPrint, message, change.own)
-                                }
-                            // A row of another message at this id says nothing of this one.
-                            val row = rows[message.ref]?.takeIf { it.isChatOf(message, change.own) }
-                            val country = note?.country ?: countries.ofSim(message.subId)
-                            renamed(message, country, change, row?.rowId, row?.chatKey)
-                        }
-                    moveMarks(user.dao(), all, change)
-                    all
+        lock.withLock {
+            val rows = databases.requireDerived { it.rowsOf(read.value) }
+            val renamed =
+                databases.requireUser { user ->
+                    user.withWriteTransaction {
+                        val notes = user.notesAt(refs)
+                        val all =
+                            read.value.map { message ->
+                                val note =
+                                    notes[message.ref]?.takeIf {
+                                        it.recipe == PRINT_RECIPE && isPrintOf(it.exactPrint, message, change.own)
+                                    }
+                                // A row of another message at this id says nothing of this one.
+                                val row = rows[message.ref]?.takeIf { it.isChatOf(message, change.own) }
+                                val country = note?.country ?: countries.ofSim(message.subId)
+                                renamed(message, country, change, row?.rowId, row?.chatKey)
+                            }
+                        moveMarks(user.dao(), all, change)
+                        all
+                    }
                 }
-            }
-        databases.requireDerived { derived ->
-            databases.requireUserThere()
-            derived.withWriteTransaction {
-                renamed.forEach { one ->
-                    if (one.rowId != null && one.rowKey != one.chatKey) {
-                        derived.dao().updateChatKey(one.rowId, one.chatKey)
+            databases.requireDerived { derived ->
+                databases.requireUserThere()
+                derived.withWriteTransaction {
+                    renamed.forEach { one ->
+                        if (one.rowId != null && one.rowKey != one.chatKey) {
+                            derived.dao().updateChatKey(one.rowId, one.chatKey)
+                        }
                     }
                 }
             }

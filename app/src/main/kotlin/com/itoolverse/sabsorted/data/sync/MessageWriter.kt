@@ -56,7 +56,8 @@ enum class WriteResult {
 
 /**
  * Writes pages of messages to derived.db. Sorting happens outside [lock]; inside it the page is checked
- * against the store, notes are matched to it, and the rows are written with the person's decisions applied.
+ * against the rows and notes, notes are matched to it, and the rows are written with the person's decisions
+ * applied. No message is read whole inside it.
  */
 @Suppress("LongParameterList") // What it reads, writes and asks.
 class MessageWriter(
@@ -71,6 +72,8 @@ class MessageWriter(
     private val formatter: NumberFormatter,
     private val ownNumbers: suspend () -> OwnNumbers,
     private val clock: PhoneClock,
+    private val sortedRows: SortedRows = SortedRows { _, _ -> },
+    private val codeRing: CodeRing = CodeRing(),
 ) {
     private val matcher = NoteMatcher(store, ownNumbers, formatter)
 
@@ -87,19 +90,28 @@ class MessageWriter(
     ): WriteResult {
         require(messages.size <= PAGE) { "A page is at most $PAGE messages" }
         var page = messages.distinctBy { it.ref }
-        val saved = Saved(state, from)
+        val mayRing = if (origin == Origin.IMPORT) emptyList() else page.filter { codeRing.mayStillRing(it) }
+        val saved = Saved(state, from, mayRing.map { it.ref }.toSet())
         val readAgain = AtomicBoolean(true)
+        val rereads = Rereads()
         var attempt: Attempt
         do {
             attempt =
                 try {
-                    attempt(page, origin, saved, readAgain)
+                    attempt(page, origin, saved, readAgain, rereads)
                 } catch (ignored: DatabaseUnavailable) {
                     Attempt(WriteResult.FAILED)
                 }
             page = attempt.again
         } while (attempt.result == null)
-        return checkNotNull(attempt.result)
+        val result = checkNotNull(attempt.result)
+        val isWritten = result == WriteResult.WRITTEN || result == WriteResult.UNARCHIVE_PENDING
+        if (isWritten && origin != Origin.IMPORT &&
+            messages.isNotEmpty()
+        ) {
+            sortedRows.sorted(messages.map { it.ref }.distinct(), origin == Origin.REBUILD)
+        }
+        return result
     }
 
     // Sorts the page without the lock, then writes it under it. Without derived.db it is sorted and the archive
@@ -109,6 +121,7 @@ class MessageWriter(
         origin: Origin,
         saved: Saved,
         readAgain: AtomicBoolean,
+        rereads: Rereads,
     ): Attempt {
         if (!access.isReady()) return Attempt(WriteResult.NO_ACCESS)
         val index = databases.derived { IndexAtStart.of(it, page) } ?: IndexAtStart()
@@ -117,7 +130,7 @@ class MessageWriter(
         val sims = countries.remembering()
         val run = SortRun(index.staleMarks, origin == Origin.IMPORT, sims, readAgain)
         val sorted = sorting.sort(page, seen, index.rows, run)
-        val taken = Taken(page, sorted, index, seen, sims)
+        val taken = Taken(page, sorted, index, seen, sims, rereads)
         // The store is asked for the notes here, so that nobody waits for that at the lock.
         return if (matcher.plan(databases, taken.told, taken.memory, mayAsk = true) == Planned.Silent) {
             Attempt(if (access.isReady()) WriteResult.FAILED else WriteResult.NO_ACCESS)
@@ -135,7 +148,14 @@ class MessageWriter(
         saved: Saved,
     ): Attempt {
         val cleared = origin != Origin.NEW || unarchived(taken)
-        val attempt = lock.withLock { databases.requireUser { locked(it, taken, saved) } }
+        var ended: Attempt?
+        do {
+            val turn = lock.withLock { databases.requireUser { locked(it, taken, saved) } }
+            // Doubted messages are read between two turns. Found as they were sorted, they need no new sorting.
+            ended =
+                if (turn.doubts.isEmpty()) turn else taken.rereads.read(store, ownNumbers(), taken.told, turn.doubts)
+        } while (ended == null)
+        val attempt = checkNotNull(ended)
         val pending = !cleared && attempt.result == WriteResult.WRITTEN
         return if (pending) Attempt(WriteResult.UNARCHIVE_PENDING) else attempt
     }
@@ -169,8 +189,9 @@ class MessageWriter(
         if (rows == null) return Attempt(WriteResult.FAILED)
         val own = ownNumbers()
         val told = taken.told
-        val check = PageCheck(store, own, taken.index.rows, rows)
-        check.changed(told, user.notesAt(taken.page.map { it.ref }))?.let { return it }
+        val notes = user.notesAt(taken.page.map { it.ref })
+        val doubts = PageCheck(taken.index.rows, rows).doubts(told, notes, taken.rereads)
+        if (doubts.isNotEmpty()) return Attempt(doubts = doubts)
         val plan =
             when (val planned = matcher.plan(databases, told, taken.memory, mayAsk = false)) {
                 is Planned.Ready -> planned.plan
@@ -255,7 +276,7 @@ class MessageWriter(
         return if (decisions.wordRulesSeq > taken.wordRulesSeq) {
             Attempt(again = taken.page)
         } else {
-            save(user, derived, taken, saved.state, decisions)
+            save(user, derived, taken, saved, decisions)
             Attempt(WriteResult.WRITTEN)
         }
     }
@@ -265,7 +286,7 @@ class MessageWriter(
         user: UserDatabase,
         derived: DerivedDatabase,
         taken: Taken,
-        state: Map<SyncKey, String>,
+        saved: Saved,
         decisions: DecisionSnapshot,
     ) {
         val page = taken.page
@@ -285,10 +306,20 @@ class MessageWriter(
                 val country = note?.country ?: ofSim[message.subId]
                 val likeness = old[ref]?.let { likenessTo(it, message, own) } ?: Likeness.OTHER
                 val isAllStillRead = old[ref]?.let { isPrintOf(it.exactPrint, message, own) } == true
-                val source = RowSource(facts, old[ref], markedStale, note, country, likeness, isAllStillRead)
+                val source =
+                    RowSource(
+                        facts,
+                        old[ref],
+                        markedStale,
+                        note,
+                        country,
+                        likeness,
+                        isAllStillRead,
+                        ref in saved.mayRing,
+                    )
                 derived.dao().save(rowFor(message, source, keys, decisions), old[ref], one)
             }
-            state.forEach { (key, value) -> derived.dao().putState(key, value) }
+            saved.state.forEach { (key, value) -> derived.dao().putState(key, value) }
         }
     }
 }
