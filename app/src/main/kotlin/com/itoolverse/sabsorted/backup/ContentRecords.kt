@@ -10,6 +10,7 @@ import com.itoolverse.sabsorted.backup.file.FileSendState
 import com.itoolverse.sabsorted.backup.file.MAX_ATTACHMENT_BYTES
 import com.itoolverse.sabsorted.backup.file.MAX_CONTENT_PARTS
 import com.itoolverse.sabsorted.backup.file.MAX_LEFT_OUT_PARTS
+import com.itoolverse.sabsorted.backup.restore.isTextual
 import com.itoolverse.sabsorted.data.identity.OwnNumbers
 import com.itoolverse.sabsorted.data.identity.exactPrintOf
 import com.itoolverse.sabsorted.data.identity.printsOf
@@ -117,6 +118,7 @@ internal class ContentRecords(
         var isAltered = false
         private var listedOut = 0
         private var inline = INLINE_TEXT_BYTES
+        private var textRoom = MOST_MESSAGE_TEXT_BYTES
         val leftOut get() = listedOut + more
 
         fun add(
@@ -163,9 +165,13 @@ internal class ContentRecords(
             }
             // A chunk holds bytes, which cannot hold half of a pair: the replacement character stands for it.
             val whole = withoutHalves(text)
+            if (whole != text) encoded = whole.toByteArray()
+            if (!takesChunks(part.contentType, encoded.size.toLong())) {
+                leave(part, name)
+                return
+            }
             if (whole != text) {
                 isAltered = true
-                encoded = whole.toByteArray()
                 kept += StoredPart(part.index, part.contentType, whole, encoded.size.toLong(), null)
             } else {
                 kept += part
@@ -174,11 +180,26 @@ internal class ContentRecords(
             bytes += ContentBytes(part.index, encoded.size.toLong()) { encoded.inputStream() }
         }
 
+        // A restore holds the chunked texts of one message at once. False for a text it has no room for.
+        private fun takesChunks(
+            type: String,
+            size: Long,
+        ): Boolean {
+            val isHeld = isTextual(type)
+            val fits = !isHeld || size <= textRoom
+            if (fits && isHeld) textRoom -= size
+            return fits
+        }
+
         private fun addFile(
             part: StoredPart,
             name: String?,
             row: ContentPart,
         ) {
+            if (!takesChunks(part.contentType, part.byteLength)) {
+                leave(part, name)
+                return
+            }
             val file = File(spool, "part-${part.index}")
             if (!isCopied(part, row, file) && !isCopied(part, row, file)) {
                 file.delete()

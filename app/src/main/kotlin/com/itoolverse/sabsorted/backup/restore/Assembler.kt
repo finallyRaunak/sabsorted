@@ -2,11 +2,11 @@
 
 package com.itoolverse.sabsorted.backup.restore
 
+import com.itoolverse.sabsorted.backup.MOST_MESSAGE_TEXT_BYTES
 import com.itoolverse.sabsorted.backup.file.BackupFileException
 import com.itoolverse.sabsorted.backup.file.BackupRecord
 import com.itoolverse.sabsorted.backup.file.FilePart
 import com.itoolverse.sabsorted.backup.file.FileProblem
-import com.itoolverse.sabsorted.backup.file.MAX_ATTACHMENT_BYTES
 import com.itoolverse.sabsorted.data.identity.OWN_ADDRESS_TOKEN
 import com.itoolverse.sabsorted.data.model.MessageKind
 import com.itoolverse.sabsorted.data.model.MessageRef
@@ -117,8 +117,8 @@ internal class Assembler(
         part.left -= chunk.bytes.size
         part.length += chunk.bytes.size
         part.digest.update(chunk.bytes)
-        // A message's texts are held whole; no more than one attachment may take.
-        if (part.text != null && textSize() + chunk.bytes.size > MAX_ATTACHMENT_BYTES) {
+        // A message's texts are held whole.
+        if (part.text != null && textSize() + chunk.bytes.size > MOST_MESSAGE_TEXT_BYTES) {
             throw BackupFileException(FileProblem.OVER_LIMIT)
         }
         if (part.text != null) part.text.write(chunk.bytes) else taker.bytes(part.part, chunk.bytes, part.left <= 0)

@@ -20,6 +20,7 @@ class FakeFolder : BackupPlaces {
 
     /** Bytes taken before a write fails, as on a full disk. */
     var roomLeft = Int.MAX_VALUE
+    var full: () -> IOException = { IOException("made-up full disk") }
 
     /** Opening throws this, as a folder whose right was taken back. */
     var denied: (() -> Exception)? = null
@@ -62,7 +63,7 @@ class FakeFolder : BackupPlaces {
                 off: Int,
                 len: Int,
             ) = at("write") {
-                if (len > roomLeft) throw IOException("made-up full disk")
+                if (len > roomLeft) throw full()
                 roomLeft -= len
                 file.bytes += b.copyOfRange(off, off + len)
             }
@@ -103,6 +104,8 @@ class FakeFolder : BackupPlaces {
             val found = files.map { (uri, file) -> FoundFile(uri, file.name, isPending = !file.isPublished) }
             FoundFiles(found, !isThere)
         }
+
+    override fun isGone(record: BackupFileRow) = at("gone") { isThere && denied == null && record.uri !in files }
 
     override fun freeBytes() = free
 

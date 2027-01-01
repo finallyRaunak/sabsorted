@@ -41,7 +41,7 @@ class BackupRandomTest {
     private fun begin() {
         repeat(2) { world.nextDay() }
         if (random.nextBoolean()) {
-            world.messages(0)
+            world.messages(1)
             repeat(1 + random.nextInt(2)) { world.nextDay() }
         }
         noteGood()
@@ -124,7 +124,7 @@ class BackupRandomTest {
             .toList()
 
     private fun outsideStep(): String? =
-        when (random.nextInt(9)) {
+        when (random.nextInt(10)) {
             0 -> {
                 delete(listOfNotNull(someFile()))
             }
@@ -145,7 +145,7 @@ class BackupRandomTest {
 
             // Many or none, so that sharp drops are common.
             4, 5 -> {
-                val count = if (random.nextBoolean()) 0 else 10
+                val count = listOf(0, 1, 10, 10).random(random)
                 world.messages(count)
                 "$count messages"
             }
@@ -164,6 +164,20 @@ class BackupRandomTest {
                     good.remove(it)
                     seen.add(it)
                     "cut $it"
+                }
+            }
+
+            // The same header and length, and other content: only the digest tells.
+            8 -> {
+                someFile()?.let {
+                    val bytes =
+                        world.folder.files
+                            .getValue(it)
+                            .bytes
+                    if (bytes.isNotEmpty()) bytes[bytes.lastIndex] = (bytes.last().toInt() xor 1).toByte()
+                    good.remove(it)
+                    seen.add(it)
+                    "change $it"
                 }
             }
 

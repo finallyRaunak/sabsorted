@@ -58,6 +58,12 @@ interface BackupPlaces {
 
     fun find(): FoundFiles
 
+    /**
+     * Whether the file of [record] is certainly not there: its folder answered and does not hold it. False when
+     * that is not known. Reads no file.
+     */
+    fun isGone(record: BackupFileRow): Boolean
+
     /** Null when that cannot be told. */
     fun freeBytes(): Long?
 

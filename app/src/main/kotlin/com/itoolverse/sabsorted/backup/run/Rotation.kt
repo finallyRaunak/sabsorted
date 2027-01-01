@@ -16,6 +16,8 @@ import com.itoolverse.sabsorted.data.db.DatabaseAccess
 import com.itoolverse.sabsorted.data.db.requireUser
 import com.itoolverse.sabsorted.data.user.BackupFileRow
 import com.itoolverse.sabsorted.data.user.RestoreStateRow
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import java.io.FileNotFoundException
 import java.util.Base64
 import java.util.Locale
@@ -24,77 +26,137 @@ import kotlin.coroutines.cancellation.CancellationException
 private const val KEPT = 2
 private const val BUFFER_BYTES = 64 * 1024
 
+/** Something waits for the backup lock: the files are left for the next time. */
+private class GiveWay : RuntimeException()
+
 /** Called only while the backup lock is held, so that no run is writing a file. */
 @Suppress("TooManyFunctions") // One for each way a file is looked at, kept or removed.
 class Rotation(
     private val databases: DatabaseAccess,
     private val places: BackupPlaces,
     private val keyFile: KeyFile,
+    private val notes: BackupNotes,
     private val reader: BackupReader = BackupReader(),
 ) {
     /** Removes what a run that did not end well left: its file and its record. */
     suspend fun dropUnfinished() {
-        records().filter { it.verifiedAt == null }.forEach { remove(it) }
+        records().filter { it.verifiedAt == null }.forEach { drop(it) }
     }
+
+    /**
+     * Drops the record of the last good backup while its file is certainly gone, so that it is not shown as
+     * there, and notes that a new one is due. Asks the folder only: no file is read.
+     */
+    suspend fun dropGone() {
+        while (true) {
+            val last = records().lastOrNull { it.verifiedAt != null }?.takeIf(places::isGone) ?: return
+            noteGone()
+            forget(last.seq)
+        }
+    }
+
+    private fun noteGone() = notes.write(notes.counts.value.copy(isLastGone = true))
 
     /**
      * Keeps the newest two good backups. While the person is asked about a much smaller one, those from before
      * it are kept too, and the newest two of the others.
      *
-     * Nothing is removed on the word of a record: the files to be kept are looked at first. The record of one
-     * that is gone goes, and this time nothing older does.
+     * Nothing is removed on the word of a record. The files to be kept are read whole first, and one that is to
+     * go is removed only when it is certainly the file recorded. In doubt it stays, which the status tells.
+     * [isStopped] is asked while files are read: they are large, and nothing is to wait for that.
      */
-    suspend fun rotate() {
+    suspend fun rotate(isStopped: () -> Boolean = { false }) {
+        try {
+            prune(isStopped)
+        } catch (ignored: GiveWay) {
+            // The next rotation does it.
+        }
+    }
+
+    private suspend fun prune(isStopped: () -> Boolean) {
         val good = records().filter { it.verifiedAt != null }
         val from = good.firstOrNull { it.needsAnswer }?.seq ?: 0
         val newer = good.filter { it.seq >= from }
         val older = newer.dropLast(KEPT)
         if (older.isEmpty()) return
-        val seen = newer.takeLast(KEPT).associateWith { look(it) }
-        if (seen.values.all { it == Look.THERE }) {
-            older.forEach { remove(it) }
-        } else if (places.isReady()) {
+        val seen = newer.takeLast(KEPT).associateWith { look(it, isKept = true, isStopped) }
+        var isDoubted = false
+        if (seen.values.all { it == Look.SAME }) {
+            older.forEach { isDoubted = removeOld(it, isStopped) || isDoubted }
+        } else {
+            isDoubted = true
             // With the folder itself away, every file seems gone.
-            seen.filterValues { it == Look.GONE }.keys.forEach { forget(it.seq) }
+            if (places.isReady()) {
+                if (seen[newer.last()] == Look.GONE) noteGone()
+                seen.filterValues { it == Look.OTHER || it == Look.GONE }.keys.forEach { forget(it.seq) }
+            }
         }
+        val counts = notes.counts.value
+        if (counts.isFileUnconfirmed != isDoubted) notes.write(counts.copy(isFileUnconfirmed = isDoubted))
     }
 
-    private enum class Look { THERE, GONE, UNTOLD }
+    /** [OTHER]: a file is there and is not the one recorded. [UNTOLD]: it could not be asked. */
+    private enum class Look { SAME, OTHER, GONE, UNTOLD }
 
-    // Gone: no file, or one that is not this backup as it was read back. Untold: it could not be asked.
     @Suppress("TooGenericExceptionCaught", "SwallowedException") // Their messages would name the file.
-    private suspend fun look(record: BackupFileRow): Look {
+    private suspend fun look(
+        record: BackupFileRow,
+        isKept: Boolean,
+        isStopped: () -> Boolean,
+    ): Look {
         val uri = record.uri ?: return Look.GONE
         return try {
-            val header = places.open(uri)?.use(reader::header)
-            when {
-                header?.createdAt != record.createdAt -> Look.GONE
-                record.bytes == null -> readThrough(uri, header)
-                lengthOf(uri) == record.bytes -> Look.THERE
-                else -> Look.GONE
+            if (record.digest == null) {
+                lookByHeader(record, uri, isKept, isStopped)
+            } else if (contentOf(uri, isStopped).digest == record.digest) {
+                Look.SAME
+            } else {
+                Look.OTHER
             }
         } catch (missing: FileNotFoundException) {
-            Look.GONE
+            // Android says this too of a file it will not open. One that the folder still lists is there.
+            if (places.find().files.any { it.uri == uri }) Look.UNTOLD else Look.GONE
         } catch (cancelled: CancellationException) {
             throw cancelled
+        } catch (stopped: GiveWay) {
+            throw stopped
         } catch (refused: BackupFileException) {
-            if (refused.problem == FileProblem.UNREADABLE) Look.UNTOLD else Look.GONE
+            if (refused.problem == FileProblem.UNREADABLE) Look.UNTOLD else Look.OTHER
         } catch (unknown: Exception) {
             Look.UNTOLD
         }
     }
 
-    private fun lengthOf(uri: String): Long? =
-        places.open(uri)?.use { stream ->
-            val buffer = ByteArray(BUFFER_BYTES)
-            var length = 0L
-            var read = stream.read(buffer)
-            while (read >= 0) {
-                length += read
-                read = stream.read(buffer)
-            }
-            length
+    // For a record without a digest: the time in its header, and its size.
+    private suspend fun lookByHeader(
+        record: BackupFileRow,
+        uri: String,
+        isKept: Boolean,
+        isStopped: () -> Boolean,
+    ): Look {
+        val header = (places.open(uri) ?: throw FileNotFoundException()).use(reader::header)
+        return when {
+            header.createdAt != record.createdAt -> Look.OTHER
+            record.bytes == null -> if (isKept) readThrough(uri, header) else Look.SAME
+            contentOf(uri, isStopped).length == record.bytes -> Look.SAME
+            else -> Look.OTHER
         }
+    }
+
+    private suspend fun contentOf(
+        uri: String,
+        isStopped: () -> Boolean,
+    ): DigestingStream {
+        val stream = DigestingStream(places.open(uri) ?: throw FileNotFoundException())
+        stream.use {
+            val buffer = ByteArray(BUFFER_BYTES)
+            while (it.read(buffer) >= 0) {
+                currentCoroutineContext().ensureActive()
+                if (isStopped()) throw GiveWay()
+            }
+        }
+        return stream
+    }
 
     // Without a size to compare, the whole of it is read as a restore would.
     private suspend fun readThrough(
@@ -109,7 +171,7 @@ class Rotation(
                 else -> return Look.UNTOLD
             }
         val end = reader.read({ places.open(uri) ?: throw FileNotFoundException() }, unlock) {}
-        return if (end is ReadEnd.Complete) Look.THERE else Look.GONE
+        return if (end is ReadEnd.Complete) Look.SAME else Look.OTHER
     }
 
     /** With [keepOld] the backups from before the drop lose their records, so that the app never removes them. */
@@ -128,15 +190,40 @@ class Rotation(
 
     private suspend fun records() = databases.requireUser { it.backups().all() }
 
-    private suspend fun remove(record: BackupFileRow) {
-        val restores = databases.requireUser { it.backups().unfinishedRestores() }
+    // True when it could not be confirmed to be the file recorded, and so was not removed.
+    private suspend fun removeOld(
+        record: BackupFileRow,
+        isStopped: () -> Boolean,
+    ): Boolean {
+        val found = look(record, isKept = false, isStopped)
+        when (found) {
+            // Asked after the file was read, which takes long enough for a restore to begin.
+            Look.SAME -> if (!isRead(record, headerOf(record)) && places.remove(record)) forget(record.seq)
+
+            // Another file took its place, or it was changed: it stays, and only the record goes.
+            Look.OTHER -> forget(record.seq)
+
+            Look.GONE -> if (places.isReady()) forget(record.seq)
+
+            Look.UNTOLD -> Unit
+        }
+        return found == Look.OTHER || found == Look.UNTOLD
+    }
+
+    // A file that never was good: removed by its name.
+    private suspend fun drop(record: BackupFileRow) {
         val header = headerOf(record)
-        if (restores.any { it.mayRead(record, header) }) return
+        if (isRead(record, header)) return
         // A file made at another time has taken this address: it is not ours, and only the record goes.
         val isAnother = header != null && header.createdAt != record.createdAt
         if (!isAnother && !places.remove(record)) return
         forget(record.seq)
     }
+
+    private suspend fun isRead(
+        record: BackupFileRow,
+        header: BackupHeader?,
+    ) = databases.requireUser { it.backups().unfinishedRestores() }.any { it.mayRead(record, header) }
 
     // The mark goes to the next newer record in the same write, so it is never lost with the file.
     private suspend fun forget(seq: Long) {

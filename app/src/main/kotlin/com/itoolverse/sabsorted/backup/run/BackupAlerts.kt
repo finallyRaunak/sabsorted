@@ -12,21 +12,25 @@ import kotlinx.coroutines.flow.first
 
 internal const val OLD_AFTER_MS = 14L * 24 * 60 * 60 * 1_000
 
+private val QUIET =
+    setOf(BackupProblem.NO_ROLE, BackupProblem.RESTORE_RUNNING, BackupProblem.NOTHING_TO_BACK_UP)
+
 class BackupAlerts(
     private val alerts: () -> MessageAlerts,
     private val phone: PhoneStateRepository,
 ) {
     /**
      * After an automatic run that made no backup. [goodSince] is when the last good one was made, or when one
-     * was first wanted. Without the role, and beside a restore, backup only waits.
+     * was first wanted. Without the role, and beside a restore, backup only waits. A phone with no message has
+     * nothing to lose.
      */
     suspend fun failed(
         problem: BackupProblem,
         goodSince: Long,
         now: Long,
     ) {
-        if (problem == BackupProblem.RESTORE_RUNNING || problem == BackupProblem.NO_ROLE) return
-        if (problem == BackupProblem.LOW_STORAGE) {
+        if (problem in QUIET) return
+        if (problem == BackupProblem.LOW_STORAGE || problem == BackupProblem.LOW_WORKING_STORAGE) {
             tell(BackupAlert.PAUSED, ProblemKind.BACKUP_PAUSED)
         } else {
             tell(BackupAlert.FAILED, ProblemKind.BACKUP_FAILED)

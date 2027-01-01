@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 3,
-    "identityHash": "6e7443ab40eac1a9566b4611bb6e7391",
+    "identityHash": "90a37776b2fb088da37ecb8e82f28278",
     "entities": [
       {
         "tableName": "message_decision",
@@ -1069,7 +1069,7 @@
       },
       {
         "tableName": "backup_file",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`seq` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `uri` TEXT, `created_at` INTEGER NOT NULL, `message_count` INTEGER, `verified_at` INTEGER, `needs_answer` INTEGER NOT NULL, `protected` INTEGER NOT NULL, `bytes` INTEGER, `digest` TEXT, `left_out_parts` INTEGER, `not_downloaded` INTEGER, `not_saved` INTEGER, `unreadable` INTEGER)",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`seq` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `uri` TEXT, `created_at` INTEGER NOT NULL, `message_count` INTEGER, `verified_at` INTEGER, `needs_answer` INTEGER NOT NULL, `protected` INTEGER NOT NULL, `bytes` INTEGER, `digest` TEXT, `left_out_parts` INTEGER, `not_downloaded` INTEGER, `not_saved` INTEGER, `unreadable` INTEGER, `too_long` INTEGER, `choices_left_out` INTEGER)",
         "fields": [
           {
             "fieldPath": "seq",
@@ -1145,6 +1145,16 @@
             "fieldPath": "unreadable",
             "columnName": "unreadable",
             "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "tooLong",
+            "columnName": "too_long",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "choicesLeftOut",
+            "columnName": "choices_left_out",
+            "affinity": "INTEGER"
           }
         ],
         "primaryKey": {
@@ -1168,7 +1178,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '6e7443ab40eac1a9566b4611bb6e7391')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '90a37776b2fb088da37ecb8e82f28278')"
     ]
   }
 }
