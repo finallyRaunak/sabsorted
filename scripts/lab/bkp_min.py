@@ -99,9 +99,12 @@ def minified(bench, out):
     last.say("decide:", {k: v for k, v in bench.run("data-decide", 900, seed=1).items()
                          if k in ("done", "failed")})
     decided = noted(bench, messages)
-    records = []
-    locked = False
+    made = pickle.loads((out / "source.pickle").read_bytes())
+    theirs = Counter({(print_, flag): n for (print_, flags), n in made["noted"].items()
+                      for flag in flags.split("+")})
     for protect in (True, False):
+        if not protect:
+            bench.sleep(65)  # A name is to the minute.
         try:
             done = last.ask(bench, "bkp-backup", last.LONG, protect=protect)
         except labkit.LabError as error:
@@ -110,22 +113,17 @@ def minified(bench, out):
         records = last.ask(bench, "bkp-state").get("records")
         last.say("a. backup, protected %s: %s %s, verified %s, decisions %d" % (
             protect, done.get("end"), done.get("messages"), [r["verified"] for r in records], sum(decided.values())))
-        locked = protect
-        break
-    else:
-        last.say("a and b: no backup, so nothing to restore")
-    if records:
+        if not records:
+            continue
         mine = backup_path(bench)
-        bench.device._adb("pull", mine, str(out / "min.ssbak"), timeout=last.LONG)
-        restored(bench, "a. restored in the minified build", messages, decided)
-        made = pickle.loads((out / "source.pickle").read_bytes())
-        theirs_name = "made.ssbak" if locked else "plain.ssbak"
+        bench.device._adb("pull", mine, str(out / ("min.ssbak" if protect else "min-plain.ssbak")), timeout=last.LONG)
+        restored(bench, "a. restored in the minified build, protected %s" % protect, messages, decided,
+                 protect=protect)
+        theirs_name = "made.ssbak" if protect else "plain.ssbak"
         # The build takes only a file it has a record of: the other build's is put in its own one's place.
         bench.device._adb("push", str(out / theirs_name), "/data/local/tmp/made.ssbak", timeout=last.LONG)
         bench.shell("su 0 sh -c %s" % shlex.quote("cat /data/local/tmp/made.ssbak > %s" % shlex.quote(mine)))
-        theirs = Counter({(print_, flag): n for (print_, flags), n in made["noted"].items()
-                          for flag in flags.split("+")})
-        restored(bench, "b. %s of the ordinary build" % theirs_name, made["messages"], theirs)
+        restored(bench, "b. %s of the ordinary build" % theirs_name, made["messages"], theirs, protect=protect)
     export = last.ask(bench, "bkp-xml-export", last.LONG)
     held = bkp_store.read_store(bench)
     last.empty_store(bench)
@@ -152,6 +150,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     out = Path(args.out)
     (out / "min.ssbak").unlink(missing_ok=True)
+    (out / "min-plain.ssbak").unlink(missing_ok=True)
     bench = install(args.serial, Minified, Path(args.apk))
     try:
         messages, decided = minified(bench, out)
@@ -159,9 +158,11 @@ def main(argv=None):
         if not (out / "min.ssbak").exists():
             return 1
         bench.plain = False
-        last.push(bench, out / "min.ssbak", "min.ssbak")
-        restored(bench, "b. file of the minified build, in the ordinary one", messages, decided, file="min.ssbak",
-                 protect=True, wait=240)
+        for name, protect in (("min.ssbak", True), ("min-plain.ssbak", False)):
+            if (out / name).exists():
+                last.push(bench, out / name, name)
+                restored(bench, "b. %s of the minified build, in the ordinary one" % name, messages, decided,
+                         file=name, protect=protect, wait=240)
         crashed(bench, out, "ordinary-crash.log")
     except Exception as error:  # noqa: BLE001 - only the type and our own words are printed.
         trace = error.__traceback__
