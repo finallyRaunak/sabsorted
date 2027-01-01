@@ -3,6 +3,7 @@
 
     backupflow.py <backup|restore|removal|xml> <serial>
     backupflow.py deaths <backup|restore|removal|xml> <serial>
+    backupflow.py proof <serial>        backup on 300 messages and 10 pictures, ended at five places
 
 Needs the debug build of the foss variant (`:app:assembleFossDebug`), which is installed afresh. Takes an emulator
 whose AVD name starts with "SabLab_" alone. Messages are counted from Android's store, never from the app's word.
@@ -17,11 +18,13 @@ import hashlib
 import json
 import sys
 import tempfile
+import types
 from pathlib import Path
 
 import bkp_deaths
 import bkp_device
 import bkp_flows
+import bkp_proof
 import labkit
 from datamarks import Verdict
 from messaging import stamp, where
@@ -62,6 +65,18 @@ def _plain(bench, name):
     return exit_code([result["pass"]], complete=True), ""
 
 
+def _proof(bench, out):
+    try:
+        bkp_proof.prepare(bench)
+        bkp_device.need(bench, ("backup",))
+        result = bkp_proof.run(bench, out)
+        # Printed before tidying up, which may fail.
+        print(json.dumps(result, separators=(",", ":")))
+    finally:
+        _finish(types.SimpleNamespace(finish=lambda: bkp_proof.finish(bench)))
+    return exit_code([result["pass"]], complete=True), ""
+
+
 def _deaths(bench, name, out, seconds):
     flow = bkp_flows.FLOWS[name](bench)
     build = stamp()
@@ -97,15 +112,19 @@ def main(argv=None):
     args = parser.parse_args(argv)
     deaths = args.words[0] == "deaths"
     words = args.words[1:] if deaths else args.words
-    if len(words) != 2 or words[0] not in bkp_flows.FLOWS:
-        parser.error("[deaths] <%s> <serial>" % "|".join(bkp_flows.FLOWS))
+    known = list(bkp_flows.FLOWS) + ([] if deaths else ["proof"])
+    if len(words) != 2 or words[0] not in known:
+        parser.error("[deaths] <%s> <serial>, or proof <serial>" % "|".join(bkp_flows.FLOWS))
     name, serial = words
     label = ("deaths " if deaths else "") + name
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(line_buffering=True)
     try:
         bench = MsgDevice(bkp_device.safe_device(serial), Verdict())
-        code, note = _deaths(bench, name, args.out, args.seconds) if deaths else _plain(bench, name)
+        if deaths:
+            code, note = _deaths(bench, name, args.out, args.seconds)
+        else:
+            code, note = _proof(bench, args.out) if name == "proof" else _plain(bench, name)
     except bkp_device.NotBuilt as error:
         code, note = NOT_BUILT, ": %s" % error
     except Exception as error:  # noqa: BLE001 - only the type and our own words are printed.
