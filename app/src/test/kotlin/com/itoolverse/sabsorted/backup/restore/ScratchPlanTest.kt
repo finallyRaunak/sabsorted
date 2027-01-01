@@ -72,7 +72,7 @@ class ScratchPlanTest {
                 "print = ? AND paired",
                 "bare = ? AND paired",
                 "xml_print = ? AND paired",
-                "fp = ? AND paired",
+                "fp = ? AND print > ?",
                 "date_ms >= ?",
                 "FROM fit t",
                 "FROM compatible t",

@@ -134,7 +134,8 @@ class BackupFlowAnswersTest {
 
     @Test
     fun `a restore says how it ended and how much it added`() {
-        val progress = RestoreProgress(OperationState.DONE, added = 6, skipped = 1, toAdd = 6)
+        val progress =
+            RestoreProgress(OperationState.DONE, added = 6, skipped = 1, toAdd = 6, alreadyHere = 2, refused = 3)
 
         val answer = restoreAnswer(ready(), progress)
 
@@ -143,6 +144,8 @@ class BackupFlowAnswersTest {
         assertEquals("NONE", answer["problem"])
         assertEquals(6, answer["added"])
         assertEquals(1, answer["skipped"])
+        assertEquals(2, answer["alreadyHere"])
+        assertEquals(3, answer["refused"])
         assertEquals(3, answer["onPhone"])
         assertFalse("made-up" in answer.toString())
     }

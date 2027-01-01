@@ -116,6 +116,8 @@ internal fun restoreAnswer(
         "problem" to (problem ?: "NONE"),
         "added" to progress?.added,
         "skipped" to progress?.skipped,
+        "alreadyHere" to progress?.alreadyHere,
+        "refused" to progress?.refused,
         "inFile" to counts?.inFile,
         "onPhone" to counts?.onPhone,
         "toAdd" to counts?.toAdd,
