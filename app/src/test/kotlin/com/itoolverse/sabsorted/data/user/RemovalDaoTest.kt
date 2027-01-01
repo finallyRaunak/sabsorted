@@ -61,6 +61,14 @@ class RemovalDaoTest {
         assertFalse(isAsked())
     }
 
+    // It is over, so the notice may be fetched.
+    @Test
+    fun `a failed removal deletes nothing any more`() {
+        removal(OperationState.FAILED)
+
+        assertFalse(isAsked())
+    }
+
     @Test
     fun `a done item is not being deleted`() {
         removal(OperationState.RUNNING, isDone = true)

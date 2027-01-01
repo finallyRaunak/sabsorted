@@ -284,7 +284,7 @@ The database holds `message_decision`, `chat_decision`, `sender_rule`, `sender_c
 | `draft` | `chat_key`, `recipients`, `body`, `attachment_files`, `sim_slot`, `updated_at` | key `chat_key` |
 | `mms_download` | `operation_id`, `provider_id`, `transaction_id`, `content_location`, `sim_sub_id`, `write_id`, `state`, `expires_at`, `pdu_file` (of the current attempt), `is_reported` (Android said it is whole), `asked_elapsed`, `boot_count`, `new_provider_id`, `code_alerted`, `ack_state` | key `operation_id`; unique (`provider_id`) |
 | `delete_item` | `operation_id`, `decision_id`, `kind`, `provider_id`, `exact_print`, `automatic`, `bin_at`, `started`, `done` | key (`operation_id`, `decision_id`) |
-| `restore_state` | `operation_id`, `source` (`BACKUP`, `XML`), `file_uri`, `header_hash`, `wrapped_key` (empty without a passphrase), `with_settings`, `messages_only`, `writing_record`, `writing_tr_id`, `added`, `skipped` | key `operation_id` |
+| `restore_state` | `operation_id`, `source` (`BACKUP`, `XML`), `file_uri`, `header_hash`, `wrapped_key` (empty without a passphrase), `with_settings`, `messages_only`, `writing_record`, `writing_tr_id`, `added`, `skipped`, `blocked_senders` (how many senders of the file are newly blocked) | key `operation_id` |
 | `backup_file` | `seq` (running number), `name`, `uri`, `created_at`, `message_count`, `verified_at`, `needs_answer`, `protected` (made with a passphrase) | key `seq`; unique `name` |
 | `chat_sim` | `chat_key`, `sim_slot`, `sim_sub_id` | key `chat_key` |
 
@@ -912,7 +912,7 @@ All integers are unsigned and big-endian. Fields follow each other with no paddi
 - The gzip data is exactly one member, with no optional header fields.
 - Data is compressed before it is encrypted. Both are streamed; the whole backup is never held in memory.
 - **Limits on reading (`DATA-29`):** a reader refuses, before deriving anything, a memory setting above 128 MiB, more than 10 passes, more than 8 lanes, a salt outside 16 to 32 bytes, a `kdf` of 0 with anything but the values above, a hint over 400 bytes or not valid UTF-8, a `header_length` that does not match the fields, or an unknown `kdf`, `cipher` or `compression`.
-- **A newer `format_version`** is refused with "update the app", and nothing is changed. Within one version, unknown record types and unknown fields are skipped and counted, so only an incompatible change raises the version.
+- **A newer `format_version`** is refused with "update the app", and nothing is changed. Within one version, unknown record types are skipped and counted and unknown fields are passed over, so only an incompatible change raises the version.
 
 ### Records
 
@@ -932,6 +932,7 @@ Each record is a 4-byte payload length, a 1-byte type and the payload. Payloads 
 Payload rules, the same for every record:
 
 - Keys are the lower-case names used on this page. An unknown value is left out, never `null`, `0` or an empty text. A missing `body` means the text is empty. Times are UTC milliseconds, also for picture messages; the writer multiplies Android's seconds by 1000 and the reader divides.
+- `n` starts at 1 or more and only rises. A repeated or falling `n` is damage, as a decision could otherwise reach another message.
 - Messages come first, then decisions, lists, settings and `END`. A reader works out `fingerprint` and `exact_print` itself, from the fields of the record and the `recipe` in the manifest; an `SMS` record therefore carries neither. A decision with an unknown recipe and no `n` is skipped and counted.
 - `ATTACHMENT_CHUNK` starts with the 4-byte `n`, the 2-byte part index and the 4-byte chunk index, then the raw bytes. Chunks follow their `MMS` directly, with no other record between, in part order and then chunk order, numbered from 0.
 - A part whose content is in chunks states `size`, and its chunks add up to exactly that many bytes. A part left out states `size` and `"left_out":true`, and has no chunks. A part with its `text` in the record states no `size`, and a chunk for a part with no `size` is damage.
@@ -996,13 +997,16 @@ Restore adds messages that are not already on the phone. It never sends, schedul
 | 7 | Merge decisions, under the writer lock. First match this phone's own unmatched notes to the added messages (`DATA-10`), so what the person did here comes first. Then each decision goes to the message its record number was paired with or added as, over a compatible pair only with the fields that may follow (`DATA-42`); one with no message in the file is matched by `DATA-10` | the added messages | Some merged | Merging again changes nothing |
 | 8 | Sort the added messages, rewrite the alert snapshot, `DONE` | messages and decisions | Unsorted messages show in All | The light pass sorts them |
 
-- **A kill between the insert and the `message` row** leaves the row to the light pass, which cannot know it was restored: a code not older than 24 hours may then ring once.
+- **A kill between the insert and the `message` row** leaves the row to the light pass, which cannot know it was restored: a code not older than 24 hours may then ring once, and a chat whose archive mark is older than the message leaves the archive.
 - **Running twice adds nothing**, because an added message is an exact match the next time. A picture message whose file lacks a part matches the whole message on the phone by the stored `exact_print`, or an earlier restored copy by `content_print`, the exact print of what the file really holds.
 - **No automatic bin removal runs while a restore or import is unfinished.**
 - Restored messages are only ever inbox, sent or failed, so no app will send them. Their SIM is written as unknown.
 - **Among identical messages, a restore never leaves more binned, spam or archived than the file or the phone had**, so a run that was cut off cannot hide the second of two.
 - **Every bin entry a restore applies counts its days from the moment it is written to this phone**, whether the message was added or already on the phone, and whatever the settings **(Proposed)**. Resuming or running it again does not extend the time, because the phone then has its own note. An entry already on this phone, for a message the restore brought back, is matched again and also starts anew (`DATA-10`). So a restore never leads straight to a delete.
 - Decisions are merged field by field, and the phone's value wins. **A cleared field is a value:** if the phone already has a note for a message (with `decided_at` set), chat or sender, its star, bin, archive, correction, spam mark and "Not spam" fields all stay as they are, even when empty. The file's apply only where the phone has no such note, and are written with the file's `decided_at`. A removed rule or list entry on the phone also wins. Spam rules are matched by type and value, never by `id`. Sender corrections are merged row by row, by sender and `created_at`; an older row still open ends where the next one begins. If a sender would end up both blocked and trusted, the later choice wins. A recorded `country` the phone lacks comes from the file, and keys are kept as stored in the file. Settings and category order from the file are applied only if the person ticks it **(Proposed)**; if not applied, automatic bin removal is suspended (`DATA-40`).
+- **Blocked senders come back too**, also where this phone already shows their messages: blocking is the person's own act. Those messages go to Blocked, where they are kept, and the result names how many senders are blocked now **(Proposed)**. Spam rules of a file never move a message that already shows here.
+- Sender lists and rules are merged before the messages are added, so an added message has its place from its first moment; notes on messages are merged after.
+- A `send` record of the file goes only to a message this restore added, never to one that was already here.
 - A damaged newest file is reported and the older one offered, also when it shows as "Wrong passphrase, or the file is damaged". Only on the person's say-so is anything taken from a damaged file, and then **only messages that are complete**: no decisions, lists or settings, so nothing can be hidden or deleted by half a file.
 
 ### Limits against a hostile file (`DATA-32`)
@@ -1039,9 +1043,11 @@ The fields below follow that page. Whether real files from other tools read well
 - **Times are milliseconds in the file, for SMS and picture messages alike.** Android's store keeps picture message times in seconds, so export multiplies by 1000 and import divides. A time that is missing or 0 is unknown: the message is skipped and counted, never given a made-up date.
 - **Who took part** in a picture message comes from its `addr` entries, which are more reliable than `address`; `address` is used only when there are none. The value `insert-address-token` means this phone's own number and is left out of the chat's members.
 - A part with no `data` was exported without media: the message is added, the part is shown as missing, and it is counted.
-- Skipped and counted, because they are not SMS or picture messages: delivery receipts (`m_type` 134), and chat messages of other services (`s_chat`, or an address ending in `rcs.google.com`).
+- **Characters that XML cannot hold** (control characters, half of a surrogate pair) become U+FFFD, in export and import, and the export counts such messages. Pairing compares the phone's text with the same change made to it, so our own export adds nothing when imported again. The message on the phone is not changed.
+- The word `null` as an attribute value means that there is none. A message whose text really is "null" is written with a character reference.
+- Skipped and counted, because they are not SMS or picture messages: delivery receipts (`m_type` 134) and read reports (135, 136), and chat messages of other services (`s_chat`, or an address ending in `rcs.google.com`).
 - Import uses the same pairing rule as restore, so importing twice adds nothing, and the same resume rules. What it adds is written with `seen`=1, and it makes the `message` rows itself, unsorted, as in `DATA-31` steps 5 and 6. A message that cannot be read is skipped and counted.
-- **Safe parsing (`DATA-33`):** streamed, never loaded whole. A document with a `DOCTYPE` is refused, so there are no outside or expanding entities. One element may take at most 48 MiB and the limits of `DATA-32` apply. Attachment names are never used as paths.
+- **Safe parsing (`DATA-33`):** streamed, never loaded whole. A document with a `DOCTYPE` is refused, so there are no outside or expanding entities. One element may take at most 48 MiB, without the `data` of a part, and the limits of `DATA-32` apply. An attachment over its limit is read past and left out, so that one big video does not refuse a whole file. Reading stops before free storage runs out. Attachment names are never used as paths.
 
 ## Proposed choices
 

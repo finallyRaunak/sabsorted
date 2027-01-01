@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 3,
-    "identityHash": "f9ab9519059186d7b783cb2c6370d27d",
+    "identityHash": "1a90cc42bc1d223b319a883e9d59dd54",
     "entities": [
       {
         "tableName": "message_decision",
@@ -983,7 +983,7 @@
       },
       {
         "tableName": "restore_state",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`operation_id` INTEGER NOT NULL, `source` TEXT NOT NULL, `file_uri` TEXT NOT NULL, `header_hash` TEXT NOT NULL, `wrapped_key` BLOB, `with_settings` INTEGER NOT NULL, `messages_only` INTEGER NOT NULL, `writing_record` INTEGER, `writing_tr_id` TEXT, `added` INTEGER NOT NULL, `skipped` INTEGER NOT NULL, PRIMARY KEY(`operation_id`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`operation_id` INTEGER NOT NULL, `source` TEXT NOT NULL, `file_uri` TEXT NOT NULL, `header_hash` TEXT NOT NULL, `wrapped_key` BLOB, `with_settings` INTEGER NOT NULL, `messages_only` INTEGER NOT NULL, `writing_record` INTEGER, `writing_tr_id` TEXT, `added` INTEGER NOT NULL, `skipped` INTEGER NOT NULL, `blocked_senders` INTEGER NOT NULL, PRIMARY KEY(`operation_id`))",
         "fields": [
           {
             "fieldPath": "operationId",
@@ -1045,6 +1045,12 @@
           {
             "fieldPath": "skipped",
             "columnName": "skipped",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "blockedSenders",
+            "columnName": "blocked_senders",
             "affinity": "INTEGER",
             "notNull": true
           }
@@ -1127,7 +1133,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'f9ab9519059186d7b783cb2c6370d27d')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '1a90cc42bc1d223b319a883e9d59dd54')"
     ]
   }
 }

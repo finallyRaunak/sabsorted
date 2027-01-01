@@ -6,6 +6,7 @@ package com.itoolverse.sabsorted.messaging.send
 import com.itoolverse.sabsorted.data.identity.OwnNumbers
 import com.itoolverse.sabsorted.data.identity.isExactPrintOf
 import com.itoolverse.sabsorted.data.model.MessageRef
+import com.itoolverse.sabsorted.data.model.PartyRole
 import com.itoolverse.sabsorted.data.model.StoredMessage
 import com.itoolverse.sabsorted.data.model.isIncoming
 import com.itoolverse.sabsorted.data.store.MessageStore
@@ -50,8 +51,8 @@ internal class Forgetting(
     }
 
     // Those of [named] that are this message's. A picture message's send can hold another print than its row, as
-    // when this phone is among the recipients: then the row is read, and it counts by date. Null when the row
-    // has to be read and cannot be.
+    // when this phone is among the recipients: then the row is read, and it counts by date, with no row recorded
+    // also by its people and words. Null when the row has to be read and cannot be.
     @Suppress("ReturnCount") // One for each way of not having to read the row.
     private suspend fun ofMessage(
         named: List<SendRow>,
@@ -63,8 +64,28 @@ internal class Forgetting(
         val read = messages.read(listOf(ref)) as? StoreAnswer.Rows ?: return null
         val own = ownNumbers()
         val there = read.value.firstOrNull { isSent(it) && isExactPrintOf(exactPrint, it, own) }
-        return same + other.filter { it.messageDateMs == there?.dateMs }
+        return same +
+            other.filter {
+                it.messageDateMs == there?.dateMs && (it.providerId != null || isSame(it, there, own))
+            }
     }
+
+    // Two picture messages can share a second, so a send that names no row, and is then the only copy of its
+    // message, has to be to the same people with the same words.
+    private fun isSame(
+        send: SendRow,
+        message: StoredMessage,
+        own: OwnNumbers,
+    ): Boolean {
+        val to = message.parties.filter { it.role != PartyRole.FROM }.map { it.address }
+        val words = message.parts.filter { it.contentType == "text/plain" }.joinToString("") { it.text.orEmpty() }
+        return others(send.recipient.split('\n'), own) == others(to, own) && send.body.orEmpty() == words
+    }
+
+    private fun others(
+        addresses: List<String>,
+        own: OwnNumbers,
+    ) = addresses.filterNot(own::isOwn).toSet()
 
     private fun isSent(message: StoredMessage) = !message.box.isIncoming
 
