@@ -1,5 +1,9 @@
 package com.itoolverse.sabsorted.data.sync
 
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
+import java.util.concurrent.CountDownLatch
 import com.itoolverse.sabsorted.data.derived.HitFilter
 import com.itoolverse.sabsorted.data.fake.storedSms
 import com.itoolverse.sabsorted.data.model.MessagePlace
@@ -183,6 +187,73 @@ class AddedMessagesTest {
         assertThrows(IllegalStateException::class.java) { runBlocking { add(*many) } }
     }
 
+    @Test
+    fun `a caller cancelled during the insert leaves what got in noted`() =
+        runBlocking<Unit> {
+            world.import.run()
+            archivedChat()
+            val message = recentCode()
+            val entered = CountDownLatch(1)
+            val go = CountDownLatch(1)
+            val adding =
+                launch(Dispatchers.Default) {
+                    world.writer.addLocked {
+                        // As a write to the store does it: blocking, on another dispatcher.
+                        withContext(Dispatchers.IO) {
+                            world.store.add(message)
+                            entered.countDown()
+                            go.await()
+                            listOf(message)
+                        }
+                    }
+                }
+            entered.await()
+            adding.cancel()
+            go.countDown()
+            adding.join()
+
+            world.sync.onAppOpened()
+
+            assertTrue(world.rowOf(message.ref).codeAlerted)
+            assertTrue(isArchived())
+        }
+
+    @Test
+    fun `with nothing being added an arrival does not wait for the lock before the archive marks`() =
+        runBlocking<Unit> {
+            archivedChat()
+            // One hold has come and gone.
+            add(storedSms(id = 3, address = phoneSender(2)))
+            val arrives = storedSms(id = 1, dateMs = world.phone.now + 1)
+            world.store.add(arrives)
+
+            var writing: Deferred<WriteResult>? = null
+            coroutineScope {
+                world.lock.withLock {
+                    writing = async(Dispatchers.Default) { world.writer.write(listOf(arrives), Origin.NEW) }
+                    withTimeout(WAIT_MS) { while (isArchived()) delay(POLL_MS) }
+                }
+            }
+
+            assertEquals(WriteResult.WRITTEN, checkNotNull(writing).await())
+        }
+
+    @Test
+    fun `a code that arrives at the id of an added message, with its text, rings`() =
+        runBlocking<Unit> {
+            val added = storedSms(id = 1, body = CODE_TEXT, dateMs = world.phone.now - 60_000)
+            add(added)
+            world.store.remove(added.ref)
+
+            val again = recentCode()
+            world.arrive(again)
+            val second = recentCode(id = 2)
+            world.arrive(second)
+
+            assertFalse(world.rowOf(again.ref).codeAlerted)
+            assertFalse(world.rowOf(second.ref).codeAlerted)
+        }
+
     // Not told from an arrival: the data model accepts that such a code may ring once.
     @Test
     fun `a death after the insert is healed by the next sync`() =
@@ -232,5 +303,7 @@ class AddedMessagesTest {
     private companion object {
         /** Long enough for a write that does not wait for the hold to get to the archive marks. */
         const val BESIDE_MS = 500L
+        const val WAIT_MS = 5_000L
+        const val POLL_MS = 10L
     }
 }

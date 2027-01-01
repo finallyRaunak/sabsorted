@@ -32,6 +32,8 @@ import com.itoolverse.sabsorted.data.store.PhoneClock
 import com.itoolverse.sabsorted.data.store.SmsAccess
 import com.itoolverse.sabsorted.data.user.UserDatabase
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlin.coroutines.cancellation.CancellationException
 
 /** Messages added in one hold of the lock, so that a new message never waits long. */
@@ -181,15 +183,33 @@ class MessageWriter(
      * With [WriteResult.NO_ACCESS], or [WriteResult.FAILED] before [insert] was called, nothing was added.
      * FAILED after it means that the messages are in the store without rows, which the next pass gives them.
      * Sorting is the caller's to ask for, with a rebuild.
+     *
+     * [insert] must not throw once it has put a message in: it catches that itself and gives what got in, or
+     * nothing is noted and those count as new arrivals. It is not cancelled with its caller, so that what got
+     * in is always noted. It calls nothing that takes the writer lock, as that would wait for itself. More than
+     * [MOST_ADDED] messages are noted and then thrown on, with no rows.
      */
     suspend fun addLocked(insert: suspend () -> List<StoredMessage>): WriteResult =
         lock.withLock {
             if (!access.isReady()) return@withLock WriteResult.NO_ACCESS
             if (!isWritable()) return@withLock WriteResult.FAILED
             val own = ownNumbers()
-            val messages = insert()
+            added.isBeingAdded = true
+            try {
+                insertAndWrite(insert, own)
+            } finally {
+                added.isBeingAdded = false
+            }
+        }
+
+    // A caller that is cancelled meanwhile must not leave messages in the store that are not noted.
+    private suspend fun insertAndWrite(
+        insert: suspend () -> List<StoredMessage>,
+        own: OwnNumbers,
+    ): WriteResult =
+        withContext(NonCancellable) {
             // Noted first, so that whatever happens to the rows no sync of this process takes them for new.
-            added.note(messages, own)
+            val messages = insert().also { added.note(it, own) }
             check(messages.size <= MOST_ADDED) { "At most $MOST_ADDED messages in one hold" }
             if (messages.isEmpty()) WriteResult.WRITTEN else addRows(messages, own)
         }
@@ -316,8 +336,9 @@ class MessageWriter(
             databases.requireUser {
                 if (it.dao().archivedNotes(0, 1).isEmpty()) null else it.notesAt(taken.page.map { one -> one.ref })
             } ?: return emptyMap()
-        // One of these may be in the hands of [addLocked] now: its hold is let end, so that it is known.
-        lock.withLock {}
+        // One of these may be in the hands of [addLocked] now: its hold is let end, so that it is known. Only
+        // then, as an arrival is not to queue for the lock once more for nothing.
+        if (added.isBeingAdded) lock.withLock {}
         val keys = KeyMaker(formatter, own)
 
         fun noteOf(one: Told) = notes[one.message.ref]?.takeIf { isPrintOf(it.exactPrint, one.message, own) }
