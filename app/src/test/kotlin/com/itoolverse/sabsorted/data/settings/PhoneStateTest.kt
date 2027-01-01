@@ -17,6 +17,7 @@ class PhoneStateTest {
         assertEquals(emptyList<String>(), state.recentSearches)
         assertNull(state.confirmedBinLimit)
         assertFalse(state.purgeSuspended)
+        assertFalse(state.restoreSuspendsPurge)
         assertFalse(state.settingsWereReset)
         assertFalse(state.phoneStateWasReset)
         assertNull(state.userDataSetAsideAt)

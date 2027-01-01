@@ -52,6 +52,7 @@ private val PHONE_STATE_FIELDS: List<PreferenceField<PhoneState, *>> =
         ),
         optionalEnumField("confirmed_bin_limit", { confirmedBinLimit }, { copy(confirmedBinLimit = it) }),
         booleanField(PURGE_SUSPENDED, { purgeSuspended }, { copy(purgeSuspended = it) }),
+        booleanField("restore_suspends_purge", { restoreSuspendsPurge }, { copy(restoreSuspendsPurge = it) }),
         booleanField("settings_were_reset", { settingsWereReset }, { copy(settingsWereReset = it) }),
         booleanField(PHONE_STATE_WAS_RESET, { phoneStateWasReset }, { copy(phoneStateWasReset = it) }),
         optionalLongField("user_data_set_aside_at", { userDataSetAsideAt }, { copy(userDataSetAsideAt = it) }),
