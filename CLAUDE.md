@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 **SabSorted: SMS Organizer** — a free, open-source (GPL-3.0-or-later) Android app that becomes the default SMS app and sorts messages on the phone: OTPs, bank alerts, bills, offers, spam. India first, English and Hindi. No login, no ads, no server. Package `com.itoolverse.sabsorted`.
 
-**State of the repo: foundation, parser, data layer, messaging and backup engine.** The Gradle project, CI, the sorting library in `:parser`, the data layer in `:app` (`data/`), receiving, alerts, sending, picture messages and quick reply (`messaging/`), and backup, restore, XML import and export (`backup/`) and removal for good (`removal/`), all wired in `di/`, exist. No product screens yet; the debug-only Lab holds experiments and checks. Not proven on real networks or phones. See `docs/roadmap.md`.
+**State of the repo: foundation, parser, data layer, messaging and backup engine.** The Gradle project, CI, the sorting library in `:parser`, the data layer in `:app` (`data/`), receiving, alerts, sending, picture messages and quick reply (`messaging/`), and backup, restore, XML import and export (`backup/`) and removal for good (`removal/`), wired in `di/`, exist; only the Lab writes an XML file so far. No product screens yet; the debug-only Lab holds experiments and checks. Not proven on real networks or phones. See `docs/roadmap.md`.
 
 ## Start here
 
@@ -72,7 +72,7 @@ The test class names above are examples; some are not written yet. Lint for touc
 
 - Two production modules: `:parser` (pure Kotlin: sorting, OTP, bank, bill and trip parsing, sender-code and brand matching) and `:app` (screens, Room, SMS/MMS send and receive, backup). A test-only `:benchmark` module is added with the performance work.
 - MVVM with one-way data flow. ViewModels depend only on repository interfaces injected by Hilt. Composables render state and emit events. One folder per feature under `ui/<feature>/`.
-- No polling and no permanent service. The app wakes only for a new SMS, a user action, a due reminder (from version 1.1), the weekly backup, or a short follow-up to one of these, such as a send check or a picture download retry (`PERF-10` in `docs/requirements-v1.md`).
+- No polling and no permanent service. The app wakes only for a new SMS, a user action, a due reminder (from version 1.1), the weekly backup and its daily look for a late one, or a short follow-up to one of these, such as a send check or a picture download retry (`PERF-10` in `docs/requirements-v1.md`).
 - Sort each message once and store the result; never re-sort while scrolling. Lists load by page. Search uses a database full-text index, which is message data and is deleted with the message.
 - Stack: Kotlin, Jetpack Compose + Material 3, Hilt, Room, DataStore, WorkManager, Paging, Biometric, Lucide icons.
 

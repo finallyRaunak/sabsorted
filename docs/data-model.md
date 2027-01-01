@@ -30,7 +30,7 @@ In short: Android keeps the messages, SabSorted keeps notes about them, and when
 | `DATA-6` | Message text never goes into logs, crash reports, exception messages, navigation routes, WorkManager inputs or `toString()`. Only ids are passed |
 | `DATA-7` | All times are stored in UTC milliseconds. "Today" is worked out from the phone's time zone when shown |
 | `DATA-8` | Missing is not zero. An unknown value is stored as empty (null), never `0` or a text fragment |
-| `DATA-34` | **One writer.** The app runs in one process **(Proposed)**. Applying decisions, sync, import, restore and rebuild write to `derived.db` under one lock, reading the decisions inside it. Each operation type has one worker under its own lock. The store write of an incoming message takes no lock. Whoever takes more than one of these takes them in this order: the writer lock, then `user.db`, then `derived.db`, never the other way round. The locks of sending, of downloading and of trying held messages come before all of these |
+| `DATA-34` | **One writer.** The app runs in one process **(Proposed)**. Applying decisions, sync, import, restore and rebuild write to `derived.db` under one lock, reading the decisions inside it. Each operation type has one worker under its own lock. The store write of an incoming message takes no lock. Whoever takes more than one of these takes them in this order: the writer lock, then `user.db`, then `derived.db`, never the other way round. The locks of sending, of downloading and of trying held messages come before all of these, and those of removal, restore and backup, in that order, before them. The decision lock, which puts a decision of the person wholly before or after a delete, is the innermost |
 | `DATA-35` | **A state changes only from the state expected.** Every change to an operation or message state names the old state in its condition. If no row changed, someone else got there first and the step stops |
 | `DATA-36` | **Recovery runs once per process start**, in the background, after any incoming message has been stored. It leaves alone a message in hand (`DATA-18`): one whose alert is not yet confirmed. It touches only work this process does not own, and first claims it by writing its own process mark over the old one. In the tables below, "next start" means this. Held messages (`DATA-19`) are also tried, by their own worker, each time the app is opened, or one held while the process lives would wait until Android ends it |
 | `DATA-37` | **The clock is not trusted after a jump.** Waits are measured with [time since boot](https://developer.android.com/reference/android/os/SystemClock), which is also noted with "last seen". "Last seen" is the last wall-clock time the app saw; see [The clock](#the-clock). An alert floor later than now is set to now, but never past an unread, unseen row, not older than 24 hours, that is not another app's (`DATA-18`) |
@@ -64,7 +64,7 @@ There are five kinds. They differ in who may delete them and what a repair may d
 | Derived data | Category, reason, tags, warnings, extracted values, sender match, search index | `derived.db` | The app, at any time | Delete it all and rebuild | Migrate, or delete and rebuild |
 | User decisions | Star, archive, pin, mute, correction, bin entry, "Not spam", blocked and trusted senders, spam rules, category order, settings | `user.db`, and DataStore for settings and category order | Only the person | Never delete. A damaged file is set aside and kept | Migrate only |
 | Operations | Work in progress, drafts, held incoming messages | `user.db`, and small files | The app, when the work is finished | Never delete unfinished work | Migrate only |
-| Phone-only state | Consent, app lock switch, backup folder grant, wrapped backup key, import position, SIM choice per chat, confirmed bin limit, last seen time, the clock steps added up, whether the app has been the default before, `jump_seen_at`, `purge_suspended`, `restore_suspends_purge` (the same by a restore, which lifts only its own), `sim_country`, `own_number` with the sets of numbers there were before, `recent_searches`, a copy of the alert floor | DataStore file `phone_state`, `user.db` (SIM choice), `derived.db` (import position) | The app, or the person | Fall back to the safe value: consent not given, ask again | Migrate |
+| Phone-only state | Consent, app lock switch, backup folder grant, wrapped backup key, import position, SIM choice per chat, confirmed bin limit, last seen time, the clock steps added up, which backup alerts were told, whether the app has been the default before, `jump_seen_at`, `purge_suspended`, `restore_suspends_purge` (the same by a restore, which lifts only its own), `sim_country`, `own_number` with the sets of numbers there were before, `recent_searches`, a copy of the alert floor | DataStore file `phone_state`, `user.db` (SIM choice), `derived.db` (import position) | The app, or the person | Fall back to the safe value: consent not given, ask again | Migrate |
 
 Message text also sits in the search index, in drafts and in a held incoming message. Those copies are deleted with the message.
 
@@ -89,6 +89,8 @@ All are in the app's private storage and [in no backup](#updates-damage-and-andr
 | `mms/`, `mms_send/` | Files of picture messages being fetched or sent |
 | `ends` | When and in which step the app last ended after an error, no message content |
 | `noted`, `warned` | Highest message ids noted before the clock went back; that low storage was warned of |
+| `backup_key`, `backup_notes` | The key set (see [Key](#key-data-28)); counts and marks of the last backup runs, no text |
+| `backup_spool/`, `export_spool/`, `restore/` | Working files of a backup, an export and a restore, with message content while in use |
 
 ## Message identity
 
@@ -270,7 +272,7 @@ Room then gives `user.db` [one connection](https://dl.google.com/dl/android/mave
 
 [`secure_delete`](https://www.sqlite.org/pragma.html#pragma_secure_delete) is also set on every connection of both databases, by wrapping the driver so that each connection it opens runs it. The pinned SQLite library already has it on by default; setting it stays as a guard.
 
-The database holds `message_decision`, `chat_decision`, `sender_rule`, `sender_correction`, `spam_rule`, `db_info`, and since version 2 `operation`, `send`, `send_part`, `draft`, `mms_download` and `chat_sim`. The other tables below, and any other table for work that is not built, are added by a migration when that work is built.
+The database holds `message_decision`, `chat_decision`, `sender_rule`, `sender_correction`, `spam_rule`, `db_info`, since version 2 `operation`, `send`, `send_part`, `draft`, `mms_download` and `chat_sim`, and since version 3 `delete_item`, `restore_state` and `backup_file`.
 
 | Table | Columns | Key and indexes |
 |-------|---------|-----------------|
@@ -364,7 +366,7 @@ Until that check, an older one whose parties another app changed, with all light
 
 | Moment | What happens |
 |--------|--------------|
-| Role lost | Android may [stop the app](https://android.googlesource.com/platform/packages/modules/Permission/+/refs/heads/android17-release/PermissionController/role-controller/java/com/android/role/controller/model/Role.java). Nothing is sent, fetched or written to Android's store, and no message is alerted; the app tries to alert once that it lost the role. Unfinished work stays as it is. Purging, restoring and backing up (not built) become `PAUSED` |
+| Role lost | Android may [stop the app](https://android.googlesource.com/platform/packages/modules/Permission/+/refs/heads/android17-release/PermissionController/role-controller/java/com/android/role/controller/model/Role.java). Nothing is sent, fetched or written to Android's store, and no message is alerted; the app tries to alert once that it lost the role. Unfinished work stays as it is. Removing for good, restoring and backing up become `PAUSED` |
 | Role regained | Change no floor. Run the missed-alert check (`DATA-18`), which keeps what the other app saved silent where `creator` is known to work, and a full light pass, and do the whole [start](#operations) again, which goes on with unfinished work. Paused operations resume through their workers. If anything was read while we were not the default, read it again once the three hours have passed (this last reading is not built yet, `ROLE-6`) |
 
 ## Operations
@@ -389,7 +391,7 @@ States are `WAITING`, `RUNNING`, `PAUSED`, `DONE`, `FAILED`. A `RUNNING` operati
 1. Held messages (`DATA-19`), the reserve, the clock, the alert floor, then missed alerts (`DATA-18`).
 2. Full sorting of the message the process started for, if there is one, so that no alert waits for a database.
 3. Unfinished sends, then picture downloads.
-4. The work that needs the databases: the data layer's start, the [alert snapshot](#the-alert-snapshot), and what follows sorting.
+4. The work that needs the databases: the data layer's start; then unfinished removals, restore and backup, started in that order and not waited for; the [alert snapshot](#the-alert-snapshot), and what follows sorting.
 5. The check for low storage.
 
 | Later, in the same process | What runs again |
@@ -716,9 +718,9 @@ Deleting moves a message to the recycle bin. It is **not copied**: it stays in A
 
 Moving to the bin sets `bin_at`. Taking it out clears `bin_at` and sets `kept_at`. The time limit is worked out from `bin_at` and the current setting. Due messages are removed when the app is opened and by the weekly job.
 
-With "Delete old codes" on, the same two moments set `bin_at` on messages in the `OTP` category only (never `PEOPLE`), **in which a code was read**, that are older than 24 hours, read, not starred and have no `kept_at`. A message that is in `OTP` only because the person moved it there, or its sender, is never binned by this. This needs the role.
+With "Delete old codes" on, the same two moments set `bin_at` on messages in the `OTP` category only (never `PEOPLE`), **in which a code was read**, that are older than 24 hours, read, not starred and have no `kept_at`. A message that is in `OTP` only because the person moved it there, or its sender, is never binned by this. This needs the role. Nothing is moved while a restore or import is unfinished, or while the clock is held (`DATA-37`).
 
-**`DATA-40`: automatic removal needs a confirmed limit.** The limit the person chose or confirmed is also kept in `phone_state`. Automatic removal runs only when the settings read cleanly and match it. The first run confirms the default. It is suspended, and the kept limit cleared, until the person confirms again, after settings were unreadable or reset, or a restore did not apply them. It also waits or stays suspended after a clock jump ([The clock](#the-clock)), and while a restore or import is unfinished. "Delete forever" by hand always works.
+**`DATA-40`: automatic removal needs a confirmed limit.** The limit the person chose or confirmed is also kept in `phone_state`. Automatic removal runs only when the settings read cleanly and match it. The first run confirms the default. It is suspended, and the kept limit cleared, until the person confirms again, after settings were unreadable or reset, or after a restore that did not save the file's bin limit, which includes every import of XML and every restore that was stopped or failed. It also waits or stays suspended after a clock jump ([The clock](#the-clock)), and while a restore or import is unfinished. "Delete forever" by hand always works.
 
 ### `DELETE_FOREVER` steps (`DATA-22`)
 
@@ -964,11 +966,11 @@ The times and boot count of a `send` record (`handed_elapsed`, `handed_uptime`, 
 
 ### `BACKUP` steps (`DATA-30`)
 
-It runs weekly, only while charging, idle and with enough battery, and can be started by hand. A separate check runs it when it is 3 days overdue, asking only that the battery is not low. Battery savers may still delay it. Android may stop a job [after about 10 minutes](https://developer.android.com/reference/android/app/job/JobScheduler): the run then counts as failed, for the reason of time, and says that "Back up now" with the app open has no such limit.
+It runs weekly, only while charging, idle and with enough battery, and can be started by hand. A separate job looks once a day, asking only that the battery is not low. It makes a backup when the last good one is more than 10 days old (3 days late) or dated more than a day ahead, was made under another protection, or is no longer in the folder; it tries once a day for the same reason. One is also made at once when backup is turned on, the passphrase changes or a folder is picked, and one more try follows a run that ended with its process. Battery savers may still delay it. Android may stop a job [after about 10 minutes](https://developer.android.com/reference/android/app/job/JobScheduler): the run then counts as failed, for the reason of time, and says that "Back up now" with the app open has no such limit.
 
 | Step | What happens | Saved before it | If the app dies here | Next start |
 |------|--------------|-----------------|----------------------|------------|
-| 1 | Check role, key, folder and free space. No restore or import is running. Missing: `PAUSED` or `FAILED`, and the person is told | the operation | Nothing written | Try again |
+| 1 | Check role, key, folder and free space. No restore or import is running. Missing role, key, folder or room: `PAUSED`; a restore: `WAITING`. After an automatic run the person is told, except for the role and a restore | the operation | Nothing written | Try again |
 | 2 | Choose a name no file has. Record it in `backup_file`, unverified, **before** creating the file | the operation | A record, no file | Drop the record |
 | 3 | Create the file and save its `uri`, and the name it was given, before writing into it. From Android 10, in `Documents`, it is made [pending](https://developer.android.com/reference/android/provider/MediaStore.MediaColumns), so no other app sees it | the record | An empty file known by name | Remove it (by name only if it is empty), drop the record |
 | 4 | Stream records, compressed and encrypted | record with `uri` | A cut-off file | Remove that file; old backups untouched |
@@ -978,14 +980,14 @@ It runs weekly, only while charging, idle and with enough battery, and can be st
 
 - **A removal comes first.** "Delete forever" and the emptying of the bin stop a running backup, which starts again after them, so no new backup holds a message that was just removed. Nothing is deleted unless the backup is stopped. A store that does not answer the first look counts as something to delete; what turns out to be removable only afterwards is removed by a later run **(Proposed)**.
 - The file that an unfinished restore reads is not removed by step 7.
-- **Old files are tidied after the new backup is good**, and before it only when room is short, then for three minutes at most, so a slow tidy never stands in the way of a backup. The two to be kept are read whole in the same pass and compared with their `digest`; the one just made counts as read. An older one is removed only if its header carries the recorded time and its size is the recorded one, where the folder tells it. In doubt it stays and the status says so; where another file took its place only the record goes.
+- **Old files are tidied after the new backup is good**, until 8 minutes after the run began, and before it only when room is short, then for three minutes at most, so a slow tidy never stands in the way of a backup. The two to be kept are read whole in the same pass and compared with their `digest`; the one just made counts as read. An older one is removed only if its header carries the recorded time and its size is the recorded one, where the folder tells it. In doubt it stays and the status says so; where another file took its place only the record goes.
 - **A phone with no message makes no backup and replaces none.** No alert is raised; the status says there was nothing to back up, and the last good backup keeps its date **(Proposed)**.
 - An automatic run asks the switch again at each attempt and before the file is shown.
 - Lack of room in the backup folder and lack of room on the phone to copy a picture are told apart.
 - **The last good file is taken as gone** only when the folder lists all it holds without it, and opening it says not found. It is then not shown, and a new backup is due. In doubt nothing is forgotten.
 - **Nothing old is deleted until the new file is verified.** Full storage or a lost folder fails the run and leaves the old files.
 - **The app only ever removes a file it has a record of.** Files with no record, such as every backup after a reinstall, are never touched.
-- A file is removed as unfinished only by recovery, for a run this process does not own.
+- A run that fails or is stopped removes its own unverified file and record. What a process that ended left is removed at the next start or by the next run.
 - **Reading a store that changes.** The highest ids are noted first. Pages are read in `_id` order, each starting after the last id read, never by position, so a message added or deleted meanwhile cannot make another one be skipped. Messages arriving during a run go into the next one. A page that fails or returns no cursor fails the run.
 - Decisions, lists and settings are read together in one transaction after the last page.
 - After the last page the rows up to the noted ids are counted again. If more are there than were written, the run fails and nothing old is deleted.
@@ -1008,12 +1010,14 @@ Restore adds messages that are not already on the phone. It never sends, schedul
 
 - **A kill between the insert and the `message` row** leaves the row to the light pass, which cannot know it was restored: a code not older than 24 hours may then ring once, and a chat whose archive mark is older than the message leaves the archive.
 - **Running twice adds nothing**, because an added message is an exact match the next time. A record with parts left out matches the whole message on the phone by the `exact_print` it claims, which counts only where that message holds all the record holds; or an earlier restored copy by what the record holds. **Only the first is certain:** a pair made by what is left, or by fit, gets nothing that hides it. So where a restore ends between adding such a message and applying its choices, the message shows without its bin, archive or spam mark.
+- **Android may stop the job** after about 10 minutes. It is run again and goes through the file from the start; what is already on the phone is paired, not added again. A very large restore takes several runs.
 - **An added SMS is noted under the id the store gave** if the row there is in the same box and at least two of sender, time and text agree: a store may change what it is given. Where not all three agree it gets nothing that hides it and no `send` record. Any other row is another message: then the added one is looked for among all rows written since, and added once more if it is not there **(Proposed)**.
 - **The result tells four numbers apart:** added, already on the phone, refused by the store, and passed over (too long or not readable). How many the phone had is counted once, before the first is added, and kept over a restart.
 - **Settings that could not be saved** leave the restore `DONE` with that noted on it. The result says so and offers to try again; automatic bin removal stays suspended until then, unless the person confirms a limit. Starting another restore drops the offer. A setting that was cleared is in the file as empty; a file that does not name a setting leaves it as it is here.
 - **A restore that waits for storage** is tried again when storage is not low, after 15 minutes and then less often, at most 8 times. Starting the app or resuming also goes on and does not count **(Proposed)**.
 - A backup is held off until a restore that begins or resumes is saved as running.
 - **No automatic bin removal runs while a restore or import is unfinished.**
+- **A restore or import suspends automatic bin removal from its start.** Only a finish that saved the file's bin limit lifts that. After any other end it stays until the person confirms a limit (`DATA-40`). A limit confirmed while it runs counts once it is done.
 - Restored messages are only ever inbox, sent or failed, so no app will send them. Their SIM is written as unknown.
 - **Among identical messages, a restore never leaves more binned, spam or archived than the file or the phone had**, so a run that was cut off cannot hide the second of two.
 - **A file restored before hides nothing among identical messages that the person has decided on**, in any way, on this phone. Otherwise a message taken out of the bin would be made up for by binning its twin **(Proposed)**.
@@ -1024,7 +1028,7 @@ Restore adds messages that are not already on the phone. It never sends, schedul
 - **Blocked senders come back too**, also where this phone already shows their messages: blocking is the person's own act. Those messages go to Blocked, where they are kept, and the result names how many senders are blocked now **(Proposed)**. Spam rules of a file never move a message that already shows here.
 - Sender lists and rules are merged before the messages are added, so an added message has its place from its first moment; notes on messages are merged after.
 - A `send` record of the file goes only to a message this restore added, never to one that was already here.
-- **The newest backup is found by itself** in the folder, by the time in the open header of each file, else by the time in its name, never by the date Android gives it, which a copy changes. At most 50 files are looked at. Left out are an empty file and one that this install has not read back and found good; under another address it is known by its name and the time in its header.
+- **The newest backup is found by itself** in the folder, by the time in the open header of each file, else by the time in its name, never by the date Android gives it, which a copy changes. At most 50 files are looked at. Left out are an empty file, one still hidden as being written, and one that this install has not read back and found good; under another address that one is known by its name and the time in its header. A file that cannot be opened is listed last.
 - A damaged newest file is reported and the older one offered, also when it shows as "Wrong passphrase, or the file is damaged". Only on the person's say-so is anything taken from a damaged file, and then **only messages that are complete**: no decisions, lists or settings, so nothing can be hidden or deleted by half a file.
 
 ### Limits against a hostile file (`DATA-32`)

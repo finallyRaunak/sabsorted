@@ -72,6 +72,9 @@ class RestoreAgainTest {
         addsNothingTheSecondTime(twins("Made-up same ")) { with(body = body.trim()) }
 
     @Test
+    fun aStoreThatAddsSpaceToTheText() = addsNothingTheSecondTime(some()) { with(body = "$body \n") }
+
+    @Test
     fun aStoreThatChangesLineEnds() =
         addsNothingTheSecondTime(some { "Made-up $it\r\nsecond\rthird" }) {
             with(body = body.replace("\r\n", "\n").replace('\r', '\n'))
