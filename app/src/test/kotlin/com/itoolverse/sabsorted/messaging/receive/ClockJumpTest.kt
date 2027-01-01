@@ -80,13 +80,13 @@ class ClockJumpTest {
     }
 
     @Test
-    fun `more than seven days later suspends automatic removal`() {
+    fun `more than seven days later suspends automatic removal and starts a hold`() {
         note()
 
         later(HOUR, jumpedBy = 8 * DAY)
 
         assertTrue(state().purgeSuspended)
-        assertNull(state().jump)
+        assertEquals(ClockJump(now, elapsed, boot), state().jump)
     }
 
     @Test
@@ -221,5 +221,28 @@ class ClockJumpTest {
         phone.writable = false
 
         assertFalse(note())
+    }
+
+    @Test
+    fun `after a restart a forward step that falls short is still a correction, and the step stays`() {
+        note()
+        val from = now
+        later(0, jumpedBy = -100 * DAY)
+
+        restarted(HOUR, jumpedBy = 70 * DAY)
+
+        val step = checkNotNull(state().binStep)
+        assertTrue(step.isOver(now, elapsed, boot))
+        assertEquals(from, step.fromMs)
+    }
+
+    @Test
+    fun `a forward step later in the boot after a restart is a correction too`() {
+        note()
+        later(0, jumpedBy = -100 * DAY)
+        restarted(HOUR)
+        later(HOUR, jumpedBy = 70 * DAY)
+
+        assertTrue(checkNotNull(state().binStep).isOver(now, elapsed, boot))
     }
 }

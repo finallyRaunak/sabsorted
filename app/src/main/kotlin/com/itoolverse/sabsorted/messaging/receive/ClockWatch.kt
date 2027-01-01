@@ -52,9 +52,12 @@ fun ClockJump.isOver(
         nowMs - seenAtMs >= DAY_MS
     }
 
+// In place of the time since boot: a forward step was noted after a restart, and is not yet corrected for.
+private const val CORRECTION_DUE = -1L
+
 /**
- * The clock has moved forward again: against time since boot or, after a restart, past the time it came from.
- * What was binned since the step back is then to be corrected.
+ * The clock has moved forward again: against time since boot or, after a restart, past the time it came from or
+ * by a forward step that [ClockWatch] noted. What was binned since the step back is then to be corrected.
  */
 fun BinStep.isOver(
     nowMs: Long,
@@ -64,8 +67,17 @@ fun BinStep.isOver(
     if (boot == bootCount) {
         (nowMs - toMs) - (elapsedMs - this.elapsedMs) > TOLERANCE_MS
     } else {
-        nowMs > fromMs
+        this.elapsedMs == CORRECTION_DUE || nowMs > fromMs
     }
+
+/**
+ * What is to be stored once the bin times are corrected, or null to clear it. A step of an earlier boot stays
+ * until the clock is past where it came from.
+ */
+fun BinStep.afterCorrection(
+    nowMs: Long,
+    boot: Int,
+): BinStep? = if (boot == bootCount || nowMs > fromMs) null else copy(elapsedMs = 0)
 
 // What automatic removal from the bin has to know of the change from the last time seen to now.
 private fun PhoneState.noted(
@@ -83,14 +95,26 @@ private fun PhoneState.noted(
     val isSuspending = passed > SUSPENDING_MS
     val isBack = minOf(passed, drift ?: passed) < -TOLERANCE_MS
     // Any further jump starts a hold again, or two jumps could pass for a day.
-    val isHolding = jump != null && (drift != null || isSuspending)
-    val starts = !isSuspending && (passed > DAY_MS || passed < -TOLERANCE_MS)
+    val isHolding = jump != null && drift != null
+    // Also with a jump that suspends: a code of a minute ago must not pass for a day old.
+    val starts = passed > DAY_MS || passed < -TOLERANCE_MS
     return after.copy(
         purgeSuspended = purgeSuspended || isSuspending,
         jump = if (isHolding || starts) here else jump,
-        binStep = if (isBack) steppedBack(nowMs - (drift ?: passed), nowMs, elapsedMs, boot) else binStep,
+        binStep =
+            if (isBack) {
+                steppedBack(nowMs - (drift ?: passed), nowMs, elapsedMs, boot)
+            } else {
+                binStep?.forward(drift ?: passed, boot)
+            },
     )
 }
+
+// A forward step after a restart, also one that does not get as far as the clock came from.
+private fun BinStep.forward(
+    byMs: Long,
+    boot: Int,
+): BinStep = if (boot != bootCount && byMs > 0) copy(elapsedMs = CORRECTION_DUE) else this
 
 // After several steps the lowest time the clock went to and the first it came from. The time since boot is the
 // one that fits the lowest, so that a later move forward is still told against it.
