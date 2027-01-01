@@ -37,6 +37,8 @@ internal class AddingRun(
     val pairing: Pairing,
     val isStopped: () -> Boolean,
     val onAdded: (added: Int, skipped: Int) -> Unit,
+    /** Messages of the file passed over before any of it is added. */
+    val tooLong: Int = 0,
 )
 
 private class Draft(
@@ -65,8 +67,14 @@ internal class Adding(
     // Refused pictures, which the next going through of the file tries once more.
     private val refusedPictures = mutableSetOf<Int>()
     private var isSecondTry = false
-    var skipped = 0
-        private set
+
+    // Those the store would not take.
+    private var refusals = 0
+    val skipped get() = refusals + run.tooLong
+
+    init {
+        if (run.tooLong > 0) run.onAdded(0, skipped)
+    }
 
     // A record that was cut is not in the pairing, and is not wanted.
     private fun isWanted(n: Int) =
@@ -178,7 +186,7 @@ internal class Adding(
         } else if (!isSecondTry && isWanted(message.n)) {
             if (!isAsBefore(message)) changed()
             waiting += message
-            chars += message.message.body.length
+            chars += message.message.body.length + message.message.parties.sumOf { it.address.length }
             if (waiting.size >= MOST_ADDED || chars >= MOST_CHARS) flush()
         }
     }
@@ -403,14 +411,14 @@ internal class Adding(
             refuse()
         } else {
             refusedPictures += n
-            stopIfNothingIsTaken(refusedPictures.size + skipped)
+            stopIfNothingIsTaken(refusedPictures.size + refusals)
         }
     }
 
     private fun refuse() {
-        skipped++
+        refusals++
         run.onAdded(added, skipped)
-        if (!isSecondTry) stopIfNothingIsTaken(refusedPictures.size + skipped)
+        if (!isSecondTry) stopIfNothingIsTaken(refusedPictures.size + refusals)
     }
 
     private fun stopIfNothingIsTaken(refused: Int) {

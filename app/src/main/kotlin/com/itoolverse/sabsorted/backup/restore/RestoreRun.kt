@@ -8,8 +8,8 @@ import com.itoolverse.sabsorted.backup.file.BackupRecord
 import com.itoolverse.sabsorted.backup.file.FileProblem
 import com.itoolverse.sabsorted.backup.file.ReadEnd
 import com.itoolverse.sabsorted.backup.file.RecordSource
+import com.itoolverse.sabsorted.backup.file.SkipReason
 import com.itoolverse.sabsorted.data.db.requireUser
-import com.itoolverse.sabsorted.data.decisions.PAGE
 import com.itoolverse.sabsorted.data.identity.OwnNumbers
 import com.itoolverse.sabsorted.data.settings.BinLimit
 import com.itoolverse.sabsorted.data.settings.SETTINGS_FIELDS
@@ -64,9 +64,17 @@ internal class Gone(
 ) {
     val isDamaged get() = end is ReadEnd.Damaged
 
-    val skipped get() = (end as? ReadEnd.Complete)?.skipped ?: (end as ReadEnd.Damaged).skipped
+    val skipped: Map<SkipReason, Int>
+        get() {
+            val told = (end as? ReadEnd.Complete)?.skipped ?: (end as ReadEnd.Damaged).skipped
+            if (tooLong == 0) return told
+            return told + (SkipReason.OVER_LIMIT to (told[SkipReason.OVER_LIMIT] ?: 0) + tooLong)
+        }
 
     var leftOutParts = 0
+
+    /** SMS whose body is too long to be read back from Android's store. None of them is added. */
+    var tooLong = 0
 }
 
 /**
@@ -86,6 +94,8 @@ internal suspend fun goThrough(
     val choices = FileChoices()
     var recipe: Int? = null
     var leftOut = 0
+    var tooLong = 0
+    val room = RoomCheck(phone)
     var pairing: Pairing? = null
 
     suspend fun pairing() =
@@ -97,11 +107,13 @@ internal suspend fun goThrough(
     val assembler =
         Assembler(
             object : PartsTaker {
-                private var taken = 0
-
                 override suspend fun message(message: FileMessage) {
                     go()
-                    if (taken++ % PAGE == 0 && !phone.hasRoom()) throw Halt(RestoreProblem.STORAGE_FULL)
+                    // One added would not be read back, and would be added again at every restore.
+                    if (message.isTooLong) {
+                        tooLong++
+                        return
+                    }
                     leftOut += message.leftOut.size + message.moreLeftOut
                     pairing().take(message)
                 }
@@ -109,6 +121,7 @@ internal suspend fun goThrough(
         )
     val end =
         source.each { record ->
+            room.before(record)
             when (record) {
                 is BackupRecord.Manifest -> recipe = record.recipe
                 is BackupRecord.MessageNote -> noteChoice(scratch, record)
@@ -117,9 +130,14 @@ internal suspend fun goThrough(
             assembler.take(record)
         }
     val paired = pairing()
-    if (end is ReadEnd.Damaged) paired.keepFirst(end.afterMessages)
+    // Those too long were never noted, and are not among the first.
+    if (end is ReadEnd.Damaged) paired.keepFirst(end.afterMessages - tooLong)
     paired.finish()
-    return paired to Gone(choices, end, recipe).also { it.leftOutParts = leftOut }
+    return paired to
+        Gone(choices, end, recipe).also {
+            it.leftOutParts = leftOut
+            it.tooLong = tooLong
+        }
 }
 
 /** What one run reports as it goes. */
@@ -223,6 +241,7 @@ internal class RestoreRun(
                     pairing,
                     isStopped = report::isStopped,
                     onAdded = report::added,
+                    tooLong = gone.tooLong,
                 ),
             )
         do {
@@ -247,17 +266,17 @@ internal class RestoreRun(
     ) {
         val choices =
             MessageChoices(phone.store, data.databases, data.lock, data.catchUp, phone.clock, own)
-        val waiting = mutableListOf<BackupRecord.MessageNote>()
+        val batch = NoteBatch()
 
         suspend fun apply() {
             go()
-            choices.apply(waiting, pairing, scratch, gone.recipe)
-            waiting.clear()
+            if (!phone.hasRoom(batch.chars)) throw Halt(RestoreProblem.STORAGE_FULL)
+            choices.apply(batch.notes, pairing, scratch, gone.recipe)
+            batch.clear()
         }
         val end =
             source.each { record ->
-                if (record is BackupRecord.MessageNote) waiting += record
-                if (waiting.size >= NOTES_AT_ONCE) apply()
+                if (record is BackupRecord.MessageNote && batch.add(record)) apply()
             }
         if (end !is ReadEnd.Complete) throw Halt(RestoreProblem.FILE_UNREADABLE)
         apply()
