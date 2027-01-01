@@ -107,7 +107,11 @@ internal class PickedFolder(
 
     override fun open(uri: String): InputStream? = resolver.openInputStream(uri.toUri())
 
-    override fun publish(file: PlacedFile) = file
+    // A provider may rename a file as it is written, or have lost it.
+    override fun publish(file: PlacedFile): PlacedFile? {
+        val named = query(file.uri.toUri()) { it.getString(NAME) }?.firstOrNull()
+        return named?.let { PlacedFile(file.uri, it) }
+    }
 
     // Without the right to it the query or the delete throws, and the record is kept.
     override fun remove(
@@ -118,13 +122,23 @@ internal class PickedFolder(
         return try {
             val found = query(file) { it.getString(NAME) }
             when {
-                found == null -> false
+                found == null -> isGone(uri) { listingBeside(file) }
                 found.firstOrNull() != name -> true
                 else -> DocumentsContract.deleteDocument(resolver, file)
             }
         } catch (ignored: FileNotFoundException) {
             true
         }
+    }
+
+    // A provider answers nothing for a document that is gone, as it does when it fails. Only the listing of the
+    // folder in use tells, and only for a file of the same tree.
+    private fun listingBeside(file: Uri): List<String>? {
+        val picked = tree()?.toUri() ?: return null
+        val isSameTree = DocumentsContract.getTreeDocumentId(file) == DocumentsContract.getTreeDocumentId(picked)
+        if (!isSameTree || file.authority != picked.authority) return null
+        val folder = folder() ?: return null
+        return children(picked, folder)?.map { it.uri.toString() }
     }
 
     override fun list(): List<Listed>? {

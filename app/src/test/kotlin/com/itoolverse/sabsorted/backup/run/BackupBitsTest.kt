@@ -3,6 +3,7 @@ package com.itoolverse.sabsorted.backup.run
 import androidx.work.WorkInfo
 import com.itoolverse.sabsorted.data.settings.AppSettings
 import com.itoolverse.sabsorted.data.settings.BinLimit
+import com.itoolverse.sabsorted.data.settings.SETTINGS_FIELDS
 import com.itoolverse.sabsorted.data.settings.Signature
 import com.itoolverse.sabsorted.data.settings.Theme
 import com.itoolverse.sabsorted.parser.Category
@@ -71,5 +72,24 @@ class BackupBitsTest {
         assertFalse(overdue.requiresCharging() || overdue.requiresDeviceIdle())
         assertEquals(7L * DAY, weeklyRequest().workSpec.intervalDuration)
         assertEquals(DAY, overdueRequest().workSpec.intervalDuration)
+    }
+
+    @Test
+    fun `a document that answers nothing is gone only when its folder lacks it`() {
+        assertTrue(isGone("made-up/b") { listOf("made-up/a") })
+        assertFalse(isGone("made-up/a") { listOf("made-up/a") })
+        assertFalse(isGone("made-up/a") { null })
+    }
+
+    @Test
+    fun `every setting the app keeps is written to a backup`() {
+        val all =
+            AppSettings(
+                signature = Signature("made-up"),
+                hiddenCategories = setOf(Category.PEOPLE),
+                pictureSizeLimitKb = 1,
+            )
+
+        assertEquals(SETTINGS_FIELDS.size, settingsValues(all).size)
     }
 }

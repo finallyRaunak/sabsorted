@@ -49,6 +49,15 @@ internal fun isBackupName(name: String) = name.startsWith(BACKUP_NAME_START) && 
 internal fun isDocumentsRoot(documentId: String) =
     documentId == "home:" || documentId.trimEnd('/').equals("primary:Documents", ignoreCase = true)
 
+/**
+ * Whether the document [uri] is gone, when it was asked for and nothing was told: only a listing of its folder,
+ * from [listing], that lacks it says so.
+ */
+internal fun isGone(
+    uri: String,
+    listing: () -> List<String>?,
+): Boolean = listing()?.let { uri !in it } == true
+
 /** Flushes to disk as it closes, once. A pipe, as some folders give, cannot be flushed that way. */
 private class SyncedStream(
     private val file: FileOutputStream,

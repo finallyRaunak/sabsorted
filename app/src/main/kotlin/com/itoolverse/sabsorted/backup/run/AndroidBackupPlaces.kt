@@ -73,13 +73,16 @@ class AndroidBackupPlaces(
     // After a reinstall the media store hides what the removed app had made, so the person is asked for the folder.
     override fun find(): FoundFiles {
         val files = quietly { current.list() }
-        val isAll = files != null && (picked.isPicked || Build.VERSION.SDK_INT < Build.VERSION_CODES.Q)
+        val isPicked = quietly { picked.isPicked } == true
+        val isAll = files != null && (isPicked || Build.VERSION.SDK_INT < Build.VERSION_CODES.Q)
         return FoundFiles(files.orEmpty().map { it.file }, needsFolder = !isAll)
     }
 
     // A picked folder may be on a card or in a cloud, whose room Android does not tell.
     override fun freeBytes(): Long? =
-        if (picked.isPicked) null else quietly { StatFs(Environment.getExternalStorageDirectory().path).availableBytes }
+        quietly {
+            if (picked.isPicked) null else StatFs(Environment.getExternalStorageDirectory().path).availableBytes
+        }
 
     override fun useFolder(tree: String) = picked.take(tree)
 
