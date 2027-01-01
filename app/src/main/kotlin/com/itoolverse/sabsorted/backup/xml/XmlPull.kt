@@ -124,7 +124,7 @@ internal class XmlPull(
 
     private class Tag {
         val values = HashMap<String, XmlValue>()
-        var count = 0
+        val names = HashSet<String>()
         var kept = 0
         var cut = false
     }
@@ -133,8 +133,10 @@ internal class XmlPull(
         element: String,
         tag: Tag,
     ) {
-        if (++tag.count > limits.attributes) throw XmlOverLimit()
+        if (tag.names.size >= limits.attributes) throw XmlOverLimit()
         val name = chars.name(limits.nameChars)
+        // XML forbids it, and the second of two contents must not take away the first.
+        if (!tag.names.add(name)) throw XmlBroken()
         chars.space()
         chars.expect('=')
         chars.space()

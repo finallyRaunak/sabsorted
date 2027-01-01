@@ -197,8 +197,6 @@ class XmlSource(
         ): ValueSink? {
             val message = draft?.takeIf { element == "part" && attribute == "data" && isInside("parts") }
             return message?.let {
-                // A second data attribute in one tag takes the place of the first.
-                it.data?.let { earlier -> held.rewind(earlier.offset) }
                 val to = held.takeIf { _ -> it.takesContent }
                 Base64Sink(to, limits.attachmentBytes).also { sink -> it.data = sink }
             }

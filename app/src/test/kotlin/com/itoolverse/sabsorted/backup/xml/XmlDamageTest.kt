@@ -55,6 +55,22 @@ class XmlDamageTest {
     }
 
     @Test
+    fun anAttributeGivenTwiceIsDamage() {
+        val data = "data=\"${base64(bytes(100))}\""
+        val twice =
+            listOf(
+                sms("two").replace("body=", "body=\"other\" body="),
+                mms(dataPart(base64(bytes(100))).replaceFirst("data=", "$data data=")),
+            )
+        for (broken in twice) {
+            val got = read(smses(sms("one"), broken, sms("three")), folder.newFolder())
+
+            assertEquals(1, (got.end as ReadEnd.Damaged).afterMessages)
+            assertEquals(1, got.records.count { it is BackupRecord.OfMessage })
+        }
+    }
+
+    @Test
     fun whatFollowsTheRootOrBreaksTheMarkupIsDamage() {
         val scratch = folder.root
         for (broken in listOf("$whole<sms/>", "${whole}x", whole.replace("</parts>", "</addrs>"))) {
