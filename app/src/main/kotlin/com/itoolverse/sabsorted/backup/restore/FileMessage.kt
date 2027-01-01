@@ -2,6 +2,7 @@
 
 package com.itoolverse.sabsorted.backup.restore
 
+import com.itoolverse.sabsorted.backup.MOST_BODY_CHARS
 import com.itoolverse.sabsorted.backup.file.BackupRecord
 import com.itoolverse.sabsorted.backup.file.FileBox
 import com.itoolverse.sabsorted.backup.file.FilePart
@@ -16,9 +17,6 @@ import com.itoolverse.sabsorted.data.model.StoredPart
 /** The value a file names, in whatever case it writes it. Null for a name this version does not know. */
 internal inline fun <reified E : Enum<E>> named(name: String?): E? =
     enumValues<E>().firstOrNull { it.name.equals(name, ignoreCase = true) }
-
-// Android's store does not give back a body much longer than this.
-private const val MOST_BODY_CHARS = 500_000
 
 /** [message] holds the parts that have content, and no id yet. */
 internal class FileMessage(
@@ -35,7 +33,7 @@ internal class FileMessage(
 
     val moreLeftOut: Int get() = (record as? BackupRecord.Mms)?.moreLeftOut ?: 0
 
-    /** An SMS the store would take and not give back. */
+    /** An SMS the store would not take. */
     val isTooLong: Boolean get() = record is BackupRecord.Sms && record.body.length > MOST_BODY_CHARS
 
     override fun toString() = "FileMessage($n)"
