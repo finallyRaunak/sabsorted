@@ -7,6 +7,7 @@ import com.itoolverse.sabsorted.messaging.send.Replied
 import com.itoolverse.sabsorted.messaging.send.Reply
 import com.itoolverse.sabsorted.messaging.send.ReplyOutcome
 import com.itoolverse.sabsorted.messaging.send.ReplySends
+import com.itoolverse.sabsorted.messaging.send.ReplyStamp
 import com.itoolverse.sabsorted.messaging.send.fromBox
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
@@ -148,18 +149,18 @@ class ReplyGuardTest {
             object : ReplySends by real {
                 override suspend fun send(
                     reply: Reply,
-                    dateMs: Long,
+                    stamp: ReplyStamp,
                 ): ReplyOutcome {
-                    real.send(reply, dateMs)
+                    real.send(reply, stamp)
                     error("made-up")
                 }
 
                 override suspend fun settle(
                     reply: Reply,
-                    dateMs: Long,
+                    stamp: ReplyStamp,
                 ) = ReplyOutcome(Replied.LOST)
 
-                override suspend fun look(dateMs: Long): Looked = Looked.Unknown
+                override suspend fun look(stamp: ReplyStamp): Looked = Looked.Unknown
             }
         }
 
@@ -177,9 +178,9 @@ class ReplyGuardTest {
             object : ReplySends by real {
                 override suspend fun send(
                     reply: Reply,
-                    dateMs: Long,
+                    stamp: ReplyStamp,
                 ): ReplyOutcome {
-                    real.send(reply, dateMs)
+                    real.send(reply, stamp)
                     error("made-up")
                 }
             }

@@ -6,6 +6,7 @@ import com.itoolverse.sabsorted.messaging.fake.StoreCall
 import com.itoolverse.sabsorted.messaging.send.Reply
 import com.itoolverse.sabsorted.messaging.send.ReplyOutcome
 import com.itoolverse.sabsorted.messaging.send.ReplySends
+import com.itoolverse.sabsorted.messaging.send.ReplyStamp
 import com.itoolverse.sabsorted.messaging.send.Sim
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
@@ -292,7 +293,7 @@ class ReplyActionTest {
             object : ReplySends by real {
                 override suspend fun send(
                     reply: Reply,
-                    dateMs: Long,
+                    stamp: ReplyStamp,
                 ): ReplyOutcome = error("made-up")
             }
         }

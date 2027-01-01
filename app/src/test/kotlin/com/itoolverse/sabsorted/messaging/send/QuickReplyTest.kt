@@ -117,19 +117,19 @@ class QuickReplyTest {
 
     @Test
     fun theSameNameTwiceOrBesideNoneIsOneName() {
-        listOf(2 to 2, 2 to -1, "1" to 2).forEach { (first, older) ->
+        listOf(2 to 2, 2 to -1, null to 2, 2 to 2L, 2L to -1L).forEach { (first, older) ->
             deliver(call(extras = arrayOf(TEXT_EXTRA to TEXT, INDEX_EXTRA to first, "subscription" to older)))
             world.radio.elapsed += 60_000
         }
 
-        assertEquals(listOf(2, 2, 2), sims())
+        assertEquals(List(5) { 2 }, sims())
     }
 
     @Test
     fun aSimIdThatIsNoneIsNoName() {
         oneSim()
 
-        listOf(-1, "2", null).forEach {
+        listOf(-1, -1L, null).forEach {
             deliver(named(it))
             world.radio.elapsed += 60_000
         }
@@ -350,7 +350,7 @@ class QuickReplyTest {
                 object : ReplySends by world.sender.replies {
                     override suspend fun send(
                         reply: Reply,
-                        dateMs: Long,
+                        stamp: ReplyStamp,
                     ): ReplyOutcome = error("made-up")
                 },
             )
@@ -371,7 +371,7 @@ class QuickReplyTest {
                 object : ReplySends by world.sender.replies {
                     override suspend fun send(
                         reply: Reply,
-                        dateMs: Long,
+                        stamp: ReplyStamp,
                     ): ReplyOutcome = error("made-up")
                 },
             )
@@ -409,16 +409,16 @@ class QuickReplyTest {
     fun aFailureBeforeAnythingIsSavedIsToldAsLostAndEnds() {
         val broken =
             object : ReplySends {
-                override suspend fun date(): Long = error("made-up")
+                override suspend fun stamp(): ReplyStamp = error("made-up")
 
                 override suspend fun send(
                     reply: Reply,
-                    dateMs: Long,
+                    stamp: ReplyStamp,
                 ) = error("unused")
 
                 override suspend fun settle(
                     reply: Reply,
-                    dateMs: Long,
+                    stamp: ReplyStamp,
                 ) = error("unused")
             }
         quick = world.newQuickReply(broken)
@@ -443,7 +443,7 @@ class QuickReplyTest {
     // Ends the process where the date of the message is asked for.
     private fun endingAtTheDate() =
         object : ReplySends by world.sender.replies {
-            override suspend fun date(): Long = throw Killed()
+            override suspend fun stamp(): ReplyStamp = throw Killed()
         }
 
     @Test
@@ -518,6 +518,33 @@ class QuickReplyTest {
         again()
 
         assertEquals(2, theirRows().size)
+        assertEquals(listOf(Told.UNSENT), world.told)
+    }
+
+    // The clock went back, and the same words to the same person are saved with the date of the first.
+    @Test
+    fun aSendOfTheSameDateAndWordsIsNotTakenForALaterReply() {
+        oneSim()
+        deliver()
+        val date = world.sends().single().messageDateMs
+        world.restart()
+        world.now = date
+        quick =
+            world.newQuickReply(
+                object : ReplySends by world.sender.replies {
+                    override suspend fun send(
+                        reply: Reply,
+                        stamp: ReplyStamp,
+                    ): ReplyOutcome = throw Killed()
+                },
+            )
+        runCatching { deliver() }
+
+        again()
+
+        assertEquals(listOf(SendState.SENDING, SendState.FAILED), world.states().sorted())
+        assertEquals(2, theirRows().size)
+        assertEquals(1, sims().size)
         assertEquals(listOf(Told.UNSENT), world.told)
     }
 
@@ -608,6 +635,11 @@ class QuickReplyTest {
         assertEquals(emptyList<Told>(), world.told)
     }
 
+    private fun settledAs(
+        reply: Reply,
+        date: Long,
+    ) = runBlocking { world.sender.replies.settle(reply, ReplyStamp(date, 1)) }
+
     @Test
     fun aSendForAnotherPersonOfTheSameDateIsNotTakenForIt() {
         oneSim()
@@ -617,7 +649,7 @@ class QuickReplyTest {
 
         world.restart()
         val date = world.sends().first().messageDateMs
-        val other = runBlocking { world.sender.replies.settle(Reply("x", listOf("+910000000003"), TEXT, 1), date) }
+        val other = settledAs(Reply("x", listOf("+910000000003"), TEXT, 1), date)
 
         assertEquals(Replied.KEPT, other.end)
         assertTrue(world.sends().any { it.recipient == "+910000000003" })
@@ -632,7 +664,7 @@ class QuickReplyTest {
 
         world.restart()
         val date = world.sends().first().messageDateMs
-        val other = runBlocking { world.sender.replies.settle(Reply("x", listOf(CALLER), "another text", 1), date) }
+        val other = settledAs(Reply("x", listOf(CALLER), "another text", 1), date)
 
         assertEquals(Replied.KEPT, other.end)
         assertTrue(world.sends().any { it.body == "another text" })

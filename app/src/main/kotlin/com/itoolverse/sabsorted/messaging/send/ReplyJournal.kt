@@ -10,7 +10,7 @@ private const val KEPT_MS = 3_600_000L
 
 /**
  * A note of each quick reply that is being worked on, in the app's private storage: a keyed print of it and the
- * date it is saved with. A request given again after its process ended finds by it what was saved. It holds no
+ * stamp it is saved under. A request given again after its process ended finds by it what was saved. It holds no
  * text and no number. Nothing here throws. Where a note cannot be written or removed, no note is kept at all:
  * without one a reply is kept and told, and never sent, while an old one could stand for a later reply.
  */
@@ -28,27 +28,17 @@ class ReplyJournal(
     @Synchronized
     internal fun begin(
         what: String,
-        dateMs: Long,
+        stamp: ReplyStamp,
     ) {
         val print = notes.hash(what)
-        if (print == null) drop() else write(read().orEmpty().filterNot { it.first == print } + (print to dateMs))
+        if (print == null) drop() else write(read().orEmpty().filterNot { it.first == print } + (print to stamp))
     }
 
-    /** The date of the note of [what] that was not finished, or null. */
+    /** The stamp of the note of [what] that was not finished, or null. */
     @Synchronized
-    internal fun dateOf(what: String): Long? {
+    internal fun stampOf(what: String): ReplyStamp? {
         val print = notes.hash(what) ?: return null
         return read()?.lastOrNull { it.first == print }?.second
-    }
-
-    /** The dates of all the notes there are. */
-    @Synchronized
-    internal fun unfinished(): List<Long> = read().orEmpty().map { it.second }
-
-    @Synchronized
-    internal fun forget(dateMs: Long) {
-        val all = read()
-        if (all == null) drop() else write(all.filterNot { it.second == dateMs })
     }
 
     @Synchronized
@@ -63,19 +53,26 @@ class ReplyJournal(
     }
 
     // Null where the file cannot be read, or holds what is no note.
-    private fun read(): List<Pair<String, Long>>? =
+    private fun read(): List<Pair<String, ReplyStamp>>? =
         attempt {
             val oldest = clock() - keptMs
             file
                 .takeIf { it.exists() }
                 ?.readLines()
                 .orEmpty()
-                .map { it.substringBefore(' ') to it.substringAfter(' ').toLong() }
-                .filter { it.second >= oldest }
+                .map(::noteOf)
+                .filter { it.second.dateMs >= oldest }
         }
 
-    private fun write(all: List<Pair<String, Long>>) {
-        attempt { files.replace(file, all.joinToString("") { "${it.first} ${it.second}\n" }) } ?: drop()
+    private fun noteOf(line: String): Pair<String, ReplyStamp> {
+        val field = line.split(' ')
+        val date = field[1].toLong()
+        return field[0] to (field.getOrNull(2)?.let { ReplyStamp(date, it.toLong()) } ?: stampWithoutId(date, line))
+    }
+
+    private fun write(all: List<Pair<String, ReplyStamp>>) {
+        val lines = all.joinToString("") { "${it.first} ${it.second.dateMs} ${it.second.id}\n" }
+        attempt { files.replace(file, lines) } ?: drop()
     }
 
     private fun drop() {

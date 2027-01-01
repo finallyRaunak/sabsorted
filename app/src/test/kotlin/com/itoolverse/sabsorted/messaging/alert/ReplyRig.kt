@@ -113,7 +113,7 @@ internal class ReplyRig : AutoCloseable {
 
     /** The key of the notes, so that making it is not the first write of a test. */
     fun makeKey() {
-        world.journal("quick_replies").dateOf("")
+        world.journal("quick_replies").stampOf("")
     }
 
     fun add(

@@ -2,6 +2,7 @@ package com.itoolverse.sabsorted.messaging.alert
 
 import com.itoolverse.sabsorted.messaging.send.Looked
 import com.itoolverse.sabsorted.messaging.send.ReplySends
+import com.itoolverse.sabsorted.messaging.send.ReplyStamp
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
@@ -35,12 +36,12 @@ class ReplyClaimTest {
         var isFirst = true
         rig.replies = { real ->
             object : ReplySends by real {
-                override suspend fun look(dateMs: Long): Looked {
+                override suspend fun look(stamp: ReplyStamp): Looked {
                     if (isFirst) {
                         isFirst = false
                         gate.await()
                     }
-                    return real.look(dateMs)
+                    return real.look(stamp)
                 }
             }
         }

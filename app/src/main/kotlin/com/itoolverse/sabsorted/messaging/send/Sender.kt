@@ -131,7 +131,7 @@ class Sender(
     suspend fun timeUp(sendId: Long) = undoWaits.timeUp(sendId)
 
     override suspend fun reply(reply: Reply): ReplyEnd =
-        when (replies.send(reply, replies.date()).end) {
+        when (replies.send(reply, replies.stamp()).end) {
             Replied.HANDED_ON, Replied.PARTLY -> ReplyEnd.HANDED_ON
             Replied.KEPT -> ReplyEnd.KEPT
             Replied.LOST -> ReplyEnd.LOST

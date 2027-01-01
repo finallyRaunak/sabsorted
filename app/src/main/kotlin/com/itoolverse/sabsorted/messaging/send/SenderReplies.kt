@@ -5,6 +5,7 @@ import com.itoolverse.sabsorted.data.store.SendStore
 import com.itoolverse.sabsorted.data.store.StoreAnswer
 import com.itoolverse.sabsorted.data.user.SendRow
 import com.itoolverse.sabsorted.data.user.SendState
+import kotlin.random.Random
 
 private val GONE = listOf(SendState.SENT, SendState.DELIVERED)
 
@@ -34,15 +35,33 @@ sealed interface Looked {
 
 private val NOT_GONE = listOf(SendState.UNDO_WAIT, SendState.FAILED)
 
-/** A reply saved and handed over, with the date it is saved with named ahead, so that it can be found again. */
+/**
+ * Made once for a reply and noted with it. Its sends are the operation [id], and are found again by that alone: the
+ * phone's clock can go back, and give [dateMs] to another reply.
+ */
+data class ReplyStamp(
+    val dateMs: Long,
+    val id: Long,
+)
+
+/**
+ * The stamp of a note that holds no id. [note] is the note itself, so that two stay apart. No send has such an id,
+ * which is below zero: what the note is of is then kept again rather than taken for another's.
+ */
+internal fun stampWithoutId(
+    dateMs: Long,
+    note: String,
+) = ReplyStamp(dateMs, -1L - note.hashCode().toUInt().toLong())
+
+/** A reply saved and handed over, with its stamp named ahead, so that it can be found again. */
 interface ReplySends {
-    /** A date no other message of this process has. Waits for nothing, the send lock included. */
-    suspend fun date(): Long
+    /** A new id, and a date no other message of this process has. Waits for nothing, the send lock included. */
+    suspend fun stamp(): ReplyStamp
 
     /** Saves and hands over. With no SIM in [reply] it is saved as "Not sent". */
     suspend fun send(
         reply: Reply,
-        dateMs: Long,
+        stamp: ReplyStamp,
     ): ReplyOutcome
 
     /**
@@ -51,11 +70,11 @@ interface ReplySends {
      */
     suspend fun settle(
         reply: Reply,
-        dateMs: Long,
+        stamp: ReplyStamp,
     ): ReplyOutcome
 
-    /** How the reply saved with [dateMs] stands, changing nothing. */
-    suspend fun look(dateMs: Long): Looked = Looked.Unknown
+    /** How the reply saved under [stamp] stands, changing nothing. */
+    suspend fun look(stamp: ReplyStamp): Looked = Looked.Unknown
 }
 
 /** The replies of [Sender], under its lock. */
@@ -70,45 +89,45 @@ internal class SenderReplies(
     private val outgoing: (Reply, Long) -> Outgoing,
     private val nextDateMs: () -> Long,
 ) : ReplySends {
-    override suspend fun date(): Long = nextDateMs()
+    override suspend fun stamp() = ReplyStamp(nextDateMs(), Random.nextLong(1, Long.MAX_VALUE))
 
     override suspend fun send(
         reply: Reply,
-        dateMs: Long,
+        stamp: ReplyStamp,
     ): ReplyOutcome =
         lock.locked {
             val recipients = reply.recipients.distinct()
             if (recipients.isEmpty() || reply.body.isBlank()) {
                 ReplyOutcome(Replied.LOST)
             } else {
-                saveAndHandOver(outgoing(reply, dateMs))
+                saveAndHandOver(outgoing(reply, stamp.dateMs), stamp.id)
             }
         }
 
     override suspend fun settle(
         reply: Reply,
-        dateMs: Long,
+        stamp: ReplyStamp,
     ): ReplyOutcome =
         lock.locked {
-            val message = outgoing(reply, dateMs)
-            val dated = records.read { it.sendsDated(dateMs) }
+            val message = outgoing(reply, stamp.dateMs)
+            val own = records.read { it.sendsOf(stamp.id) }
             // By its print: the text of a send is cleared once it is sent.
             val saved =
-                dated
+                own
                     ?.filter { it.recipient in message.recipients }
                     ?.filter { it.exactPrint == message.exactPrintFor(it.recipient) }
             when {
                 // What was saved cannot be told now, so no send is made beside it.
                 saved == null -> keepInStore(message, isSure = false)
 
-                saved.isEmpty() -> keep(message)
+                saved.isEmpty() -> keep(message, stamp.id)
 
                 else -> settled(saved)
             }
         }
 
-    override suspend fun look(dateMs: Long): Looked {
-        val saved = lock.locked { records.read { it.sendsDated(dateMs) } } ?: return Looked.Unknown
+    override suspend fun look(stamp: ReplyStamp): Looked {
+        val saved = lock.locked { records.read { it.sendsOf(stamp.id) } } ?: return Looked.Unknown
         // Still being sent, it will be settled by its result, or by the wait for one.
         val left = saved.firstOrNull { it.state !in GONE && it.state != SendState.SENDING }
         return when {
@@ -118,8 +137,11 @@ internal class SenderReplies(
         }
     }
 
-    private suspend fun saveAndHandOver(message: Outgoing): ReplyOutcome {
-        val sends = records.change { it.create(message, owner) }
+    private suspend fun saveAndHandOver(
+        message: Outgoing,
+        operationId: Long,
+    ): ReplyOutcome {
+        val sends = records.change { it.create(message, owner, operationId) }
         if (sends == null) {
             val isKept = rows.keep(message) == ReplyEnd.KEPT
             return ReplyOutcome(if (isKept) Replied.KEPT else Replied.LOST, isSure = true)
@@ -153,9 +175,12 @@ internal class SenderReplies(
     }
 
     // As a send that is not handed over, so that the person can try it again. A row that is there is taken up.
-    private suspend fun keep(message: Outgoing): ReplyOutcome {
+    private suspend fun keep(
+        message: Outgoing,
+        operationId: Long,
+    ): ReplyOutcome {
         val isInDraft = isInDraft(message)
-        val sends = if (isInDraft) null else records.change { it.create(message, owner) }
+        val sends = if (isInDraft) null else records.change { it.create(message, owner, operationId) }
         if (sends != null) {
             sends.forEach { rows.ensure(it) }
             records.failWaiting(sends.first().operationId)
