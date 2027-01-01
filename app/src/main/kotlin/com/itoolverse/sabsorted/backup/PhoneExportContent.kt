@@ -6,19 +6,15 @@ import com.itoolverse.sabsorted.backup.file.BackupRecord
 import com.itoolverse.sabsorted.backup.xml.ExportContent
 import com.itoolverse.sabsorted.backup.xml.PartBytes
 import com.itoolverse.sabsorted.data.identity.OwnNumbers
-import com.itoolverse.sabsorted.data.model.MessageBox
-import com.itoolverse.sabsorted.data.model.MessageKind
 import com.itoolverse.sabsorted.data.store.ContentStore
+import com.itoolverse.sabsorted.data.store.HighestIds
 import com.itoolverse.sabsorted.data.store.MessageStore
-import com.itoolverse.sabsorted.data.store.StoreAnswer
 import java.io.File
 
-private const val PAGE = 500
-
-/** [spool] is a folder of its own: a backup may run beside an export. */
+/** [spool] is a folder of its own: a backup may run beside an export. One of these for each export. */
 class PhoneExportContent(
-    private val store: MessageStore,
-    private val content: ContentStore,
+    store: MessageStore,
+    content: ContentStore,
     unsent: UnsentStates,
     ownNumbers: suspend () -> OwnNumbers,
     spool: File,
@@ -35,24 +31,15 @@ class PhoneExportContent(
     var without = Without(0, 0)
         private set
 
-    /** Drafts and notices are not given. Zero when the store does not say. */
-    override suspend fun count(): Int {
-        var count = 0
-        for (kind in MessageKind.entries) {
-            var after = Long.MIN_VALUE
-            do {
-                val stubs = (store.stubs(kind, after, PAGE) as? StoreAnswer.Rows)?.value.orEmpty()
-                count += stubs.count { it.box != MessageBox.DRAFT }
-                after = stubs.maxOfOrNull { it.ref.id } ?: after
-            } while (stubs.isNotEmpty())
-        }
-        val notices = (content.notices() as? StoreAnswer.Rows)?.value.orEmpty()
-        return (count - notices.size).coerceAtLeast(0)
-    }
+    /** Where the last [count] stopped. */
+    private var upTo: HighestIds? = null
+
+    /** A reading of its own, so that it counts what will be written: not what the store holds and never gives. */
+    override suspend fun count(): Int? = phone.count()?.also { upTo = it.highest }?.messages
 
     override suspend fun messages(each: suspend (BackupRecord.OfMessage, PartBytes) -> Unit): Boolean {
         val end =
-            phone.messages { message ->
+            phone.messages(upTo) { message ->
                 each(message.record) { index -> message.parts.firstOrNull { it.index == index }?.open() }
             }
         val done = end as? ContentEnd.Done
