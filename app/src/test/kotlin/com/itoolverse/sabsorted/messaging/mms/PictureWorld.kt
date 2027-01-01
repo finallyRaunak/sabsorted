@@ -12,6 +12,8 @@ import com.itoolverse.sabsorted.data.user.DraftRow
 import com.itoolverse.sabsorted.data.user.SendRow
 import com.itoolverse.sabsorted.messaging.fake.FakeFetchedTables
 import com.itoolverse.sabsorted.messaging.fake.FakeReceiveTables
+import com.itoolverse.sabsorted.messaging.fake.MadePhone
+import com.itoolverse.sabsorted.messaging.fake.TablesMessageStore
 import com.itoolverse.sabsorted.messaging.mms.pdu.readSendRequest
 import com.itoolverse.sabsorted.messaging.send.ResultAddress
 import com.itoolverse.sabsorted.messaging.send.ResultRecorder
@@ -274,6 +276,8 @@ internal class PictureWorld : Closeable {
     private fun start() {
         files = FaultyFiles(folder.root.resolve("send"), world::point)
         world.pictureBoxes = PictureRows(store, world.databasesThere, files)
+        world.deleteFiles = { send -> filesOf(send).forEach { files.delete(it) } }
+        world.pictureMessages = TablesMessageStore(android, tables, MadePhone())
         val composer = PictureCompose(files, Shrinker(codec))
         sender =
             PictureSender(

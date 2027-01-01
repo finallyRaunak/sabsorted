@@ -10,7 +10,11 @@ import com.itoolverse.sabsorted.data.db.SafeFiles
 import com.itoolverse.sabsorted.data.db.openUser
 import com.itoolverse.sabsorted.data.fake.CrashingDriver
 import com.itoolverse.sabsorted.data.fake.OpenDatabases
+import com.itoolverse.sabsorted.data.identity.OwnNumbers
+import com.itoolverse.sabsorted.data.model.MessageKind
+import com.itoolverse.sabsorted.data.model.MessageRef
 import com.itoolverse.sabsorted.data.settings.NewChatSim
+import com.itoolverse.sabsorted.data.store.MessageStore
 import com.itoolverse.sabsorted.data.store.SmsAccess
 import com.itoolverse.sabsorted.data.user.DraftRow
 import com.itoolverse.sabsorted.data.user.SendRow
@@ -253,6 +257,21 @@ internal class SendWorld : Closeable {
     var book = newBook()
         private set
 
+    /** As the app wires the sender: the files of a forgotten picture message, and this phone's numbers. */
+    var deleteFiles: (SendRow) -> Unit = {}
+    var ownNumbers = OwnNumbers()
+
+    /** Where the sender reads picture messages, once there are some. */
+    var pictureMessages: MessageStore? = null
+
+    private val sentMessages =
+        object : MessageStore by SentRowsStore(store) {
+            private val sent = SentRowsStore(store)
+
+            override suspend fun read(refs: Collection<MessageRef>) =
+                pictureMessages?.takeIf { refs.any { it.kind == MessageKind.MMS } }?.read(refs) ?: sent.read(refs)
+        }
+
     /** What moves the rows of picture messages. */
     var pictureBoxes: PictureBoxes? = null
 
@@ -390,7 +409,7 @@ internal class SendWorld : Closeable {
         Sender(
             databases = databases,
             store = store,
-            messages = SentRowsStore(store),
+            messages = sentMessages,
             port = port,
             access =
                 object : SmsAccess {
@@ -411,6 +430,8 @@ internal class SendWorld : Closeable {
                 },
             draftKeys = keys,
             lock = lock,
+            ownNumbers = { ownNumbers },
+            deleteFiles = { deleteFiles(it) },
         )
 
     /** The process ends and another starts over the same files and phone. */

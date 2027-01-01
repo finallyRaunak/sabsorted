@@ -5,6 +5,7 @@ import android.content.ContextWrapper
 import com.itoolverse.sabsorted.data.store.PictureSendStore
 import com.itoolverse.sabsorted.data.store.PictureStore
 import com.itoolverse.sabsorted.data.store.SmsAccess
+import com.itoolverse.sabsorted.data.sync.FakePhoneState
 import com.itoolverse.sabsorted.messaging.alert.ASKED_BY
 import com.itoolverse.sabsorted.messaging.alert.AlertState
 import com.itoolverse.sabsorted.messaging.alert.ProblemKind
@@ -137,6 +138,8 @@ class JoinedPartsTest {
                     keys = world.draftKeys,
                     lock = SendLock(),
                     departures = departures,
+                    numbers = KnownNumbers(FakePhoneState()),
+                    files = SendFiles(world.folderRoot),
                 )
 
             assertSame(departures, sender.departures)

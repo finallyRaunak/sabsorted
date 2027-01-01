@@ -5,6 +5,7 @@ import androidx.room3.Insert
 import androidx.room3.OnConflictStrategy
 import androidx.room3.Query
 import androidx.room3.Update
+import com.itoolverse.sabsorted.data.model.MessageKind
 import kotlinx.coroutines.flow.Flow
 
 /** Sends, their parts, drafts and the SIM of a chat. Every change of a state names the state it expects. */
@@ -29,6 +30,17 @@ interface SendDao {
     suspend fun sendsAt(
         providerId: Long,
         dateMs: Long,
+    ): List<SendRow>
+
+    /** The sends of one message: those that name its row, and those of its print that have none recorded. */
+    @Query(
+        "SELECT * FROM send WHERE kind = :kind AND " +
+            "(provider_id = :providerId OR (provider_id IS NULL AND exact_print = :exactPrint))",
+    )
+    suspend fun sendsNaming(
+        kind: MessageKind,
+        providerId: Long,
+        exactPrint: String,
     ): List<SendRow>
 
     @Insert

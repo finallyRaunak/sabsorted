@@ -23,6 +23,8 @@ import com.itoolverse.sabsorted.messaging.alert.ReadAction
 import com.itoolverse.sabsorted.messaging.alert.ReplyAction
 import com.itoolverse.sabsorted.messaging.hand.ReducedState
 import com.itoolverse.sabsorted.messaging.mms.PictureRows
+import com.itoolverse.sabsorted.messaging.mms.SendFiles
+import com.itoolverse.sabsorted.messaging.mms.filesOf
 import com.itoolverse.sabsorted.messaging.send.AlertReplyNotices
 import com.itoolverse.sabsorted.messaging.send.Departures
 import com.itoolverse.sabsorted.messaging.send.DraftKeys
@@ -174,6 +176,8 @@ object SendModule {
         keys: DraftKeys,
         lock: SendLock,
         departures: Departures,
+        numbers: KnownNumbers,
+        files: SendFiles,
     ) = Sender(
         databases = databases,
         store = store,
@@ -189,6 +193,8 @@ object SendModule {
         draftKeys = keys,
         lock = lock.mutex,
         departures = departures,
+        ownNumbers = numbers::now,
+        deleteFiles = { send -> filesOf(send).forEach { files.delete(it) } },
     )
 
     /** Shared by the answer from the call screen and the one typed into an alert, as both write one file. */
