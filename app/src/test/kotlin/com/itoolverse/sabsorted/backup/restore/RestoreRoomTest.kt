@@ -23,19 +23,82 @@ class RestoreRoomTest {
         engine.goOn()
     }
 
+    // A start of the process is any start, also one for a message that arrived.
     @Test
-    fun eachWaitForStorageIsAskedForOnceAndThenNoMore() =
+    fun startsAloneNeitherUseUpNorLengthenTheWait() =
         world.run {
             begunWithNoRoom()
-            assertEquals("STORAGE_FULL" to listOf(0), problem() to roomWaits)
 
-            // The count is kept with the restore, not with the process.
             repeat(12) {
                 restart()
                 engine.goOn()
             }
 
+            assertEquals("STORAGE_FULL", problem())
+            assertEquals(List(13) { 0 }, roomWaits)
+        }
+
+    @Test
+    fun eachWaitThatEndsCountsAndThenThereAreNoMore() =
+        world.run {
+            begunWithNoRoom()
+
+            repeat(12) {
+                restart()
+                engine.countRoomWait()
+                engine.goOn()
+            }
+
             assertEquals(List(8) { it }, roomWaits)
+        }
+
+    @Test
+    fun theWaitThatEndsIsCountedAndThenTheRestoreIsRun() =
+        world.run {
+            begunWithNoRoom()
+            val asked = mutableListOf<String>()
+            val source =
+                object : RestoreSourceProvider {
+                    var isAllowed = true
+
+                    override suspend fun restores(): Restores = engine
+
+                    override fun mayDoLongWork() = isAllowed
+                }
+
+            roomWaitOver(source, workInto(asked))
+            engine.goOn()
+            source.isAllowed = false
+            roomWaitOver(source, workInto(asked))
+            engine.goOn()
+
+            assertEquals(listOf(0, 1, 1), roomWaits)
+            assertEquals(listOf(RESTORE_WORK, RESTORE_WORK), asked)
+        }
+
+    @Test
+    fun aNewRestoreTakesBackThePendingWait() =
+        world.run {
+            begunWithNoRoom()
+            val before = roomWaitsDropped
+            free = Long.MAX_VALUE
+
+            check(engine.begin(look(), false))
+
+            assertEquals(before + 1, roomWaitsDropped)
+        }
+
+    private fun workInto(names: MutableList<String>) =
+        object : UniqueWork {
+            override fun enqueue(
+                name: String,
+                policy: ExistingWorkPolicy,
+                request: OneTimeWorkRequest,
+            ) {
+                names += name
+            }
+
+            override fun cancel(name: String) = Unit
         }
 
     @Test
@@ -90,8 +153,8 @@ class RestoreRoomTest {
                     .requiresStorageNotLow()
             },
         )
-        // Not the restore's own work, which must not wait for this.
-        assertEquals(setOf("restore_room" to ExistingWorkPolicy.REPLACE), asked.map { it.first to it.second }.toSet())
+        // Not the restore's own work, which must not wait for this. A pending one is neither replaced nor put off.
+        assertEquals(setOf("restore_room" to ExistingWorkPolicy.KEEP), asked.map { it.first to it.second }.toSet())
         assertTrue(
             asked.all {
                 it.third.workSpec.input.keyValueMap

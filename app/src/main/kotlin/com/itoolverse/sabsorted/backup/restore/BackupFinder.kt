@@ -77,15 +77,22 @@ class BackupFinder(
             val looked =
                 newest.mapNotNull {
                     currentCoroutineContext().ensureActive()
-                    look(it)
+                    look(it, unfinished)
                 }
             FoundBackups(looked.sortedWith(NEWEST_FIRST).map { it.backup }, found.needsFolder)
         }
 
     // Only MediaStore hides a file being written. Elsewhere, and after an end between showing it and saying that it
     // is good, our own record tells. A record has no address for a moment after the file is made: its name then.
+    // The same file under another address is told by its name and time, once it was opened.
     private fun FoundFile.isOneOf(records: List<BackupFileRow>) =
         records.any { if (it.uri == null) it.name == name else it.uri == uri }
+
+    // As one made by path on Android 8 or 9 and listed through the picked folder, or a folder picked again.
+    private fun FoundFile.isOneOf(
+        records: List<BackupFileRow>,
+        madeAt: Long,
+    ) = records.any { it.name == name && it.createdAt == madeAt }
 
     /** The one to offer when [file] was refused, or null when there is none older. */
     suspend fun olderThan(file: FileToRestore): FoundBackup? {
@@ -100,7 +107,10 @@ class BackupFinder(
     // Null for an empty file. Any other with our name is listed, also where not even its first bytes are right, so
     // that the person is told of a damaged one.
     @Suppress("TooGenericExceptionCaught", "SwallowedException") // What Android throws would name the file.
-    private fun look(found: FoundFile): Candidate? {
+    private fun look(
+        found: FoundFile,
+        unfinished: List<BackupFileRow>,
+    ): Candidate? {
         fun listed(
             madeAt: Long?,
             isOpened: Boolean = true,
@@ -108,7 +118,11 @@ class BackupFinder(
 
         return try {
             val madeAt = headerTime(found.uri)
-            if (madeAt == null) listed(null, isOpened = false) else listed(madeAt)
+            when {
+                madeAt == null -> listed(null, isOpened = false)
+                found.isOneOf(unfinished, madeAt) -> null
+                else -> listed(madeAt)
+            }
         } catch (refused: BackupFileException) {
             when (refused.problem) {
                 FileProblem.NOT_A_BACKUP -> {

@@ -75,5 +75,7 @@ class RestoreHost(
     val withBackupStopped: suspend (suspend () -> Unit) -> Unit,
     /** Has the restore tried again once storage is not low. Longer each time, by [waitsBefore]. */
     val waitForRoom: (waitsBefore: Int) -> Unit,
+    /** Takes back a wait that is pending, which was for another restore. */
+    val dropRoomWait: () -> Unit,
     val refreshAlerts: suspend () -> Unit,
 )

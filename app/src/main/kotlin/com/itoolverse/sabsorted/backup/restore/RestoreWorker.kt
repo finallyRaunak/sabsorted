@@ -47,8 +47,18 @@ fun scheduleRestore(work: UniqueWork) =
         OneTimeWorkRequest.Builder(RestoreWorker::class.java).build(),
     )
 
+internal suspend fun roomWaitOver(
+    source: RestoreSourceProvider,
+    work: UniqueWork,
+) {
+    // One that may do no long work counts nothing: its run does nothing either.
+    if (source.mayDoLongWork()) source.restores().countRoomWait()
+    scheduleRestore(work)
+}
+
 /**
- * Waits for storage and then only has the restore run, so that Android never ends a run for storage getting low
+ * Waits for storage and then only counts that wait and has the restore run, so that Android never ends a run for
+ * storage getting low
  * again. Takes no input.
  */
 class RestoreRoomWorker(
@@ -56,18 +66,22 @@ class RestoreRoomWorker(
     params: WorkerParameters,
 ) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
-        scheduleRestore(ManagedWork { WorkManager.getInstance(applicationContext) })
+        val source = applicationContext as? RestoreSourceProvider ?: return Result.failure()
+        roomWaitOver(source, ManagedWork { WorkManager.getInstance(applicationContext) })
         return Result.success()
     }
 }
 
-/** One waits at a time. [waitsBefore] of them for this restore were not enough, and this one waits longer. */
+/**
+ * One waits at a time, and a pending one is neither replaced nor put off by another asking. [waitsBefore] of them
+ * for this restore were not enough, and this one waits longer.
+ */
 fun scheduleRestoreWhenRoom(
     work: UniqueWork,
     waitsBefore: Int,
 ) = work.enqueue(
     RESTORE_ROOM_WORK,
-    ExistingWorkPolicy.REPLACE,
+    ExistingWorkPolicy.KEEP,
     OneTimeWorkRequest
         .Builder(RestoreRoomWorker::class.java)
         .setConstraints(Constraints.Builder().setRequiresStorageNotLow(true).build())

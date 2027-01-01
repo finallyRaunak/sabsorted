@@ -9,6 +9,7 @@ import com.itoolverse.sabsorted.backup.PhoneContent
 import com.itoolverse.sabsorted.backup.PhoneExportContent
 import com.itoolverse.sabsorted.backup.StoredUnsentStates
 import com.itoolverse.sabsorted.backup.file.BackupReader
+import com.itoolverse.sabsorted.backup.restore.RESTORE_ROOM_WORK
 import com.itoolverse.sabsorted.backup.restore.RestoreData
 import com.itoolverse.sabsorted.backup.restore.RestoreEngine
 import com.itoolverse.sabsorted.backup.restore.RestoreHost
@@ -195,6 +196,7 @@ internal class LongSide(
                 },
                 withBackupStopped = { work -> runner.stopFor(work) },
                 waitForRoom = { scheduleRestoreWhenRoom(phone.work, it) },
+                dropRoomWait = { phone.work.cancel(RESTORE_ROOM_WORK) },
                 refreshAlerts = keeper,
             ),
             dispatcher,

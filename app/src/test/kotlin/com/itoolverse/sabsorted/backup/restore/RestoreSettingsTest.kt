@@ -8,7 +8,11 @@ import com.itoolverse.sabsorted.backup.run.settingsValues
 import com.itoolverse.sabsorted.data.settings.AppSettings
 import com.itoolverse.sabsorted.data.settings.BinLimit
 import com.itoolverse.sabsorted.data.settings.Signature
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -192,5 +196,41 @@ class RestoreSettingsTest {
             restore(withSettings = true)
 
             assertEquals(false, engine.retrySettings())
+        }
+
+    @Test
+    fun theSettingsOfAFileNowDamagedAreNotTaken() =
+        world.run {
+            owed()
+            files.file = FakeFile(files.file.records, damagedAfter = 1)
+
+            assertEquals(false, engine.retrySettings())
+
+            assertEquals(true to "SETTINGS_NOT_SAVED", showsTags() to problem())
+        }
+
+    @Test
+    fun aPhoneThatKeepsNoKeyHoldsItWhileSettingsAreOwed() =
+        world.run {
+            files.canWrap = false
+            owed(isProtected = true)
+            engine.goOn()
+
+            assertEquals(true, engine.retrySettings())
+        }
+
+    // A button pressed twice, or one of an old screen: removal and the choice of another file do not wait for a run.
+    @Test
+    fun aRetryWithNothingOwedTakesNoLock() =
+        world.run {
+            locks.restore.lock()
+            coroutineScope {
+                val retry = async(start = CoroutineStart.UNDISPATCHED) { engine.retrySettings() }
+
+                val answer = withTimeoutOrNull(5_000) { retry.await() }
+
+                assertEquals("answered beside a run" to false, "answered beside a run" to answer)
+                locks.restore.unlock()
+            }
         }
 }

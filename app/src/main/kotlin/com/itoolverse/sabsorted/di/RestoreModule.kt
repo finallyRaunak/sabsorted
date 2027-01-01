@@ -9,6 +9,7 @@ import com.itoolverse.sabsorted.backup.Locks
 import com.itoolverse.sabsorted.backup.file.BackupReader
 import com.itoolverse.sabsorted.backup.file.KeystoreKeyWrapper
 import com.itoolverse.sabsorted.backup.restore.BackupFinder
+import com.itoolverse.sabsorted.backup.restore.RESTORE_ROOM_WORK
 import com.itoolverse.sabsorted.backup.restore.RestoreData
 import com.itoolverse.sabsorted.backup.restore.RestoreEngine
 import com.itoolverse.sabsorted.backup.restore.RestoreFiles
@@ -162,6 +163,7 @@ object RestoreModule {
                 // One that starts afterwards sees the restore and waits.
                 withBackupStopped = { work -> runner.get().stopFor(work) },
                 waitForRoom = { scheduleRestoreWhenRoom(work, it) },
+                dropRoomWait = { work.cancel(RESTORE_ROOM_WORK) },
                 refreshAlerts = { keeper.get().refresh() },
             )
         return RestoreEngine(phone, data, host)

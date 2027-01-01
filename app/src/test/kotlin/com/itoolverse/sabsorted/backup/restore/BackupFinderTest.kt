@@ -6,6 +6,7 @@ import com.itoolverse.sabsorted.backup.file.Protection
 import com.itoolverse.sabsorted.backup.run.BackupPlaces
 import com.itoolverse.sabsorted.backup.run.FakeFile
 import com.itoolverse.sabsorted.backup.run.FakeFolder
+import com.itoolverse.sabsorted.backup.run.FoundFiles
 import com.itoolverse.sabsorted.data.user.BackupFileRow
 import com.itoolverse.sabsorted.data.user.RestoreSource
 import kotlinx.coroutines.Dispatchers
@@ -164,11 +165,52 @@ class BackupFinderTest {
         assertEquals(listOf("2027-01-02-0000", "2027-01-01-0000").map(::named), names())
     }
 
+    // As a file made by path on Android 8 or 9 and listed through the picked folder, or a folder picked again.
+    @Test
+    fun anUnfinishedFileUnderAnotherAddressIsKnownByItsNameAndItsTime() {
+        put(named("2027-01-01-0000"), backup(NEW_YEAR))
+        put(named("2027-01-02-0000"), backup(NEW_YEAR + DAY))
+        records = listOf(record(named("2027-01-02-0000"), "file:made-up", null, NEW_YEAR + DAY))
+
+        assertEquals(listOf(named("2027-01-01-0000")), names())
+    }
+
+    // Another backup of the name, and one whose time cannot be told, are offered: the look at it tells the rest.
+    @Test
+    fun aFileThatMayBeAnotherIsOffered() {
+        put(named("2027-01-01-0000"), backup(NEW_YEAR))
+        put(named("2027-01-02-0000"), backup(NEW_YEAR + DAY).copyOf(20))
+        records =
+            listOf(
+                record(named("2027-01-01-0000"), "file:made-up", null, NEW_YEAR + 1),
+                record(named("2027-01-02-0000"), "file:other", null, NEW_YEAR + DAY),
+            )
+
+        assertEquals(listOf("2027-01-02-0000", "2027-01-01-0000").map(::named), names())
+    }
+
+    // A run may start between the listing and the reading of the records, never the other way round.
+    @Test
+    fun aFileMadeWhileTheFolderIsListedIsKnownAsUnfinished() {
+        put(named("2027-01-01-0000"), backup(NEW_YEAR))
+        val places =
+            object : BackupPlaces by folder {
+                override fun find(): FoundFiles {
+                    val uri = put(named("2027-01-02-0000"), backup(NEW_YEAR + DAY))
+                    records = listOf(record(named("2027-01-02-0000"), uri, null, NEW_YEAR + DAY))
+                    return folder.find()
+                }
+            }
+
+        assertEquals(listOf(named("2027-01-01-0000")), names(places))
+    }
+
     private fun record(
         name: String,
         uri: String?,
         verifiedAt: Long?,
-    ) = BackupFileRow(name = name, uri = uri, createdAt = NEW_YEAR, verifiedAt = verifiedAt, isProtected = false)
+        createdAt: Long = NEW_YEAR,
+    ) = BackupFileRow(name = name, uri = uri, createdAt = createdAt, verifiedAt = verifiedAt, isProtected = false)
 
     // The second look at a file with wrong first bytes, to tell whether it is empty, may find it gone.
     @Test

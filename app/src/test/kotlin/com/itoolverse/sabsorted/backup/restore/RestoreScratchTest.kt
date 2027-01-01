@@ -9,6 +9,7 @@ import com.itoolverse.sabsorted.data.user.RestoreSource
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -105,5 +106,22 @@ class RestoreScratchTest {
             engine.clearLeftovers()
 
             assertFalse("with nothing going on", part.exists())
+        }
+
+    @Test
+    fun aPreviewCancelledWhileItWaitsStillForgetsThePassphrase() =
+        world.run {
+            val gate = CompletableDeferred<Unit>()
+            held(gate)
+
+            coroutineScope {
+                val first = async(start = CoroutineStart.UNDISPATCHED) { look() }
+                val second = async(start = CoroutineStart.UNDISPATCHED) { look() }
+                second.cancelAndJoin()
+                gate.complete(Unit)
+                first.await()
+            }
+
+            assertEquals(2, files.forgotten)
         }
 }

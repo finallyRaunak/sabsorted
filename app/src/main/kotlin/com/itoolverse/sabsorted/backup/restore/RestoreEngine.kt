@@ -40,7 +40,8 @@ import kotlin.random.Random
 private const val LOOK_FILE = "look.db"
 private const val RUN_FILE = "restore.db"
 
-// A phone that stays full is then left to the next start of the app, or to the person. About a day in all.
+// Waits for storage that came to their end, for one restore; starts of the app and resumes are not counted. With
+// the delays that is about a day of waiting at the least. After that a start of the app or the person goes on.
 private const val MOST_ROOM_WAITS = 8
 
 // On a finished restore: its settings were asked for and are still to be saved.
@@ -81,8 +82,11 @@ class RestoreEngine(
         source: FileToRestore,
         unlock: Unlock,
     ): Looked =
-        withContext(dispatcher) {
-            looking.withLock { looked(source, unlock) }
+        try {
+            withContext(dispatcher) { looking.withLock { looked(source, unlock) } }
+        } finally {
+            // Also where this was cancelled while it waited for another preview.
+            host.files.forget(unlock)
         }
 
     private suspend fun looked(
@@ -107,7 +111,6 @@ class RestoreEngine(
             Looked.Unable(unexpected())
         } finally {
             Scratch.delete(File(host.folder, LOOK_FILE))
-            host.files.forget(unlock)
         }
 
     private suspend fun counted(
@@ -148,7 +151,11 @@ class RestoreEngine(
                 if (isWritten) data.phoneState.update { it.copy(restoreSuspendsPurge = true) }
                 isWritten
             }
-        if (isBegun) host.schedule()
+        if (isBegun) {
+            // One that is pending was for the restore before, and may be hours away.
+            host.dropRoomWait()
+            host.schedule()
+        }
         return isBegun
     }
 
@@ -249,6 +256,8 @@ class RestoreEngine(
 
     override suspend fun retrySettings(): Boolean =
         withContext(dispatcher) {
+            // Asked before any lock too: with nothing owed, nothing is to wait behind a run.
+            if (owed() == null) return@withContext false
             // Removal's lock too, so that no new restore begins between the write and what lifts the hold.
             host.locks.removal.withLock {
                 host.locks.restore.withLock { saveOwed().also { dropKeys() } }
@@ -371,6 +380,13 @@ class RestoreEngine(
         return source
     }
 
+    override suspend fun countRoomWait() {
+        data.databases.user { user ->
+            val waiting = user.restores().unfinished().lastOrNull() ?: return@user
+            user.backups().setAttempts(waiting.id, waiting.attempts + 1)
+        }
+    }
+
     override suspend fun isUnfinished(): Boolean =
         data.databases.user { it.restores().unfinished().isNotEmpty() } != false
 
@@ -484,13 +500,12 @@ class RestoreEngine(
         return left == 1
     }
 
-    // Counted in user.db, so that ending the app does not start the count again.
+    // Asked at every such pause, and a pending one stays as it is. The waits that ended are counted in user.db, so
+    // that ending the app does not start the count again.
     private suspend fun waitForRoom(id: Long) {
         data.databases.user { user ->
             val waits = user.sends().operation(id)?.attempts ?: return@user
-            if (waits >= MOST_ROOM_WAITS) return@user
-            user.backups().setAttempts(id, waits + 1)
-            host.waitForRoom(waits)
+            if (waits < MOST_ROOM_WAITS) host.waitForRoom(waits)
         }
     }
 

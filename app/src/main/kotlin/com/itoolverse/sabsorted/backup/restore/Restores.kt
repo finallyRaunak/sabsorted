@@ -117,6 +117,9 @@ interface Restores {
 
     val progress: Flow<RestoreProgress>
 
+    /** The wait for storage that was asked for is over: it counts towards the most there are for a restore. */
+    suspend fun countRoomWait()
+
     /** True also when that cannot be told, as nothing may then be removed for good. */
     suspend fun isUnfinished(): Boolean
 }

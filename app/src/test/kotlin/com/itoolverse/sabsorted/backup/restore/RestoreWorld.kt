@@ -82,6 +82,9 @@ internal class FakeFiles : RestoreFiles {
     var isProtected = false
     var canUnwrap = true
 
+    /** Whether the phone can keep a key at all. */
+    var canWrap = true
+
     /** The wrapped keys there are on the phone. */
     val keys = mutableSetOf<Byte>()
     private var lastKey: Byte = 0
@@ -91,7 +94,7 @@ internal class FakeFiles : RestoreFiles {
         unlock: Unlock,
     ): BackupKey? = if (isProtected) BackupKey(ByteArray(1), Argon2Settings.DEFAULT, ByteArray(1)) else null
 
-    override fun wrap(key: BackupKey): ByteArray = byteArrayOf((++lastKey).also(keys::add))
+    override fun wrap(key: BackupKey): ByteArray? = if (canWrap) byteArrayOf((++lastKey).also(keys::add)) else null
 
     override fun unwrap(kept: ByteArray): BackupKey? =
         keyOf(FileToRestore(RestoreSource.BACKUP, FILE_URI), Unlock.None)
@@ -147,6 +150,7 @@ internal class RestoreWorld : ExternalResource() {
 
     /** The waits for storage asked for, by the number of those before each. */
     val roomWaits = mutableListOf<Int>()
+    var roomWaitsDropped = 0
 
     val scratchFolder get() = folder.root
 
@@ -213,6 +217,7 @@ internal class RestoreWorld : ExternalResource() {
                     onBackupFree()
                 },
                 waitForRoom = { roomWaits += it },
+                dropRoomWait = { roomWaitsDropped++ },
                 refreshAlerts = {},
             )
         engine = RestoreEngine(phone, data, host, Dispatchers.Unconfined)
