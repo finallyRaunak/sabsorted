@@ -93,7 +93,7 @@ def source(bench, out):
     strict = bkp_strict.read(bench)
     sms = sorted((m for m in strict if m["kind"] == "sms"), key=lambda m: m["row"])
     pictures = [m for m in strict if m["kind"] == "mms"]
-    of = lambda sender: [m for m in sms if m["address"] == sender]  # noqa: E731
+    of = lambda sender: [m for m in sms if m["address"] == sender and m["box"] == "1"]  # noqa: E731
     done = ask(bench, "bkp-decide", LONG, star=ids(sms[:5] + pictures[:1]), bin=ids(sms[10:15]),
                block=ids(of(BLOCKED)[:1]), trust=ids(of(TWIN)[:1]), limit=30)
     ask(bench, "bkp-decide", LONG, archive=ids(of(TWIN)[:1]))
@@ -199,8 +199,10 @@ def steps(bench, out):
     numbered = msgmarks.occurrences(calls)[began:]
     points, seen = [], set()
     for call, nth in numbered:
-        if call.startswith(("BackupPlaces.", "ContentStore.")) and call not in seen:
-            seen.add(call)
+        # Every call of the folder, and the first of the content, while the file is written.
+        part = call if call.startswith("BackupPlaces.") else call.split(".")[0]
+        if part.startswith(("BackupPlaces.", "ContentStore")) and part not in seen:
+            seen.add(part)
             points.append((call, nth))
     say("calls of a backup: %s" % [call for call, _ in numbered])
     passed = cases = 0

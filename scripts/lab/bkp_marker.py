@@ -41,7 +41,11 @@ def look(bench, app, lines):
     names = bench.ask(as_app % shlex.quote(named), 600).split()
     root = "su 0 " if bench.rooted else ""
     # The shared storage, and the app's own folder there. A backup that holds the marker was not encrypted.
-    shared = _found(bench, root + "grep -rlE '%s' /sdcard/ 2>/dev/null || true" % PATTERN)
+    # A passphrase's hint is in a protected file's open header by design: a file that holds only that does not count.
+    held = "|".join((MARK + "(-made-up-hint)?", PATTERN.split("|", 1)[1]))
+    shared = _found(bench, root + "sh -c " + shlex.quote(
+        "grep -rlE '%s' /sdcard/ 2>/dev/null | while read -r f; do grep -aoE '%s' \"$f\" | grep -qv made-up-hint "
+        "&& echo \"$f\"; done; true" % (PATTERN, held)))
     shared_names = _found(bench, root + "find /sdcard/ -name '*%s*' 2>/dev/null || true" % MARK)
     # The passphrase may be nowhere, not even where a message may be.
     secret = "grep -rl '%s' . 2>/dev/null || true" % PASSPHRASE
