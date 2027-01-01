@@ -37,6 +37,10 @@ class FakeFolder : BackupPlaces {
     /** Opening these says "not found", and these say nothing. */
     var notFound = setOf<String>()
     var silent = setOf<String>()
+
+    /** Opening these fails for a reason that is not "not found". */
+    var failing = setOf<String>()
+    var isSizeTold = true
     private var made = 0
 
     private fun <T> at(
@@ -83,6 +87,7 @@ class FakeFolder : BackupPlaces {
     override fun open(uri: String): InputStream? =
         at("open") {
             denied?.let { throw it() }
+            if (uri in failing) throw IOException("made-up")
             if (uri in notFound || (isThere && uri !in files)) throw FileNotFoundException("made-up")
             files[uri]?.takeIf { isThere && uri !in silent }?.let { told(it.bytes) }
         }
@@ -136,6 +141,13 @@ class FakeFolder : BackupPlaces {
             isThere && denied == null &&
                 (record.uri !in files || record.uri in unlisted)
         }
+
+    override fun sizeOf(uri: String) =
+        files[uri]
+            ?.bytes
+            ?.size
+            ?.toLong()
+            ?.takeIf { isSizeTold }
 
     override fun freeBytes() = free
 

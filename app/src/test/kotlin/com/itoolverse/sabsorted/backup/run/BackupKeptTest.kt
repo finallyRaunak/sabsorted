@@ -82,14 +82,14 @@ class BackupKeptTest {
     }
 
     @Test
-    fun `an old file with the same header and length and other content is left`() {
+    fun `an old file with the same header and length goes without being read through`() {
         twoBackups()
         val oldest = uri(1)
         change(oldest)
 
         assertEquals(RunEnd.Done, world.nextDay())
 
-        assertNotNull(world.folder.files[oldest])
+        assertNull(world.folder.files[oldest])
     }
 
     @Test
@@ -107,7 +107,8 @@ class BackupKeptTest {
 
         assertNotNull(world.folder.files[oldest])
         assertNotNull(world.folder.files[second])
-        assertEquals(listOf(1L), seqs())
+        // The new one was read back a moment ago, and is not read again.
+        assertEquals(listOf(1L, 3L), seqs())
         world.read(oldest)
         assertTrue(world.notes.counts.value.isFileUnconfirmed)
     }

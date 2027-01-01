@@ -31,6 +31,9 @@ internal interface FolderFiles {
         name: String,
     ): Boolean
 
+    /** The size of the file, null where it is not told without reading it. */
+    fun sizeOf(uri: String): Long?
+
     /** True only when the folder answered and holds no file at [uri]. */
     fun isAbsent(uri: String): Boolean
 

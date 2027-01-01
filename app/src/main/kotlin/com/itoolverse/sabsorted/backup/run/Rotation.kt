@@ -46,14 +46,6 @@ class Rotation(
         records().filter { it.verifiedAt == null }.forEach { drop(it) }
     }
 
-    // Read whole in this process, and not yet saved as such: that is done only when time runs out.
-    private val read = mutableSetOf<Long>()
-
-    /** The file of [seq] was just written and read back whole. */
-    fun made(seq: Long) {
-        read += seq
-    }
-
     /**
      * Drops the record of the last good backup while its file is certainly gone, so that it is not shown as
      * there, and notes that a new one is due. Asks the folder only: no file is read.
@@ -88,34 +80,49 @@ class Rotation(
      * Keeps the newest two good backups. While the person is asked about a much smaller one, those from before
      * it are kept too, and the newest two of the others.
      *
-     * Nothing is removed on the word of a record. The files to be kept are read whole first, and one that is to
-     * go is removed only when it is certainly the file recorded. In doubt it stays, which the status tells.
-     * [isStopped] is asked while files are read: they are large, and nothing is to wait for that.
-     *
-     * One that is cut short saves which kept files it had read, and the next one only sees that they are still
-     * there. Each one then gets further, until one comes to its end.
+     * Nothing is removed on the word of a record, or of an earlier look. Both files to be kept are read whole in
+     * the same pass; [made], which this run has just written and read back, is only seen to be there. A file
+     * to go is not read through: its header and its size say whether it is the one recorded. In doubt it stays,
+     * which the status tells. [isStopped] is asked while files are read: they are large, and nothing is to wait
+     * for that.
      */
-    suspend fun rotate(isStopped: () -> Boolean = { false }) {
+    suspend fun rotate(
+        made: Long? = null,
+        isStopped: () -> Boolean = { false },
+    ) {
         try {
-            prune(isStopped)
+            prune(made, isStopped)
         } catch (ignored: GiveWay) {
-            saveRead() // The next rotation goes on from there.
-        } catch (cancelled: CancellationException) {
-            saveRead()
-            throw cancelled
+            // The next rotation does it.
         }
     }
 
-    private suspend fun prune(isStopped: () -> Boolean) {
+    private suspend fun prune(
+        made: Long?,
+        isStopped: () -> Boolean,
+    ) {
         val good = records().filter { it.verifiedAt != null }
         val from = good.firstOrNull { it.needsAnswer }?.seq ?: 0
         val newer = good.filter { it.seq >= from }
         val older = newer.dropLast(KEPT)
-        if (older.isEmpty()) return forgetRead()
-        val seen = newer.takeLast(KEPT).associateWith { look(it, isKept = true, isStopped) }
+        if (older.isEmpty()) return
+        val seen =
+            newer.takeLast(KEPT).associateWith {
+                look(
+                    it,
+                    if (it.seq ==
+                        made
+                    ) {
+                        Way.MADE
+                    } else {
+                        Way.WHOLE
+                    },
+                    isStopped,
+                )
+            }
         var isDoubted = false
         if (seen.values.all { it == Look.SAME }) {
-            older.forEach { isDoubted = removeOld(it, isStopped) || isDoubted }
+            older.forEach { isDoubted = removeOld(it) || isDoubted }
         } else {
             isDoubted = true
             // With the folder itself away, every file seems gone.
@@ -126,19 +133,10 @@ class Rotation(
         }
         val counts = notes.counts.value
         if (counts.isFileUnconfirmed != isDoubted) notes.write(counts.copy(isFileUnconfirmed = isDoubted))
-        forgetRead()
     }
 
-    private fun saveRead() {
-        val counts = notes.counts.value
-        notes.write(counts.copy(confirmed = counts.confirmed + read))
-    }
-
-    private fun forgetRead() {
-        read.clear()
-        val counts = notes.counts.value
-        if (counts.confirmed.isNotEmpty()) notes.write(counts.copy(confirmed = emptySet()))
-    }
+    /** How a file is looked at: read through, or seen to be there, the one this run [MADE] or an [OLD] one. */
+    private enum class Way { WHOLE, MADE, OLD }
 
     /** [OTHER]: a file is there and is not the one recorded. [UNTOLD]: it could not be asked. */
     private enum class Look { SAME, OTHER, GONE, UNTOLD }
@@ -146,14 +144,12 @@ class Rotation(
     @Suppress("TooGenericExceptionCaught", "SwallowedException") // Their messages would name the file.
     private suspend fun look(
         record: BackupFileRow,
-        isKept: Boolean,
+        way: Way,
         isStopped: () -> Boolean,
     ): Look {
         val uri = record.uri ?: return Look.GONE
         return try {
-            val found = compare(record, uri, isKept, isStopped)
-            if (isKept && found == Look.SAME) read += record.seq
-            found
+            if (way == Way.WHOLE) compare(record, uri, isStopped) else glance(record, uri, way)
         } catch (missing: FileNotFoundException) {
             // Android says this too of a file it will not open. One that the folder still lists is there.
             if (places.isGone(record)) Look.GONE else Look.UNTOLD
@@ -168,48 +164,43 @@ class Rotation(
         }
     }
 
-    private fun isReadBefore(seq: Long): Boolean {
-        val cut = notes.counts.value.confirmed
-        return cut.isNotEmpty() && (seq in cut || seq in read)
+    // Without reading it through. Another size leaves the new one in doubt, as a folder may be late in
+    // telling it; an old one of another size was changed.
+    private fun glance(
+        record: BackupFileRow,
+        uri: String,
+        way: Way,
+    ): Look {
+        if (headerAt(uri).createdAt != record.createdAt) return Look.OTHER
+        val size = places.sizeOf(uri)
+        return when {
+            record.bytes == null || size == null || size == record.bytes -> Look.SAME
+            way == Way.MADE -> Look.UNTOLD
+            else -> Look.OTHER
+        }
     }
 
     private suspend fun compare(
         record: BackupFileRow,
         uri: String,
-        isKept: Boolean,
         isStopped: () -> Boolean,
     ): Look =
         when {
-            // After a clearing that ran out of time, the header of a file to be kept that was read tells that it
-            // is still there.
-            isKept && isReadBefore(record.seq) -> {
-                if (headerAt(uri).createdAt == record.createdAt) Look.SAME else Look.OTHER
-            }
-
-            record.digest == null -> {
-                lookByHeader(record, uri, isKept, isStopped)
-            }
-
-            contentOf(uri, isStopped).digest == record.digest -> {
-                Look.SAME
-            }
-
-            else -> {
-                Look.OTHER
-            }
+            record.digest == null -> lookByHeader(record, uri, isStopped)
+            contentOf(uri, isStopped).digest == record.digest -> Look.SAME
+            else -> Look.OTHER
         }
 
     // For a record without a digest: the time in its header, and its size.
     private suspend fun lookByHeader(
         record: BackupFileRow,
         uri: String,
-        isKept: Boolean,
         isStopped: () -> Boolean,
     ): Look {
         val header = headerAt(uri)
         return when {
             header.createdAt != record.createdAt -> Look.OTHER
-            record.bytes == null -> if (isKept) readThrough(uri, header) else Look.SAME
+            record.bytes == null -> readThrough(uri, header)
             contentOf(uri, isStopped).length == record.bytes -> Look.SAME
             else -> Look.OTHER
         }
@@ -268,13 +259,10 @@ class Rotation(
     private suspend fun records() = databases.requireUser { it.backups().all() }
 
     // True when it could not be confirmed to be the file recorded, and so was not removed.
-    private suspend fun removeOld(
-        record: BackupFileRow,
-        isStopped: () -> Boolean,
-    ): Boolean {
-        val found = look(record, isKept = false, isStopped)
+    private suspend fun removeOld(record: BackupFileRow): Boolean {
+        val found = look(record, Way.OLD) { false }
         when (found) {
-            // Asked after the file was read, which takes long enough for a restore to begin.
+            // Asked for each file, as late as can be: a restore may have begun.
             Look.SAME -> if (!isRead(record, headerOf(record)) && places.remove(record)) forget(record.seq)
 
             // Another file took its place, or it was changed: it stays, and only the record goes.
