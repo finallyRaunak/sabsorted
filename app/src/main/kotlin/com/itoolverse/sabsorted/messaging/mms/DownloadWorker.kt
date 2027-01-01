@@ -40,6 +40,12 @@ private val SOONEST_MS = TimeUnit.MINUTES.toMillis(1)
 /** After the [attempt]th try, which is counted from 1. */
 internal fun delayMs(attempt: Int): Long = DELAYS_MS[(attempt - 1).coerceIn(0, DELAYS_MS.lastIndex)]
 
+/**
+ * When it may be tried again, or null where nothing was planned. A wait that began later than [now] began before
+ * the clock was set back, and is over: it would last as long as the clock was set back.
+ */
+internal fun OperationRow.nextTry(now: Long): Long? = if (updatedAt > now) nextTryAt?.let { now } else nextTryAt
+
 /** The delay after the one [operation] last waited, where tries are not counted. */
 internal fun nextDelayMs(operation: OperationRow): Long {
     val last = operation.nextTryAt?.let { it - operation.updatedAt } ?: 0

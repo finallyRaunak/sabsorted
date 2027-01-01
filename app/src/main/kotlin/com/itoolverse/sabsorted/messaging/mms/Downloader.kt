@@ -188,7 +188,7 @@ class Downloader(
 
     private suspend fun dueOf(download: Download): Due? {
         val now = parts.clock()
-        val next = download.operation.nextTryAt
+        val next = download.operation.nextTry(now)
         return when (download.state) {
             DownloadState.MMS_READY -> {
                 Due(next ?: now, needsNetwork = true).takeIf { download.row.ackState == AckState.DUE }
