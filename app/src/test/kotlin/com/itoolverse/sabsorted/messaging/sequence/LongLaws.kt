@@ -1,5 +1,7 @@
 // The laws of backup, restore, import and removal.
 
+@file:Suppress("MatchingDeclarationName") // The laws of the long work, and what one of them remembers.
+
 package com.itoolverse.sabsorted.messaging.sequence
 
 import com.itoolverse.sabsorted.data.identity.OwnNumbers
@@ -50,7 +52,11 @@ internal class Kept(
 
     private fun starsNow(): Set<Said> =
         with(world) {
-            long!!.notes(long.store()).filter { it.second.starredAt != null }.map { it.first.said }.toSet()
+            long!!
+                .notes(long.store())
+                .filter { it.second.starredAt != null }
+                .map { it.first.said }
+                .toSet()
         }
 
     private fun pinsNow(): Set<String> =
@@ -185,7 +191,11 @@ internal fun World.longEndLaws() {
     check(running.isEmpty(), "6 an operation still running") { "$running" }
     val left =
         listOf("restore", "backup_spool", "export_spool").flatMap { name ->
-            File(phone.folder, name).walk().filter { it.isFile }.map { "$name/${it.name}" }.toList()
+            File(phone.folder, name)
+                .walk()
+                .filter { it.isFile }
+                .map { "$name/${it.name}" }
+                .toList()
         }
     check(left.isEmpty(), "6 a working file left") { "$left" }
     val good =
@@ -199,7 +209,9 @@ internal fun World.longEndLaws() {
             // A file damaged after it was called good is no longer taken for ours, and is left where it is.
             .filter { it !in good && it !in long.damaged }
     check(other.isEmpty(), "6 an unfinished backup file left") {
-        "$other of ${process.databases.userNow { db -> db.backups().all().map { "${it.seq} ${it.uri} ${it.verifiedAt != null}" } }}" +
+        "$other of ${process.databases.userNow { db ->
+            db.backups().all().map { "${it.seq} ${it.uri} ${it.verifiedAt != null}" }
+        }}" +
             " files ${phone.long!!.folder.files.map { "${it.key} ${it.value.name} ${it.value.bytes.size}" }}"
     }
     // What was to be deleted, and is still in the bin as it was, is deleted by now.

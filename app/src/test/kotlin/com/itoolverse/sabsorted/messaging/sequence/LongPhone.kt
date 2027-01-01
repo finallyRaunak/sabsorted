@@ -3,7 +3,6 @@
 
 package com.itoolverse.sabsorted.messaging.sequence
 
-import com.itoolverse.sabsorted.data.model.MessageRef
 import com.itoolverse.sabsorted.backup.file.Argon2Settings
 import com.itoolverse.sabsorted.backup.file.BackupKey
 import com.itoolverse.sabsorted.backup.file.KeyMaker
@@ -14,6 +13,7 @@ import com.itoolverse.sabsorted.backup.run.FakeKeyFile
 import com.itoolverse.sabsorted.backup.run.FakeScheduler
 import com.itoolverse.sabsorted.backup.run.MemoryNotes
 import com.itoolverse.sabsorted.backup.run.QuickKeys
+import com.itoolverse.sabsorted.data.model.MessageRef
 
 /** A word in every made-up message, which is then looked for where no message may be. */
 internal const val MARKER = "zzmarker"
@@ -61,10 +61,10 @@ internal class LongPhone(
             }
         }
 
-    /** The next file written is damaged as it is closed, as by a bad disk. */
     /** The message the removal is at, so that the person can act on that very one. */
     var removing: MessageRef? = null
 
+    /** The next file written is damaged as it is closed, as by a bad disk. */
     var spoilNextWrite = false
 
     init {

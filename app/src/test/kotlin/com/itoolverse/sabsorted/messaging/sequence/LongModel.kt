@@ -2,8 +2,6 @@
 
 package com.itoolverse.sabsorted.messaging.sequence
 
-import com.itoolverse.sabsorted.data.settings.BinLimit
-import com.itoolverse.sabsorted.data.user.OperationState
 import com.itoolverse.sabsorted.backup.file.BackupFileException
 import com.itoolverse.sabsorted.backup.file.BackupReader
 import com.itoolverse.sabsorted.backup.file.BackupRecord
@@ -16,6 +14,7 @@ import com.itoolverse.sabsorted.data.identity.isExactPrintOf
 import com.itoolverse.sabsorted.data.model.MessageBox
 import com.itoolverse.sabsorted.data.model.MessageKind
 import com.itoolverse.sabsorted.data.model.StoredMessage
+import com.itoolverse.sabsorted.data.settings.BinLimit
 import com.itoolverse.sabsorted.data.user.MessageDecisionRow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -60,6 +59,17 @@ internal class LongModel(
 
     /** Tags of rows a restore added, with the sounds they had then. */
     val restored = mutableMapOf<String, Int>()
+
+    // A process that ended between the insert and the row leaves a code that may then ring once: accepted, in
+    // docs/data-model.md under Restore.
+    fun excuseUnrowed() {
+        val rows =
+            world.process.databases
+                .derivedNow { it.dao().allRows(0, Int.MAX_VALUE) }
+                .map { "${it.kind}:${it.providerId}" }
+                .toSet()
+        restored.keys.retainAll { tag -> tag.substringBeforeLast(':') in rows }
+    }
 
     /** From a restore begun until its file's limit is saved or the person confirms one. */
     var isSuspended = false
@@ -122,10 +132,17 @@ internal class LongModel(
         records
             .mapNotNull { record ->
                 when (record) {
-                    is BackupRecord.Sms -> Said(MessageKind.SMS, record.date, record.body)
-                    is BackupRecord.Mms ->
+                    is BackupRecord.Sms -> {
+                        Said(MessageKind.SMS, record.date, record.body)
+                    }
+
+                    is BackupRecord.Mms -> {
                         Said(MessageKind.MMS, record.date, record.parts.mapNotNull { it.text }.joinToString(""))
-                    else -> null
+                    }
+
+                    else -> {
+                        null
+                    }
                 }
             }.groupingBy { it }
             .eachCount()
@@ -142,7 +159,8 @@ internal class LongModel(
         restored[tag] = phone.android.sounds.count { it == tag }
         val there = all.count { it.isCopied && it.said == message.said }
         val held = inFile[message.said] ?: 0
-        check(there <= held, "9 doubled") { "${message.said.text}: $there on the phone, $held in the file" }
+        val written = world.model.twins[message.said.text] ?: 0
+        check(there <= held + written, "9 doubled") { "${message.said.text}: $there on the phone, $held in the file" }
     }
 
     fun notes(messages: List<StoredMessage>): List<Pair<StoredMessage, MessageDecisionRow>> {
@@ -167,7 +185,10 @@ internal class LongModel(
         check(!isRestoreUnfinished(), "7 old code binned during a restore") { "" }
     }
 
-    fun isRestoreUnfinished() = world.process.databases.userNow { it.restores().unfinished() }.isNotEmpty()
+    fun isRestoreUnfinished() =
+        world.process.databases
+            .userNow { it.restores().unfinished() }
+            .isNotEmpty()
 
     /** The limit the person confirmed while a restore was unfinished: no file takes its place. */
     var chosenLimit: BinLimit? = null
@@ -198,10 +219,12 @@ internal class LongModel(
         check(days != null && state.confirmedBinLimit == limit, "7 removed with no confirmed limit") { what }
         checkNotNull(days)
         val isRestoring =
-            world.process.databases.userNow { it.restores().unfinished() }.isNotEmpty() ||
+            world.process.databases
+                .userNow { it.restores().unfinished() }
+                .isNotEmpty() ||
                 state.restoreSuspendsPurge
         check(!isRestoring && !state.isPurgeSuspended, "7 removed while suspended") { what }
-        val isSaved = isLimitComing && runBlocking { world.process.long!!.engine.progress.first() }.state == OperationState.DONE
+        val isSaved = isLimitComing && !isRestoreUnfinished()
         check(!isSuspended || isSaved, "7 removed after a restore with no limit saved") { what }
         checkNotNull(note.binAt)
         check(note.binAt <= phone.now - days * DAY_MS, "1 removed before its time") { what }

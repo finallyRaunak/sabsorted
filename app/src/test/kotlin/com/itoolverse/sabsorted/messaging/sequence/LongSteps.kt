@@ -28,6 +28,7 @@ private val RESTORING = setOf(Kind.RESTORE, Kind.IMPORT)
 
 private val LIMITS = listOf(BinLimit.DAYS_7, BinLimit.DAYS_7, BinLimit.DAYS_30, BinLimit.NEVER)
 
+@Suppress("CyclomaticComplexMethod") // One branch for each step of the long work.
 internal fun World.longWork(step: Step) {
     val model = checkNotNull(long)
     if (step.b % 3 == 0) meanwhile(step)
@@ -58,6 +59,7 @@ internal fun World.longWork(step: Step) {
 }
 
 // Something happens at one place in the middle of the work of this step.
+@Suppress("CyclomaticComplexMethod") // One branch for each thing that can happen.
 private fun World.meanwhile(step: Step) {
     var left = 1 + (step.a + step.b / 3) % 23
     val which =
@@ -186,6 +188,10 @@ private fun World.days(step: Step) {
 }
 
 private fun World.jump(step: Step) {
+    // A database that hangs for days is no case: the change of time would wait behind it and never be noted.
+    phone.user.release()
+    phone.derived.release()
+    entry { }
     val by = listOf(-40, -8, -2, 2, 8)[step.a % 5] * DAY_MS
     // Mostly a clock that was wrong is put right again.
     val next = if (phone.now != phone.trueMs && step.b % 3 != 0) phone.trueMs - phone.now else by
@@ -212,9 +218,19 @@ private fun World.confirm(
             }
         }
     }
-    if (isInside) process.launchNow(act) else background(act)
+    if (isInside) {
+        process.launchNow(act)
+        return
+    }
+    background(act)
+    // Ended after it was saved and before anyone could be told.
+    if (phone.isDead) {
+        val state = runBlocking { phone.phoneState.state.first() }
+        if (state.confirmedBinLimit == limit && !state.restoreSuspendsPurge) model.isSuspended = false
+    }
 }
 
+@Suppress("ReturnCount") // Each early answer has no file to look at.
 private fun World.backUp(step: Step) {
     val model = long!!
     val reason = listOf(RunReason.ASKED, RunReason.ASKED, RunReason.WEEKLY, RunReason.OVERDUE)[step.a % 4]
@@ -227,7 +243,10 @@ private fun World.backUp(step: Step) {
     model.count("backup ${(ended as? RunEnd.Failed)?.problem ?: ended}")
     if (ended != RunEnd.Done) return
     val record = process.databases.userNow { it.backups().all() }.last { it.verifiedAt != null }
-    val bytes = phone.long!!.folder.files[record.uri]?.bytes ?: return
+    val bytes =
+        phone.long!!
+            .folder.files[record.uri]
+            ?.bytes ?: return
     val found = model.records(bytes, isXml = false) ?: return
     val held = model.saidIn(found)
     // Every message that was there when it began and still is at its end.
@@ -257,12 +276,15 @@ private fun World.chosen(
         if (source == RestoreSource.XML) {
             phone.long!!.exports.toList()
         } else {
-            phone.long!!.folder.files.map { it.key to it.value.bytes }
+            phone.long!!
+                .folder.files
+                .map { it.key to it.value.bytes }
         }
     return files.getOrNull(if (step.a % 3 == 0) step.a / 3 % maxOf(1, files.size) else files.size - 1)
 }
 
 /** True when a restore was begun. */
+@Suppress("CyclomaticComplexMethod") // One restore from the choice of the file to what is asked of it.
 private fun World.restore(
     step: Step,
     source: RestoreSource,
@@ -324,6 +346,7 @@ private fun Map<Said, Int>.most(other: Map<Said, Int>) =
 private fun anyNumber(messages: List<StoredMessage>) = messages.associate { it.said to Int.MAX_VALUE }
 
 // The same file again, with nothing done in between, changes nothing.
+@Suppress("ReturnCount") // Each early answer has no second run to compare.
 private fun World.restoreTwice(step: Step) {
     if (step.die > 0 || step.b % 3 == 0) return
     val chosen = chosen(step, RestoreSource.BACKUP) ?: return
@@ -337,7 +360,12 @@ private fun World.restoreTwice(step: Step) {
 }
 
 private fun World.isRestored(): Boolean {
-    val progress = runBlocking { process.long!!.engine.progress.first() }
+    val progress =
+        runBlocking {
+            process.long!!
+                .engine.progress
+                .first()
+        }
     return progress.state == OperationState.DONE
 }
 
@@ -351,14 +379,21 @@ private fun World.everything(): List<String> {
         }
     val rules =
         process.databases.userNow { user ->
-            user.dao().senderRules().filter { it.removedAt == null }.map { "${it.list} ${it.senderKey}" } +
+            user
+                .dao()
+                .senderRules()
+                .filter { it.removedAt == null }
+                .map { "${it.list} ${it.senderKey}" } +
                 user.dao().allChatDecisions().map { "${it.chatKey} pin=${it.pinnedAt != null}" }
         }
     return messages + notes.sorted() + rules.sorted()
 }
 
 private fun World.damage(step: Step) {
-    val files = phone.long!!.folder.files.toList()
+    val files =
+        phone.long!!
+            .folder.files
+            .toList()
     val (uri, file) = files.getOrNull(step.a % maxOf(1, files.size)) ?: return
     if (file.bytes.isEmpty()) return
     val at = step.b * 7919 % file.bytes.size

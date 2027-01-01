@@ -116,6 +116,7 @@ internal class PhoneRemovingStore(
 ) : RemovingStore {
     private val tables = phone.tables
 
+    @Suppress("ReturnCount") // As the real store answers.
     override suspend fun guard(ref: MessageRef): RowGuard? {
         phone.long?.removing = ref
         phone.gate("guard")

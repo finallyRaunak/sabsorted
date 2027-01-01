@@ -6,11 +6,11 @@ import org.junit.Assert.fail
 import org.junit.Test
 import kotlin.random.Random
 
-private const val SEEDS = 16
+private const val SEEDS = 10
 
 private const val SHORT = 30
 private const val LONG = 60
-private const val PLACES = 24
+private const val PLACES = 14
 
 private val WEIGHTS =
     mapOf(

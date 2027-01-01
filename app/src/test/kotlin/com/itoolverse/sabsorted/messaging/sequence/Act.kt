@@ -21,6 +21,7 @@ internal fun World.act(step: Step) {
     if (phone.isDead) {
         note("  the process ended")
         model.deaths++
+        long?.excuseUnrowed()
         val ended = process
         restart()
         noteGivenBack(ended)

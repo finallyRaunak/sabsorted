@@ -26,7 +26,11 @@ internal fun World.nextSms(step: Step): Arrived {
     val mark = if (long != null) "$MARKER " else ""
     val body =
         last?.body
-            ?: if (isCode) "${100_000 + n} is your OTP for login. Do not share it. ${mark}m$n." else "made-up line ${mark}m$n."
+            ?: if (isCode) {
+                "${100_000 + n} is your OTP for login. Do not share it. ${mark}m$n."
+            } else {
+                "made-up line ${mark}m$n."
+            }
     val parts = if (step.a % 4 == 0) body.chunked(body.length / 2 + 1) else listOf(body)
     return Arrived(n, last?.sender ?: SENDERS[step.a % SENDERS.size], body, phone.now - 500, parts, isCode)
 }
