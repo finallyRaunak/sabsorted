@@ -85,9 +85,8 @@ class BackupKeptTest {
     fun `another backup of the same length at an old address is left`() {
         twoBackups()
         val oldest = uri(1)
-        val other = file(uri(2)).bytes.copyOf()
-        assertEquals(other.size, file(oldest).bytes.size)
-        file(oldest).bytes = other
+        // Its header, made as long as the file it takes the place of: only the time in it differs.
+        file(oldest).bytes = file(uri(2)).bytes.copyOf(file(oldest).bytes.size)
 
         assertEquals(RunEnd.Done, world.nextDay())
 
