@@ -39,12 +39,16 @@ class AddedPicture(
     override fun toString() = "AddedPicture(content hidden)"
 }
 
-/** A part kept as text has [text]; the bytes of another are written to [AddingStore.openPart]. */
+/**
+ * A part kept as text has [text]; the bytes of another are written to [AddingStore.openPart]. Android names its file
+ * after [location].
+ */
 class AddedPart(
     val index: Int,
     val contentType: String,
     val name: String?,
     val text: String?,
+    val location: String?,
 ) {
     override fun toString() = "AddedPart($index)"
 }

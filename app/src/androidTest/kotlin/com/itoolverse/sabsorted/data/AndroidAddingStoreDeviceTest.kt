@@ -5,6 +5,8 @@ import android.provider.Telephony
 import androidx.core.net.toUri
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.itoolverse.sabsorted.backup.file.FilePart
+import com.itoolverse.sabsorted.backup.restore.locationsOf
 import com.itoolverse.sabsorted.data.model.MessageBox
 import com.itoolverse.sabsorted.data.model.Party
 import com.itoolverse.sabsorted.data.model.PartyRole
@@ -20,7 +22,6 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Ignore
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -103,13 +104,25 @@ class AndroidAddingStoreDeviceTest {
         return id
     }
 
+    // As a restore makes it.
+    private fun made(
+        index: Int,
+        name: String,
+    ) = AddedPart(
+        index,
+        "image/jpeg",
+        name,
+        null,
+        locationsOf(listOf(FilePart(index, "image/jpeg", name)))[index],
+    )
+
     private fun bytesPart(
         messageId: Long,
         index: Int,
         name: String,
         bytes: ByteArray,
     ): Long {
-        val id = store.addPart(messageId, AddedPart(index, "image/jpeg", name, null))
+        val id = store.addPart(messageId, made(index, name))
         assertTrue("Part refused", id > 0)
         checkNotNull(store.openPart(id)) { "No stream" }.use { it.write(bytes) }
         return id
@@ -201,9 +214,9 @@ class AndroidAddingStoreDeviceTest {
     @Test
     fun partsKeepTheirPlaceTypeTextAndBytes() {
         val id = draft("made-up-parts", MessageBox.INBOX, BASE_MS + 300_000)
-        val layout = store.addPart(id, AddedPart(-1, "application/smil", "smil.xml", "<smil/>"))
-        val words = store.addPart(id, AddedPart(0, "text/plain; charset=utf-8", "t.txt", "नमस्ते $LINE"))
-        val empty = store.addPart(id, AddedPart(1, "text/plain", "e.txt", ""))
+        val layout = store.addPart(id, AddedPart(-1, "application/smil", "smil.xml", "<smil/>", "smil.xml"))
+        val words = store.addPart(id, AddedPart(0, "text/plain; charset=utf-8", "t.txt", "नमस्ते $LINE", "t.txt"))
+        val empty = store.addPart(id, AddedPart(1, "text/plain", "e.txt", "", "e.txt"))
         val bytes = ByteArray(70_000) { (it % 251).toByte() }
         val image = bytesPart(id, 2, "i.jpg", bytes)
         assertTrue(layout > 0 && words > 0 && empty > 0)
@@ -233,8 +246,12 @@ class AndroidAddingStoreDeviceTest {
         val id = draft("made-up-twins", MessageBox.INBOX, BASE_MS + 400_000)
         var shared = 0
         repeat(TWIN_ROUNDS) { round ->
-            val first = store.addPart(id, AddedPart(round * 2, "image/jpeg", "same$round.jpg", null))
-            val second = store.addPart(id, AddedPart(round * 2 + 1, "image/jpeg", "same$round.jpg", null))
+            val first = store.addPart(id, AddedPart(round * 2, "image/jpeg", "same$round.jpg", null, "same$round.jpg"))
+            val second =
+                store.addPart(
+                    id,
+                    AddedPart(round * 2 + 1, "image/jpeg", "same$round.jpg", null, "same$round.jpg"),
+                )
             val one = ByteArray(100) { 1 }
             val two = ByteArray(200) { 2 }
             checkNotNull(store.openPart(first)).use { it.write(one) }
@@ -245,9 +262,7 @@ class AndroidAddingStoreDeviceTest {
         assertEquals("pairs of $TWIN_ROUNDS that shared a file", 0, shared)
     }
 
-    // Android names a part's file from this name, so over about 230 bytes it refuses the part. A restore then
-    // skips the whole message. To be mended in the app.
-    @Ignore("Known: a part with a very long name is refused")
+    // Android names a part's file after its location, and refuses one over about 230 bytes.
     @Test
     fun aPartWithAVeryLongNameTakesItsBytes() {
         val id = draft("made-up-long", MessageBox.INBOX, BASE_MS + 500_000)

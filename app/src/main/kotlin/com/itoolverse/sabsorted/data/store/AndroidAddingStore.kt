@@ -139,10 +139,8 @@ class AndroidAddingStore internal constructor(
                 buildMap<String, Any> {
                     put("seq", part.index)
                     put("ct", part.contentType)
-                    part.name?.let {
-                        put("name", it)
-                        put("cl", it)
-                    }
+                    part.name?.let { put("name", it) }
+                    part.location?.let { put("cl", it) }
                     part.text?.let {
                         put("chset", UTF_8_NUMBER)
                         put("text", it)

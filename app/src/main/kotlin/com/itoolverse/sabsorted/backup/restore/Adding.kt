@@ -45,6 +45,7 @@ private class Draft(
     val n: Int,
     val trId: String,
     val id: Long,
+    val locations: Map<Int, String>,
 ) {
     val streams = HashMap<Int, OutputStream>()
     val partIds = HashMap<Int, Long>()
@@ -124,7 +125,7 @@ internal class Adding(
                 hasLayout = record.parts.any { it.type.startsWith(LAYOUT_TYPE, ignoreCase = true) },
                 size = size,
             )
-        val made = Draft(record.n, trId, phone.adding.insertDraft(picture))
+        val made = Draft(record.n, trId, phone.adding.insertDraft(picture), locationsOf(record.parts))
         draft = made
         record.parts.filterNot { it.leftOut }.forEach { startPart(made, it) }
     }
@@ -139,7 +140,11 @@ internal class Adding(
         val inline = part.text
         if (isText && inline == null && (part.size ?: 0) > 0) return
         val text = inline.orEmpty().takeIf { isText }
-        val id = phone.adding.addPart(draft.id, AddedPart(part.index, part.type, part.name, text))
+        val id =
+            phone.adding.addPart(
+                draft.id,
+                AddedPart(part.index, part.type, part.name, text, draft.locations[part.index]),
+            )
         if (id <= 0) {
             draft.isBroken = true
         } else if (!isText) {
@@ -205,7 +210,11 @@ internal class Adding(
                     message.message.parts
                         .first { it.index == part.index }
                         .text
-                val id = phone.adding.addPart(made.id, AddedPart(part.index, part.type, part.name, text))
+                val id =
+                    phone.adding.addPart(
+                        made.id,
+                        AddedPart(part.index, part.type, part.name, text, made.locations[part.index]),
+                    )
                 if (id <= 0) made.isBroken = true
             }
         finish(made, message)

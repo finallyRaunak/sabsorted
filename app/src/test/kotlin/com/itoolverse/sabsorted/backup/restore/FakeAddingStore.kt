@@ -14,6 +14,7 @@ import com.itoolverse.sabsorted.data.store.AddingStore
 import com.itoolverse.sabsorted.data.store.StoreAnswer
 import kotlinx.coroutines.runBlocking
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.io.OutputStream
 import java.security.MessageDigest
 
@@ -24,6 +25,7 @@ internal fun shaOf(bytes: ByteArray): String =
     MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
 
 private const val FIRST_ID = 10_000L
+private const val MOST_FILE_NAME = 255
 
 /**
  * Adds to [store] as Android's provider would. Each write counts two steps, one before and one after it, and
@@ -66,6 +68,7 @@ internal class FakeAddingStore(
     private var lastPart = 0L
     private val trIds = HashMap<Long, String>()
     private val parts = HashMap<Long, Pair<Long, Int>>()
+    private val files = HashSet<Pair<Long, String>>()
 
     /** Every write that was done, by name. */
     val writes = mutableListOf<String>()
@@ -142,6 +145,16 @@ internal class FakeAddingStore(
             }
         }
 
+    // As Android, which names it PART_<time>_<last piece of the location>. All of a message may fall into one time.
+    private fun makesFile(
+        messageId: Long,
+        part: AddedPart,
+    ): Boolean {
+        val piece = part.location?.let { "_" + File(it).name }.orEmpty()
+        val name = "PART_1234567890123$piece"
+        return name.toByteArray().size <= MOST_FILE_NAME && '\u0000' !in name && files.add(messageId to name)
+    }
+
     override fun addPart(
         messageId: Long,
         part: AddedPart,
@@ -149,6 +162,7 @@ internal class FakeAddingStore(
         write("insertPart", 0L) {
             val message = stored(messageId) ?: return@write 0L
             val text = part.text
+            if (text == null && !makesFile(messageId, part)) return@write 0L
             val stored =
                 if (text != null) {
                     StoredPart(part.index, part.contentType, text, text.toByteArray().size.toLong(), null)
