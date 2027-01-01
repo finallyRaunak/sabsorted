@@ -1,6 +1,7 @@
 package com.itoolverse.sabsorted.di
 
 import com.itoolverse.sabsorted.backup.run.Backups
+import com.itoolverse.sabsorted.messaging.hand.Step
 import com.itoolverse.sabsorted.messaging.receive.StartStepName
 import com.itoolverse.sabsorted.removal.MessageRemoval
 import dagger.Lazy
@@ -19,12 +20,15 @@ class LongWork(
 ) {
     fun begin(step: StartStepName) {
         app.launch {
+            // An Error is not caught: it ends the process, and the step is left out if it does so again.
             quietly(Unit) {
-                when (step) {
-                    StartStepName.REMOVALS -> removal.get().atStart()
-                    StartStepName.RESTORE -> restore.get().run()
-                    StartStepName.BACKUPS -> backups.get().atStart()
-                    else -> Unit
+                Step.running(step.word) {
+                    when (step) {
+                        StartStepName.REMOVALS -> removal.get().atStart()
+                        StartStepName.RESTORE -> restore.get().run()
+                        StartStepName.BACKUPS -> backups.get().atStart()
+                        else -> Unit
+                    }
                 }
             }
         }

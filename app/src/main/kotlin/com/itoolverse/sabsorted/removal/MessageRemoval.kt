@@ -19,7 +19,6 @@ import com.itoolverse.sabsorted.data.user.OperationType
 import com.itoolverse.sabsorted.messaging.receive.afterCorrection
 import com.itoolverse.sabsorted.messaging.receive.isOver
 import com.itoolverse.sabsorted.messaging.receive.isToCorrect
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 import java.util.UUID
 import kotlin.coroutines.cancellation.CancellationException
@@ -37,15 +36,10 @@ class MessageRemoval(
     private val codes = OldCodes(parts, conditions)
     private val process = UUID.randomUUID().toString()
 
-    /**
-     * For the start of a process, a return of the role and an opening of the app. It returns at once, as the
-     * alert snapshot is made after this step.
-     */
-    fun atStart() {
-        parts.scope.launch {
-            quietly(Unit) { confirmFirst() }
-            weekly()
-        }
+    /** For the start of a process, a return of the role and an opening of the app. Nothing is to wait for it. */
+    suspend fun atStart() {
+        quietly(Unit) { confirmFirst() }
+        weekly()
     }
 
     /** For the weekly job: what was left, old codes, and what is due. */

@@ -23,9 +23,6 @@ import com.itoolverse.sabsorted.data.user.MessageDecisionRow
 import com.itoolverse.sabsorted.messaging.alert.AlertKey
 import com.itoolverse.sabsorted.messaging.receive.ClockWatch
 import com.itoolverse.sabsorted.messaging.send.Forgotten
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -106,7 +103,6 @@ internal class RemovalWorld(
     lateinit var clock: ClockWatch
         private set
     val locks = Locks()
-    private val started = SupervisorJob()
 
     private fun point(name: String) {
         if (!isCounting) return
@@ -217,7 +213,6 @@ internal class RemovalWorld(
                         sync.catchUp.run()
                     },
                     tidyIndex = { IndexCleaner(sync.databases).run() },
-                    scope = CoroutineScope(Dispatchers.Unconfined + started),
                 ),
             )
         sync.driver.onStep = { _, _ -> point("database") }
@@ -225,10 +220,7 @@ internal class RemovalWorld(
     }
 
     /** [MessageRemoval.atStart], and the work it launches. */
-    suspend fun appStarts() {
-        removal.atStart()
-        started.children.forEach { it.join() }
-    }
+    suspend fun appStarts() = removal.atStart()
 
     fun restart() {
         sync.restart()
