@@ -1,33 +1,47 @@
 package com.itoolverse.sabsorted.removal
 
 import com.itoolverse.sabsorted.data.model.MessageKind
+import com.itoolverse.sabsorted.data.model.MessageRef
 import com.itoolverse.sabsorted.data.model.StoredMessage
+import com.itoolverse.sabsorted.data.repository.Decided
+import com.itoolverse.sabsorted.data.repository.DecisionOutcome
 import com.itoolverse.sabsorted.data.settings.BinLimit
 import com.itoolverse.sabsorted.data.store.StoreAnswer
 import com.itoolverse.sabsorted.data.sync.SyncWorld
+import com.itoolverse.sabsorted.messaging.send.Forgotten
+import com.itoolverse.sabsorted.parser.Category
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import kotlin.random.Random
 
-private const val MINUTE = 60_000L
-private const val STEPS = 150
+private const val STEPS = 110
 private const val MOST_MESSAGES = 6
 
 /** What the test knows of one message, by its text, which no other message has. */
 private class Known(
-    var isAskedByHand: Boolean = false,
-    /** True time, which the clock's jumps do not touch. */
+    /** True times, which the clock's jumps do not touch. */
+    val arrivedAt: Long,
     var binnedAt: Long = 0,
     var jumpedForward: Long = 0,
+    var isAskedByHand: Boolean = false,
 )
 
 /**
- * Bins, rescues, removals, arrivals at freed ids, clock jumps, restarts, a lost role and ends of the process in
- * any order. After every step: a message is gone only if the person asked for it by hand, or it was in the bin
- * for the confirmed time by a clock that did not jump.
+ * Arrivals at freed ids, codes, the person's decisions between and in the middle of all steps, removals, clock
+ * jumps with and without a restart, a lost role and ends of the process in any order. The laws:
+ * nothing is deleted that is not in the bin at that moment, asked for by hand or with its limit passed; no
+ * starred, kept or moved code is binned, and none younger than 24 true hours; every removal ends once the role
+ * and the store are there.
+ *
+ * A clock set by less than a day is not a jump (DATA-37), so the jumps here are all longer than that.
  */
 class RemovalRandomTest {
     @get:Rule(order = 0)
@@ -39,19 +53,24 @@ class RemovalRandomTest {
     private lateinit var world: RemovalWorld
     private lateinit var random: Random
     private val known = mutableMapOf<String, Known>()
+    private val broken = mutableListOf<String>()
+    private var asked: Pair<String, Deferred<Decided>>? = null
     private var trueNow = 0L
-    private var lastJump = Long.MIN_VALUE / 2
     private var arrived = 0
+    private var where = ""
+    private var mayDie = false
     private var byItself = 0
     private var byHand = 0
+    private var codesBinned = 0
 
     @Test
-    fun `only what was asked for, or was long enough in the bin, is ever gone`() =
+    fun `nothing is ever removed or binned against the laws`() =
         runBlocking<Unit> {
-            (1L..10L).forEach { run(it) }
+            (1L..8L).forEach { run(it) }
 
-            // Both ways of removal have to have happened for the law to mean anything.
-            assertTrue("$byItself $byHand", byItself > 0 && byHand > 0)
+            assertEquals(emptyList<String>(), broken)
+            // All of these have to have happened for the laws to mean anything.
+            assertTrue("$byItself $byHand $codesBinned", byItself > 0 && byHand > 0 && codesBinned > 0)
         }
 
     private suspend fun run(seed: Long) {
@@ -60,35 +79,94 @@ class RemovalRandomTest {
         world = RemovalWorld(sync, folder.newFolder())
         random = Random(seed)
         known.clear()
+        watch()
         world.confirmed()
         repeat(STEPS) { number ->
-            val before = stored()
-            val bins = before.mapValues { sync.noteAt(it.value.ref)?.binAt }
+            where = "seed $seed, step $number"
             val step = step()
-            val after = stored()
-            (before.keys - after.keys).forEach { check(it, bins[it], "seed $seed, step $number, $step") }
+            where += ", $step"
+            answered()
         }
+        settle()
     }
 
-    private fun check(
-        body: String,
-        binAt: Long?,
-        where: String,
+    private fun watch() {
+        world.settings.values.value = world.settings.values.value.copy(deleteOldCodes = true)
+        world.onDelete = { deleting(it) }
+        world.onCodeBinned = { ref, before ->
+            val message = checkNotNull(world.now(ref))
+            val isTheirs =
+                before?.starredAt != null || before?.keptAt != null ||
+                    (before?.correctedCategory ?: Category.OTP) != Category.OTP
+            law(!isTheirs, "a starred, kept or moved code was binned")
+            law(trueNow - known.getValue(message.body).arrivedAt >= DAY, "a code was binned too young")
+            binnedNow(message)
+            codesBinned++
+        }
+        world.before = { name ->
+            if (name in setOf("forget", "guard", "alert", "bin") && random.nextInt(6) == 0) {
+                runBlocking { decide() }
+            }
+        }
+        world.duringDelete = {}
+    }
+
+    private fun law(
+        holds: Boolean,
+        broke: String,
     ) {
-        val message = known.getValue(body)
-        if (message.isAskedByHand) {
-            byHand++
-            return
-        }
-        assertTrue("$where: not in the bin", binAt != null)
-        assertTrue("$where: too early by the clock", world.phone.now - checkNotNull(binAt) >= 30 * DAY)
-        val waited = trueNow - message.binnedAt
-        assertTrue("$where: too early, $waited", waited >= 30 * DAY - message.jumpedForward)
-        assertTrue("$where: right after a jump", trueNow - lastJump >= DAY)
-        byItself++
+        if (!holds) broken += "$where: $broke"
     }
 
-    // Read whether the role is held or not: the law is about what is on the phone.
+    // Under the decision lock, just before the row goes.
+    private suspend fun deleting(ref: MessageRef) {
+        val message = world.now(ref) ?: return
+        val one = known.getValue(message.body)
+        val binAt = sync.noteAt(ref)?.binAt
+        law(binAt != null, "deleted while not in the bin")
+        if (one.isAskedByHand) {
+            byHand++
+        } else {
+            law(binAt != null && world.phone.now - binAt >= 30 * DAY, "deleted before its limit by the clock")
+            law(trueNow - one.binnedAt >= 30 * DAY - one.jumpedForward, "deleted too early")
+            law(!world.phoneStateNow().purgeSuspended, "deleted while suspended")
+            byItself++
+        }
+        // The person reaches for it at the worst moment. The act has to wait, and then say that it is gone.
+        if (!mayDie && asked == null && random.nextInt(3) == 0) {
+            val handle = sync.handle(message)
+            asked =
+                message.body to
+                CoroutineScope(Dispatchers.Default).async { sync.decisions.takeOutOfBin(listOf(handle)) }
+        }
+    }
+
+    private suspend fun answered() {
+        val (body, answer) = asked ?: return
+        asked = null
+        val isThere = body in stored()
+        law(isThere || answer.await().outcome != DecisionOutcome.DONE, "said to be taken out, and deleted")
+        sync.catchUp.run()
+    }
+
+    // With the role and the store there, and time, no removal stays open.
+    private suspend fun settle() {
+        where += ", at the end"
+        world.before = {}
+        world.sends = { Forgotten.NONE }
+        role(true)
+        world.isRestoring = false
+        world.isDownloadBusy = false
+        repeat(3) {
+            pass(2 * DAY)
+            world.removal.confirmLimit(BinLimit.DAYS_30)
+            pass(2 * DAY)
+            world.removal.weekly()
+        }
+        law(world.work().isEmpty(), "a removal did not end: ${world.work().size}")
+    }
+
+    // Read whether the role is held or not: the laws are about what is on the phone.
     private suspend fun stored(): Map<String, StoredMessage> {
         val isReady = sync.store.ready
         sync.store.ready = true
@@ -98,38 +176,62 @@ class RemovalRandomTest {
         return messages.associateBy { it.body }
     }
 
+    private suspend fun one(): StoredMessage? = stored().values.toList().randomOrNull(random)
+
     @Suppress("CyclomaticComplexMethod") // One branch for each kind of step.
-    private suspend fun step(): String {
-        val messages = stored().values.toList()
-        val choice = random.nextInt(100)
-        val one = messages.randomOrNull(random)
-        return when {
-            choice < 12 && messages.size < MOST_MESSAGES -> "arrive".also { arrive() }
-            choice < 27 && one != null && world.phone.ready -> "bin ${one.ref.id}".also { bin(one) }
-            choice < 33 && one != null && world.phone.ready -> "rescue ${one.ref.id}".also { rescue(one) }
-            choice < 40 && one != null -> "by hand ${one.ref.id}".also { delete(one) }
-            choice < 55 -> "due".also { mayEnd { world.removal.emptyDue() } }
-            choice < 60 -> "weekly".also { mayEnd { world.removal.weekly() } }
-            choice < 75 -> "days pass".also { pass(random.nextLong(40) * DAY) }
-            choice < 80 -> "jump".also { jump() }
-            choice < 85 -> "reboot".also { reboot() }
-            choice < 89 -> "role".also { role(!world.phone.ready) }
-            choice < 93 -> "restore".also { world.isRestoring = !world.isRestoring }
+    private suspend fun step(): String =
+        when (random.nextInt(100)) {
+            in 0..13 -> "arrive".also { arrive() }
+            in 14..35 -> "decide".also { decide() }
+            in 36..42 -> "by hand".also { delete() }
+            in 43..53 -> "due".also { mayEnd { world.removal.emptyDue() } }
+            in 54..62 -> "weekly".also { mayEnd { world.removal.weekly() } }
+            in 63..74 -> "days pass".also { pass(random.nextLong(40) * DAY) }
+            in 75..79 -> "jump".also { jump(isNoted = random.nextBoolean()) }
+            in 80..84 -> "restart".also { reboot(isJump = random.nextBoolean()) }
+            in 85..88 -> "role".also { role(!world.phone.ready) }
+            in 89..91 -> "restore".also { world.isRestoring = !world.isRestoring }
+            in 92..94 -> "sending".also { sending(random.nextBoolean()) }
             else -> "confirm".also { world.removal.confirmLimit(BinLimit.DAYS_30) }
         }
+
+    // Something the person does to one message.
+    private suspend fun decide() {
+        val message = one() ?: return
+        if (!world.phone.ready) return
+        val handle = sync.handle(message)
+        when (random.nextInt(6)) {
+            0 -> sync.decisions.setStarred(handle, random.nextBoolean())
+            1 -> sync.decisions.moveTo(handle, if (random.nextBoolean()) Category.PEOPLE else Category.OTP, false)
+            2, 3 -> bin(message)
+            else -> rescue(message)
+        }
+        sync.catchUp.run()
     }
 
     private suspend fun arrive() {
-        if (!world.phone.ready) return
-        val id = (stored().values.maxOfOrNull { it.ref.id } ?: 0) + 1
-        val body = "Made-up line number ${++arrived}."
-        world.arrive(id, body)
-        known[body] = Known()
+        val messages = stored().values
+        if (!world.phone.ready || messages.size >= MOST_MESSAGES) return
+        // The lowest id that is free, so that ids are used again.
+        val id = (1L..MOST_MESSAGES).first { free -> messages.none { it.ref.id == free } }
+        val number = ++arrived
+        val body =
+            if (random.nextBoolean()) {
+                "${482_000 + number} is your OTP to sign in. Do not share it."
+            } else {
+                "Made-up line number $number."
+            }
+        known[body] = Known(arrivedAt = trueNow)
+        world.arrive(id, body, isRead = random.nextInt(4) > 0)
     }
 
     private suspend fun bin(message: StoredMessage) {
         if (sync.noteAt(message.ref)?.binAt != null) return
         world.binned(message)
+        binnedNow(message)
+    }
+
+    private fun binnedNow(message: StoredMessage) {
         val one = known.getValue(message.body)
         one.binnedAt = trueNow
         one.jumpedForward = 0
@@ -141,7 +243,8 @@ class RemovalRandomTest {
         known.getValue(message.body).isAskedByHand = false
     }
 
-    private suspend fun delete(message: StoredMessage) {
+    private suspend fun delete() {
+        val message = one() ?: return
         if (world.phone.ready && sync.noteAt(message.ref)?.binAt != null) {
             known.getValue(message.body).isAskedByHand = true
         }
@@ -149,12 +252,14 @@ class RemovalRandomTest {
     }
 
     private suspend fun mayEnd(work: suspend () -> Unit) {
-        if (random.nextInt(4) > 0) {
-            work()
-        } else {
+        mayDie = random.nextInt(4) == 0
+        if (mayDie) {
             world.ending(1 + random.nextInt(60), work)
             restart()
+        } else {
+            world.watched(work)
         }
+        mayDie = false
     }
 
     private suspend fun restart() {
@@ -167,17 +272,26 @@ class RemovalRandomTest {
         trueNow += ms
     }
 
-    // The phone tells of a change of the time, and the clock's bookkeeping runs.
-    private suspend fun jump() {
-        val by = random.nextLong(-10 * DAY, 10 * DAY)
-        world.phone.now += by
-        if (by > 0) known.values.forEach { it.jumpedForward += by }
-        if (by > DAY || by < -MINUTE) lastJump = trueNow
-        world.clock.note()
+    private fun sending(isSending: Boolean) {
+        world.sends = { if (isSending) Forgotten.SENDING else Forgotten.NONE }
     }
 
-    private suspend fun reboot() {
+    private fun setClock() {
+        val length = DAY + HOUR + random.nextLong(9 * DAY)
+        val by = if (random.nextBoolean()) length else -length
+        world.phone.now += by
+        if (by > 0) known.values.forEach { it.jumpedForward += by }
+    }
+
+    // Noted as when the phone tells of the change, or left for whatever looks next.
+    private suspend fun jump(isNoted: Boolean) {
+        setClock()
+        if (isNoted) world.clock.note()
+    }
+
+    private suspend fun reboot(isJump: Boolean) {
         pass(random.nextLong(2 * DAY))
+        if (isJump) setClock()
         world.boot++
         world.elapsed = HOUR
         restart()

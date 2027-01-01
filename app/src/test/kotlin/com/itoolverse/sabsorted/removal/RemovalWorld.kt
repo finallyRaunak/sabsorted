@@ -1,5 +1,6 @@
 package com.itoolverse.sabsorted.removal
 
+import com.itoolverse.sabsorted.data.user.MessageDecisionRow
 import com.itoolverse.sabsorted.backup.Locks
 import com.itoolverse.sabsorted.data.derived.HitFilter
 import com.itoolverse.sabsorted.data.fake.Died
@@ -81,6 +82,9 @@ internal class RemovalWorld(
 
     /** Told of each message the store's delete was asked for, before the row goes. */
     var onDelete: suspend (MessageRef) -> Unit = {}
+
+    /** Told of each message that "Delete old codes" moved to the bin, with its note as it was. */
+    var onCodeBinned: suspend (MessageRef, MessageDecisionRow?) -> Unit = { _, _ -> }
 
     /** The records of sends that were ended. */
     val forgotten = mutableListOf<MessageRef>()
@@ -197,9 +201,13 @@ internal class RemovalWorld(
                     isRestoring = { isRestoring },
                     clock = clock,
                     time = PhoneTime({ phone.now }, { elapsed }, { boot }),
-                    bin = {
+                    bin = { handles ->
                         point("bin")
-                        sync.decisions.moveOldCodesToBin(it)
+                        val before = handles.associate { it.ref to sync.noteAt(it.ref) }
+                        sync.decisions.moveOldCodesToBin(handles)
+                        before.forEach { (ref, note) ->
+                            if (note?.binAt == null && sync.noteAt(ref)?.binAt != null) onCodeBinned(ref, note)
+                        }
                         sync.catchUp.run()
                     },
                     tidyIndex = { IndexCleaner(sync.databases).run() },
