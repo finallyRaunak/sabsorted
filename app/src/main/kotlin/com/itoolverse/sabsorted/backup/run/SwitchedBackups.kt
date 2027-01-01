@@ -63,8 +63,13 @@ class SwitchedBackups(
             keyChanges,
         ) { (records, operation, settings), counts, isRunning, _ ->
             statusOf(records, operation, settings, counts, isRunning)
-        }.onStart { runner.lookForGone() }
+        }.onStart { lookBeside() }
             .flowOn(dispatcher)
+
+    // Beside the flow: a folder that is slow to answer, or never does, holds nothing back.
+    private fun lookBeside() {
+        scope.launch { withContext(dispatcher) { runner.lookForGone() } }
+    }
 
     private fun records() = parts.databases.observeUser { it.backups().observeAll() }
 

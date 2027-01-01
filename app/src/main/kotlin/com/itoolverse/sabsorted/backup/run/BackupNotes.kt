@@ -20,6 +20,8 @@ data class RunCounts(
     val isFileUnconfirmed: Boolean = false,
     /** The last good backup was found to be gone, and no new one was made since. */
     val isLastGone: Boolean = false,
+    /** Set when clearing away old files ran out of time: records whose file was read whole by then. */
+    val confirmed: Set<Long> = emptySet(),
 )
 
 interface BackupNotes {
@@ -43,7 +45,8 @@ class FileBackupNotes(
         held.value = counts
         val values =
             with(counts) {
-                listOf(lastBytes, bytesNeeded, bytesFree, triedFor, triedDay, isFileUnconfirmed, isLastGone)
+                val seqs = confirmed.joinToString(" ")
+                listOf(lastBytes, bytesNeeded, bytesFree, triedFor, triedDay, isFileUnconfirmed, isLastGone, seqs)
             }
         runCatching {
             files.folderOf(file).mkdirs()
@@ -63,6 +66,12 @@ class FileBackupNotes(
                 values[4].toLongOrNull(),
                 values[5].toBoolean(),
                 values[6].toBoolean(),
+                values
+                    .getOrNull(7)
+                    .orEmpty()
+                    .split(" ")
+                    .mapNotNull { it.toLongOrNull() }
+                    .toSet(),
             )
         }.getOrDefault(RunCounts())
 }

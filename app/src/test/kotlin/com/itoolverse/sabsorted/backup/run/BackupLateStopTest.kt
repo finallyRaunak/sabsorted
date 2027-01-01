@@ -1,10 +1,12 @@
 package com.itoolverse.sabsorted.backup.run
 
 import com.itoolverse.sabsorted.backup.file.BackupRecord
+import com.itoolverse.sabsorted.data.user.OperationState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -108,16 +110,43 @@ class BackupLateStopTest {
     }
 
     @Test
+    fun `a job cancelled just as the file is marked leaves the backup done`() =
+        runBlocking {
+            world.messages(3)
+            var isAsked = false
+            var times = 0
+            val run = async(start = CoroutineStart.LAZY) { world.runner.run(RunReason.WEEKLY) }
+            world.folder.step = { if (it == "after publish") isAsked = true }
+            world.onNow = {
+                // The first time after the file is shown is the mark; the second is the end of the operation.
+                if (isAsked && ++times == 2) {
+                    run.cancel()
+                }
+            }
+
+            run.join()
+
+            assertTrue(world.records().single().verifiedAt != null)
+            assertEquals(OperationState.DONE, world.operation()?.state)
+            assertTrue(world.alerts.problems.isEmpty())
+        }
+
+    @Test
     fun `neither a stop nor a switch-off gets in between the decision and the mark`() {
         world.messages(3)
         var isAsked = false
         var wasCounted = true
+        var wasStopCounted = true
+        var wasMoveDone = true
         world.folder.step = { if (it == "after publish") isAsked = true }
         // The time of the mark is asked inside the write that makes it.
         world.onNow = {
             if (isAsked) {
                 isAsked = false
                 meanwhile { world.runner.stopFor {} }
+                wasStopCounted = world.runner.isStopWanted
+                meanwhile { world.runner.folderMoved() }
+                wasMoveDone = jobs.last().isCompleted
                 meanwhile { world.runner.switchedOff() }
                 wasCounted = jobs.last().isCompleted
             }
@@ -127,6 +156,8 @@ class BackupLateStopTest {
         runBlocking { jobs.joinAll() }
 
         assertFalse(wasCounted)
+        assertFalse(wasStopCounted)
+        assertFalse(wasMoveDone)
         assertTrue(world.records().single().verifiedAt != null)
     }
 }
