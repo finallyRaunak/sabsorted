@@ -51,7 +51,6 @@ class Flow:
             bench.shell("pm disable-user --user 0 %s >/dev/null 2>&1 || true" % app)
         if bench.base is None:
             bench.base = bench.top("sms"), bench.top("mms")
-        labkit.guard(bench.device.serial, bench.device._runner)
         bench.remove_above(*bench.base)
         bench.shell("rm -f %s/sabsorted-backup-*.ssbak" % bkp_marker.BACKUPS)
         bench.as_app("rm -f %s; rm -rf files/lab/parts" % bkp_marker.EXPORT)
@@ -59,8 +58,6 @@ class Flow:
     def finish(self):
         bench = self.bench
         if bench.base is not None:
-            # Asked again: another emulator may have taken the port since the start.
-            labkit.guard(bench.device.serial, bench.device._runner)
             bench.device.force_stop()
             bench.remove_above(*bench.base)
         for app in OTHER_APPS:
@@ -117,6 +114,14 @@ class Flow:
             self.arrive()
         return bkp_device.wait_for(self.bench, name, WORK_SECONDS)
 
+    def alerts(self, after):
+        """What is wrong with the alerts posted since the events were last cleared."""
+        events = self.bench.events()
+        posts = [(p.tag, False) for p in msgparse.enqueued(events)]
+        posts += [(s.tag, s.sounded) for s in msgparse.sounded(events)]
+        rows = {(m.kind, m.row): m.number for m in after if m.number is not None}
+        return bkp_judge.judge_alerts(posts, rows, self.arrived)
+
     def findings(self):
         """What is wrong with the store and the alerts now."""
         bench = self.bench
@@ -127,12 +132,7 @@ class Flow:
             # Its alert, and a second copy, may come a while after the row.
             bench.sleep(ARRIVAL_WAIT)
         after = bkp_store.read_store(bench)
-        found = bkp_judge.judge(self.expected, after, self.arrived)
-        events = bench.events()
-        posts = [(p.tag, False) for p in msgparse.enqueued(events)]
-        posts += [(s.tag, s.sounded) for s in msgparse.sounded(events)]
-        rows = {(m.kind, m.row): m.number for m in after if m.number is not None}
-        return dict(found, **bkp_judge.judge_alerts(posts, rows, self.arrived))
+        return dict(bkp_judge.judge(self.expected, after, self.arrived), **self.alerts(after))
 
     def run(self):
         """The plain flow, after `start`: a result dict with `pass`."""

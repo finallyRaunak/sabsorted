@@ -13,6 +13,7 @@ give the same command again). Only 0 is a pass.
 """
 
 import argparse
+import hashlib
 import json
 import sys
 import tempfile
@@ -40,35 +41,51 @@ def exit_code(states, complete):
     return PASSED if states and all(state is True for state in states) else NOT_SHOWN
 
 
+def _finish(flow):
+    """Tidies up. A failure of that is told, and takes no verdict's place."""
+    try:
+        flow.finish()
+    except Exception as error:  # noqa: BLE001
+        print("not tidied up: %s" % labkit.why(error))
+
+
 def _plain(bench, name):
     flow = bkp_flows.FLOWS[name](bench)
     try:
         flow.start()
         bkp_device.need(bench, flow.lanes)
         result = flow.run()
+        # Printed before tidying up, which may fail.
+        print(json.dumps(result, separators=(",", ":")))
     finally:
-        flow.finish()
-    print(json.dumps(result, separators=(",", ":")))
+        _finish(flow)
     return exit_code([result["pass"]], complete=True), ""
 
 
 def _deaths(bench, name, out, seconds):
     flow = bkp_flows.FLOWS[name](bench)
-    path = Path(out) / ("%s-api%s.json" % (name, bench.device.api))
-    run = Run(path, seconds, stamp=stamp())
+    build = stamp()
+    # A record for each build: that of a failed one is never written over.
+    path = Path(out) / ("%s-api%s-%s.json" % (name, bench.device.api, hashlib.sha256(build.encode()).hexdigest()[:8]))
+    run = Run(path, seconds, stamp=build)
     complete = False
     try:
         flow.start()
         bkp_device.need(bench, flow.lanes)
-        calls = run.case("calls of " + name, lambda: bkp_deaths.learn(flow), always=True)["calls"]
-        for when, call, nth in bkp_deaths.cases(calls):
+        learnt = run.case("calls of " + name, lambda: bkp_deaths.learn(flow), always=True)
+        for when, call, nth in bkp_deaths.cases(learnt["calls"][:learnt["to"]], learnt["from"]):
             run.case("%s %s %d" % (when, call, nth), lambda: bkp_deaths.death(flow, when, call, nth))
         complete = True
     except TimeUp:
         pass
     finally:
-        flow.finish()
-    return exit_code([case["pass"] for case in run.cases.values()], complete), " (%s)" % path
+        _finish(flow)
+    code, note = exit_code([case["pass"] for case in run.cases.values()], complete), ""
+    if run.raised:
+        # A case that raised may have met a real fault, whatever it did when it was run again.
+        code = NOT_SHOWN if code == PASSED else code
+        note = " raised: " + ", ".join(sorted(run.raised))
+    return code, "%s (%s)" % (note, path)
 
 
 def main(argv=None):

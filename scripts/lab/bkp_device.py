@@ -17,8 +17,16 @@ class NotBuilt(Exception):
 
 def safe_device(serial, runner=labkit.run_adb):
     """The device, or Refused: `labkit.guard` takes an emulator whose AVD name starts with "SabLab_" alone, so
-    never a phone and never Medium_Phone. A phone is sent nothing, and an emulator only asked its name."""
-    return labkit.Device(serial, runner)
+    never a phone and never Medium_Phone. A phone is sent nothing, and an emulator only asked its name.
+
+    The name is asked again before every command, since a port can change hands while a flow runs."""
+
+    def guarded(args, timeout=60):
+        if list(args[2:4]) != ["emu", "avd"]:
+            labkit.guard(serial, runner)
+        return runner(args, timeout=timeout)
+
+    return labkit.Device(serial, guarded)
 
 
 def send(bench, name, /, **args):
@@ -31,7 +39,8 @@ def send(bench, name, /, **args):
 
 
 def wait_for(bench, name, seconds=60):
-    """The answer of a command sent before, or None when the process ended or none came in time."""
+    """The answer of a command sent before, or None when the process ended or none came in time. A `failed`
+    answer is given back too: the store is still to be judged."""
     end = bench.clock() + seconds
     while True:
         text = bench.app_file("%s/%s.json" % (FOLDER, name))
@@ -41,8 +50,6 @@ def wait_for(bench, name, seconds=60):
             except ValueError:
                 found = None  # Half written.
             if found is not None:
-                if found.get("failed"):
-                    raise labkit.LabError("%s failed: %s" % (name, found.get("thrown", "?")))
                 return found
         if bench.clock() >= end or not bench.pid():
             return None
@@ -50,8 +57,12 @@ def wait_for(bench, name, seconds=60):
 
 
 def ask(bench, name, /, seconds=60, **args):
+    """A question, not a piece of work: a `failed` answer stops."""
     send(bench, name, **args)
-    return wait_for(bench, name, seconds)
+    found = wait_for(bench, name, seconds)
+    if found and found.get("failed"):
+        raise labkit.LabError("%s failed: %s" % (name, found.get("thrown", "?")))
+    return found
 
 
 def unknown_commands(bench):

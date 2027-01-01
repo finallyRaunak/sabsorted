@@ -154,6 +154,7 @@ class MarkerTest(unittest.TestCase):
 
     def test_not_found_where_it_must_be_shows_nothing(self):
         self.assertFalse(bkp_marker.judged(dict(self.PLAIN, files=[]))["seen"])
+        self.assertFalse(bkp_marker.judged(dict(self.PLAIN, app_lines=0))["seen"])
 
 
 class CommandLineTest(unittest.TestCase):

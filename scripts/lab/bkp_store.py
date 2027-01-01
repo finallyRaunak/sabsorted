@@ -2,6 +2,7 @@
 """Android's message store of a test emulator, read and written by the shell and root. Nothing the app says is
 used. Only `bkp_judge.Message` leaves: a number and a print, never a text or an address."""
 
+import hashlib
 import re
 import shlex
 
@@ -12,6 +13,9 @@ SMS = ("_id", "type", "date", "address", "body")
 PDU = ("_id", "msg_box", "date", "sub")
 PART = ("_id", "mid", "ct", "text")
 ADDR = ("type", "address")
+# The parts whose content is text in the row itself.
+WORDS = ("text/plain", "application/smil")
+NO_BYTES = hashlib.md5(b"").hexdigest()
 # Between two columns of the database's answer. Text columns are read as hex, so that no text can hold it.
 BETWEEN = "|"
 
@@ -83,16 +87,26 @@ def _provider(bench, uri, columns):
 
 
 def _part_hash(bench, part):
-    """The hash of a part's file, or "" where it holds its content as text."""
-    if bench.rooted:
-        if not part["_data"]:
-            return ""
+    """The hash of a part's bytes, or "" for words, which are in the print themselves. A part whose bytes cannot
+    be read stops: the same nothing read before and after would pass for the same picture."""
+    if bench.rooted and part["_data"]:
         out = bench.ask("su 0 md5sum %s" % shlex.quote(part["_data"]), 600)
-    elif part["ct"] in ("text/plain", "application/smil"):
+    elif part["ct"] in WORDS:
         return ""
+    elif bench.rooted:
+        if part["text"] is None:
+            raise labkit.LabError("A part of a picture message has no content")
+        return hashlib.md5(part["text"].encode()).hexdigest()
     else:
-        out = bench.ask("content read --uri content://mms/part/%d | md5sum" % int(part["_id"]), 600)
-    return out.split()[0]
+        # The pipe ends with md5sum's status, so that of the read is told apart from it.
+        read = "content read --uri content://mms/part/%d 2>/dev/null" % int(part["_id"])
+        out = bench.ask("exec 3>&1; s=$({ { %s; echo $? >&4; } | md5sum >&3; } 4>&1); echo status $s" % read, 600)
+        if "status 0" not in out.splitlines():
+            raise labkit.LabError("A part of a picture message could not be read")
+    found = re.match(r"([0-9a-f]{32})\s", out)
+    if not found or found.group(1) == NO_BYTES:
+        raise labkit.LabError("A part of a picture message could not be read")
+    return found.group(1)
 
 
 def _tables(bench):
@@ -156,6 +170,12 @@ def seed_mms(bench, address, body, date_s, thread):
     _insert(bench, "mms/%d/part" % row, seq=("i", 1), ct=("s", "image/png"), cl=("s", "made-up.png"))
     part = max(int(line.rsplit("_id=", 1)[1]) for line in bench.query("content://mms/%d/part" % row, "_id"))
     bench.shell("echo %s | content write --uri content://mms/part/%d" % (shlex.quote(body), part))
+    if bench.rooted:
+        written, = _database(bench, "part where _id=%d" % part, PART + ("_data",), ("text",))
+    else:
+        written = {"_id": part, "ct": "image/png", "text": None}
+    if _part_hash(bench, written) != hashlib.md5((body + "\n").encode()).hexdigest():
+        raise labkit.LabError("The picture of a seeded message was not written")
     return row
 
 

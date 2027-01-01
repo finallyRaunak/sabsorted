@@ -90,6 +90,11 @@ class BetweenTest(unittest.TestCase):
         self.assertEqual(found(doubled=[2]),
                          bkp_judge.judge_between([kept], [kept, coming], [kept, coming, message(2, 3)]))
 
+    def test_a_wrong_row_of_a_message_still_to_come_is_told(self):
+        coming = message(2, 2)
+
+        self.assertEqual(found(changed=[2]), bkp_judge.judge_between([], [coming], [message(2, 3, date=5)]))
+
     def test_a_removal_may_be_half_done(self):
         kept, going = message(1, 1), message(2, 2)
 

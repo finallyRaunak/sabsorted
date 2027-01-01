@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """What became of the messages, from what Android's store held before and after.
 
-A message is told by its print: kind, address, date, box, text and the hashes of its parts. Its row id is no part
+A message is told by its print: kind, address, date, box, text and the hashes of its parts. Whether it was read
+or seen is not judged here. Its row id is no part
 of it, since a restore gives a new one. Findings name a message by the number in its made-up text, or by kind and
 row id where it has none, never by what it says.
 """
@@ -81,15 +82,15 @@ def judge_alerts(posts, rows, arrived=()):
     }
 
 
-def judge_between(before, expected, now):
+def judge_between(before, expected, now, drafts=True):
     """The store right after a death, with the work half done: nothing that was there before and is to stay may be
-    gone, and nothing may be there beyond what was there or is to be. A picture being written is a draft that the
-    app never shows, and is left out."""
-    now = [each for each in now if each.box != DRAFT]
+    gone, and nothing may be there beyond what was there or is to be. With `drafts`, as at the moment of a death,
+    a picture being written is a draft that the app never shows, and is left out; after recovery none may be."""
+    now = [each for each in now if not (drafts and each.box == DRAFT)]
     old, new = (Counter((m.number, m.print) for m in side) for side in (before, expected))
     known = {(m.number, m.print): m for m in [*before, *expected]}
     stays = [known[key] for key, count in (old & new).items() for _ in range(count)]
     may = [known[key] for key, count in (old | new).items() for _ in range(count)]
     gone, more = judge(stays, now), judge(may, now)
-    return {"lost": sorted(set(gone["lost"] + gone["changed"]), key=str), "doubled": more["doubled"], "changed": [],
+    return {"lost": sorted(set(gone["lost"] + gone["changed"]), key=str), "doubled": more["doubled"], "changed": more["changed"],
             "extra": more["extra"]}
