@@ -2,6 +2,11 @@ package com.itoolverse.sabsorted.backup.run
 
 import com.itoolverse.sabsorted.data.user.OperationState
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -148,5 +153,40 @@ class BackupPileTest {
 
         assertEquals(0, readBefore)
         assertEquals(2, world.folder.files.size)
+    }
+
+    @Test
+    fun `a clean-up at start gives way to a run that waits`() {
+        fourFiles()
+        var left = 0
+        var job: Job? = null
+        var isStarted = false
+        world.folder.step = {
+            if (it == "before open" && !isStarted) {
+                isStarted = true
+                job =
+                    CoroutineScope(Dispatchers.Unconfined).launch(start = CoroutineStart.UNDISPATCHED) {
+                        world.runner.run(RunReason.WEEKLY)
+                    }
+            }
+            if (it == "before create") left = world.folder.files.size
+        }
+
+        runBlocking {
+            world.runner.cleanUp()
+            job?.join()
+        }
+
+        assertEquals(4, left)
+    }
+
+    @Test
+    fun `a tidying stops of itself before Android stops the job`() {
+        twoBackups()
+        world.folder.step = { if (it == "end of file") world.now += 9 * 60_000 }
+
+        assertEquals(RunEnd.Done, world.nextDay(RunReason.WEEKLY))
+
+        assertEquals(3, world.folder.files.size)
     }
 }
