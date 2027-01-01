@@ -11,12 +11,12 @@ import com.itoolverse.sabsorted.backup.file.RecordSource
 import com.itoolverse.sabsorted.backup.file.Unlock
 import com.itoolverse.sabsorted.data.db.DatabaseUnavailable
 import com.itoolverse.sabsorted.data.db.requireUser
-import com.itoolverse.sabsorted.data.store.StoreAnswer
 import com.itoolverse.sabsorted.data.user.OperationRow
 import com.itoolverse.sabsorted.data.user.OperationState
 import com.itoolverse.sabsorted.data.user.OperationType
 import com.itoolverse.sabsorted.data.user.RestoreSource
 import com.itoolverse.sabsorted.data.user.RestoreStateRow
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -26,6 +26,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.random.Random
 
 private const val LOOK_FILE = "look.db"
@@ -52,7 +53,8 @@ class RestoreEngine(
     private val told = MutableStateFlow(RestoreProgress())
     override val progress: Flow<RestoreProgress> = told
 
-    @Volatile private var isStopped = false
+    // Counts the stops asked for, so that a run queued before one still hears of it.
+    private val stops = AtomicInteger()
 
     // For a phone that cannot keep a key: until the process ends.
     private var heldKey: Pair<Long, BackupKey>? = null
@@ -71,6 +73,13 @@ class RestoreEngine(
             } catch (ignored: StoreSilent) {
                 val isReady = phone.access.isReady()
                 Looked.Unable(if (isReady) RestoreProblem.STORE_UNREADABLE else RestoreProblem.NO_ROLE)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (
+                // Such as a failed write of the working file. Its message may name a file.
+                @Suppress("TooGenericExceptionCaught", "SwallowedException") failed: Exception,
+            ) {
+                Looked.Unable(unexpected())
             } finally {
                 Scratch.delete(File(host.folder, LOOK_FILE))
                 host.files.forget(unlock)
@@ -104,7 +113,7 @@ class RestoreEngine(
         val isBegun =
             host.locks.removal.withLock {
                 endAll()
-                suspendRemoval(withSettings && !messagesOnly) &&
+                suspendRemoval() &&
                     // So that the key is not taken for a leftover before it is written down.
                     host.locks.restore.withLock { written(ready, withSettings, messagesOnly) }
             }
@@ -115,9 +124,10 @@ class RestoreEngine(
         return isBegun
     }
 
-    // Without the file's settings the bin's limit is the phone's own, over messages it did not see arrive.
-    private suspend fun suspendRemoval(bringsSettings: Boolean): Boolean =
-        bringsSettings || data.phoneState.update { it.copy(purgeSuspended = true, confirmedBinLimit = null) }
+    // Until this restore has finished with the file's limit saved: however else it ends, nothing is removed by a
+    // limit that was confirmed before the messages it brought.
+    private suspend fun suspendRemoval(): Boolean =
+        data.phoneState.update { it.copy(purgeSuspended = true, confirmedBinLimit = null) }
 
     private suspend fun written(
         ready: Looked.Ready,
@@ -168,7 +178,7 @@ class RestoreEngine(
 
     // A run hears of it between two messages; its lock is then free.
     private suspend fun endAll() {
-        isStopped = true
+        stops.incrementAndGet()
         host.locks.restore.withLock {
             data.databases.user { user ->
                 val unfinished = user.restores().unfinished()
@@ -257,14 +267,15 @@ class RestoreEngine(
     override suspend fun isUnfinished(): Boolean =
         data.databases.user { it.restores().unfinished().isNotEmpty() } != false
 
-    override suspend fun goOn() =
+    override suspend fun goOn() {
+        val seen = stops.get()
         withContext(dispatcher) {
             host.locks.restore.withLock {
-                isStopped = false
-                claimed()?.let { run(it) }
+                if (stops.get() == seen) claimed()?.let { run(it, seen) }
                 dropKeys()
             }
         }
+    }
 
     // The newest unfinished one is run, and any older is over.
     private suspend fun claimed(): OperationRow? =
@@ -275,19 +286,24 @@ class RestoreEngine(
             unfinished.lastOrNull()?.takeIf { user.restores().claim(it.id, it.state, owner, now) == 1 }
         }
 
-    private suspend fun run(operation: OperationRow) {
+    private suspend fun run(
+        operation: OperationRow,
+        seen: Int,
+    ) {
         told.value = RestoreProgress(OperationState.RUNNING)
         try {
             val state = data.databases.requireUser { it.restores().state(operation.id) }
             if (state == null) throw Halt(RestoreProblem.FILE_BROKEN)
-            // Left by a run that ended in the middle of a picture: only our own drafts, by their own ids.
-            deleteDrafts(data.databases.requireUser { it.restores().all() })
-            if (!phone.access.isReady()) throw Halt(RestoreProblem.NO_ROLE)
+            clearOwnDrafts(state)
             val source = sourceOf(state)
-            Scratch.open(host.driver, File(host.folder, RUN_FILE)).use { scratch ->
-                RestoreRun(phone, data, host, report(state)).run(state, source, scratch)
+            val limit =
+                Scratch.open(host.driver, File(host.folder, RUN_FILE)).use { scratch ->
+                    RestoreRun(phone, data, host, report(state, seen)).run(state, source, scratch)
+                }
+            // Marked done first: after an end between the two, removal stays suspended.
+            if (leave(operation.id, OperationState.DONE, null) && limit != null) {
+                data.phoneState.update { it.copy(purgeSuspended = false, confirmedBinLimit = limit) }
             }
-            leave(operation.id, OperationState.DONE, null)
         } catch (halted: Halt) {
             leave(operation.id, halted.state, halted.problem)
         } catch (refused: BackupFileException) {
@@ -299,17 +315,32 @@ class RestoreEngine(
             leave(operation.id, OperationState.PAUSED, problem)
         } catch (ignored: DatabaseUnavailable) {
             leave(operation.id, OperationState.PAUSED, RestoreProblem.DATA_UNAVAILABLE)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (
+            // It waits rather than being run into again at every start. The message may quote content.
+            @Suppress("TooGenericExceptionCaught", "SwallowedException") failed: Exception,
+        ) {
+            leave(operation.id, OperationState.PAUSED, unexpected())
         }
+    }
+
+    private fun unexpected() = if (phone.hasRoom()) RestoreProblem.DATA_UNAVAILABLE else RestoreProblem.STORAGE_FULL
+
+    // Left by a run that ended in the middle of a picture. This one's must be gone before it writes another id.
+    private suspend fun clearOwnDrafts(state: RestoreStateRow) {
+        deleteDrafts(data.databases.requireUser { it.restores().all() })
+        if (!phone.access.isReady()) throw Halt(RestoreProblem.NO_ROLE)
+        val left = data.databases.requireUser { it.restores().state(state.operationId)?.writingTrId }
+        if (left != null) throw Halt(RestoreProblem.STORE_UNREADABLE)
     }
 
     private suspend fun deleteDrafts(states: List<RestoreStateRow>) {
         states.forEach { state ->
             val trId = state.writingTrId ?: return@forEach
-            // Without an answer the state goes on naming it, for a later run.
-            val rows = (phone.adding.rowsWith(trId) as? StoreAnswer.Rows)?.value ?: return@forEach
-            // A message that reached its box is whole, and stays.
-            val isGone = rows.filter { it.isDraft }.all { phone.adding.deleteDraft(it.id, trId) }
-            if (isGone) data.databases.requireUser { it.restores().setWriting(state.operationId, null, null) }
+            if (phone.adding.removeDraft(trId)) {
+                data.databases.requireUser { it.restores().setWriting(state.operationId, null, null) }
+            }
         }
     }
 
@@ -317,41 +348,46 @@ class RestoreEngine(
         id: Long,
         state: OperationState,
         problem: RestoreProblem?,
-    ) {
-        data.databases.user { it.restores().leaveRunning(id, owner, state, problem?.name, phone.clock.nowMs()) }
+    ): Boolean {
+        val now = phone.clock.nowMs()
+        val left = data.databases.user { it.restores().leaveRunning(id, owner, state, problem?.name, now) }
         told.update { it.with(state = state, problem = problem) }
+        return left == 1
     }
 
-    private fun report(state: RestoreStateRow) =
-        object : RunReport {
-            override fun isStopped() = isStopped
+    private fun report(
+        state: RestoreStateRow,
+        seen: Int,
+    ) = object : RunReport {
+        override fun isStopped() = stops.get() != seen
 
-            override fun counted(
-                toAdd: Int,
-                merged: Merged,
-            ) {
-                told.update {
-                    RestoreProgress(
-                        OperationState.RUNNING,
-                        added = state.added,
-                        toAdd = state.added + toAdd,
-                        blocksNotTaken = merged.blocksNotTaken,
-                        choicesSkipped = merged.unknown,
-                    )
-                }
-            }
-
-            override fun unknownChoices(count: Int) {
-                told.update { it.with(choicesSkipped = it.choicesSkipped + count) }
-            }
-
-            override fun added(
-                added: Int,
-                skipped: Int,
-            ) {
-                told.update { it.with(added = state.added + added, skipped = skipped) }
+        override fun counted(
+            toAdd: Int,
+            merged: Merged,
+            blockedSenders: Int,
+        ) {
+            told.update {
+                RestoreProgress(
+                    OperationState.RUNNING,
+                    added = state.added,
+                    toAdd = state.added + toAdd,
+                    blockedSenders = blockedSenders,
+                    choicesSkipped = merged.unknown,
+                )
             }
         }
+
+        override fun unknownChoices(count: Int) {
+            told.update { it.with(choicesSkipped = it.choicesSkipped + count) }
+        }
+
+        override fun added(
+            added: Int,
+            skipped: Int,
+        ) {
+            told.update { it.with(added = state.added + added, skipped = skipped) }
+        }
+    }
 }
 
 private fun RestoreProgress.with(
@@ -360,4 +396,4 @@ private fun RestoreProgress.with(
     added: Int = this.added,
     skipped: Int = this.skipped,
     choicesSkipped: Int = this.choicesSkipped,
-) = RestoreProgress(state, problem, added, skipped, toAdd, blocksNotTaken, choicesSkipped)
+) = RestoreProgress(state, problem, added, skipped, toAdd, blockedSenders, choicesSkipped)

@@ -74,8 +74,8 @@ class RestoreProgress(
     val added: Int = 0,
     val skipped: Int = 0,
     val toAdd: Int = 0,
-    /** Blocks of the file that were not taken, as they would have hidden messages that show. */
-    val blocksNotTaken: Int = 0,
+    /** Senders the file's blocks newly block, whose messages are now under Blocked. */
+    val blockedSenders: Int = 0,
     /** Decisions of the file left out, as they name something this version does not know. */
     val choicesSkipped: Int = 0,
 )

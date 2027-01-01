@@ -12,12 +12,15 @@ import java.io.File
 private val TABLES =
     listOf(
         // One row for each message of the file. [pair_id] is its message on the phone, null while it is to be added.
-        "CREATE TABLE file (n INTEGER PRIMARY KEY, kind TEXT, fp TEXT, print TEXT, send_state TEXT, pair_id INTEGER, " +
+        "CREATE TABLE file (n INTEGER PRIMARY KEY, kind TEXT, fp TEXT, print TEXT, " +
+            "has_whole INTEGER, pair_id INTEGER, " +
             "is_compatible INTEGER NOT NULL DEFAULT 0)",
         "CREATE INDEX file_print ON file (print)",
-        "CREATE TABLE phone (kind TEXT, id INTEGER, print TEXT, xml_print TEXT, fp TEXT, date_ms INTEGER, " +
+        "CREATE TABLE phone (kind TEXT, id INTEGER, print TEXT, bare TEXT, xml_print TEXT, " +
+            "fp TEXT, date_ms INTEGER, " +
             "paired INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (kind, id))",
         "CREATE INDEX phone_print ON phone (kind, print)",
+        "CREATE INDEX phone_bare ON phone (kind, bare)",
         "CREATE INDEX phone_xml ON phone (kind, xml_print)",
         "CREATE INDEX phone_fp ON phone (kind, fp)",
         "CREATE INDEX phone_date ON phone (kind, date_ms)",
@@ -33,7 +36,7 @@ private val TABLES =
         "CREATE TABLE note (n INTEGER, binned INTEGER, archived INTEGER, spam INTEGER)",
         "CREATE INDEX note_n ON note (n)",
         // The prints of the choices that name no message of the file, as they come.
-        "CREATE TABLE orphan (print TEXT)",
+        "CREATE TABLE orphan (print TEXT, same TEXT, binned INTEGER, archived INTEGER, spam INTEGER)",
         "CREATE INDEX orphan_print ON orphan (print)",
     )
 

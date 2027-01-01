@@ -73,9 +73,6 @@ interface AddingStore {
     /** Null when the bytes cannot be written. */
     fun openPart(partId: Long): OutputStream?
 
-    /** The transaction id of picture message [id], null when it has none or cannot be read. */
-    fun trIdOf(id: Long): String?
-
     /** Every message row with [trId] as its transaction id. */
     fun rowsWith(trId: String): StoreAnswer<List<AddedRow>>
 

@@ -3,6 +3,7 @@ package com.itoolverse.sabsorted.data.user
 import androidx.room3.Dao
 import androidx.room3.Insert
 import androidx.room3.Query
+import com.itoolverse.sabsorted.data.model.MessageKind
 
 /** What is asked of user.db for restores. Every change of a state names the state and owner it expects. */
 @Dao
@@ -67,6 +68,20 @@ abstract class RestoreDao {
     abstract suspend fun setKey(
         id: Long,
         key: ByteArray?,
+    )
+
+    @Query("UPDATE restore_state SET blocked_senders = blocked_senders + :count WHERE operation_id = :id")
+    abstract suspend fun addBlocked(
+        id: Long,
+        count: Int,
+    )
+
+    /** The chat of the send record made for a message this restore added. */
+    @Query("UPDATE send SET chat_key = :chatKey WHERE kind = :kind AND provider_id = :providerId")
+    abstract suspend fun setSendChat(
+        kind: MessageKind,
+        providerId: Long,
+        chatKey: String,
     )
 
     @Query("UPDATE restore_state SET writing_record = :record, writing_tr_id = :trId WHERE operation_id = :id")

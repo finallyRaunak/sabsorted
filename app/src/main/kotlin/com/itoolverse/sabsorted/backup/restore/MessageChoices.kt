@@ -8,10 +8,10 @@ import com.itoolverse.sabsorted.backup.file.BackupRecord
 import com.itoolverse.sabsorted.data.db.DatabaseAccess
 import com.itoolverse.sabsorted.data.db.requireUser
 import com.itoolverse.sabsorted.data.decisions.CatchUp
-import com.itoolverse.sabsorted.data.decisions.PAGE
 import com.itoolverse.sabsorted.data.decisions.WriterLock
 import com.itoolverse.sabsorted.data.identity.OwnNumbers
 import com.itoolverse.sabsorted.data.identity.PRINT_RECIPE
+import com.itoolverse.sabsorted.data.identity.isPrintOf
 import com.itoolverse.sabsorted.data.identity.printsOf
 import com.itoolverse.sabsorted.data.model.MessageKind
 import com.itoolverse.sabsorted.data.model.MessageRef
@@ -21,6 +21,9 @@ import com.itoolverse.sabsorted.data.store.PhoneClock
 import com.itoolverse.sabsorted.data.user.MessageDecisionRow
 import com.itoolverse.sabsorted.data.user.UserDatabase
 import com.itoolverse.sabsorted.parser.Category
+
+/** Few, so that the hold that writes them is short. */
+internal const val NOTES_AT_ONCE = 50
 
 private enum class Hidden(
     val column: String,
@@ -52,7 +55,15 @@ internal fun noteChoice(
 ) {
     val n = note.n
     if (n == null) {
-        note.exactPrint?.let { scratch.run("INSERT INTO orphan (print) VALUES (?)", it) }
+        val print = note.exactPrint ?: return
+        scratch.run(
+            "INSERT INTO orphan (print, same, binned, archived, spam) VALUES (?, ?, ?, ?, ?)",
+            print,
+            sameness(note),
+            note.binAt != null,
+            note.archivedAt != null,
+            note.markedSpamAt != null,
+        )
     } else {
         scratch.run(
             "INSERT INTO note (n, binned, archived, spam) VALUES (?, ?, ?, ?)",
@@ -63,6 +74,33 @@ internal fun noteChoice(
         )
     }
 }
+
+// What tells that a note of the phone is the one of the file: what is kept as the file has it.
+private fun sameness(note: BackupRecord.MessageNote) =
+    listOf(
+        note.decidedAt,
+        note.starredAt,
+        note.notSpamAt,
+        note.keptAt,
+        named<Category>(note.correctedCategory),
+    ).joinToString("|")
+
+private fun sameness(
+    row: MessageDecisionRow,
+    note: BackupRecord.MessageNote,
+) = listOf(
+    row.decidedAt.takeIf { note.decidedAt != null },
+    row.starredAt,
+    row.notSpamAt,
+    row.keptAt,
+    row.correctedCategory,
+).joinToString("|")
+
+private val MessageDecisionRow.isDecision: Boolean
+    get() = listOf(starredAt, archivedAt, binAt, correctedCategory, notSpamAt, markedSpamAt).any { it != null }
+
+private val BackupRecord.MessageNote.isDecision: Boolean
+    get() = listOf(starredAt, archivedAt, binAt, correctedCategory, notSpamAt, markedSpamAt).any { it != null }
 
 @Suppress("LongParameterList") // What it reads and writes.
 internal class MessageChoices(
@@ -77,7 +115,7 @@ internal class MessageChoices(
     var unknown = 0
         private set
 
-    /** Applies [notes], at most [PAGE]. [recipe] is that of the file's prints. */
+    /** Applies [notes], at most [NOTES_AT_ONCE]. [recipe] is that of the file's prints. */
     suspend fun apply(
         notes: List<BackupRecord.MessageNote>,
         pairing: Pairing,
@@ -133,7 +171,7 @@ internal class MessageChoices(
             message: StoredMessage,
             isCompatibleOnly: Boolean,
         ) {
-            val mine = user.dao().notesAt(message.ref.kind, listOf(message.ref.id)).singleOrNull()
+            val mine = noteAt(message)
             val prints = printsOf(message, own)
             val base =
                 mine ?: MessageDecisionRow(
@@ -162,6 +200,15 @@ internal class MessageChoices(
         }
 
         // A message that is only compatible may be another: it gets nothing that hides it (DATA-42).
+        // An id can be given to another message: a note of that one is let go, to wait for its own.
+        private suspend fun noteAt(message: StoredMessage): MessageDecisionRow? {
+            val found = user.dao().notesAt(message.ref.kind, listOf(message.ref.id)).singleOrNull()
+            if (found == null || isPrintOf(found.exactPrint, message, own)) return found
+            val number = ++last
+            user.dao().updateNote(found.copy(providerId = null, unmatchedSince = clock.nowMs(), changeSeq = number))
+            return null
+        }
+
         @Suppress("CyclomaticComplexMethod") // One line for each field of a note.
         private suspend fun joined(
             n: Int,
@@ -193,10 +240,16 @@ internal class MessageChoices(
                     binAt = base.binAt ?: clock.nowMs().takeIf { Hidden.BINNED in hide },
                 )
             val isBinnedNow = merged.binAt != null && base.binAt == null
-            val isDecided = merged.holdsDecision && merged.copy(country = base.country) != base
+            // Nothing is marked decided that holds no decision, unless the file's note is an empty one by itself.
+            val decidedAt =
+                when {
+                    merged.isDecision -> note.decidedAt ?: clock.nowMs()
+                    !note.isDecision && !isCompatibleOnly -> note.decidedAt
+                    else -> null
+                }
             return merged.copy(
                 identicalCount = if (isBinnedNow) identical(message) else merged.identicalCount,
-                decidedAt = if (isDecided) note.decidedAt ?: clock.nowMs() else note.decidedAt,
+                decidedAt = decidedAt,
             )
         }
 
@@ -229,39 +282,72 @@ internal class MessageChoices(
         }
 
         // For a message the file does not hold: it waits for one, as any note whose message is away.
-        @Suppress("ReturnCount") // Each early answer is a note too incomplete to wait.
         suspend fun waiting(note: BackupRecord.MessageNote) {
             val kind = named<MessageKind>(note.kind) ?: return Unit.also { unknown++ }
-            val fingerprint = note.fingerprint ?: return
-            val print = note.exactPrint ?: return
-            val date = note.date ?: return
-            val held = user.dao().notesByFingerprint(listOf(fingerprint)).count { it.exactPrint == print }
-            val wanted = scratch.number("SELECT COUNT(*) FROM orphan WHERE print = ?", print) ?: 0
-            if (held >= wanted) return
-            val number = ++last
-            user.dao().insertNote(
+            val print = note.exactPrint
+            if (note.correctedCategory != null && named<Category>(note.correctedCategory) == null) unknown++
+            if (note.fingerprint == null || print == null || note.date == null) return
+            val held = user.dao().notesByFingerprint(listOf(note.fingerprint)).filter { it.exactPrint == print }
+            if (!isWanted(note, held)) return
+            val hide = Hidden.entries.filterTo(HashSet()) { it.of(note) != null && isRoomFor(it, print, held) }
+            val row =
                 MessageDecisionRow(
                     kind = kind,
                     providerId = null,
-                    fingerprint = fingerprint,
+                    fingerprint = note.fingerprint,
                     exactPrint = print,
                     recipe = PRINT_RECIPE,
-                    dateMs = date,
+                    dateMs = note.date,
                     starredAt = note.starredAt,
-                    archivedAt = note.archivedAt,
-                    binAt = note.binAt?.let { clock.nowMs() },
+                    archivedAt = note.archivedAt.takeIf { Hidden.ARCHIVED in hide },
+                    binAt = clock.nowMs().takeIf { Hidden.BINNED in hide },
                     identicalCount = note.identicalCount,
                     correctedCategory = named<Category>(note.correctedCategory),
                     country = note.country,
                     notSpamAt = note.notSpamAt,
-                    markedSpamAt = note.markedSpamAt,
-                    decidedAt = note.decidedAt ?: clock.nowMs(),
+                    markedSpamAt = note.markedSpamAt.takeIf { Hidden.SPAM in hide },
                     keptAt = note.keptAt,
                     unmatchedSince = clock.nowMs(),
-                    decidedSeq = number,
-                    changeSeq = number,
-                ),
+                    changeSeq = 0,
+                )
+            val isEmptyByItself = !note.isDecision && note.decidedAt != null
+            val decidedAt = if (row.isDecision || isEmptyByItself) note.decidedAt ?: clock.nowMs() else null
+            if (decidedAt == null && row.keptAt == null && row.country == null) return
+            val number = ++last
+            user.dao().insertNote(
+                row.copy(decidedAt = decidedAt, decidedSeq = decidedAt?.let { number }, changeSeq = number),
             )
+        }
+
+        // Not when the phone holds it already. Only a decision of the phone counts as holding one of the file.
+        private fun isWanted(
+            note: BackupRecord.MessageNote,
+            held: List<MessageDecisionRow>,
+        ): Boolean {
+            if (!note.isDecision && note.decidedAt == null) {
+                return held.none { it.country == note.country && it.keptAt == note.keptAt }
+            }
+            val same = held.count { it.decidedAt != null && sameness(it, note) == sameness(note) }
+            val wanted =
+                scratch.number(
+                    "SELECT COUNT(*) FROM orphan WHERE print = ? AND same = ?",
+                    note.exactPrint,
+                    sameness(note),
+                ) ?: 0
+            return same < wanted
+        }
+
+        // No more of identical messages are hidden than the file hid.
+        private fun isRoomFor(
+            hidden: Hidden,
+            print: String,
+            held: List<MessageDecisionRow>,
+        ): Boolean {
+            val alone = "SELECT COUNT(*) FROM orphan WHERE print = ? AND ${hidden.column} = 1"
+            val named =
+                "SELECT COUNT(*) FROM note t JOIN file f ON f.n = t.n WHERE f.print = ? AND t.${hidden.column} = 1"
+            val inFile = (scratch.number(alone, print) ?: 0) + (scratch.number(named, print) ?: 0)
+            return held.count(hidden::isOn) < inFile
         }
     }
 }

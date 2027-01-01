@@ -1,12 +1,11 @@
 // Puts into Android's store the messages of a file that the phone does not have: SMS a few at a time, a
 // picture message as a draft that is moved to its box once it is whole. Nothing here is held while the file is
-// read.
+// read. One the store refuses is tried once more by itself, then counted, and the rest go on.
 
 package com.itoolverse.sabsorted.backup.restore
 
 import com.itoolverse.sabsorted.backup.file.BackupRecord
 import com.itoolverse.sabsorted.backup.file.FilePart
-import com.itoolverse.sabsorted.data.db.DatabaseAccess
 import com.itoolverse.sabsorted.data.db.requireUser
 import com.itoolverse.sabsorted.data.identity.LAYOUT_TYPE
 import com.itoolverse.sabsorted.data.identity.OwnNumbers
@@ -19,12 +18,8 @@ import com.itoolverse.sabsorted.data.model.StoredMessage
 import com.itoolverse.sabsorted.data.store.AddedPart
 import com.itoolverse.sabsorted.data.store.AddedPicture
 import com.itoolverse.sabsorted.data.store.AddedSms
-import com.itoolverse.sabsorted.data.store.AddingStore
-import com.itoolverse.sabsorted.data.store.MessageStore
-import com.itoolverse.sabsorted.data.store.SmsAccess
 import com.itoolverse.sabsorted.data.store.StoreAnswer
 import com.itoolverse.sabsorted.data.sync.MOST_ADDED
-import com.itoolverse.sabsorted.data.sync.MessageWriter
 import com.itoolverse.sabsorted.data.sync.WriteResult
 import java.io.IOException
 import java.io.OutputStream
@@ -33,8 +28,8 @@ import kotlin.random.Random
 // So that a batch of long texts is not held whole.
 private const val MOST_CHARS = 500_000
 
-// Refused this often in a row, the store is not taking anything now.
-private const val MOST_REFUSED = 3
+// With this many refused and nothing of the file on the phone, the store is not taking anything.
+private const val REFUSED_AT_START = 20
 
 /** What one run of [Adding] goes by. */
 internal class AddingRun(
@@ -54,33 +49,43 @@ private class Draft(
     var isBroken = id <= 0
 }
 
-@Suppress("LongParameterList", "TooManyFunctions") // What it reads and writes, and each step of both kinds.
+@Suppress("TooManyFunctions") // Each step of both kinds.
 internal class Adding(
-    private val store: MessageStore,
-    private val adding: AddingStore,
-    private val databases: DatabaseAccess,
-    private val writer: MessageWriter,
-    private val access: SmsAccess,
+    private val phone: RestorePhone,
+    private val data: RestoreData,
     private val own: OwnNumbers,
-    private val hasRoom: (bytes: Long) -> Boolean,
     private val run: AddingRun,
 ) : PartsTaker {
+    private val unsent = UnsentRecords(data.databases, phone.formatter, phone.clock, own)
     private val waiting = mutableListOf<FileMessage>()
     private var chars = 0
     private var draft: Draft? = null
-    private var refused = 0
     private var added = 0
+
+    // Refused pictures, which the next going through of the file tries once more.
+    private val refusedPictures = mutableSetOf<Int>()
+    private var isSecondTry = false
     var skipped = 0
         private set
 
     // A record that was cut is not in the pairing, and is not wanted.
-    private fun isWanted(n: Int) = run.pairing.printOf(n) != null && run.pairing.partnerOf(n) == null
+    private fun isWanted(n: Int) =
+        (!isSecondTry || n in refusedPictures) &&
+            run.pairing.printOf(n) != null &&
+            !run.pairing.isPaired(n)
+
+    /** True when the file is to be gone through once more, for the pictures that were refused. */
+    fun tryRefusedAgain(): Boolean {
+        val isNeeded = !isSecondTry && refusedPictures.isNotEmpty()
+        isSecondTry = true
+        return isNeeded
+    }
 
     @Suppress("ThrowsCount") // One for each reason not to go on.
     private fun check(bytes: Long) {
         if (run.isStopped()) throw Halt(RestoreProblem.ENDED)
-        if (!access.isReady()) throw Halt(RestoreProblem.NO_ROLE)
-        if (!hasRoom(bytes)) throw Halt(RestoreProblem.STORAGE_FULL)
+        if (!phone.access.isReady()) throw Halt(RestoreProblem.NO_ROLE)
+        if (!phone.hasRoom(bytes)) throw Halt(RestoreProblem.STORAGE_FULL)
     }
 
     // The same bytes as were gone through before give the same message.
@@ -111,7 +116,7 @@ internal class Adding(
                 hasLayout = record.parts.any { it.type.startsWith(LAYOUT_TYPE, ignoreCase = true) },
                 size = size,
             )
-        val made = Draft(record.n, trId, adding.insertDraft(picture))
+        val made = Draft(record.n, trId, phone.adding.insertDraft(picture))
         draft = made
         record.parts.filterNot { it.leftOut }.forEach { startPart(made, it) }
     }
@@ -126,7 +131,7 @@ internal class Adding(
         val inline = part.text
         if (isText && inline == null && (part.size ?: 0) > 0) return
         val text = inline.orEmpty().takeIf { isText }
-        val id = adding.addPart(draft.id, AddedPart(part.index, part.type, part.name, text))
+        val id = phone.adding.addPart(draft.id, AddedPart(part.index, part.type, part.name, text))
         if (id <= 0) {
             draft.isBroken = true
         } else if (!isText) {
@@ -155,7 +160,7 @@ internal class Adding(
         try {
             val stream =
                 draft.streams[index]
-                    ?: adding.openPart(draft.partIds.getValue(index))?.also { draft.streams[index] = it }
+                    ?: phone.adding.openPart(draft.partIds.getValue(index))?.also { draft.streams[index] = it }
             if (stream == null) {
                 draft.isBroken = true
                 return
@@ -170,7 +175,7 @@ internal class Adding(
     override suspend fun message(message: FileMessage) {
         if (message.message.ref.kind == MessageKind.MMS) {
             picture(message)
-        } else if (isWanted(message.n)) {
+        } else if (!isSecondTry && isWanted(message.n)) {
             if (!isAsBefore(message)) changed()
             waiting += message
             chars += message.message.body.length
@@ -192,49 +197,65 @@ internal class Adding(
                     message.message.parts
                         .first { it.index == part.index }
                         .text
-                val id = adding.addPart(made.id, AddedPart(part.index, part.type, part.name, text))
+                val id = phone.adding.addPart(made.id, AddedPart(part.index, part.type, part.name, text))
                 if (id <= 0) made.isBroken = true
             }
         finish(made, message)
     }
 
+    // Read and compared before the hold: inside it only the move, as reading hashes every part.
     private suspend fun finish(
         made: Draft,
         message: FileMessage,
     ) {
         closeStreams(made)
-        val ref = MessageRef(MessageKind.MMS, made.id)
-        val isWhole = !made.isBroken && isWhole(store.read(listOf(ref)).orSilent().singleOrNull(), message.message)
-        var moved: StoredMessage? = null
-        if (isWhole) {
+        val wanted = message.message
+        val found =
+            if (made.isBroken) {
+                null
+            } else {
+                phone.store
+                    .read(listOf(MessageRef(MessageKind.MMS, made.id)))
+                    .orSilent()
+                    .singleOrNull()
+                    ?.takeIf { isWhole(it, wanted) }
+            }
+        var moved: Added? = null
+        if (found != null) {
             check(0)
             hold {
-                if (adding.moveToBox(made.id, made.trId, message.message.box, message.message.isRead)) {
-                    moved = store.read(listOf(ref)).orSilentOrNull()?.singleOrNull()
+                if (phone.adding.moveToBox(made.id, made.trId, wanted.box, wanted.isRead)) {
+                    val inBox = found.movedTo(wanted)
+                    moved = Added(inBox, message.sendState, made.trId)
                 }
-                listOfNotNull(moved)
+                listOfNotNull(moved).also { unsent.write(it) }.map { it.message }
             }
         }
         draft = null
-        val inStore = moved
-        if (inStore == null) {
-            // Left half written it would never be seen: it goes, and is counted.
-            if (!adding.deleteDraft(made.id, made.trId) && made.id > 0) throw Halt(RestoreProblem.STORE_UNREADABLE)
-            setWriting(null, null)
-            refuse()
+        val done = moved
+        if (done == null) {
+            // Without the role or the space that is the reason, not the message.
+            check(0)
+            remove(made)
+            refusePicture(message.n)
             return
         }
-        run.pairing.added(message.n, inStore)
+        run.pairing.added(message.n, done.message)
+        unsent.followRows(listOf(done))
         setWriting(null, null)
         count(1)
     }
 
+    // Until the store has said that the row is gone, its id stays written down.
+    private suspend fun remove(made: Draft) {
+        if (!phone.adding.removeDraft(made.trId)) throw Halt(RestoreProblem.STORE_UNREADABLE)
+        setWriting(null, null)
+    }
+
     private fun isWhole(
-        found: StoredMessage?,
+        found: StoredMessage,
         wanted: StoredMessage,
     ): Boolean {
-        if (found == null) return false
-
         fun partsOf(message: StoredMessage) =
             message.parts.map { listOf(mimeType(it), it.text, it.sha256) }.sortedBy { it.toString() }
 
@@ -249,12 +270,12 @@ internal class Adding(
         draft.streams.clear()
     }
 
-    // A draft the file did not finish. Its row goes at once; the state still names it should that fail.
+    // A draft the file did not finish.
     private suspend fun discard() {
         val made = draft ?: return
         draft = null
         closeStreams(made)
-        if (made.id <= 0 || adding.deleteDraft(made.id, made.trId)) setWriting(null, null)
+        remove(made)
     }
 
     /** Adds what is still waiting. */
@@ -266,40 +287,55 @@ internal class Adding(
     private suspend fun flush() {
         if (waiting.isEmpty()) return
         check(chars.toLong())
-        val ids = LinkedHashMap<Long, FileMessage>()
-        var asked = 0
-        var inStore = emptyList<StoredMessage>()
-        hold {
-            for (message in waiting) {
-                if (run.isStopped() || !access.isReady()) break
-                asked++
-                val id = adding.insertSms(smsOf(message.message))
-                if (id > 0) ids[id] = message
-            }
-            val refs = ids.keys.map { MessageRef(MessageKind.SMS, it) }
-            inStore = if (refs.isEmpty()) emptyList() else store.read(refs).orSilentOrNull().orEmpty()
-            inStore
-        }
-        inStore.forEach { found -> ids[found.ref.id]?.let { run.pairing.added(it.n, found) } }
-        count(ids.size)
-        // Those not asked for stay to be added at the next run.
-        val isCut = asked < waiting.size
-        val failed = asked - ids.size
+        val batch = waiting.toList()
         waiting.clear()
         chars = 0
-        if (failed > 0) {
+        val refused = insert(batch)
+        refused.forEach { one ->
             check(0)
-            repeat(failed) { refuse() }
-        } else if (ids.isNotEmpty()) {
-            refused = 0
+            if (insert(listOf(one)).isNotEmpty()) refuse()
         }
-        if (isCut) check(0)
+    }
+
+    // One hold. Returns those the store refused; those not asked for stay to be added at a later run.
+    private suspend fun insert(batch: List<FileMessage>): List<FileMessage> {
+        val refused = mutableListOf<FileMessage>()
+        val inStore = LinkedHashMap<Int, Added>()
+        var isSilent = false
+        var asked = 0
+        hold {
+            val ids = LinkedHashMap<Long, FileMessage>()
+            for (message in batch) {
+                if (run.isStopped() || !phone.access.isReady()) break
+                asked++
+                val id = phone.adding.insertSms(smsOf(message.message))
+                if (id > 0) ids[id] = message else refused += message
+            }
+            val refs = ids.keys.map { MessageRef(MessageKind.SMS, it) }
+            val answer = if (refs.isEmpty()) StoreAnswer.Rows(emptyList()) else phone.store.read(refs)
+            isSilent = answer !is StoreAnswer.Rows
+            val found = (answer as? StoreAnswer.Rows)?.value.orEmpty().associateBy { it.ref.id }
+            ids.forEach { (id, message) ->
+                // Silent: noted as inserted, so that no code of it rings and no chat leaves the archive.
+                val read = found[id] ?: message.message.at(id).takeIf { isSilent }
+                if (read != null) inStore[message.n] = Added(read, message.sendState)
+            }
+            unsent.write(inStore.values.toList())
+            inStore.values.map { it.message }
+        }
+        inStore.forEach { (n, one) -> run.pairing.added(n, one.message) }
+        unsent.followRows(inStore.values.toList())
+        count(inStore.size)
+        // The next run pairs them and gives them what the file says of them.
+        if (isSilent) throw Halt(RestoreProblem.STORE_UNREADABLE)
+        if (asked < batch.size) check(0)
+        return refused
     }
 
     private suspend fun hold(insert: suspend () -> List<StoredMessage>) {
         var hasRun = false
         val result =
-            writer.addLocked {
+            data.writer.addLocked {
                 hasRun = true
                 insert()
             }
@@ -310,22 +346,35 @@ internal class Adding(
         }
     }
 
+    private fun refusePicture(n: Int) {
+        if (isSecondTry) {
+            refuse()
+        } else {
+            refusedPictures += n
+            stopIfNothingIsTaken(refusedPictures.size + skipped)
+        }
+    }
+
     private fun refuse() {
         skipped++
         run.onAdded(added, skipped)
-        if (++refused >= MOST_REFUSED) throw Halt(RestoreProblem.STORE_UNREADABLE)
+        if (!isSecondTry) stopIfNothingIsTaken(refusedPictures.size + skipped)
+    }
+
+    private fun stopIfNothingIsTaken(refused: Int) {
+        if (refused >= REFUSED_AT_START && run.pairing.paired() == 0) throw Halt(RestoreProblem.STORE_UNREADABLE)
     }
 
     private suspend fun count(more: Int) {
         added += more
-        databases.requireUser { it.restores().addAdded(run.operationId, more) }
+        data.databases.requireUser { it.restores().addAdded(run.operationId, more) }
         run.onAdded(added, skipped)
     }
 
     private suspend fun setWriting(
         n: Int?,
         trId: String?,
-    ) = databases.requireUser { it.restores().setWriting(run.operationId, n, trId) }
+    ) = data.databases.requireUser { it.restores().setWriting(run.operationId, n, trId) }
 
     private fun smsOf(message: StoredMessage) =
         AddedSms(
@@ -338,5 +387,21 @@ internal class Adding(
         )
 }
 
-// Inside a hold nothing may be thrown: what is in the store is in it.
-private fun <T> StoreAnswer<T>.orSilentOrNull(): T? = (this as? StoreAnswer.Rows)?.value
+private fun StoredMessage.at(id: Long) =
+    StoredMessage(MessageRef(ref.kind, id), box, parties, body, dateMs, dateSentMs, isRead, subId, threadId)
+
+private fun StoredMessage.movedTo(wanted: StoredMessage) =
+    StoredMessage(
+        ref,
+        wanted.box,
+        parties,
+        body,
+        dateMs,
+        dateSentMs,
+        wanted.isRead,
+        subId,
+        threadId,
+        subject,
+        parts,
+        notice,
+    )

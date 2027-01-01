@@ -1,26 +1,15 @@
 // The rules and lists of a file joined to the phone's (DATA-31). What the phone holds, removed or not, wins.
-// No message that shows moves to Spam or Blocked by this, not even after a death in between.
+// No message that shows moves to Spam by this, not even after a death in between. A block does move it.
 
 package com.itoolverse.sabsorted.backup.restore
 
 import androidx.room3.withWriteTransaction
 import com.itoolverse.sabsorted.backup.file.BackupRecord
-import com.itoolverse.sabsorted.data.db.DatabaseAccess
 import com.itoolverse.sabsorted.data.db.requireDerived
 import com.itoolverse.sabsorted.data.db.requireUser
-import com.itoolverse.sabsorted.data.decisions.CatchUp
-import com.itoolverse.sabsorted.data.decisions.PAGE
-import com.itoolverse.sabsorted.data.decisions.WriterLock
-import com.itoolverse.sabsorted.data.decisions.isShowing
-import com.itoolverse.sabsorted.data.derived.MessageRow
-import com.itoolverse.sabsorted.data.model.MessageKind
-import com.itoolverse.sabsorted.data.model.MessageRef
-import com.itoolverse.sabsorted.data.store.MessageStore
-import com.itoolverse.sabsorted.data.sync.MessageWriter
-import com.itoolverse.sabsorted.data.sync.Origin
+import com.itoolverse.sabsorted.data.decisions.snapshot
+import com.itoolverse.sabsorted.data.model.MessagePlace
 import com.itoolverse.sabsorted.data.sync.PassEnd
-import com.itoolverse.sabsorted.data.sync.Rebuild
-import com.itoolverse.sabsorted.data.sync.WriteResult
 import com.itoolverse.sabsorted.data.user.ChatDecisionRow
 import com.itoolverse.sabsorted.data.user.SenderCorrectionRow
 import com.itoolverse.sabsorted.data.user.SenderList
@@ -32,9 +21,10 @@ import com.itoolverse.sabsorted.parser.Category
 
 /** What of the file's rules was not taken. */
 internal class Merged(
-    val blocksNotTaken: Int = 0,
     val unknown: Int = 0,
 )
+
+private val SHOWING = listOf(MessagePlace.INBOX, MessagePlace.ARCHIVE)
 
 /** The rows to write, all under one change number. */
 private class Plan {
@@ -42,119 +32,107 @@ private class Plan {
     val corrections = mutableListOf<SenderCorrectionRow>()
     val spam = mutableListOf<SpamRuleRow>()
     val chats = mutableListOf<ChatDecisionRow>()
-    var blocksNotTaken = 0
 
     /** Rules with a name this version does not know. */
     var unknown = 0
 
     val isEmpty get() = senders.isEmpty() && corrections.isEmpty() && spam.isEmpty() && chats.isEmpty()
+
+    val blockedSenders: Int
+        get() =
+            senders
+                .filter { it.list == SenderList.BLOCKED && it.removedAt == null }
+                .distinctBy { it.senderKey }
+                .size
 }
 
-@Suppress("LongParameterList", "TooManyFunctions") // What it reads and writes, and one plan for each table.
+@Suppress("TooManyFunctions") // One plan for each table.
 internal class RuleMerge(
-    private val store: MessageStore,
-    private val databases: DatabaseAccess,
-    private val writer: MessageWriter,
-    private val rebuild: Rebuild,
-    private val lock: WriterLock,
-    private val catchUp: CatchUp,
+    private val phone: RestorePhone,
+    private val data: RestoreData,
 ) {
-    suspend fun merge(choices: FileChoices): Merged {
+    /**
+     * Blocks are taken also where messages show: the person made them. How many senders are newly blocked is
+     * counted in the state of restore [operationId], with the rules themselves.
+     */
+    suspend fun merge(
+        choices: FileChoices,
+        operationId: Long,
+    ): Merged {
         if (!choices.hasRules) return Merged()
-        sortAll()
-        return lock.withLock {
-            ensure(catchUp.runLocked())
-            val showing = showingSenders()
-            val first = databases.requireUser { planned(it, choices, showing, 0) }
-            if (!first.isEmpty) write(choices, showing)
-            Merged(first.blocksNotTaken, first.unknown)
-        }
+        writeMissingRows(phone, data)
+        val first = data.databases.requireUser { planned(it, choices, 0) }
+        if (!first.isEmpty) write(choices, operationId)
+        return Merged(first.unknown)
     }
 
     private fun ensure(isThere: Boolean) {
         if (!isThere) throw Halt(RestoreProblem.DATA_UNAVAILABLE)
     }
 
-    // Every message of the phone gets a sorted row first: only one that has a row can be held where it is.
-    private suspend fun sortAll() {
-        MessageKind.entries.forEach { kind ->
-            var after = Long.MIN_VALUE
-            while (true) {
-                val ids = store.stubs(kind, after, PAGE).orSilent().map { it.ref.id }
-                if (ids.isEmpty()) break
-                after = ids.last()
-                writeMissing(kind, ids)
-            }
-        }
-        ensure(rebuild.run() == PassEnd.CLEAN)
-    }
-
-    private suspend fun writeMissing(
-        kind: MessageKind,
-        ids: List<Long>,
-    ) {
-        val known = databases.requireDerived { it.dao().rowsAt(kind, ids) }.mapTo(HashSet()) { it.providerId }
-        val missing = ids.filterNot(known::contains).map { MessageRef(kind, it) }
-        if (missing.isEmpty()) return
-        val written = writer.write(store.read(missing).orSilent(), Origin.REBUILD)
-        ensure(written == WriteResult.WRITTEN || written == WriteResult.UNARCHIVE_PENDING)
-    }
-
-    // The number is taken first and the rows are held by it before anything is written under it: a decision
-    // made meanwhile takes a later one, and after a death nothing has moved.
     private suspend fun write(
         choices: FileChoices,
-        showing: Set<String>,
+        operationId: Long,
     ) {
-        val number =
-            databases.requireUser { user ->
-                user.withWriteTransaction {
-                    val info = checkNotNull(user.dao().info())
-                    user.dao().putInfo(info.copy(lastChange = info.lastChange + 1))
-                    info.lastChange + 1
-                }
-            }
-        holdShowing(number)
-        databases.requireUser { user ->
+        do {
+            val words = data.databases.requireUser { it.wordRulesSeq() }
+            ensure(data.rebuild.run() == PassEnd.CLEAN)
+            val isWritten = data.lock.withLock { writeLocked(choices, operationId, words) }
+        } while (!isWritten)
+    }
+
+    // False when the person made a word rule since [words], which the rows were not yet tried on. The number is
+    // taken in the same step as that is seen: a rule made from here on takes a later one, and is still tried.
+    // The rows are held by it before anything is written under it, so that after a death nothing has moved.
+    private suspend fun writeLocked(
+        choices: FileChoices,
+        operationId: Long,
+        words: Long,
+    ): Boolean {
+        ensure(data.catchUp.runLocked())
+        val taken = data.databases.requireUser { reserve(it, words) } ?: return false
+        val (generation, number) = taken
+        data.databases.requireDerived { it.dao().holdAll(SHOWING, number) }
+        data.databases.requireUser { user ->
             user.withWriteTransaction {
-                val plan = planned(user, choices, showing, number)
+                val info = user.dao().info()
+                ensure(info != null && info.generationId == generation && info.lastChange >= number)
+                val plan = planned(user, choices, number)
                 plan.senders.forEach { user.dao().upsertSenderRule(it) }
                 plan.corrections.forEach { user.dao().upsertCorrection(it) }
                 plan.spam.forEach { user.dao().upsertSpamRule(it) }
                 plan.chats.forEach { user.dao().upsertChatDecision(it) }
+                user.restores().addBlocked(operationId, plan.blockedSenders)
             }
         }
-        ensure(catchUp.runLocked())
+        ensure(data.catchUp.runLocked())
+        return true
     }
 
-    private suspend fun showingPages(work: suspend (List<MessageRow>) -> Unit) {
-        var after = 0L
-        do {
-            val rows = databases.requireDerived { it.dao().allRows(after, PAGE) }
-            work(rows.filter { it.placement.isShowing })
-            after = rows.lastOrNull()?.rowId ?: after
-        } while (rows.size == PAGE)
-    }
-
-    private suspend fun showingSenders(): Set<String> =
-        buildSet { showingPages { rows -> rows.forEach { row -> row.senderKey?.let(::add) } } }
-
-    // held_seq keeps a sender rule from moving a row, rules_seq a word rule. A page in one transaction.
-    private suspend fun holdShowing(number: Long) =
-        showingPages { rows ->
-            databases.requireDerived { derived ->
-                derived.withWriteTransaction { rows.forEach { derived.dao().updateRow(it.heldAt(number)) } }
+    // The generation and a new change number of it, or null.
+    private suspend fun reserve(
+        user: UserDatabase,
+        words: Long,
+    ): Pair<String, Long>? =
+        user.withWriteTransaction {
+            if (user.wordRulesSeq() != words) {
+                null
+            } else {
+                val info = checkNotNull(user.dao().info())
+                user.dao().putInfo(info.copy(lastChange = info.lastChange + 1))
+                info.generationId to info.lastChange + 1
             }
         }
+
+    private suspend fun UserDatabase.wordRulesSeq() = snapshot(anyAbroad = false).wordRulesSeq
 
     private suspend fun planned(
         user: UserDatabase,
         choices: FileChoices,
-        showing: Set<String>,
         number: Long,
     ): Plan =
         Plan().also { plan ->
-            planSenders(plan, user.dao().senderRules(), choices.senders, showing, number)
+            planSenders(plan, user.dao().senderRules(), choices.senders, number)
             planCorrections(plan, user.dao().corrections(), choices.corrections, number)
             planSpam(plan, user.dao().spamRules(), choices.spam, number)
             planChats(plan, user.dao().allChatDecisions(), choices.chats, number)
@@ -164,7 +142,6 @@ internal class RuleMerge(
         plan: Plan,
         mine: List<SenderRuleRow>,
         theirs: List<BackupRecord.SenderNote>,
-        showing: Set<String>,
         number: Long,
     ) {
         val rows = mine.associateByTo(LinkedHashMap()) { it.senderKey to it.list }
@@ -172,41 +149,39 @@ internal class RuleMerge(
         theirs.sortedBy { it.createdAt }.forEach { note ->
             val list = named<SenderList>(note.list) ?: return@forEach run { plan.unknown++ }
             val key = note.senderKey to list
+            // A row of this phone, also a removed one, stays as it is.
             if (key in rows && key !in added) return@forEach
-            // A block takes no notice of what was showing, so one that would hide such a message is left out.
-            if (list == SenderList.BLOCKED && note.removedAt == null && note.senderKey in showing) {
-                plan.blocksNotTaken++
-                return@forEach
-            }
-            val row = SenderRuleRow(note.senderKey, list, note.createdAt, note.removedAt, number)
-            if (note.removedAt == null && !outdoes(row, rows, added)) return@forEach
+            var row = SenderRuleRow(note.senderKey, list, note.createdAt, note.removedAt, number)
+            if (row.removedAt == null) row = settled(row, rows, added)
             rows[key] = row
             added[key] = row
         }
         plan.senders += added.values
     }
 
-    // Blocked and trusted cannot both be live: the later one stays. False when that is the one already there.
+    // Blocked and trusted cannot both be live: the later choice counts, and the other is written as removed.
     @Suppress("ReturnCount") // Each early answer settles which of two stays.
-    private fun outdoes(
+    private fun settled(
         row: SenderRuleRow,
         rows: MutableMap<Pair<String, SenderList>, SenderRuleRow>,
         added: MutableMap<Pair<String, SenderList>, SenderRuleRow>,
-    ): Boolean {
+    ): SenderRuleRow {
         val opposite =
             when (row.list) {
                 SenderList.BLOCKED -> SenderList.TRUSTED
                 SenderList.TRUSTED -> SenderList.BLOCKED
-                else -> return true
+                else -> return row
             }
         val key = row.senderKey to opposite
-        val other = rows[key]?.takeIf { it.removedAt == null } ?: return true
-        if (other.createdAt >= row.createdAt) return false
+        val other = rows[key]?.takeIf { it.removedAt == null } ?: return row
+        if (other.createdAt >= row.createdAt) return row.removedAt(other.createdAt)
         val ended = SenderRuleRow(other.senderKey, other.list, other.createdAt, row.createdAt, row.changeSeq)
         rows[key] = ended
         added[key] = ended
-        return true
+        return row
     }
+
+    private fun SenderRuleRow.removedAt(at: Long) = SenderRuleRow(senderKey, list, createdAt, at, changeSeq)
 
     private fun planCorrections(
         plan: Plan,
@@ -260,54 +235,10 @@ internal class RuleMerge(
         number: Long,
     ) {
         val rows = mine.associateBy { it.chatKey }
-        theirs.distinctBy { it.chatKey }.forEach { note ->
-            val row = rows[note.chatKey]
-            val pinned = row?.pinnedAt ?: note.pinnedAt
-            val muted = row?.mutedAt ?: note.mutedAt
-            if (pinned != row?.pinnedAt || muted != row?.mutedAt) {
-                plan.chats += ChatDecisionRow(note.chatKey, pinned, muted, number)
-            }
-        }
+        // A row of this phone wins, also an empty one: the person unpinned or unmuted.
+        theirs
+            .distinctBy { it.chatKey }
+            .filter { it.chatKey !in rows && (it.pinnedAt != null || it.mutedAt != null) }
+            .forEach { plan.chats += ChatDecisionRow(it.chatKey, it.pinnedAt, it.mutedAt, number) }
     }
 }
-
-private fun MessageRow.heldAt(number: Long) =
-    MessageRow(
-        rowId,
-        kind,
-        providerId,
-        fingerprint,
-        exactPrint,
-        recipe,
-        chatKey,
-        partyMark,
-        senderKey,
-        keyAssumed,
-        dateMs,
-        listDateMs,
-        box,
-        isRead,
-        simSubId,
-        threadId,
-        senderKind,
-        messageType,
-        senderCheck,
-        brandId,
-        ruleCategory,
-        ruleReason,
-        ruleWarnings,
-        scamFinding,
-        codeProtected,
-        codeAlerted,
-        wordRuleIds,
-        rulesSeq = number,
-        heldSeq = number,
-        ruleVersion = ruleVersion,
-        sortedAt = sortedAt,
-        tags = tags,
-        category = category,
-        reason = reason,
-        placement = placement,
-        warnings = warnings,
-        contentPrints = contentPrints,
-    )

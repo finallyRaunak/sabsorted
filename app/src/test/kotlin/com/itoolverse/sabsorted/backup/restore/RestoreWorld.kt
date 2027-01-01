@@ -48,6 +48,9 @@ internal class FakeFile(
 internal class FakeFiles : RestoreFiles {
     var file = FakeFile(emptyList())
 
+    /** Reads a real file in the place of the list, where set. */
+    var real: ((FileToRestore) -> RecordSource)? = null
+
     /** Reads of the file so far, and what happens at each. */
     var reads = 0
     var onRead: (read: Int) -> Unit = {}
@@ -57,6 +60,7 @@ internal class FakeFiles : RestoreFiles {
         file: FileToRestore,
         unlock: Unlock,
     ): RecordSource {
+        real?.let { return it(file) }
         val opened = this.file
         return object : RecordSource {
             override val id = opened.id
@@ -161,6 +165,7 @@ internal class RestoreWorld : ExternalResource() {
                 sync.rebuild,
                 sync.lock,
                 sync.catchUp,
+                lightPass = { sync.pass.run() },
                 unmatched = {
                     UnmatchedNotes(sync.store, sync.databases, sync.writer, sync.phone, own).tryAgain()
                 },

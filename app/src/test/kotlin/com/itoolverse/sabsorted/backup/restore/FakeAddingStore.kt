@@ -1,6 +1,5 @@
 package com.itoolverse.sabsorted.backup.restore
 
-import com.itoolverse.sabsorted.data.fake.Died
 import com.itoolverse.sabsorted.data.fake.FakeMessageStore
 import com.itoolverse.sabsorted.data.model.MessageBox
 import com.itoolverse.sabsorted.data.model.MessageKind
@@ -17,6 +16,9 @@ import kotlinx.coroutines.runBlocking
 import java.io.ByteArrayOutputStream
 import java.io.OutputStream
 import java.security.MessageDigest
+
+/** The process is gone. An Error, as nothing of a restore is to catch it. */
+internal class Ended : Error()
 
 internal fun shaOf(bytes: ByteArray): String =
     MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
@@ -35,6 +37,14 @@ internal class FakeAddingStore(
     var steps = 0
         private set
 
+    /** A message with this word in its text or subject is refused every time. */
+    var badWord: String? = null
+
+    /** A draft whose row is written and whose addresses are refused. */
+    var halfDraft = false
+
+    private fun isBad(text: String?) = badWord?.let { text?.contains(it) } == true
+
     /** Runs after each write, to let something happen in between. */
     var after: (write: String) -> Unit = {}
 
@@ -50,7 +60,7 @@ internal class FakeAddingStore(
     val writes = mutableListOf<String>()
 
     private fun step() {
-        if (++steps >= dieAt) throw Died()
+        if (++steps >= dieAt) throw Ended()
     }
 
     @Suppress("ReturnCount") // Each way a write does nothing.
@@ -75,42 +85,50 @@ internal class FakeAddingStore(
         }
 
     override fun insertSms(sms: AddedSms): Long =
-        write("insertSms", 0L) {
-            val id = ++lastId
-            store.add(
-                com.itoolverse.sabsorted.data.fake.storedSms(
-                    id = id,
-                    address = sms.address,
-                    body = sms.body,
-                    dateMs = sms.dateMs,
-                    box = sms.box,
-                    dateSentMs = sms.dateSentMs,
-                    isRead = sms.isRead,
-                ),
-            )
-            id
+        if (isBad(sms.body)) {
+            0L
+        } else {
+            write("insertSms", 0L) {
+                val id = ++lastId
+                store.add(
+                    com.itoolverse.sabsorted.data.fake.storedSms(
+                        id = id,
+                        address = sms.address,
+                        body = sms.body,
+                        dateMs = sms.dateMs,
+                        box = sms.box,
+                        dateSentMs = sms.dateSentMs,
+                        isRead = sms.isRead,
+                    ),
+                )
+                id
+            }
         }
 
     override fun insertDraft(picture: AddedPicture): Long =
-        write("insertDraft", 0L) {
-            val id = ++lastId
-            trIds[id] = picture.trId
-            store.add(
-                StoredMessage(
-                    MessageRef(MessageKind.MMS, id),
-                    MessageBox.DRAFT,
-                    picture.parties,
-                    "",
-                    picture.dateMs,
-                    picture.dateSentMs,
-                    picture.isRead,
-                    null,
-                    null,
-                    picture.subject,
-                    emptyList(),
-                ),
-            )
-            id
+        if (isBad(picture.subject)) {
+            0L
+        } else {
+            write("insertDraft", 0L) {
+                val id = ++lastId
+                trIds[id] = picture.trId
+                store.add(
+                    StoredMessage(
+                        MessageRef(MessageKind.MMS, id),
+                        MessageBox.DRAFT,
+                        picture.parties,
+                        "",
+                        picture.dateMs,
+                        picture.dateSentMs,
+                        picture.isRead,
+                        null,
+                        null,
+                        picture.subject,
+                        emptyList(),
+                    ),
+                )
+                if (halfDraft) 0L else id
+            }
         }
 
     override fun addPart(
@@ -151,8 +169,6 @@ internal class FakeAddingStore(
             }
         }
     }
-
-    override fun trIdOf(id: Long): String? = trIds[id]
 
     override fun rowsWith(trId: String): StoreAnswer<List<AddedRow>> {
         if (!isReady()) return StoreAnswer.NoAccess

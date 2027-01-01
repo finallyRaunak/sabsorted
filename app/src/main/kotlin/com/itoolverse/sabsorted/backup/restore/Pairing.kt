@@ -6,7 +6,6 @@ package com.itoolverse.sabsorted.backup.restore
 import com.itoolverse.sabsorted.backup.file.BackupFileException
 import com.itoolverse.sabsorted.backup.file.BackupRecord
 import com.itoolverse.sabsorted.backup.file.FileProblem
-import com.itoolverse.sabsorted.backup.file.FileSendState
 import com.itoolverse.sabsorted.data.identity.OwnNumbers
 import com.itoolverse.sabsorted.data.identity.PRINT_RECIPE
 import com.itoolverse.sabsorted.data.identity.exactParties
@@ -26,6 +25,9 @@ import com.itoolverse.sabsorted.data.user.MessageDecisionRow
 private const val PAGE = 500
 private const val SECOND = 1_000L
 
+// In the place of an id: the message was there and is not any more.
+private const val GONE = -1
+
 // More messages than this that could be one record are beyond telling apart.
 private const val MOST_CANDIDATES = 32
 
@@ -37,12 +39,6 @@ internal fun <T> StoreAnswer<T>.orSilent(): T = (this as? StoreAnswer.Rows)?.val
 internal class Partner(
     val ref: MessageRef,
     val isCompatibleOnly: Boolean,
-)
-
-internal class Unsent(
-    val n: Int,
-    val ref: MessageRef,
-    val state: FileSendState,
 )
 
 /** What a pairing asks of the phone. [xmlKeeps] is set only for an XML file. */
@@ -82,15 +78,36 @@ internal class Pairing(
         val prints = printsOf(message, rules.own)
         val asXml = rules.xmlKeeps?.let { printsOf(asFromXml(message, it), rules.own).exact }
         scratch.run(
-            "INSERT OR REPLACE INTO phone (kind, id, print, xml_print, fp, date_ms) VALUES (?, ?, ?, ?, ?, ?)",
+            "INSERT OR REPLACE INTO phone (kind, id, print, bare, xml_print, fp, date_ms) VALUES (?, ?, ?, ?, ?, ?, ?)",
             message.ref.kind.name,
             message.ref.id,
             prints.exact,
+            bareOf(message),
             asXml,
             prints.fingerprint,
             message.dateMs,
         )
     }
+
+    // The exact print with no address taken for an address that is empty.
+    private fun bareOf(message: StoredMessage) =
+        printsOf(
+            StoredMessage(
+                message.ref,
+                message.box,
+                message.parties.filter { it.address.isNotEmpty() },
+                message.body,
+                message.dateMs,
+                message.dateSentMs,
+                message.isRead,
+                message.subId,
+                message.threadId,
+                message.subject,
+                message.parts,
+                message.notice,
+            ),
+            rules.own,
+        ).exact
 
     /** The prints of the content the file holds of [message]: what an added copy of it has. */
     suspend fun take(message: FileMessage) {
@@ -101,18 +118,19 @@ internal class Pairing(
         val kind = stored.ref.kind.name
         val prints = printsOf(stored, rules.own)
         scratch.run(
-            "INSERT INTO file (n, kind, fp, print, send_state) VALUES (?, ?, ?, ?, ?)",
+            "INSERT INTO file (n, kind, fp, print, has_whole) VALUES (?, ?, ?, ?, ?)",
             message.n,
             kind,
             prints.fingerprint,
             prints.exact,
-            message.sendState?.name,
+            rules.recipe == PRINT_RECIPE && (message.record as? BackupRecord.Mms)?.exactPrint != null,
         )
         val record = message.record as? BackupRecord.Mms
         val whole = record?.exactPrint?.takeIf { rules.recipe == PRINT_RECIPE }
         val isPaired =
             (whole != null && pairByPrint(message.n, kind, "print", whole)) ||
                 pairByPrint(message.n, kind, "print", prints.exact) ||
+                pairByPrint(message.n, kind, "bare", bareOf(stored)) ||
                 (rules.xmlKeeps != null && pairByPrint(message.n, kind, "xml_print", prints.exact))
         if (!isPaired && (message.leftOut.isNotEmpty() || message.moreLeftOut > 0)) noteFits(message)
         noteCompatible(message, prints.fingerprint, prints.exact)
@@ -276,7 +294,8 @@ internal class Pairing(
                 n,
             ) { it.getLong(0) to it.getText(1) }
         if (found.isNotEmpty() && found.all { it.second == found.first().second }) {
-            pair(n, MessageKind.MMS.name, found.first().first, isCompatibleOnly = false)
+            val hasWhole = scratch.number("SELECT has_whole FROM file WHERE n = ?", n) == 1L
+            pair(n, MessageKind.MMS.name, found.first().first, isCompatibleOnly = hasWhole)
         }
     }
 
@@ -293,7 +312,14 @@ internal class Pairing(
                     n,
                 ) { it.getLong(0) }
                 .singleOrNull() ?: return
-        val claims = scratch.number("SELECT COUNT(*) FROM compatible WHERE kind = ? AND id = ?", kind, id)
+        // Records that are paired already want no other.
+        val claims =
+            scratch.number(
+                "SELECT COUNT(*) FROM compatible t JOIN file f ON f.n = t.n " +
+                    "WHERE t.kind = ? AND t.id = ? AND f.pair_id IS NULL",
+                kind,
+                id,
+            )
         if (claims == 1L) pair(n, kind, id, isCompatibleOnly = true)
     }
 
@@ -310,6 +336,12 @@ internal class Pairing(
         message: StoredMessage,
     ) {
         note(message)
+        // The id was paired before it got this message: that message is gone, and its record's choices with it.
+        scratch.run(
+            "UPDATE file SET pair_id = $GONE, is_compatible = 0 WHERE kind = ? AND pair_id = ?",
+            message.ref.kind.name,
+            message.ref.id,
+        )
         pair(n, message.ref.kind.name, message.ref.id, isCompatibleOnly = false)
     }
 
@@ -319,22 +351,14 @@ internal class Pairing(
             .rows("SELECT print FROM phone WHERE kind = ? AND id = ?", ref.kind.name, ref.id) { it.getText(0) }
             .firstOrNull()
 
-    /** The next record after [n] that the file says was not sent, and that is on the phone. */
-    @Suppress("MagicNumber") // The places of the four columns asked for.
-    fun unsentAfter(n: Int): Unsent? =
-        scratch
-            .rows(
-                "SELECT n, kind, pair_id, send_state FROM file WHERE n > ? AND send_state IS NOT NULL " +
-                    "AND pair_id IS NOT NULL ORDER BY n LIMIT 1",
-                n,
-            ) {
-                val ref = MessageRef(MessageKind.valueOf(it.getText(1)), it.getLong(2))
-                Unsent(it.getLong(0).toInt(), ref, FileSendState.valueOf(it.getText(3)))
-            }.firstOrNull()
+    /** Whether record [n] has, or had in this run, its message on the phone. */
+    fun isPaired(n: Int): Boolean = scratch.number("SELECT 1 FROM file WHERE n = ? AND pair_id IS NOT NULL", n) != null
+
+    fun paired(): Int = count("SELECT COUNT(*) FROM file WHERE pair_id IS NOT NULL")
 
     fun partnerOf(n: Int): Partner? =
         scratch
-            .rows("SELECT kind, pair_id, is_compatible FROM file WHERE n = ? AND pair_id IS NOT NULL", n) {
+            .rows("SELECT kind, pair_id, is_compatible FROM file WHERE n = ? AND pair_id > $GONE", n) {
                 Partner(MessageRef(MessageKind.valueOf(it.getText(0)), it.getLong(1)), it.getLong(2) != 0L)
             }.firstOrNull()
 

@@ -2,7 +2,6 @@
 
 package com.itoolverse.sabsorted.backup.restore
 
-import com.itoolverse.sabsorted.data.fake.Died
 import com.itoolverse.sabsorted.data.user.OperationState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -30,7 +29,7 @@ class RestoreEndsTest {
                 adding = FakeAddingStore(sync.store) { sync.phone.ready }
                 restart()
                 adding.dieAt = at
-                assertTrue("step $at", runCatching { engine.goOn() }.exceptionOrNull() is Died)
+                assertTrue("step $at", runCatching { engine.goOn() }.exceptionOrNull() is Ended)
                 adding.dieAt = Int.MAX_VALUE
                 restart()
 

@@ -3,14 +3,18 @@
 
 package com.itoolverse.sabsorted.backup.restore
 
+import com.itoolverse.sabsorted.backup.file.BackupFileException
 import com.itoolverse.sabsorted.backup.file.BackupRecord
+import com.itoolverse.sabsorted.backup.file.FileProblem
 import com.itoolverse.sabsorted.backup.file.ReadEnd
 import com.itoolverse.sabsorted.backup.file.RecordSource
 import com.itoolverse.sabsorted.data.db.requireUser
 import com.itoolverse.sabsorted.data.decisions.PAGE
 import com.itoolverse.sabsorted.data.identity.OwnNumbers
+import com.itoolverse.sabsorted.data.settings.BinLimit
 import com.itoolverse.sabsorted.data.settings.SETTINGS_FIELDS
 import com.itoolverse.sabsorted.data.store.StoreAnswer
+import com.itoolverse.sabsorted.data.sync.PassEnd
 import com.itoolverse.sabsorted.data.user.RestoreSource
 import com.itoolverse.sabsorted.data.user.RestoreStateRow
 import java.util.Locale
@@ -74,6 +78,8 @@ internal suspend fun goThrough(
     scratch: Scratch,
     own: OwnNumbers,
     xmlKeeps: ((String) -> String)?,
+    /** Throws where the run is to end. */
+    go: () -> Unit = {},
 ): Pair<Pairing, Gone> {
     val choices = FileChoices()
     var recipe: Int? = null
@@ -92,6 +98,7 @@ internal suspend fun goThrough(
                 private var taken = 0
 
                 override suspend fun message(message: FileMessage) {
+                    go()
                     if (taken++ % PAGE == 0 && !phone.hasRoom()) throw Halt(RestoreProblem.STORAGE_FULL)
                     leftOut += message.leftOut.size + message.moreLeftOut
                     pairing().take(message)
@@ -120,6 +127,7 @@ internal interface RunReport {
     fun counted(
         toAdd: Int,
         merged: Merged,
+        blockedSenders: Int,
     )
 
     fun unknownChoices(count: Int)
@@ -136,34 +144,61 @@ internal class RestoreRun(
     private val host: RestoreHost,
     private val report: RunReport,
 ) {
+    /** Returns the bin limit to remove by once this restore is marked done, where the file's was saved. */
     suspend fun run(
         state: RestoreStateRow,
         source: RecordSource,
         scratch: Scratch,
-    ) {
-        // Only the file the person agreed to.
-        if (idText(source.id) != state.headerHash) throw Halt(RestoreProblem.FILE_UNREADABLE)
+    ): BinLimit? {
+        // So that no note stays on an id whose message is gone, and may be given to one that is added.
+        ensure(data.lightPass())
         val own = phone.ownNumbers()
         val keeps = host.xmlKeeps.takeIf { state.source == RestoreSource.XML }
-        val (pairing, gone) = goThrough(source, phone, scratch, own, keeps)
+        val (pairing, gone) = goThrough(source, phone, scratch, own, keeps, ::go)
         if (gone.isDamaged && !state.messagesOnly) throw Halt(RestoreProblem.FILE_BROKEN)
         val takesChoices = !state.messagesOnly && !gone.isDamaged
+        go()
         // Rules first, so that what is added is placed by them as it arrives.
-        val merged = if (takesChoices) ruleMerge().merge(gone.choices) else Merged()
-        report.counted(pairing.toAdd(), merged)
-        add(state, source, pairing, own, gone)
-        markUnsent(pairing, phone, data)
+        val merged =
+            if (takesChoices) RuleMerge(phone, data).merge(gone.choices, state.operationId) else Merged()
+        val blocked = data.databases.requireUser { it.restores().state(state.operationId)?.blockedSenders } ?: 0
+        report.counted(pairing.toAdd(), merged, blocked)
+        go()
+        unchanged { add(state, source, pairing, own, gone) }
+        var limit: BinLimit? = null
         if (takesChoices) {
-            data.unmatched()
-            applyChoices(source, pairing, scratch, own, gone)
-            data.unmatched()
-            if (state.withSettings) applySettings(gone.choices.settings)
+            go()
+            writeMissingRows(phone, data)
+            ensure(data.unmatched())
+            unchanged { applyChoices(source, pairing, scratch, own, gone) }
+            ensure(data.unmatched())
+            go()
+            if (state.withSettings) limit = applySettings(gone.choices.settings)
         }
-        data.rebuild.run()
+        go()
+        ensure(data.rebuild.run())
         host.refreshAlerts()
+        return limit
     }
 
-    private fun ruleMerge() = RuleMerge(phone.store, data.databases, data.writer, data.rebuild, data.lock, data.catchUp)
+    private fun go() {
+        if (report.isStopped()) throw Halt(RestoreProblem.ENDED)
+    }
+
+    private fun ensure(end: PassEnd) {
+        if (end == PassEnd.NO_ACCESS) throw Halt(RestoreProblem.NO_ROLE)
+        if (end != PassEnd.CLEAN) throw Halt(RestoreProblem.STORE_UNREADABLE)
+    }
+
+    // The file has been gone through once: one found broken now has been changed since.
+    private suspend fun unchanged(work: suspend () -> Unit) {
+        try {
+            work()
+        } catch (refused: BackupFileException) {
+            if (refused.problem != FileProblem.DAMAGED) throw refused
+            throw Halt(RestoreProblem.FILE_UNREADABLE)
+        }
+    }
 
     private suspend fun add(
         state: RestoreStateRow,
@@ -174,13 +209,9 @@ internal class RestoreRun(
     ) {
         val adding =
             Adding(
-                phone.store,
-                phone.adding,
-                data.databases,
-                data.writer,
-                phone.access,
+                phone,
+                data,
                 own,
-                phone::hasRoom,
                 AddingRun(
                     state.operationId,
                     pairing,
@@ -188,14 +219,16 @@ internal class RestoreRun(
                     onAdded = report::added,
                 ),
             )
-        val assembler = Assembler(adding)
-        val end =
-            source.each { record ->
-                if (report.isStopped()) throw Halt(RestoreProblem.ENDED)
-                assembler.take(record)
-            }
-        adding.end()
-        if ((end is ReadEnd.Damaged) != gone.isDamaged) throw Halt(RestoreProblem.FILE_UNREADABLE)
+        do {
+            val assembler = Assembler(adding)
+            val end =
+                source.each { record ->
+                    go()
+                    assembler.take(record)
+                }
+            adding.end()
+            if ((end is ReadEnd.Damaged) != gone.isDamaged) throw Halt(RestoreProblem.FILE_UNREADABLE)
+        } while (adding.tryRefusedAgain())
         data.databases.requireUser { it.restores().setSkipped(state.operationId, adding.skipped) }
     }
 
@@ -211,23 +244,24 @@ internal class RestoreRun(
         val waiting = mutableListOf<BackupRecord.MessageNote>()
 
         suspend fun apply() {
-            if (report.isStopped()) throw Halt(RestoreProblem.ENDED)
+            go()
             choices.apply(waiting, pairing, scratch, gone.recipe)
             waiting.clear()
         }
         val end =
             source.each { record ->
                 if (record is BackupRecord.MessageNote) waiting += record
-                if (waiting.size >= PAGE) apply()
+                if (waiting.size >= NOTES_AT_ONCE) apply()
             }
         if (end !is ReadEnd.Complete) throw Halt(RestoreProblem.FILE_UNREADABLE)
         apply()
-        report.unknownChoices(choices.unknown)
+        report.unknownChoices(choices.unknown + gone.choices.dropped)
     }
 
-    // A phone that cannot save them keeps its own, and removal from the bin stays suspended.
-    private suspend fun applySettings(values: Map<String, String>) {
+    // The file's limit counts only where it was there and saved. Removal from the bin is suspended until then.
+    private suspend fun applySettings(values: Map<String, String>): BinLimit? {
         val allowed = values.filterKeys(SETTINGS_FROM_A_FILE::contains)
+        if (allowed.isEmpty()) return null
         // Each value is offered as every type the settings are kept as; a field takes the one it is.
         val typed =
             listOf<(String) -> Any?>(
@@ -237,14 +271,14 @@ internal class RestoreRun(
                 { text -> text.split(',').filter(String::isNotEmpty).toSet() },
             )
         val isSaved =
-            allowed.isNotEmpty() &&
-                data.settings.update { current ->
-                    typed.fold(current) { settings, type ->
-                        val stored = allowed.mapNotNull { (name, text) -> type(text)?.let { name to it } }.toMap()
-                        SETTINGS_FIELDS.fold(settings) { state, field -> field.read(state, stored) }
-                    }
+            data.settings.update { current ->
+                // A file with no picture limit follows the network, as the phone it came from did.
+                val from = current.copy(pictureSizeLimitKb = null)
+                typed.fold(from) { settings, type ->
+                    val stored = allowed.mapNotNull { (name, text) -> type(text)?.let { name to it } }.toMap()
+                    SETTINGS_FIELDS.fold(settings) { state, field -> field.read(state, stored) }
                 }
-        // The person counted on the file's limit for the bin, and it is not there.
-        if (!isSaved) data.phoneState.update { it.copy(purgeSuspended = true, confirmedBinLimit = null) }
+            }
+        return allowed["bin_limit"]?.let { named<BinLimit>(it) }.takeIf { isSaved }
     }
 }

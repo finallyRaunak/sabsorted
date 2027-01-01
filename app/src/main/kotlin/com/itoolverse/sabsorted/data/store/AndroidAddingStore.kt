@@ -153,11 +153,6 @@ class AndroidAddingStore internal constructor(
 
     override fun openPart(partId: Long): OutputStream? = work(null) { tables.openOutput(partId) }
 
-    override fun trIdOf(id: Long): String? =
-        work(null) {
-            tables.messages(arrayOf("_id", "tr_id"), "_id=$id", emptyList()).singleOrNull()?.text("tr_id")
-        }
-
     override fun rowsWith(trId: String): StoreAnswer<List<AddedRow>> =
         quietly(StoreAnswer.Failed) {
             if (!access.isReady()) return@quietly StoreAnswer.NoAccess

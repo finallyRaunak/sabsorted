@@ -103,13 +103,15 @@ class RestoreStepsTest {
                     "bin_limit" to "nonsense",
                 )
             file(sms(1), BackupRecord.Settings(values))
-            val phone = sync.phoneState.state.first()
             val before = settings.settings.value
 
             restore(withSettings = true)
 
             assertEquals(before.copy(theme = Theme.DARK, signatureOn = true), settings.settings.value)
-            assertEquals(phone, sync.phoneState.state.first())
+            // No limit of the file was saved, so removal stays suspended.
+            val after = sync.phoneState.state.first()
+            assertTrue(after.purgeSuspended)
+            assertNull(after.confirmedBinLimit)
         }
 
     @Test
@@ -357,7 +359,7 @@ class RestoreStepsTest {
         }
 
     @Test
-    fun rulesOfTheFileMoveNoMessageThatShows() =
+    fun spamRulesOfTheFileMoveNoMessageThatShowsAndABlockDoes() =
         world.run {
             val shown = storedSms(1, body = "Made-up lottery words", dateMs = TIME)
             sync.arrive(shown)
@@ -372,16 +374,16 @@ class RestoreStepsTest {
 
             restore()
 
-            assertEquals(MessagePlace.INBOX, sync.rowOf(shown.ref).placement)
-            assertEquals(MessagePlace.SPAM, sync.rowOf(refOf("Made-up lottery words, again")).placement)
+            assertEquals(MessagePlace.BLOCKED, sync.rowOf(shown.ref).placement)
+            assertEquals(MessagePlace.BLOCKED, sync.rowOf(refOf("Made-up lottery words, again")).placement)
             assertEquals(
-                listOf(NOT_THERE),
+                setOf(key, NOT_THERE),
                 sync.user
                     .dao()
                     .senderRules()
-                    .map { it.senderKey },
+                    .mapTo(HashSet()) { it.senderKey },
             )
-            assertEquals(1, engine.progress.first().blocksNotTaken)
+            assertEquals(2, engine.progress.first().blockedSenders)
         }
 
     @Test
