@@ -52,14 +52,27 @@ class RestoreAddingFaultsTest {
             file(
                 sms(1, body = "Made-up old"),
                 sms(2, body = "Made-up added"),
-                BackupRecord.MessageNote(n = 1, binAt = TIME),
+                BackupRecord.MessageNote(n = 1, binAt = TIME, archivedAt = TIME, markedSpamAt = TIME),
             )
             check(engine.begin(look(), false))
             var reads = 0
             files.onRead = { if (++reads == 2) sync.store.remove(sync.store.run { messagesRef() }) }
             engine.goOn()
             val added = messages().single()
-            assertEquals("added message must not take the bin entry of the deleted one", null, noteOf(added.ref)?.binAt)
+            // The added message takes nothing of the deleted one.
+            val note = noteOf(added.ref)
+            assertEquals(listOf(null, null, null), listOf(note?.binAt, note?.archivedAt, note?.markedSpamAt))
+        }
+
+    @Test
+    fun whenEveryMessageIsRefusedAtTheStartTheRunPauses() =
+        world.run {
+            file(*(1..25).map { sms(it, body = "Made-up bad $it") }.toTypedArray())
+            adding.badWord = "bad"
+
+            restore()
+
+            assertEquals("PAUSED" to "STORE_UNREADABLE", state().toString() to problem())
         }
 
     private fun messagesRef() =

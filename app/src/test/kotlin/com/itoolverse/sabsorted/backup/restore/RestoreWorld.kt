@@ -20,6 +20,7 @@ import com.itoolverse.sabsorted.data.model.StoredMessage
 import com.itoolverse.sabsorted.data.settings.AppSettings
 import com.itoolverse.sabsorted.data.settings.SettingsRepository
 import com.itoolverse.sabsorted.data.store.StoreAnswer
+import com.itoolverse.sabsorted.data.sync.PassEnd
 import com.itoolverse.sabsorted.data.sync.SyncWorld
 import com.itoolverse.sabsorted.data.sync.UnmatchedNotes
 import com.itoolverse.sabsorted.data.sync.toOwnNumbers
@@ -123,6 +124,9 @@ internal class RestoreWorld : ExternalResource() {
     lateinit var locks: Locks
     lateinit var engine: RestoreEngine
     var free = Long.MAX_VALUE
+
+    /** What the look for the waiting notes' messages answers, where set, in the place of looking. */
+    var unmatchedEnd: PassEnd? = null
     var scheduled = 0
     var backupsStopped = 0
 
@@ -167,7 +171,8 @@ internal class RestoreWorld : ExternalResource() {
                 sync.catchUp,
                 lightPass = { sync.pass.run() },
                 unmatched = {
-                    UnmatchedNotes(sync.store, sync.databases, sync.writer, sync.phone, own).tryAgain()
+                    unmatchedEnd
+                        ?: UnmatchedNotes(sync.store, sync.databases, sync.writer, sync.phone, own).tryAgain()
                 },
                 sync.phoneState,
                 settings,

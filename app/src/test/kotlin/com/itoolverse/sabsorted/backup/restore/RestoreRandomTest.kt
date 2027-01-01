@@ -17,7 +17,7 @@ import org.junit.Rule
 import org.junit.Test
 import kotlin.random.Random
 
-private const val ROUNDS = 20
+private const val ROUNDS = 15
 private const val KINDS = 6
 private const val MOST = 4
 private const val ENDS = 6

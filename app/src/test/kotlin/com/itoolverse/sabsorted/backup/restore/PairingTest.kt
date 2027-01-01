@@ -1,5 +1,6 @@
 package com.itoolverse.sabsorted.backup.restore
 
+import com.itoolverse.sabsorted.backup.file.BackupRecord
 import com.itoolverse.sabsorted.backup.file.FileBox
 import com.itoolverse.sabsorted.backup.file.FilePart
 import com.itoolverse.sabsorted.data.fake.filePart
@@ -152,6 +153,46 @@ class PairingTest {
             file(mms(1, listOf(text(0, "Made-up words"), leftOut)))
 
             assertEquals(0, counts(RestoreSource.XML).toAdd)
+        }
+
+    @Test
+    fun aPictureThatOnlyFitsGetsNothingThatHidesItWhereTheFileKnowsTheWholeOne() =
+        world.run {
+            val sha = shaOf(PHOTO)
+            val ref =
+                sync.store.add(
+                    storedMms(
+                        1,
+                        dateMs = TIME + 1_000,
+                        parts = listOf(textPart(0, "Made-up words"), filePart(1, sha, "video/mp4", 40_000_000)),
+                    ),
+                )
+            val leftOut = FilePart(1, "video/mp4", null, null, null, leftOut = true)
+            val record = mms(1, listOf(text(0, "Made-up words"), leftOut))
+            file(
+                BackupRecord.Mms(
+                    1,
+                    record.addresses,
+                    record.date,
+                    null,
+                    record.box,
+                    true,
+                    null,
+                    record.parts,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    "made-up-other",
+                ),
+                BackupRecord.MessageNote(n = 1, binAt = TIME, starredAt = TIME),
+            )
+
+            restore()
+
+            assertEquals(TIME to null, noteOf(ref)?.starredAt to noteOf(ref)?.binAt)
         }
 
     @Test

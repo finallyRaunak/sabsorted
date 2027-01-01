@@ -118,12 +118,14 @@ internal class Assembler(
         part.length += chunk.bytes.size
         part.digest.update(chunk.bytes)
         // A message's texts are held whole; no more than one attachment may take.
-        if (part.text != null && gathered.values.sumOf { it.text?.size()?.toLong() ?: 0 } > MAX_ATTACHMENT_BYTES) {
+        if (part.text != null && textSize() + chunk.bytes.size > MAX_ATTACHMENT_BYTES) {
             throw BackupFileException(FileProblem.OVER_LIMIT)
         }
         if (part.text != null) part.text.write(chunk.bytes) else taker.bytes(part.part, chunk.bytes, part.left <= 0)
         if (record === pending) finishWhenWhole()
     }
+
+    private fun textSize() = gathered.values.sumOf { it.text?.size()?.toLong() ?: 0 }
 
     private suspend fun finishWhenWhole() {
         val record = pending ?: return
