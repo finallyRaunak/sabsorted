@@ -371,12 +371,16 @@ In version 1, with their requirements still to be written before the screens the
 
 The file format is in the [data model](data-model.md).
 
-- **BACKUP-1** Backup is off until the person sets a passphrase of at least 8 characters, typed twice. **(Proposed)** They confirm that nobody can reset it.
-  - If the phone gives the app too little memory to make the key, no backup is started and the app says so plainly. Restore on such a phone says the same and changes nothing. **(Proposed)**
-- **BACKUP-2** A backup holds SMS and picture messages and the person's choices: stars, archive, pins, recycle bin entries, corrections, "Not spam" and spam marks, blocked, trusted and muted senders, spam rules, category order and settings. It is compressed and encrypted.
+- **BACKUP-1** Backup needs no passphrase. It is off until the person turns it on, with one tap and no question to answer. **(Proposed)** From then on it runs by itself.
+  - **A passphrase is a choice** for those who want more safety: at least 8 characters **(Proposed)**, typed twice, with a hint if the person wants one. They confirm that nobody can reset it. It can be set, changed or taken away at any time, and the next backup is made at once.
+  - The hint is shown when the passphrase is asked for. It is stored readable in the file, so the app says that anyone with the file can read it, and refuses a hint that contains the passphrase.
+  - **What the page says about a backup without a passphrase:** "Protects your messages if the app is removed or the phone is reset and you kept a copy. Anyone who gets this file can read your messages." And with one: "Only someone who knows the passphrase can read this file."
+  - After a passphrase is set, backups made before it stay readable by anyone until new ones replace them. The page says so.
+  - Too little memory for a passphrase (a few small phones): the app says that this phone cannot protect a backup with a passphrase. It never makes an unprotected one instead by itself; the person can choose that. Restoring a protected file there says the same and changes nothing.
+- **BACKUP-2** A backup holds SMS and picture messages and the person's choices: stars, archive, pins, recycle bin entries, corrections, "Not spam" and spam marks, blocked, trusted and muted senders, spam rules, category order and settings. It is compressed. With a passphrase only that opens it; without one anybody can.
   - Categories are not in the file: they are worked out again after a restore, and the corrections are applied. Drafts are not in it.
   - Picture messages not yet downloaded or saved, and messages marked "Not saved yet" or that could not be read, are not in the file. The Backup page counts them.
-  - An attachment over 32 MiB is left out. The Backup page counts such attachments and says so; they are never dropped silently. **(Proposed)**
+  - An attachment over 32 MiB, or one that the phone can no longer read, is left out. The Backup page counts such attachments and says so; they are never dropped silently.
 - **BACKUP-3** The app backs up every week by itself (see `BACKUP-19`) and keeps the last two. **(Proposed)** A new backup is checked before the oldest is removed, and see `BACKUP-21`. "Back up now" runs one at any time.
   - If the phone is busy, idle limits or battery saving may delay it.
   - If the app dies during a backup, the last good backup is untouched.
@@ -385,18 +389,19 @@ The file format is in the [data model](data-model.md).
 - **BACKUP-6** Once a month the app reminds the person to save a copy elsewhere. It can be turned off. **(Proposed)**
 - **BACKUP-7** If a backup is overdue, the app says since when and offers "Back up now".
 - **BACKUP-8** If a backup fails, the page says why in plain words, confirms that the last backup is still safe, and offers "Try again".
-  - If the phone is nearly full, it says how much space is needed and free.
+  - **Not enough storage:** the page shows "Backup is paused. Your phone is low on storage.", how much is needed and free, and that deleting some files lets it go on. The next run tries again by itself. Too little memory for the passphrase is said in the same place, as its own reason.
   - When an automatic backup fails, one alert on the problems channel says so, and one more if there has been no good backup for two weeks. **(Proposed)**
 - **BACKUP-9** If the backup folder was moved or deleted, or access was lost, it asks the person to choose a folder again ([folder access](https://developer.android.com/training/data-storage/shared/documents-files)).
-- **BACKUP-10** A lost passphrase cannot be recovered. The person can set a new one; older files still need the old one.
+- **BACKUP-10** A lost passphrase cannot be recovered; only the hint can help. The person can set a new one; older files still need the old one.
 - **BACKUP-11** Weekly backups do not ask for the passphrase again on the same phone.
-  - If the phone's saved key is lost, the app asks for the passphrase and backs up nothing until then.
+  - If the phone's saved key is lost, the app asks for the passphrase and backs up nothing until then. It never goes on without one in silence.
 - **BACKUP-12** Without the SMS role, weekly backup and restore wait, and the page says why. **(Proposed)**
 - **BACKUP-13** Restore looks for the newest backup. After a reinstall or on a new phone, the person allows the folder once or chooses the file. "Choose another file" is always offered.
   - Starting a restore from another file ends an unfinished one. Messages already added stay.
-- **BACKUP-14** After the passphrase, and before anything is added, restore shows how many messages the file holds, how many are already on the phone and how many will be added. It warns that messages deleted since that backup will come back. Nothing on the phone is removed, and what you changed on this phone stays: for example, a message you took out of the recycle bin stays out. Messages the backup puts in the recycle bin get the full number of days again, counted from when the restore puts them there. **(Proposed)**
-  - A message is skipped only if the same one is on the phone. A missing country code or a time without milliseconds does not count as a difference when only one message fits. **(Proposed)** In any other doubt the app adds the one from the backup, because a double is better than a loss.
-  - If the newest file is damaged or cut off, the app says so and offers the older one. If the person asks for it, the complete messages of a damaged file can be added, without its choices and settings. **(Proposed)**
+- **BACKUP-14** After the passphrase, if the file has one, and before anything is added, restore shows how many messages the file holds, how many are already on the phone and how many will be added. It warns that messages deleted since that backup will come back. Nothing on the phone is removed, and what you changed on this phone stays: for example, a message you took out of the recycle bin stays out. Messages the backup puts in the recycle bin get the full number of days again, counted from when the restore puts them there. **(Proposed)**
+  - A message is skipped only if the same one is on the phone. A missing country code or a time without milliseconds does not count as a difference when only one message fits. In any other doubt the app adds the one from the backup, because a double is better than a loss.
+  - If the newest file is damaged or cut off, the app says so and offers the older one. If the person asks for it, the complete messages of a damaged file can be added, without its choices and settings.
+  - If a passphrase is needed, the hint in the file is shown.
   - If the passphrase does not open the file, the app says "Wrong passphrase, or the file is damaged". Nothing changes, and the person can try again or choose another file.
   - If the file was made by a newer version that this one cannot read, it says to update the app.
 - **BACKUP-15** An interrupted restore carries on later. Running the same restore twice adds nothing. At the end it shows how many messages were added and how many were skipped.
@@ -406,7 +411,7 @@ The file format is in the [data model](data-model.md).
   - If the export fails or is cut off, the app says so and does not show it as done.
 - **BACKUP-18** "Import XML" adds messages from such a file, shows counts first, skips messages already on the phone, and can be interrupted like restore. Import never sends and never alerts, except that a code less than a day old may ring once if the app died while adding it. What it adds counts as already seen; waiting or unsent entries are stored as not sent and show "Not sure if sent".
   - If the file is broken or too large to be safe, the app says so and does not crash. Any messages already added stay, and the count is shown.
-- **BACKUP-19** "Back up every week" is a switch, on once a passphrase is set. When off, "Back up now" still works.
+- **BACKUP-19** "Back up every week" is a switch, on once backup is turned on. When off, "Back up now" still works.
 - **BACKUP-20** After the first sorting is done, the inbox shows one card, once, offering to set up the weekly backup. Closing it is final; Settings still shows that backup is off. **(Proposed)**
 - **BACKUP-21** If a new backup holds less than half as many messages as the one before, the app removes no old backup and asks, on the Backup page and in one alert: keep the old backups, or go on as usual. Until the person answers, the old backups are kept, and new ones replace only each other, so there are never more than four.
 
@@ -510,13 +515,13 @@ These are targets, to be confirmed in Phase 2, mainly on a phone with 4 GB of me
 | `BIN-7` | Clean-up groups, ages and what is never included |
 | `SEARCH-2` | Devanagari and ordinary digits match |
 | `SEARCH-6` | Search covers archive, spam and blocked, not the bin |
-| `BACKUP-1` | Passphrase of at least 8 characters; no backup on a phone with too little memory for the key |
+| `BACKUP-1` | Backup is off until turned on with one tap; a passphrase has at least 8 characters |
 | `BACKUP-2` | Attachments over 32 MiB left out, and said so |
 | `BACKUP-3` | Weekly, keep two |
 | `BACKUP-6` | Monthly reminder to save a copy |
 | `BACKUP-8` | Alert on a failed automatic backup, and again after two weeks without one |
 | `BACKUP-12` | Backup and restore wait without the SMS role |
-| `BACKUP-14` | Restored bin entries start their days again; what counts as the same message; only complete messages from a damaged file |
+| `BACKUP-14` | Restored bin entries start their days again |
 | `BACKUP-20` | One card after first sorting offers weekly backup |
 | `LOCK-2` | Lock after 1 minute away |
 | `LOCK-4` | Locked alerts show no text; reply opens the app; Copy asks to unlock |
