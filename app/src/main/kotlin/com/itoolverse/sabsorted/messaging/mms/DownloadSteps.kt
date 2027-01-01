@@ -19,6 +19,17 @@ private const val ERROR_ADDRESS = "address"
 private const val ERROR_FETCH = "fetch"
 private const val ERROR_FILE = "file"
 
+/**
+ * What Android is asked to fetch. Some networks leave the address of a notice open, ending in "=", for the
+ * transaction id to be added. Always made from the stored address, so that the id is never added twice.
+ */
+internal fun fetchAddress(
+    location: String,
+    transactionId: String?,
+    appends: Boolean,
+): String =
+    if (appends && location.endsWith('=') && !transactionId.isNullOrEmpty()) location + transactionId else location
+
 @Suppress("TooManyFunctions", "ReturnCount") // One for each step; each stops where nothing is known or written.
 internal class DownloadSteps(
     private val parts: DownloadParts,
@@ -136,7 +147,12 @@ internal class DownloadSteps(
         // which WorkManager starts again if it dies, and which plans once at its end.
         if (!schedule.isInJob) schedule.plan(listOf(Due(parts.clock() + LOST_AFTER_MS, needsNetwork = false)))
         val address = MmsAddress(saved.id, attempt)
-        if (!asked { parts.port.fetch(location, name, saved.row.simSubId, address) }) {
+        val subId = saved.row.simSubId
+        var appends = false
+        // A setting that cannot be read changes nothing.
+        asked { appends = parts.port.appendsTransactionId(subId) }
+        val url = fetchAddress(location, saved.row.transactionId, appends)
+        if (!asked { parts.port.fetch(url, name, subId, address) }) {
             failed(saved, ERROR_FETCH, retries = true)
         }
     }

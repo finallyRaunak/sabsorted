@@ -243,6 +243,41 @@ class DownloadFetchTest {
     }
 
     @Test
+    fun theTransactionIdIsAddedOnlyWhereItIsWanted() {
+        val open = "http://mmsc.invalid/m?id="
+        assertEquals("${open}T1", fetchAddress(open, "T1", appends = true))
+        assertEquals(open, fetchAddress(open, "T1", appends = false))
+        assertEquals("${open}7", fetchAddress("${open}7", "T1", appends = true))
+        assertEquals(open, fetchAddress(open, null, appends = true))
+        assertEquals(open, fetchAddress(open, "", appends = true))
+    }
+
+    @Test
+    fun androidIsGivenTheCompletedAddressAndTheStoredOneStays() {
+        val open = "http://mmsc.invalid/m?id="
+        world.port.appends = true
+        val notice = world.notice(transactionId = "T7", location = open, subId = 2)
+        world.fetch(notice, byPerson = true)
+        world.answer(null, isSent = false)
+        world.fetch(notice, byPerson = true)
+
+        assertEquals(listOf("${open}T7", "${open}T7"), world.port.fetches.map { it.location })
+        assertEquals(listOf(2, 2), world.port.appendAsks)
+        assertEquals(open, world.row().contentLocation)
+        val waiting = world.notices().single()
+        assertEquals(open, waiting.notice?.contentLocation)
+    }
+
+    @Test
+    fun aSettingThatCannotBeReadLeavesTheAddressAsItIs() {
+        val open = "http://mmsc.invalid/m?id="
+        world.port.configThrows = true
+        world.fetch(world.notice(location = open), byPerson = true)
+
+        assertEquals(listOf(open), world.port.fetches.map { it.location })
+    }
+
+    @Test
     fun aCallThatThrowsIsAFailureToTryAgain() {
         world.notice()
         world.port.throws = true

@@ -31,7 +31,7 @@ class Sender(
     private val clock: () -> Long,
     private val io: CoroutineDispatcher,
     notes: DraftNotes,
-    draftKeys: DraftKeys,
+    private val draftKeys: DraftKeys,
     internal val lock: Mutex = Mutex(),
     internal val departures: Departures = Departures(),
 ) : Sending {
@@ -48,6 +48,10 @@ class Sender(
     private val retrying = Retry(records, rows, handOver, results)
     private val recovery = SendRecovery(records, rows, store, messages)
     private val owner = UUID.randomUUID().toString()
+
+    /** The country that the recipients of a message on [subId] are read with. Null when it cannot be told. */
+    internal suspend fun countryOfSim(subId: Int): String? = draftKeys.countryOfSim(subId)
+
     val replies: ReplySends =
         SenderReplies(
             records,

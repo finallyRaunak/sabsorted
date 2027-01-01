@@ -12,6 +12,9 @@ import com.itoolverse.sabsorted.data.store.NumberFormatter
 
 /** The chat that a draft to [address] belongs to. Null when that cannot be told now. */
 interface DraftKeys {
+    /** The country that numbers are read with on the SIM [subId], as set by hand or else by the SIM. */
+    suspend fun countryOfSim(subId: Int?): String? = null
+
     suspend fun chatKey(
         address: String,
         subId: Int?,
@@ -36,15 +39,17 @@ class NumberDraftKeys(
     private val simCountries: suspend () -> Map<Int, String>,
     private val ownNumbers: suspend () -> OwnNumbers,
 ) : DraftKeys {
+    override suspend fun countryOfSim(subId: Int?): String? = subId?.let { simCountries()[it] }
+
     override suspend fun chatKey(
         address: String,
         subId: Int?,
-    ): String = keyOf(listOf(address), subId?.let { simCountries()[it] }, OwnNumbers())
+    ): String = keyOf(listOf(address), countryOfSim(subId), OwnNumbers())
 
     override suspend fun chatKeyOn(
         recipients: List<String>,
         subId: Int?,
-    ): String = keyOf(recipients, subId?.let { simCountries()[it] }, ownNumbers())
+    ): String = keyOf(recipients, countryOfSim(subId), ownNumbers())
 
     override suspend fun chatKeyNow(recipients: List<String>): String? {
         val isAnywhereTheSame = recipients.all { it.trim().startsWith("+") }
