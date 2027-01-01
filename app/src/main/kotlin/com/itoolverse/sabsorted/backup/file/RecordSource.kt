@@ -40,6 +40,7 @@ enum class FileProblem {
     DAMAGED,
     TOO_LITTLE_MEMORY,
     UNREADABLE,
+    NO_ROOM,
 }
 
 /** Names the [problem] only. It has no cause, which could quote the file. */

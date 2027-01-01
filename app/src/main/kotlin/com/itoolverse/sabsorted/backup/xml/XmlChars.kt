@@ -3,6 +3,7 @@ package com.itoolverse.sabsorted.backup.xml
 import java.io.InputStream
 import java.nio.ByteBuffer
 import java.nio.CharBuffer
+import java.nio.charset.CharsetDecoder
 import java.nio.charset.CodingErrorAction
 
 private const val BUFFER = 16 * 1024
@@ -15,8 +16,9 @@ internal fun isSpace(char: Int) = char != END && char.toChar() in SPACES
 internal class XmlChars(
     input: InputStream,
     private val check: () -> Unit,
+    decoder: CharsetDecoder,
 ) {
-    private val text = Utf8Text(input)
+    private val text = Utf8Text(input, decoder)
     private val buffer = CharArray(BUFFER)
     private var length = 0
     private var at = 0
@@ -31,6 +33,20 @@ internal class XmlChars(
 
     fun unlimited() {
         end = Long.MAX_VALUE
+    }
+
+    /**
+     * Runs [work] without counting what it reads against the size of the element, and says whether the element
+     * would have been too large with it. Only for what is not kept in memory.
+     */
+    fun uncounted(work: () -> Unit): Boolean {
+        val left = end - position
+        val start = position
+        unlimited()
+        work()
+        val over = position - start > left
+        end = position + left
+        return over
     }
 
     fun peek(): Int = ahead ?: next().also { ahead = it }
@@ -75,27 +91,37 @@ internal class XmlChars(
  */
 private class Utf8Text(
     private val input: InputStream,
+    decoder: CharsetDecoder,
 ) {
     private val decoder =
-        Charsets.UTF_8
-            .newDecoder()
+        decoder
             .onMalformedInput(CodingErrorAction.REPORT)
             .onUnmappableCharacter(CodingErrorAction.REPORT)
     private val bytes = ByteBuffer.allocate(BUFFER).limit(0) as ByteBuffer
     private var over = false
+    private var done = false
+    private var wrong = false
 
-    /** How many characters were put into [into], 0 at the end. */
+    /**
+     * How many characters were put into [into], 0 at the end. A wrong byte is remembered and thrown at the next
+     * call: the decoder on a phone uses it up when it reports it, so it would not be met again.
+     */
     fun read(into: CharArray): Int {
         val chars = CharBuffer.wrap(into)
-        var waiting = true
-        while (waiting) {
-            val result = decoder.decode(bytes, chars, over)
-            // Characters before a wrong byte are given first; the next call meets the byte again.
-            if (chars.position() == 0 && result.isError) throw XmlBroken()
-            waiting = chars.position() == 0 && !over
-            if (waiting) more()
-        }
+        while (chars.position() == 0 && !done && !wrong) decode(chars)
+        if (chars.position() == 0 && wrong) throw XmlBroken()
         return chars.position()
+    }
+
+    private fun decode(chars: CharBuffer) {
+        var result = decoder.decode(bytes, chars, over)
+        if (over && result.isUnderflow) {
+            // The decoder on a phone holds half a character inside and reports it only now.
+            result = decoder.flush(chars)
+            done = true
+        }
+        wrong = result.isError
+        if (chars.position() == 0 && !over) more()
     }
 
     private fun more() {

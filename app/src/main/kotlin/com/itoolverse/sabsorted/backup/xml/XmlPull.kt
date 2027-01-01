@@ -25,6 +25,9 @@ internal interface ValueSink {
         char: Char,
         plain: Boolean,
     )
+
+    /** The value alone is past what one element may take. */
+    fun tooLong()
 }
 
 internal sealed interface XmlEvent {
@@ -137,7 +140,7 @@ internal class XmlPull(
         chars.space()
         val sink = sinkFor(element, name)
         if (sink != null) {
-            chars.value(sink::add)
+            if (chars.uncounted { chars.value(sink::add) }) sink.tooLong()
             return
         }
         val text = StringBuilder()

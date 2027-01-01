@@ -11,9 +11,13 @@ private const val SUFFIX = ".tmp"
 /** The temporary file could not be used. The picture message is not at fault. */
 internal class ScratchFailed : RuntimeException()
 
+/** Writing more would take room that must stay free for messages that arrive. */
+internal class ScratchFull : RuntimeException()
+
 /** Decoded attachments of the one message in hand, so that they are not held in memory. */
 internal class Scratch(
     private val folder: File,
+    private val room: (Long) -> Boolean,
 ) : Closeable {
     private var file: File? = null
     private var data: RandomAccessFile? = null
@@ -21,10 +25,8 @@ internal class Scratch(
     var length = 0L
         private set
 
-    /** Forgets what is held: the next message starts at the beginning. */
-    fun clear() {
-        length = 0
-    }
+    /** Forgets what is held and gives its room back: the next message starts at the beginning. */
+    fun clear() = rewind(0)
 
     /** Gives up what was written after [to], so that a part that is not kept takes no room. */
     fun rewind(to: Long) {
@@ -36,6 +38,7 @@ internal class Scratch(
         bytes: ByteArray,
         count: Int,
     ) = io {
+        if (!room(count.toLong())) throw ScratchFull()
         val to = data ?: create()
         to.seek(length)
         to.write(bytes, 0, count)

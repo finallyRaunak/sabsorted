@@ -54,7 +54,7 @@ class XmlSourceTest {
     @Test
     fun referencesAndLineEndsAreRead() {
         val got = read(sms("&amp;&lt;&gt;&quot;&apos;&#9;&#10;&#13;&#12;a\r\nb\rc"))
-        assertEquals("&<>\"'\t\n\r\u000Ca\nb\nc", got.sms.single().body)
+        assertEquals("&<>\"'\t\n\r\uFFFDa\nb\nc", got.sms.single().body)
     }
 
     @Test

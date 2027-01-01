@@ -51,6 +51,10 @@ sealed interface ExportEnd {
 }
 
 interface XmlExport {
+    /**
+     * Flushes [out] and does not close it. The caller closes it, and an [ExportEnd.Done] counts only once that
+     * worked: a file system may refuse the last bytes only then.
+     */
     suspend fun write(out: OutputStream): ExportEnd
 }
 
@@ -185,7 +189,8 @@ class XmlExporter(
             out.attribute("ct", part.type)
             out.attribute("cl", part.name)
             val fits = !part.leftOut && withContent < limits.partsWithContent
-            val text = part.text.takeIf { fits }
+            val text = part.text?.takeIf { fits }?.let(::asXmlKeeps)
+            if (text != null && text !== part.text) out.changed = true
             when {
                 text != null && text.length <= textRoom -> {
                     textRoom -= text.length

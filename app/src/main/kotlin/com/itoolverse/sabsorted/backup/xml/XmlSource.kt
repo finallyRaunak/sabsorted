@@ -16,10 +16,14 @@ import java.io.File
 import java.io.FilterInputStream
 import java.io.IOException
 import java.io.InputStream
+import java.nio.charset.CharsetDecoder
 import java.security.MessageDigest
 
 private const val CHUNK = 64 * 1024
 private const val DRAIN = 64 * 1024
+
+// Left free by default, for the messages that arrive while a file is read.
+private const val FREE_FLOOR = 100L * 1024 * 1024
 
 // Record types by their number in docs/data-model.md, as the last record counts them.
 private const val MANIFEST_TYPE = "1"
@@ -55,6 +59,14 @@ private class Hashed(
     ): Int = reading { super.read(b, off, len) }.also { if (it > 0) digest.update(b, off, it) }
 
     override fun available(): Int = reading { super.available() }
+
+    override fun close() {
+        try {
+            super.close()
+        } catch (_: IOException) {
+            // Every byte that was wanted has been read and hashed: nothing is lost.
+        }
+    }
 
     /** The hash of the whole content, also of what no reader asked for. */
     fun finish(check: () -> Unit): ByteArray {
@@ -103,6 +115,9 @@ class XmlSource(
     private val open: () -> InputStream,
     private val scratch: File,
     private val limits: XmlLimits = XmlLimits(),
+    /** Whether so many more bytes may be written to [scratch]. */
+    private val room: (Long) -> Boolean = { scratch.usableSpace - it >= FREE_FLOOR },
+    private val decoder: () -> CharsetDecoder = Charsets.UTF_8::newDecoder,
 ) : RecordSource {
     private var known: ByteArray? = null
 
@@ -115,7 +130,7 @@ class XmlSource(
         val check = { context.ensureActive() }
         return translating {
             Hashed(open).use { input ->
-                Scratch(scratch).use { held -> Reading(input, held, check, take).run() }
+                Scratch(scratch, room).use { held -> Reading(input, held, check, take).run() }
             }
         }
     }
@@ -125,6 +140,8 @@ class XmlSource(
             work()
         } catch (_: SourceFailed) {
             throw BackupFileException(FileProblem.UNREADABLE)
+        } catch (_: ScratchFull) {
+            throw BackupFileException(FileProblem.NO_ROOM)
         } catch (_: ScratchFailed) {
             throw BackupFileException(FileProblem.UNREADABLE)
         } catch (_: XmlRefused) {
@@ -165,7 +182,7 @@ class XmlSource(
         }
 
         private suspend fun parse() {
-            val pull = XmlPull(XmlChars(input, check), limits, ::sinkFor)
+            val pull = XmlPull(XmlChars(input, check, decoder()), limits, ::sinkFor)
             while (true) {
                 when (val event = pull.next() ?: return) {
                     is XmlEvent.Start -> start(event)
@@ -180,6 +197,8 @@ class XmlSource(
         ): ValueSink? {
             val message = draft?.takeIf { element == "part" && attribute == "data" && isInside("parts") }
             return message?.let {
+                // A second data attribute in one tag takes the place of the first.
+                it.data?.let { earlier -> held.rewind(earlier.offset) }
                 val to = held.takeIf { _ -> it.takesContent }
                 Base64Sink(to, limits.attachmentBytes).also { sink -> it.data = sink }
             }

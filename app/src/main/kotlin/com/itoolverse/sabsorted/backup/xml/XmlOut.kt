@@ -10,7 +10,6 @@ private const val NOTHING = "null"
 
 // The same word with one letter as a number, so that it is read as the word and not as nothing.
 private const val SPELLED_NOTHING = "&#110;ull"
-private const val REPLACEMENT = '\uFFFD'
 private val ESCAPES =
     mapOf(
         '&' to "&amp;",
@@ -89,31 +88,13 @@ internal class XmlOut(
 
     private fun escaped(value: String) =
         io {
-            var at = 0
-            while (at < value.length) {
-                val char = value[at]
-                val low = value.getOrNull(at + 1)
-                if (char.isHighSurrogate() && low?.isLowSurrogate() == true) {
-                    writer.write(value, at, 2)
-                    at += 2
-                } else {
-                    one(char)
-                    at++
-                }
+            val kept = asXmlKeeps(value)
+            if (kept !== value) changed = true
+            for (char in kept) {
+                val escape = ESCAPES[char]
+                if (escape != null) writer.write(escape) else writer.write(char.code)
             }
         }
-
-    private fun one(char: Char) {
-        val escape = ESCAPES[char]
-        if (escape != null) {
-            writer.write(escape)
-        } else if (char < ' ' || char.isSurrogate() || char >= '\uFFFE') {
-            changed = true
-            writer.write(REPLACEMENT.code)
-        } else {
-            writer.write(char.code)
-        }
-    }
 
     private inline fun io(work: () -> Unit) {
         try {

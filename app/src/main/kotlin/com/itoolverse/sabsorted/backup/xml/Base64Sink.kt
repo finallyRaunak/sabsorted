@@ -42,6 +42,11 @@ internal class Base64Sink(
     private var bad = false
     private var seen = 0
     private var spellsNothing = true
+    private var tooLong = false
+
+    override fun tooLong() {
+        tooLong = true
+    }
 
     override fun add(
         char: Char,
@@ -75,7 +80,7 @@ internal class Base64Sink(
 
     private fun emit(byte: Int) {
         size++
-        if (out == null || size > max) return
+        if (out == null || bad || size > max) return
         out[held++] = byte.toByte()
         if (held == out.size) flush()
     }
@@ -88,13 +93,15 @@ internal class Base64Sink(
     /** Called when the value has ended. */
     fun result(): Data {
         flush()
-        if (size > max) scratch?.rewind(offset)
         val whole = if (padding == 0) inQuad == 0 else inQuad + padding == QUAD
-        return when {
-            seen == NOTHING.length && spellsNothing -> Data.Absent
-            bad || !whole -> Data.Bad
-            else -> Data.Good(offset, size)
-        }
+        val data =
+            when {
+                seen == NOTHING.length && spellsNothing -> Data.Absent
+                bad || !whole -> Data.Bad
+                else -> Data.Good(offset, size, fits = size <= max && !tooLong)
+            }
+        if (data !is Data.Good || !data.fits) scratch?.rewind(offset)
+        return data
     }
 }
 
@@ -106,5 +113,7 @@ internal sealed interface Data {
     class Good(
         val offset: Long,
         val size: Long,
+        /** Small enough to be taken. */
+        val fits: Boolean,
     ) : Data
 }

@@ -7,6 +7,8 @@ private const val MAX_DECLARATION = 200
 private const val HEX = 16
 private const val DECIMAL = 10
 private val NAMED = mapOf("amp" to '&', "lt" to '<', "gt" to '>', "quot" to '"', "apos" to '\'')
+private val DECLARES = Regex("""^xml\s""")
+private val READABLE = setOf("utf-8", "utf8", "us-ascii")
 private val ENCODING = Regex("""encoding\s*=\s*["']([^"']*)["']""")
 
 internal fun XmlChars.expect(wanted: Char) {
@@ -24,9 +26,9 @@ internal fun XmlChars.instruction() {
         last = char
         char = need()
     }
-    val named = ENCODING.find(head)?.takeIf { head.startsWith("xml ") } ?: return
+    val named = ENCODING.find(head)?.takeIf { DECLARES.containsMatchIn(head) } ?: return
     val encoding = named.groupValues[1].lowercase()
-    if (encoding != "utf-8" && encoding != "us-ascii") throw XmlRefused()
+    if (encoding !in READABLE) throw XmlRefused()
 }
 
 /** The "!" is next: a comment or a block of plain text. Anything else declares something. */

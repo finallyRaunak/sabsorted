@@ -21,7 +21,7 @@ private val ROLES = mapOf("137" to "from", "151" to "to", "130" to "cc", "129" t
 
 /** The value, unless it is missing or is the word other tools write for nothing. */
 internal fun Map<String, XmlValue>.text(name: String): String? =
-    get(name)?.takeUnless { it.plain && it.text == NOTHING }?.text
+    get(name)?.takeUnless { it.plain && it.text == NOTHING }?.let { asXmlKeeps(it.text) }
 
 private fun Map<String, XmlValue>.filled(name: String): String? = text(name)?.takeIf { it.isNotEmpty() }
 
@@ -30,6 +30,10 @@ internal fun Map<String, XmlValue>.time(name: String): Long? = text(name)?.toLon
 private fun Map<String, XmlValue>.isRead() = text("read") == "1"
 
 private fun String.isOtherService() = endsWith(OTHER_SERVICE, ignoreCase = true)
+
+/** Some tools write an empty data beside a text. The text is the content then. */
+private fun Data.unlessEmptyBeside(text: String?) =
+    takeUnless { it is Data.Good && it.size == 0L && text != null } ?: Data.Absent
 
 /** Where a part's bytes wait in the temporary file. */
 internal class Blob(
@@ -68,7 +72,7 @@ internal class MessageDraft(
     /** The data of the part that is being read. */
     var data: Base64Sink? = null
 
-    val takesContent get() = parts.size - leftOut < limits.partsWithContent
+    val takesContent get() = !overLimit && !badData && parts.size - leftOut < limits.partsWithContent
 
     init {
         count(tag)
@@ -90,20 +94,21 @@ internal class MessageDraft(
 
     fun part(element: XmlEvent.Start) {
         count(element)
-        val decoded = data?.result() ?: Data.Absent
+        val sunk = data?.result() ?: Data.Absent
         data = null
         if (overLimit) return
         val values = element.attributes
         val type = values.filled("ct") ?: "application/octet-stream"
         val name = values.filled("cl") ?: values.filled("name")
         val index = parts.size
+        val decoded = sunk.unlessEmptyBeside(values.text("text"))
         when (decoded) {
             Data.Bad -> {
                 badData = true
             }
 
             is Data.Good -> {
-                if (decoded.size <= limits.attachmentBytes && takesContent) {
+                if (decoded.fits && takesContent) {
                     parts += FilePart(index, type, name, size = decoded.size)
                     blobs += Blob(index, decoded.offset, decoded.size)
                 } else {
