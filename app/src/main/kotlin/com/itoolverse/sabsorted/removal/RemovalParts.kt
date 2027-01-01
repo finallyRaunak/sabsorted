@@ -16,7 +16,6 @@ import com.itoolverse.sabsorted.data.store.RemovingStore
 import com.itoolverse.sabsorted.data.store.SmsAccess
 import com.itoolverse.sabsorted.messaging.alert.AlertKey
 import com.itoolverse.sabsorted.messaging.receive.ClockWatch
-import kotlinx.coroutines.CoroutineScope
 
 /** The phone's clock, and time since boot number [bootCount]. Those [ClockWatch] is given. */
 class PhoneTime(
@@ -50,6 +49,4 @@ class RemovalParts(
     val bin: suspend (List<MessageHandle>) -> Unit,
     /** Drops the words of removed messages from the search index. */
     val tidyIndex: suspend () -> Unit,
-    /** The application's, for the work of a start. */
-    val scope: CoroutineScope,
 )

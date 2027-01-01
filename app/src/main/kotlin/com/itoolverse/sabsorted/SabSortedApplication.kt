@@ -19,6 +19,7 @@ import com.itoolverse.sabsorted.messaging.alert.AlertChannels
 import com.itoolverse.sabsorted.messaging.alert.OpenTarget
 import com.itoolverse.sabsorted.messaging.hand.EndSource
 import com.itoolverse.sabsorted.messaging.hand.ProcessEnd
+import com.itoolverse.sabsorted.messaging.hand.ReducedState
 import com.itoolverse.sabsorted.messaging.mms.DownloadSource
 import com.itoolverse.sabsorted.messaging.mms.Downloader
 import com.itoolverse.sabsorted.messaging.mms.PictureSender
@@ -97,6 +98,8 @@ class SabSortedApplication :
 
     @Inject lateinit var restoring: Lazy<Restores>
 
+    @Inject lateinit var reduced: Lazy<ReducedState>
+
     @Inject lateinit var sorter: Lazy<MessageSorter>
 
     @Inject lateinit var appScope: Lazy<CoroutineScope>
@@ -151,6 +154,8 @@ class SabSortedApplication :
     override fun quickReply(): QuickReply = answers.get()
 
     override fun alertActions(): AlertActions = actions.get()
+
+    override fun mayDoLongWork(): Boolean = !reduced.get().isOn
 
     override suspend fun restores(): Restores = restoring.get()
 

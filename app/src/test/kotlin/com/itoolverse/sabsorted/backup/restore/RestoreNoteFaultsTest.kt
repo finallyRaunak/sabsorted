@@ -210,4 +210,53 @@ class RestoreNoteFaultsTest {
             restore()
             assertEquals(0, sync.allNotes().count { it.binAt != null })
         }
+
+    // Two of the same words in the file, the note of one with its message and the note of the other waiting.
+    @Test
+    fun aWaitingAndAPairedDecisionOfEqualMessagesBothComeAcross() =
+        world.run {
+            fun named(isBin: Boolean) =
+                BackupRecord.MessageNote(
+                    n = 1,
+                    starredAt = TIME.takeIf { !isBin },
+                    binAt = TIME.takeIf { isBin },
+                    decidedAt = TIME,
+                )
+
+            fun waiting(isBin: Boolean) =
+                BackupRecord.MessageNote(
+                    kind = "sms",
+                    fingerprint = prints.fingerprint,
+                    exactPrint = prints.exact,
+                    date = mine.dateMs,
+                    identicalCount = 1,
+                    starredAt = TIME.takeIf { !isBin },
+                    binAt = TIME.takeIf { isBin },
+                    decidedAt = TIME,
+                )
+
+            val both = listOf(false, true)
+            val cases = both.flatMap { a -> both.flatMap { b -> both.map { c -> Triple(a, b, c) } } }
+            cases.forEach { (isNamedBin, isWaitingBin, isWaitingFirst) ->
+                val told = "bins $isNamedBin $isWaitingBin, waiting first $isWaitingFirst"
+                sync.reset()
+                sync.store.clear()
+                adding = FakeAddingStore(sync.store) { sync.phone.ready }
+                restart()
+                val notes = listOf(named(isNamedBin), waiting(isWaitingBin))
+                val inOrder = if (isWaitingFirst) notes.reversed() else notes
+                file(*(listOf(sms(1, body = "Made-up message 1", date = mine.dateMs)) + inOrder).toTypedArray())
+                val bins = listOf(isNamedBin, isWaitingBin).count { it }
+
+                repeat(2) { run ->
+                    restore()
+                    val held = sync.allNotes()
+                    assertEquals(
+                        "$told, run $run",
+                        listOf(2, bins, 2 - bins),
+                        listOf(held.size, held.count { it.binAt != null }, held.count { it.starredAt != null }),
+                    )
+                }
+            }
+        }
 }

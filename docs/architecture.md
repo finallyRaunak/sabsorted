@@ -21,7 +21,7 @@ Three drafts say how the planned parts must behave: [requirements](requirements-
 | Module | What it holds |
 |--------|---------------|
 | `:parser` | Pure Kotlin, no Android code. Sorting, codes, bank, bill, delivery and trip messages, sender codes and brand matching. |
-| `:app` | The Android app: the data layer and messaging so far. Planned: screens and backup. It depends on `:parser`. |
+| `:app` | The Android app: the data layer, messaging, backup and removal so far. Planned: screens. It depends on `:parser`. |
 
 A test-only `:benchmark` module is planned for the performance work.
 
@@ -90,6 +90,25 @@ The packages of `:app` under `messaging/`:
 | `hand` | What happens when the app ends after an error: the message in hand goes first, and the reduced state |
 
 They are put together in `di/`. A part reaches Android through an interface, so that it is tested with a fake.
+
+## Backup, restore and removal
+
+| Package of `:app` | What it holds |
+|---------|---------------|
+| `backup` | What the phone holds, as the records of a backup or an export, and the locks of the long work |
+| `backup/file` | The backup file: header, cipher, passphrase, records, and reading it as a file from a stranger |
+| `backup/run` | Making a backup: the weekly job, the folder, writing, reading back, which files to keep, the alerts |
+| `backup/restore` | Counting, adding what is missing, merging decisions, going on after an end |
+| `backup/xml` | Writing and reading the XML file |
+| `removal` | "Delete forever", emptying the recycle bin, and "Delete old codes" |
+
+- **Receiving takes none of their locks.** The order of the locks is removal, restore, backup, then those of sending and downloading, then the writer lock and the databases.
+- **The decision lock** (`DecisionLock`) makes a decision of the person come wholly before the delete of a message or after it. It is the innermost lock.
+- Each is an operation in `user.db` with a state, so that the next start goes on with it, or takes back what it left. The start steps run in this order: removals, restore, backup.
+- A backup counts only once it was read back. A restore reads a backup and an XML file through the same interface, as records.
+- Only `RemovingStore` deletes a message, one at a time, and only when the row is still the one that was looked at.
+
+See [backup file](data-model.md#backup-file) and the sections after it.
 
 ## Receiving a message
 

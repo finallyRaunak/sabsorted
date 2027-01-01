@@ -11,6 +11,7 @@ import com.itoolverse.sabsorted.backup.file.RecordSource
 import com.itoolverse.sabsorted.backup.file.Unlock
 import com.itoolverse.sabsorted.data.db.DatabaseUnavailable
 import com.itoolverse.sabsorted.data.db.requireUser
+import com.itoolverse.sabsorted.data.settings.BinLimit
 import com.itoolverse.sabsorted.data.user.OperationRow
 import com.itoolverse.sabsorted.data.user.OperationState
 import com.itoolverse.sabsorted.data.user.OperationType
@@ -21,6 +22,8 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -113,9 +116,13 @@ class RestoreEngine(
         val isBegun =
             host.locks.removal.withLock {
                 endAll()
-                suspendRemoval() &&
-                    // So that the key is not taken for a leftover before it is written down.
-                    host.locks.restore.withLock { written(ready, withSettings, messagesOnly) }
+                val isWritten =
+                    suspendRemoval() &&
+                        // So that the key is not taken for a leftover before it is written down.
+                        host.locks.restore.withLock { written(ready, withSettings, messagesOnly) }
+                // Again: a limit confirmed as this began may have lifted it before there was an operation to see.
+                if (isWritten) data.phoneState.update { it.copy(restoreSuspendsPurge = true) }
+                isWritten
             }
         if (isBegun) {
             host.stopBackup()
@@ -270,6 +277,8 @@ class RestoreEngine(
     override suspend fun goOn() {
         val seen = stops.get()
         withContext(dispatcher) {
+            // A backup made beside this run would hold half of it.
+            if (isUnfinished()) host.stopBackup()
             host.locks.restore.withLock {
                 if (stops.get() == seen) claimed()?.let { run(it, seen) }
                 dropKeys()
@@ -301,9 +310,7 @@ class RestoreEngine(
                     RestoreRun(phone, data, host, report(state, seen)).run(state, source, scratch)
                 }
             // Marked done first: after an end between the two, removal stays suspended.
-            if (leave(operation.id, OperationState.DONE, null) && limit != null) {
-                data.phoneState.update { it.copy(restoreSuspendsPurge = false, confirmedBinLimit = limit) }
-            }
+            if (leave(operation.id, OperationState.DONE, null)) liftHold(limit)
         } catch (halted: Halt) {
             leave(operation.id, halted.state, halted.problem)
         } catch (refused: BackupFileException) {
@@ -322,6 +329,24 @@ class RestoreEngine(
             @Suppress("TooGenericExceptionCaught", "SwallowedException") failed: Exception,
         ) {
             leave(operation.id, OperationState.PAUSED, unexpected())
+        }
+    }
+
+    // [limit] is the file's, where it was saved. One the person confirmed since the restore began is theirs, and
+    // lifts the hold only while it is still the one set.
+    private suspend fun liftHold(limit: BinLimit?) {
+        // Settings that cannot be read match no confirmation, and the hold stays.
+        val set =
+            data.settings.settings
+                .catch { }
+                .firstOrNull()
+                ?.binLimit
+        data.phoneState.update { phone ->
+            when (phone.confirmedBinLimit) {
+                null -> limit?.let { phone.copy(restoreSuspendsPurge = false, confirmedBinLimit = it) } ?: phone
+                set -> phone.copy(restoreSuspendsPurge = false)
+                else -> phone
+            }
         }
     }
 

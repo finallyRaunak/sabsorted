@@ -23,9 +23,6 @@ import com.itoolverse.sabsorted.data.user.MessageDecisionRow
 import com.itoolverse.sabsorted.messaging.alert.AlertKey
 import com.itoolverse.sabsorted.messaging.receive.ClockWatch
 import com.itoolverse.sabsorted.messaging.send.Forgotten
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -59,6 +56,8 @@ internal class MadeSettings : SettingsRepository {
 internal class RemovalWorld(
     val sync: SyncWorld,
     private val folder: File,
+    /** The settings removal goes by, where they are another world's. */
+    private val shared: SettingsRepository? = null,
 ) {
     val store: FakeMessageStore get() = sync.store
     val phone get() = sync.phone
@@ -72,6 +71,12 @@ internal class RemovalWorld(
     val deleted = mutableListOf<MessageRef>()
     val alertsRemoved = mutableListOf<AlertKey>()
     var isRestoring = false
+
+    /** Whether it cannot be told if a restore is unfinished. */
+    var isRestoreUnknown = false
+
+    /** Answers in the place of [isRestoring], where set. */
+    var restoring: (suspend () -> Boolean)? = null
     var isDownloadBusy = false
     var ended = 0
     var sends: (MessageRef) -> Forgotten = { Forgotten.NONE }
@@ -106,7 +111,6 @@ internal class RemovalWorld(
     lateinit var clock: ClockWatch
         private set
     val locks = Locks()
-    private val started = SupervisorJob()
 
     private fun point(name: String) {
         if (!isCounting) return
@@ -147,6 +151,11 @@ internal class RemovalWorld(
         open()
     }
 
+    private suspend fun isRestoreUnfinished(): Boolean {
+        check(!isRestoreUnknown)
+        return restoring?.invoke() ?: isRestoring
+    }
+
     fun open() {
         clock =
             ClockWatch(
@@ -165,7 +174,7 @@ internal class RemovalWorld(
                     removing = removing,
                     access = phone,
                     phoneState = phoneState,
-                    settings = settings,
+                    settings = shared ?: settings,
                     ownNumbers = { OwnNumbers() },
                     writerLock = sync.lock,
                     decisionLock = sync.decisionLock,
@@ -204,7 +213,7 @@ internal class RemovalWorld(
                                 return work()
                             }
                         },
-                    isRestoring = { isRestoring },
+                    isRestoring = ::isRestoreUnfinished,
                     clock = clock,
                     time = PhoneTime({ phone.now }, { elapsed }, { boot }),
                     bin = { handles ->
@@ -217,7 +226,6 @@ internal class RemovalWorld(
                         sync.catchUp.run()
                     },
                     tidyIndex = { IndexCleaner(sync.databases).run() },
-                    scope = CoroutineScope(Dispatchers.Unconfined + started),
                 ),
             )
         sync.driver.onStep = { _, _ -> point("database") }
@@ -225,10 +233,7 @@ internal class RemovalWorld(
     }
 
     /** [MessageRemoval.atStart], and the work it launches. */
-    suspend fun appStarts() {
-        removal.atStart()
-        started.children.forEach { it.join() }
-    }
+    suspend fun appStarts() = removal.atStart()
 
     fun restart() {
         sync.restart()

@@ -10,7 +10,7 @@ Exact versions are pinned in `gradle/libs.versions.toml`, or chosen by the libra
 
 | Library | Licence |
 |---------|---------|
-| AndroidX and Jetpack Compose (`androidx.*`), including Material 3, Lifecycle, Room 3 and SQLite | Apache-2.0 |
+| AndroidX and Jetpack Compose (`androidx.*`), including Material 3, Lifecycle, Room 3, SQLite, DataStore and WorkManager | Apache-2.0 |
 | Kotlin standard library and JetBrains annotations (`org.jetbrains.kotlin`, `org.jetbrains:annotations`) | Apache-2.0 |
 | kotlinx.coroutines and kotlinx.serialization (`org.jetbrains.kotlinx`) | Apache-2.0 |
 | Dagger and Hilt (`com.google.dagger`) | Apache-2.0 |
@@ -18,6 +18,11 @@ Exact versions are pinned in `gradle/libs.versions.toml`, or chosen by the libra
 | FindBugs JSR-305 annotations (`com.google.code.findbugs:jsr305`) | Apache-2.0 |
 | `javax.inject` and `jakarta.inject` | Apache-2.0 |
 | JSpecify (`org.jspecify`) | Apache-2.0 |
+| Tink (`com.google.crypto.tink`), copyright Google LLC | Apache-2.0 |
+| Bouncy Castle (`org.bouncycastle`), copyright The Legion of the Bouncy Castle Inc. | [Bouncy Castle Licence](https://www.bouncycastle.org/about/license/), MIT style |
+| Protocol Buffers inside DataStore (`datastore-preferences-external-protobuf`) and inside Tink, copyright Google Inc. | BSD-3-Clause |
+| Okio (`com.squareup.okio`) | Apache-2.0 |
+| Gson (`com.google.code.gson`) and Error Prone annotations (`com.google.errorprone`) | Apache-2.0 |
 
 ### Only in the `play` variant
 
@@ -29,10 +34,8 @@ None of these are in the `foss` variant.
 | Google Analytics for Firebase (`firebase-analytics`, `firebase-measurement-connector`) | Android Software Development Kit License |
 | Google Play services (`com.google.android.gms`) | Android Software Development Kit License |
 | Google DataTransport (`com.google.android.datatransport`) | Apache-2.0 |
-| More AndroidX libraries, such as DataStore and Privacy Sandbox Ads | Apache-2.0 |
-| Protocol Buffers inside DataStore (`datastore-preferences-external-protobuf`), copyright Google Inc. | BSD-3-Clause |
-| Okio (`com.squareup.okio`) | Apache-2.0 |
-| Guava, Error Prone annotations and J2ObjC annotations | Apache-2.0 |
+| More AndroidX libraries, such as Privacy Sandbox Ads | Apache-2.0 |
+| Guava and J2ObjC annotations | Apache-2.0 |
 | Checker Framework qualifiers (`org.checkerframework:checker-qual`) | MIT |
 
 The Android Software Development Kit License is not an open-source licence. See [`LICENSE-EXCEPTION.md`](LICENSE-EXCEPTION.md).

@@ -19,7 +19,6 @@ import com.itoolverse.sabsorted.data.user.OperationType
 import com.itoolverse.sabsorted.messaging.receive.afterCorrection
 import com.itoolverse.sabsorted.messaging.receive.isOver
 import com.itoolverse.sabsorted.messaging.receive.isToCorrect
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 import java.util.UUID
 import kotlin.coroutines.cancellation.CancellationException
@@ -37,15 +36,10 @@ class MessageRemoval(
     private val codes = OldCodes(parts, conditions)
     private val process = UUID.randomUUID().toString()
 
-    /**
-     * For the start of a process, a return of the role and an opening of the app. It returns at once, as the
-     * alert snapshot is made after this step.
-     */
-    fun atStart() {
-        parts.scope.launch {
-            quietly(Unit) { confirmFirst() }
-            weekly()
-        }
+    /** For the start of a process, a return of the role and an opening of the app. Nothing is to wait for it. */
+    suspend fun atStart() {
+        quietly(Unit) { confirmFirst() }
+        weekly()
     }
 
     /** For the weekly job: what was left, old codes, and what is due. */
@@ -101,11 +95,24 @@ class MessageRemoval(
     override suspend fun confirmLimit(limit: BinLimit): Boolean =
         quietly(false) {
             // First, so that a jump not yet noted is covered by this confirmation and does not undo it.
-            parts.clock.note() &&
-                parts.settings.update { it.copy(binLimit = limit) } &&
-                parts.phoneState.update {
-                    it.copy(confirmedBinLimit = limit, purgeSuspended = false, restoreSuspendsPurge = false)
-                }
+            val isClockNoted = parts.clock.note()
+            // What a restore still brings has not been seen yet: its own hold stays until it is over.
+            val isRestoring = parts.isRestoring()
+            val isSaved =
+                isClockNoted &&
+                    parts.settings.update { it.copy(binLimit = limit) } &&
+                    parts.phoneState.update {
+                        it.copy(
+                            confirmedBinLimit = limit,
+                            purgeSuspended = false,
+                            restoreSuspendsPurge = it.restoreSuspendsPurge && isRestoring,
+                        )
+                    }
+            // One may have begun since it was asked, and its hold must not be the one just lifted.
+            if (isSaved && conditions.isRestoring()) {
+                parts.phoneState.update { it.copy(restoreSuspendsPurge = true) }
+            }
+            isSaved
         }
 
     override suspend fun waitsBecause(): RemovalWait? =
