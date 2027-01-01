@@ -61,6 +61,9 @@ private fun isOutOfRoom(failed: Throwable) =
 // Android stops a job after ten minutes. Old files are read no longer than this from the start of a run.
 private const val TIDY_WITHIN_MS = 8 * 60 * 1000L
 
+// When room is short, old files are read before the backup for no longer than this. It is tried whatever came.
+private const val TIDY_BEFORE_MS = 3 * 60 * 1000L
+
 /** The ones that the switch starts. */
 private val BY_SWITCH = setOf(RunReason.WEEKLY, RunReason.OVERDUE, RunReason.AGAIN)
 
@@ -236,7 +239,7 @@ class StepBackupRunner(
                                 if (isTaken && isStillWanted(reason, offAt)) {
                                     // Old files are large to read: they wait until the backup is made, unless
                                     // what they take up may be what it lacks.
-                                    if (isShortOfRoom()) rotation.rotate { stoppers.value > 0 }
+                                    if (isShortOfRoom()) tidyUntil(parts.clock.nowMs() + TIDY_BEFORE_MS)
                                     carryOut(reason, outOfTime, offAt)
                                 } else {
                                     rotation.rotate { stoppers.value > 0 }
@@ -503,7 +506,6 @@ class StepBackupRunner(
                 ensure(markGood(made.copy(name = shown.name, uri = file.uri)), BackupProblem.RESTORE_RUNNING)
             }
             isGood = true
-            rotation.made(record.seq)
             covered = taken
             return written
         } finally {
@@ -538,13 +540,18 @@ class StepBackupRunner(
         try {
             note(written)
             // It ends by itself in time: a job that Android stops is run again, which makes one more file.
-            rotation.rotate { stoppers.value > 0 || parts.clock.nowMs() > until }
+            tidyUntil(until, made = marking)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (later: Exception) {
             // Nothing to tell.
         }
     }
+
+    private suspend fun tidyUntil(
+        until: Long,
+        made: Long? = null,
+    ) = rotation.rotate(made) { stoppers.value > 0 || parts.clock.nowMs() > until }
 
     // Null when it cannot be told, which is no reason to give the backup up.
     @Suppress("TooGenericExceptionCaught", "SwallowedException") // Their messages could quote a message.
@@ -627,7 +634,6 @@ class StepBackupRunner(
                 triedFor = held.triedFor,
                 triedDay = held.triedDay,
                 isFileUnconfirmed = held.isFileUnconfirmed,
-                confirmed = held.confirmed,
             ),
         )
     }
