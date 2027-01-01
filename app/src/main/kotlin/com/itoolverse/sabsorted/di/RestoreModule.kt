@@ -138,6 +138,7 @@ object RestoreModule {
 
     @Provides
     @Singleton
+    @Suppress("LongParameterList") // What the engine is made of.
     fun restoreEngine(
         @ApplicationContext context: Context,
         phone: RestorePhone,
