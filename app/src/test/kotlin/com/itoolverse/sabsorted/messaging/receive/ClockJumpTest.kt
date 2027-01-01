@@ -1,6 +1,5 @@
 package com.itoolverse.sabsorted.messaging.receive
 
-import com.itoolverse.sabsorted.data.db.SafeFiles
 import com.itoolverse.sabsorted.data.settings.BinStep
 import com.itoolverse.sabsorted.data.settings.ClockJump
 import com.itoolverse.sabsorted.data.store.HighestIds
@@ -15,7 +14,6 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
-import java.io.IOException
 
 private const val MINUTE = 60_000L
 private const val HOUR = 60 * MINUTE
@@ -39,14 +37,8 @@ class ClockJumpTest {
 
     private fun clearHold() = runBlocking { phone.update { it.copy(jump = null) } }
 
-    // A phone on which no step was noted yet.
-    private fun clearForward() {
-        clearHold()
-        folder.root
-            .listFiles()
-            .orEmpty()
-            .forEach { it.delete() }
-    }
+    // A phone with no hold and no step added up.
+    private fun clearForward() = runBlocking { phone.update { it.copy(jump = null, forwardStepsMs = 0) } }
 
     private fun state() = runBlocking { phone.state.first() }
 
