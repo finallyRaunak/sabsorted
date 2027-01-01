@@ -177,7 +177,7 @@ internal class RestoreRun(
             if (state.withSettings) limit = applySettings(gone.choices.settings)
         }
         go()
-        ensure(data.rebuild.run())
+        ensure(data.rebuild())
         host.refreshAlerts()
         return limit
     }

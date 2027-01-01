@@ -36,7 +36,7 @@ private val TABLES =
         "CREATE TABLE note (n INTEGER, binned INTEGER, archived INTEGER, spam INTEGER)",
         "CREATE INDEX note_n ON note (n)",
         // The prints of the choices that name no message of the file, as they come.
-        "CREATE TABLE orphan (print TEXT, same TEXT, binned INTEGER, archived INTEGER, spam INTEGER)",
+        "CREATE TABLE orphan (print TEXT, decided INTEGER, binned INTEGER, archived INTEGER, spam INTEGER)",
         "CREATE INDEX orphan_print ON orphan (print)",
     )
 

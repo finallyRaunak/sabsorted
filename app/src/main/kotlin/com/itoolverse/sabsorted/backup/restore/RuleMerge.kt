@@ -52,6 +52,10 @@ internal class RuleMerge(
     private val data: RestoreData,
 ) {
     /**
+     * A row this phone has for a sender and list is never replaced by a file's, not even a removed one. An entry
+     * that an earlier restore recorded as the loser of blocked against trusted is such a row, so a later file
+     * with a newer entry for it changes nothing.
+     *
      * Blocks are taken also where messages show: the person made them. How many senders are newly blocked is
      * counted in the state of restore [operationId], with the rules themselves.
      */
@@ -76,7 +80,7 @@ internal class RuleMerge(
     ) {
         do {
             val words = data.databases.requireUser { it.wordRulesSeq() }
-            ensure(data.rebuild.run() == PassEnd.CLEAN)
+            ensure(data.rebuild() == PassEnd.CLEAN)
             val isWritten = data.lock.withLock { writeLocked(choices, operationId, words) }
         } while (!isWritten)
     }
@@ -149,7 +153,8 @@ internal class RuleMerge(
         theirs.sortedBy { it.createdAt }.forEach { note ->
             val list = named<SenderList>(note.list) ?: return@forEach run { plan.unknown++ }
             val key = note.senderKey to list
-            // A row of this phone, also a removed one, stays as it is.
+            // A row of this phone stays as it is and holds the file's back: also a removed one, and one that lost to
+            // its opposite in an earlier restore.
             if (key in rows && key !in added) return@forEach
             var row = SenderRuleRow(note.senderKey, list, note.createdAt, note.removedAt, number)
             if (row.removedAt == null) row = settled(row, rows, added)

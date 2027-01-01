@@ -7,6 +7,7 @@ import com.itoolverse.sabsorted.data.identity.printsOf
 import com.itoolverse.sabsorted.data.model.MessageKind
 import com.itoolverse.sabsorted.data.model.MessageRef
 import com.itoolverse.sabsorted.data.user.ChatDecisionRow
+import com.itoolverse.sabsorted.data.user.MessageDecisionRow
 import kotlinx.coroutines.flow.first
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -99,7 +100,7 @@ class RestoreNoteFaultsTest {
             assertTrue(
                 sync.phoneState.state
                     .first()
-                    .purgeSuspended,
+                    .isPurgeSuspended,
             )
         }
 
@@ -113,5 +114,70 @@ class RestoreNoteFaultsTest {
             file(sms(1))
             restore()
             assertEquals(sync.phone.now, noteOf(MessageRef(MessageKind.SMS, 10_001))?.binAt)
+        }
+
+    private val twin = storedSms(2, body = "Made-up message 1", dateMs = TIME + 1_000)
+
+    private fun orphanBin() =
+        BackupRecord.MessageNote(
+            kind = "sms",
+            fingerprint = prints.fingerprint,
+            exactPrint = prints.exact,
+            date = mine.dateMs,
+            identicalCount = 1,
+            binAt = TIME,
+            decidedAt = TIME,
+        )
+
+    private suspend fun RestoreWorld.takeOut() {
+        val note = sync.allNotes().single { it.binAt != null }
+        sync.user.dao().updateNote(note.copy(binAt = null, keptAt = TIME + 5))
+    }
+
+    @Test
+    fun aTwinIsNotBinnedByTheSecondRunAfterThePersonTookTheFirstOut() =
+        world.run {
+            sync.arrive(mine, twin)
+            file(sms(2), orphanBin())
+            restore()
+            takeOut()
+            restore()
+            assertEquals(0, sync.allNotes().count { it.binAt != null })
+        }
+
+    @Test
+    fun aSecondRunDoesNotWaitWithTheOldBin() =
+        world.run {
+            sync.arrive(mine)
+            file(sms(2), orphanBin())
+            restore()
+            takeOut()
+            restore()
+            assertEquals(0, sync.allNotes().count { it.binAt != null })
+        }
+
+    @Test
+    fun thePhonesWaitingNoteComesBeforeTheFiles() =
+        world.run {
+            sync.user.dao().insertNote(
+                MessageDecisionRow(
+                    kind = mine.ref.kind,
+                    providerId = null,
+                    fingerprint = prints.fingerprint,
+                    exactPrint = prints.exact,
+                    recipe = 1,
+                    dateMs = mine.dateMs,
+                    keptAt = 5,
+                    decidedAt = 5,
+                    unmatchedSince = 5,
+                    changeSeq = 0,
+                ),
+            )
+            file(sms(2), orphanBin())
+            restore()
+            // The message comes back, as from an older backup.
+            file(sms(1))
+            restore()
+            assertNull(sync.allNotes().singleOrNull { it.providerId != null && it.binAt != null })
         }
 }

@@ -30,13 +30,15 @@ class RestoreEndWaysTest {
     internal val world = RestoreWorld()
 
     private suspend fun RestoreWorld.confirmed() {
-        sync.phoneState.update { it.copy(purgeSuspended = false, confirmedBinLimit = BinLimit.DAYS_30) }
+        sync.phoneState.update {
+            it.copy(purgeSuspended = false, restoreSuspendsPurge = false, confirmedBinLimit = BinLimit.DAYS_30)
+        }
     }
 
     private suspend fun RestoreWorld.isSuspended() =
         sync.phoneState.state
             .first()
-            .purgeSuspended
+            .isPurgeSuspended
 
     @Test
     fun onlyAFinishWithTheFilesLimitSavedLiftsTheSuspension() =
@@ -47,6 +49,37 @@ class RestoreEndWaysTest {
             restore(withSettings = true)
 
             assertEquals("DONE" to false, state().toString() to isSuspended())
+        }
+
+    // The clock's jump, reset settings and a file set aside suspend by a flag that is not a restore's to lift.
+    @Test
+    fun aSuspensionFromBeforeOrFromWhileItRanStays() =
+        world.run {
+            listOf(false, true).forEach { isFromBefore ->
+                sync.store.clear()
+                confirmed()
+                file(sms(1), WITH_LIMIT)
+                if (isFromBefore) sync.phoneState.update { it.copy(purgeSuspended = true) }
+                check(engine.begin(look(), withSettings = true))
+                var isDone = false
+                files.onRead = {
+                    if (!isFromBefore && !isDone) {
+                        isDone = true
+                        runBlocking { sync.phoneState.update { it.copy(purgeSuspended = true) } }
+                    }
+                }
+
+                engine.goOn()
+
+                val after = sync.phoneState.state.first()
+                assertEquals(
+                    "from before $isFromBefore",
+                    listOf(true, false, true),
+                    listOf(after.purgeSuspended, after.restoreSuspendsPurge, after.isPurgeSuspended),
+                )
+                assertEquals(BinLimit.DAYS_30, after.confirmedBinLimit)
+                files.onRead = {}
+            }
         }
 
     @Test

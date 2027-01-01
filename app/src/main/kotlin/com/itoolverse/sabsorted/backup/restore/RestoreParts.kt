@@ -17,7 +17,6 @@ import com.itoolverse.sabsorted.data.store.PhoneClock
 import com.itoolverse.sabsorted.data.store.SmsAccess
 import com.itoolverse.sabsorted.data.sync.MessageWriter
 import com.itoolverse.sabsorted.data.sync.PassEnd
-import com.itoolverse.sabsorted.data.sync.Rebuild
 import com.itoolverse.sabsorted.data.sync.UnmatchedNotes
 import java.io.File
 
@@ -46,7 +45,8 @@ class RestorePhone(
 class RestoreData(
     val databases: DatabaseAccess,
     val writer: MessageWriter,
-    val rebuild: Rebuild,
+    /** Sorts anew the rows that the rules of now have not been tried on. */
+    val rebuild: suspend () -> PassEnd,
     val lock: WriterLock,
     val catchUp: CatchUp,
     /** Unlinks the notes of messages that are gone, and brings rows up to the store. */

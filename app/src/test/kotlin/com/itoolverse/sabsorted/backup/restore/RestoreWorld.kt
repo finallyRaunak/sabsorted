@@ -108,9 +108,11 @@ internal class FakeFiles : RestoreFiles {
 internal class FakeSettings : SettingsRepository {
     override val settings = MutableStateFlow(AppSettings())
 
+    var isSaved = true
+
     override suspend fun update(change: (AppSettings) -> AppSettings): Boolean {
-        settings.value = change(settings.value)
-        return true
+        if (isSaved) settings.value = change(settings.value)
+        return isSaved
     }
 }
 
@@ -127,6 +129,12 @@ internal class RestoreWorld : ExternalResource() {
 
     /** What the look for the waiting notes' messages answers, where set, in the place of looking. */
     var unmatchedEnd: PassEnd? = null
+
+    /** As [unmatchedEnd], for the light pass. */
+    var lightPassEnd: PassEnd? = null
+
+    /** What the person does right after the rows were sorted anew. */
+    var afterRebuild: suspend () -> Unit = {}
     var scheduled = 0
     var backupsStopped = 0
 
@@ -166,10 +174,10 @@ internal class RestoreWorld : ExternalResource() {
             RestoreData(
                 sync.databases,
                 sync.writer,
-                sync.rebuild,
+                rebuild = { sync.rebuild.run().also { afterRebuild() } },
                 sync.lock,
                 sync.catchUp,
-                lightPass = { sync.pass.run() },
+                lightPass = { lightPassEnd ?: sync.pass.run() },
                 unmatched = {
                     unmatchedEnd
                         ?: UnmatchedNotes(sync.store, sync.databases, sync.writer, sync.phone, own).tryAgain()

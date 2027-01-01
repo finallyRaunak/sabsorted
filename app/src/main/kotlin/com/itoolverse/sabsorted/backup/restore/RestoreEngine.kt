@@ -127,7 +127,7 @@ class RestoreEngine(
     // Until this restore has finished with the file's limit saved: however else it ends, nothing is removed by a
     // limit that was confirmed before the messages it brought.
     private suspend fun suspendRemoval(): Boolean =
-        data.phoneState.update { it.copy(purgeSuspended = true, confirmedBinLimit = null) }
+        data.phoneState.update { it.copy(restoreSuspendsPurge = true, confirmedBinLimit = null) }
 
     private suspend fun written(
         ready: Looked.Ready,
@@ -302,7 +302,7 @@ class RestoreEngine(
                 }
             // Marked done first: after an end between the two, removal stays suspended.
             if (leave(operation.id, OperationState.DONE, null) && limit != null) {
-                data.phoneState.update { it.copy(purgeSuspended = false, confirmedBinLimit = limit) }
+                data.phoneState.update { it.copy(restoreSuspendsPurge = false, confirmedBinLimit = limit) }
             }
         } catch (halted: Halt) {
             leave(operation.id, halted.state, halted.problem)

@@ -57,9 +57,9 @@ internal fun noteChoice(
     if (n == null) {
         val print = note.exactPrint ?: return
         scratch.run(
-            "INSERT INTO orphan (print, same, binned, archived, spam) VALUES (?, ?, ?, ?, ?)",
+            "INSERT INTO orphan (print, decided, binned, archived, spam) VALUES (?, ?, ?, ?, ?)",
             print,
-            sameness(note),
+            note.isDecision || note.decidedAt != null,
             note.binAt != null,
             note.archivedAt != null,
             note.markedSpamAt != null,
@@ -74,27 +74,6 @@ internal fun noteChoice(
         )
     }
 }
-
-// What tells that a note of the phone is the one of the file: what is kept as the file has it.
-private fun sameness(note: BackupRecord.MessageNote) =
-    listOf(
-        note.decidedAt,
-        note.starredAt,
-        note.notSpamAt,
-        note.keptAt,
-        named<Category>(note.correctedCategory),
-    ).joinToString("|")
-
-private fun sameness(
-    row: MessageDecisionRow,
-    note: BackupRecord.MessageNote,
-) = listOf(
-    row.decidedAt.takeIf { note.decidedAt != null },
-    row.starredAt,
-    row.notSpamAt,
-    row.keptAt,
-    row.correctedCategory,
-).joinToString("|")
 
 private val MessageDecisionRow.isDecision: Boolean
     get() = listOf(starredAt, archivedAt, binAt, correctedCategory, notSpamAt, markedSpamAt).any { it != null }
@@ -320,7 +299,8 @@ internal class MessageChoices(
             )
         }
 
-        // Not when the phone holds it already. Only a decision of the phone counts as holding one of the file.
+        // The phone's decisions on this message come first, whatever they say: the person may have changed what an
+        // earlier run brought. So the file's are added only up to as many as it holds itself.
         private fun isWanted(
             note: BackupRecord.MessageNote,
             held: List<MessageDecisionRow>,
@@ -328,14 +308,9 @@ internal class MessageChoices(
             if (!note.isDecision && note.decidedAt == null) {
                 return held.none { it.country == note.country && it.keptAt == note.keptAt }
             }
-            val same = held.count { it.decidedAt != null && sameness(it, note) == sameness(note) }
-            val wanted =
-                scratch.number(
-                    "SELECT COUNT(*) FROM orphan WHERE print = ? AND same = ?",
-                    note.exactPrint,
-                    sameness(note),
-                ) ?: 0
-            return same < wanted
+            val inFile =
+                scratch.number("SELECT COUNT(*) FROM orphan WHERE print = ? AND decided = 1", note.exactPrint) ?: 0
+            return held.count { it.decidedAt != null } < inFile
         }
 
         // No more of identical messages are hidden than the file hid.

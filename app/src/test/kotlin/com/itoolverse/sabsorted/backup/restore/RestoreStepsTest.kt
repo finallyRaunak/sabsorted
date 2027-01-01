@@ -83,7 +83,7 @@ class RestoreStepsTest {
             assertTrue(engine.begin(look(), withSettings = false))
 
             val state = sync.phoneState.state.first()
-            assertTrue(state.purgeSuspended)
+            assertTrue(state.isPurgeSuspended)
             assertNull(state.confirmedBinLimit)
             assertTrue(engine.isUnfinished())
         }
@@ -110,7 +110,7 @@ class RestoreStepsTest {
             assertEquals(before.copy(theme = Theme.DARK, signatureOn = true), settings.settings.value)
             // No limit of the file was saved, so removal stays suspended.
             val after = sync.phoneState.state.first()
-            assertTrue(after.purgeSuspended)
+            assertTrue(after.isPurgeSuspended)
             assertNull(after.confirmedBinLimit)
         }
 
@@ -132,7 +132,7 @@ class RestoreStepsTest {
             assertTrue(
                 sync.phoneState.state
                     .first()
-                    .purgeSuspended,
+                    .isPurgeSuspended,
             )
         }
 
