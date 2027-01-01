@@ -139,11 +139,16 @@ internal class SendWorld : Closeable {
     /** The SIMs that numbers were keyed for. */
     val keyedFor = mutableListOf<Int?>()
 
+    /** The country of each SIM, by subscription id. */
+    var countries = emptyMap<Int, String>()
+
     /** The numbers are in local form: no key without the country of a SIM. */
     var isKeyOfASim = false
 
     private val keys =
         object : DraftKeys {
+            override suspend fun countryOfSim(subId: Int?) = countries[subId]
+
             override suspend fun chatKey(
                 address: String,
                 subId: Int?,

@@ -152,10 +152,12 @@ class PictureSafetyTest {
     private fun plan(
         vararg to: String,
         own: Map<Int, String>? = mapOf(1 to OWN),
+        countries: Map<Int, String> = emptyMap(),
     ): String {
         var made = ""
         PictureWorld().use { phone ->
             phone.own = own
+            phone.world.countries = countries
             phone.draft("made up words")
             val start = phone.send(*to)
             made =
@@ -173,7 +175,7 @@ class PictureSafetyTest {
 
     @Test
     fun onePersonInTwoFormsIsWrittenToOnce() {
-        val made = plan("5550000001", "+915550000001", "+915550000002")
+        val made = plan("5550000001", "+915550000001", "+915550000002", countries = mapOf(1 to "IN"))
 
         assertEquals("+915550000001, +915550000002", made)
     }

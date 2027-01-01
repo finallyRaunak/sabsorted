@@ -2,7 +2,11 @@
 
 package com.itoolverse.sabsorted.messaging.mms
 
+import com.itoolverse.sabsorted.data.identity.KeyMaker
+import com.itoolverse.sabsorted.data.identity.OWN_ADDRESS_TOKEN
 import com.itoolverse.sabsorted.data.identity.OwnNumbers
+import com.itoolverse.sabsorted.data.store.NumberFormatter
+import com.itoolverse.sabsorted.parser.sender.senderIdentity
 
 /** Why nothing was saved or sent, so that a screen can say so or ask. */
 sealed interface PictureRefusal {
@@ -45,6 +49,19 @@ sealed interface PictureRefusal {
     data object Unreadable : PictureRefusal
 }
 
+/**
+ * One key for one person, [address] read with [country]. With no country none is assumed: only the same digits in
+ * the same form are one, for one copy too many is better than a person left out.
+ */
+internal fun personKey(
+    formatter: NumberFormatter,
+    address: String,
+    country: String?,
+): String {
+    val inCountry = country?.let { KeyMaker(formatter, OwnNumbers()).senderKey(address, it)?.value }
+    return inCountry ?: senderIdentity(address) ?: address
+}
+
 internal sealed interface SendPlan {
     class Picture(
         val to: List<String>,
@@ -79,30 +96,63 @@ internal class Asked(
 private const val OWN_DIGITS = 7
 
 /**
- * [own] are this phone's numbers by SIM, null when they cannot be asked about. Two addresses with one [keyOf]
- * are one person.
+ * This phone's [numbers] by SIM, each read with the country of its own SIM, and a recipient with the country of the
+ * SIM the message goes out on. Only an equal key is this phone, so that no country is assumed here either.
  */
+private class ThisPhone(
+    private val numbers: Map<Int, String>,
+    private val countries: Map<Int, String>,
+    private val sending: Int,
+    private val keyOf: (String, String?) -> String,
+) {
+    private val keys = numbers.map { (subId, number) -> keyOf(number, countries[subId]) }.toSet()
+
+    fun key(address: String) = keyOf(address, countries[sending])
+
+    fun isOwn(address: String) = address.equals(OWN_ADDRESS_TOKEN, ignoreCase = true) || key(address) in keys
+
+    // Two of the members could be this phone, and one of them may be somebody else. Numbers that are all known
+    // with their country code leave nothing to ask.
+    fun isUnclear(people: List<String>) =
+        numbers.any { (subId, number) ->
+            val alike = people.filter(OwnNumbers(listOf(number))::isOwn)
+            alike.size > 1 && !(isFull(keyOf(number, countries[subId])) && alike.all { isFull(key(it)) })
+        }
+
+    private fun isFull(key: String) = key.substringAfter(':').startsWith('+')
+}
+
+/**
+ * [own] are this phone's numbers by SIM, null when they cannot be asked about. [countries] are those known of the
+ * SIMs. Two addresses with one [keyOf], each read with a country, are one person.
+ */
+@Suppress("LongParameterList") // What the plan is made from.
 internal fun planSend(
     asked: Asked,
     limits: PictureLimits,
     own: Map<Int, String>?,
-    keyOf: (String) -> String = { it },
+    countries: Map<Int, String> = emptyMap(),
+    keyOf: (String, String?) -> String = { address, _ -> address },
 ): SendPlan {
+    val usable = own?.filterValues { number -> number.count(Char::isDigit) >= OWN_DIGITS }
+    // A list that was confirmed to hold only others has nothing of this phone to be taken out.
+    val mine = usable.takeUnless { asked.isListConfirmed }.orEmpty()
+    val phone = ThisPhone(mine, countries, asked.subId, keyOf)
     // Written in full where it was given so.
     val people =
         asked.recipients
             .filter { it.isNotBlank() }
-            .groupBy(keyOf)
+            .groupBy(phone::key)
             .values
             .map { forms -> forms.firstOrNull { it.startsWith('+') } ?: forms.first() }
-    val usable = own?.filterValues { number -> number.count(Char::isDigit) >= OWN_DIGITS }
     return when {
         people.isEmpty() -> SendPlan.Refused(PictureRefusal.NoRecipient)
         people.size == 1 -> if (asked.hasFiles) picture(people, limits) else SendPlan.Sms(people)
-        !asked.asGroup -> separately(people, asked, usable)
+        !asked.asGroup -> separately(people, asked, phone)
         !limits.isGroupAllowed -> SendPlan.Refused(PictureRefusal.NoGroupMessages)
         asked.isListConfirmed -> picture(people, limits)
-        else -> group(people, asked, limits, usable)
+        usable?.get(asked.subId) == null -> SendPlan.Refused(PictureRefusal.OwnNumberUnknown)
+        else -> group(people, asked, limits, phone)
     }
 }
 
@@ -110,33 +160,22 @@ internal fun planSend(
 private fun separately(
     people: List<String>,
     asked: Asked,
-    own: Map<Int, String>?,
-): SendPlan {
-    val numbers = own?.takeUnless { asked.isListConfirmed }?.values.orEmpty()
-    return when {
+    phone: ThisPhone,
+): SendPlan =
+    when {
         asked.hasFiles -> SendPlan.Refused(PictureRefusal.SeparateWithFiles)
-        isUnclear(people, numbers) -> SendPlan.Refused(PictureRefusal.OwnNumberUnclear)
-        else -> SendPlan.Sms(people.filterNot(OwnNumbers(numbers)::isOwn).ifEmpty { people })
+        phone.isUnclear(people) -> SendPlan.Refused(PictureRefusal.OwnNumberUnclear)
+        else -> SendPlan.Sms(people.filterNot(phone::isOwn).ifEmpty { people })
     }
-}
 
-// Two of the members could be this phone, and one of them may be somebody else.
-private fun isUnclear(
-    people: List<String>,
-    own: Collection<String>,
-) = own.any { number -> people.count(OwnNumbers(listOf(number))::isOwn) > 1 }
-
-@Suppress("ReturnCount") // One for each thing that cannot be told.
 private fun group(
     people: List<String>,
     asked: Asked,
     limits: PictureLimits,
-    own: Map<Int, String>?,
+    phone: ThisPhone,
 ): SendPlan {
-    if (own?.get(asked.subId) == null) return SendPlan.Refused(PictureRefusal.OwnNumberUnknown)
-    if (isUnclear(people, own.values)) return SendPlan.Refused(PictureRefusal.OwnNumberUnclear)
-    val mine = OwnNumbers(own.values)
-    val others = people.filterNot(mine::isOwn)
+    if (phone.isUnclear(people)) return SendPlan.Refused(PictureRefusal.OwnNumberUnclear)
+    val others = people.filterNot(phone::isOwn)
     return when {
         others.isEmpty() -> SendPlan.Refused(PictureRefusal.NoRecipient)
         others.size == 1 && !asked.hasFiles -> SendPlan.Sms(others)

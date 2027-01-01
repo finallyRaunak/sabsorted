@@ -5,8 +5,6 @@
 package com.itoolverse.sabsorted.messaging.mms
 
 import com.itoolverse.sabsorted.data.db.orNull
-import com.itoolverse.sabsorted.data.identity.KeyMaker
-import com.itoolverse.sabsorted.data.identity.OwnNumbers
 import com.itoolverse.sabsorted.data.model.MessageKind
 import com.itoolverse.sabsorted.data.user.DraftRow
 import com.itoolverse.sabsorted.data.user.SendRow
@@ -127,7 +125,7 @@ class PictureSender(
         val sim = sims.firstOrNull { it.subId == asked.subId } ?: return refused(PictureRefusal.SimGone)
         val limits = parts.limits.of(sim.subId)
         val to =
-            when (val plan = planSend(asked, limits, orNull { parts.ownNumbers() }, ::numberKey)) {
+            when (val plan = plan(asked, limits)) {
                 is SendPlan.Sms -> return PictureStart.UseSms(plan.to, tap.leaves)
                 is SendPlan.Refused -> return refused(plan.reason)
                 is SendPlan.Picture -> plan.to
@@ -156,8 +154,20 @@ class PictureSender(
         }
     }
 
-    private fun numberKey(address: String) =
-        KeyMaker(parts.formatter, OwnNumbers()).senderKey(address, null)?.value ?: address
+    // Each number is read with the country of its SIM, as set by hand or else by the SIM.
+    private suspend fun plan(
+        asked: Asked,
+        limits: PictureLimits,
+    ): SendPlan {
+        val own = orNull { parts.ownNumbers() }
+        val countries =
+            (own?.keys.orEmpty() + asked.subId)
+                .mapNotNull { subId -> orNull { parts.sender.countryOfSim(subId) }?.let { subId to it } }
+                .toMap()
+        return planSend(asked, limits, own, countries) { address, country ->
+            personKey(parts.formatter, address, country)
+        }
+    }
 
     private fun refused(reason: PictureRefusal) = PictureStart.Refused(reason)
 

@@ -71,6 +71,16 @@ class PictureSenderTest {
     }
 
     @Test
+    fun aRecipientIsReadWithTheCountryOfTheSim() {
+        phone.world.countries = mapOf(1 to "GB")
+        phone.draft("made up words")
+        phone.attach()
+        phone.send("7700900123", "+447700900123", "+917700900123")
+
+        assertEquals(listOf("+447700900123", "+917700900123"), phone.given.single().to)
+    }
+
+    @Test
     fun aSecondTapSendsNothing() {
         handOver()
 
