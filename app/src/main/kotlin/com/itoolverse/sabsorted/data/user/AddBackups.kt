@@ -38,7 +38,7 @@ private val TABLES =
             `created_at` INTEGER NOT NULL, `message_count` INTEGER, `verified_at` INTEGER,
             `needs_answer` INTEGER NOT NULL, `protected` INTEGER NOT NULL,
             `bytes` INTEGER, `digest` TEXT, `left_out_parts` INTEGER, `not_downloaded` INTEGER,
-            `not_saved` INTEGER, `unreadable` INTEGER
+            `not_saved` INTEGER, `unreadable` INTEGER, `too_long` INTEGER, `choices_left_out` INTEGER
         )
         """.trimIndent(),
         """

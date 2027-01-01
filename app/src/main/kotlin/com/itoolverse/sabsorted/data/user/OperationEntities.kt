@@ -211,6 +211,10 @@ data class BackupFileRow(
     @ColumnInfo(name = "not_downloaded") val notDownloaded: Int? = null,
     @ColumnInfo(name = "not_saved") val notSaved: Int? = null,
     val unreadable: Int? = null,
+    /** Messages in the file whose text is longer than a restore can put back. */
+    @ColumnInfo(name = "too_long") val tooLong: Int? = null,
+    /** Rules, list entries and chats beyond what a restore takes. */
+    @ColumnInfo(name = "choices_left_out") val choicesLeftOut: Int? = null,
 ) {
     override fun toString() = "BackupFileRow($seq)"
 }
