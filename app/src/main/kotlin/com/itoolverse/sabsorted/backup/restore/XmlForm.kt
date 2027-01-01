@@ -3,6 +3,8 @@
 
 package com.itoolverse.sabsorted.backup.restore
 
+import com.itoolverse.sabsorted.backup.xml.inXmlOrder
+import com.itoolverse.sabsorted.backup.xml.xmlNumberOf
 import com.itoolverse.sabsorted.data.model.Party
 import com.itoolverse.sabsorted.data.model.StoredMessage
 import com.itoolverse.sabsorted.data.model.StoredPart
@@ -24,10 +26,19 @@ internal fun asFromXml(
         subId = message.subId,
         threadId = message.threadId,
         subject = message.subject?.takeIf { it.isNotEmpty() }?.let(keeps),
+        // In the order, and so at the places, that the import of the export gives them.
         parts =
-            message.parts.map { part ->
-                val text = part.text?.let(keeps) ?: return@map part
-                StoredPart(part.index, keeps(part.contentType), text, text.toByteArray().size.toLong(), null)
-            },
+            inXmlOrder(message.parts.map { asFromXml(it, keeps) }) { xmlNumberOf(it.contentType, it.index) }
+                .mapIndexed { place, part -> part.at(place) },
         notice = message.notice,
     )
+
+private fun asFromXml(
+    part: StoredPart,
+    keeps: (String) -> String,
+): StoredPart {
+    val text = part.text?.let(keeps) ?: return part
+    return StoredPart(part.index, keeps(part.contentType), text, text.toByteArray().size.toLong(), null)
+}
+
+private fun StoredPart.at(place: Int) = StoredPart(place, contentType, text, byteLength, sha256, rowId)

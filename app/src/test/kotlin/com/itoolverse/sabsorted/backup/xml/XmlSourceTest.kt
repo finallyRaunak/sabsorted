@@ -115,6 +115,8 @@ class XmlSourceTest {
         assertEquals(listOf(false, true, false), parts.map { it.leftOut })
         assertArrayEquals(first, got.content(1, 0))
         assertArrayEquals(second, got.content(1, 2))
+        // The bytes follow their message in the order of its parts.
+        assertEquals(listOf(0, 0, 2), got.records.filterIsInstance<BackupRecord.Chunk>().map { it.part })
     }
 
     @Test
