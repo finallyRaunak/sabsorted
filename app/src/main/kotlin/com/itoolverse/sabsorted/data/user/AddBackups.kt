@@ -28,7 +28,8 @@ private val TABLES =
             `operation_id` INTEGER NOT NULL, `source` TEXT NOT NULL, `file_uri` TEXT NOT NULL,
             `header_hash` TEXT NOT NULL, `wrapped_key` BLOB, `with_settings` INTEGER NOT NULL,
             `messages_only` INTEGER NOT NULL, `writing_record` INTEGER, `writing_tr_id` TEXT,
-            `added` INTEGER NOT NULL, `skipped` INTEGER NOT NULL, `blocked_senders` INTEGER NOT NULL, PRIMARY KEY(`operation_id`)
+            `added` INTEGER NOT NULL, `skipped` INTEGER NOT NULL, `blocked_senders` INTEGER NOT NULL,
+            `already_here` INTEGER, PRIMARY KEY(`operation_id`)
         )
         """.trimIndent(),
         """
@@ -36,7 +37,8 @@ private val TABLES =
             `seq` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `uri` TEXT,
             `created_at` INTEGER NOT NULL, `message_count` INTEGER, `verified_at` INTEGER,
             `needs_answer` INTEGER NOT NULL, `protected` INTEGER NOT NULL,
-            `bytes` INTEGER
+            `bytes` INTEGER, `digest` TEXT, `left_out_parts` INTEGER, `not_downloaded` INTEGER,
+            `not_saved` INTEGER, `unreadable` INTEGER
         )
         """.trimIndent(),
         """
