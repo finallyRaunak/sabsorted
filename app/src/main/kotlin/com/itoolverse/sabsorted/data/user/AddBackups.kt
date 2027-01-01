@@ -28,7 +28,7 @@ private val TABLES =
             `operation_id` INTEGER NOT NULL, `source` TEXT NOT NULL, `file_uri` TEXT NOT NULL,
             `header_hash` TEXT NOT NULL, `wrapped_key` BLOB, `with_settings` INTEGER NOT NULL,
             `messages_only` INTEGER NOT NULL, `writing_record` INTEGER, `writing_tr_id` TEXT,
-            `added` INTEGER NOT NULL, `skipped` INTEGER NOT NULL, PRIMARY KEY(`operation_id`)
+            `added` INTEGER NOT NULL, `skipped` INTEGER NOT NULL, `blocked_senders` INTEGER NOT NULL, PRIMARY KEY(`operation_id`)
         )
         """.trimIndent(),
         """
