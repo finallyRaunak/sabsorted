@@ -4,8 +4,10 @@ package com.itoolverse.sabsorted.messaging.sequence
 
 import android.content.Intent
 import android.provider.Telephony
+import com.itoolverse.sabsorted.data.model.MessageKind
 import com.itoolverse.sabsorted.data.repository.DecisionOutcome
 import com.itoolverse.sabsorted.data.settings.UndoTime
+import com.itoolverse.sabsorted.data.user.SendRow
 import com.itoolverse.sabsorted.data.user.SendState
 import com.itoolverse.sabsorted.data.user.SenderList
 import com.itoolverse.sabsorted.messaging.alert.AlertKey
@@ -16,11 +18,15 @@ import com.itoolverse.sabsorted.messaging.alert.EXTRA_TAG
 import com.itoolverse.sabsorted.messaging.alert.Posting
 import com.itoolverse.sabsorted.messaging.alert.TapKind
 import com.itoolverse.sabsorted.messaging.alert.alertWant
+import com.itoolverse.sabsorted.messaging.mms.PictureStart
 import com.itoolverse.sabsorted.messaging.mms.TextPick
 import com.itoolverse.sabsorted.messaging.mms.photo
+import com.itoolverse.sabsorted.messaging.receive.HeldMessage
 import com.itoolverse.sabsorted.messaging.send.BoxText
 import com.itoolverse.sabsorted.messaging.send.OutsideIntent
 import com.itoolverse.sabsorted.messaging.send.replyCall
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 
 private fun World.tapped(
     way: Way,
@@ -29,7 +35,9 @@ private fun World.tapped(
     val n = ++model.made
     return Tapped("made-up ${way.name.lowercase()} m$n.", way, chat).also {
         it.tappedIn = process
-        it.troublesAtTap = model.troubles
+        it.isUndo =
+            way in listOf(Way.BOX, Way.PICTURE) &&
+            runBlocking { phone.settings.settings.first() }.undoTime != UndoTime.OFF
         model.taps += it
         note("  taps $way m$n to ${chat.takeLast(1)}")
     }
@@ -105,15 +113,21 @@ internal fun World.retry(step: Step) {
     val failed = sends().filter { it.state == SendState.FAILED || it.state == SendState.UNKNOWN }
     if (failed.isEmpty()) return
     val row = failed[step.a % failed.size]
-    model.taps.filter { it.text == row.body }.forEach { it.retries++ }
+    val taps = model.taps.filter { it.text == row.body }
+    // Counted up front, as the process may end inside; taken back where the app refuses.
+    taps.forEach { it.retries++ }
     note("  retry ${row.body}")
+    if (step.b % 2 == 0) successOnTheWay(row)
     background {
-        if (row.kind.name == "MMS") {
-            send.pictureSender.retry(row.id, 1, row.attempt)
-        } else {
-            send.sender.retry(row.id, 1, row.attempt)
-        }
+        val isHanded =
+            if (row.kind == MessageKind.MMS) {
+                send.pictureSender.retry(row.id, 1, row.attempt) is PictureStart.HandedOver
+            } else {
+                send.sender.retry(row.id, 1, row.attempt)
+            }
+        if (!isHanded) taps.forEach { it.retries-- }
     }
+    phone.atSims = null
 }
 
 internal fun World.alertTap(step: Step) {
@@ -153,35 +167,109 @@ internal fun World.callReply(step: Step) {
             { null },
         )
     val call = replyCall(intent, false, phone.clock.now())
-    ran(tap) { send.quickReply.handle(call) {} }
-    // Android gives the intent again to the process that comes after one which ended with it.
-    if (phone.isDead) {
+    var isLetGo = false
+    ran(tap) { send.quickReply.handle(call) { isLetGo = true } }
+    // Android gives the intent again to the process that comes after one which ended before it let the call go.
+    if (phone.isDead && !isLetGo) {
         model.redeliver = { ran(tap) { send.quickReply.handle(replyCall(intent, true, phone.clock.now())) {} } }
     }
 }
 
+private val OPPOSITE = mapOf(Mark.BLOCKED to Mark.TRUSTED, Mark.TRUSTED to Mark.BLOCKED)
+
 internal fun World.rule(step: Step) {
     val sender = SENDERS[step.a % SENDERS.size]
-    val list = if (step.b % 2 == 0) SenderList.BLOCKED else SenderList.MUTED
-    val saved = if (list == SenderList.BLOCKED) model.blocked else model.muted
+    val mark = Mark.entries[step.b / 8 % Mark.entries.size]
     val on = step.b % 6 < 4
-    note("  $list ${sender.takeLast(1)} = $on")
-    // A rule is made on a screen: the app is open, and has looked for missed alerts before the tap.
-    open()
+    note("  $mark ${sender.takeLast(1)} = $on")
+    // A block and trust take each other's place.
+    val opposite = if (on) OPPOSITE[mark] else null
     // Unknown while it is being made: what is lifted may already count as lifted.
-    if (!on) saved -= sender
-    if (on) (if (list == SenderList.BLOCKED) model.everBlocked else model.everMuted) += sender
+    listOfNotNull(mark.takeIf { !on }, opposite).forEach {
+        model.saved.getValue(it) -= sender
+        model.sure -= "$it $sender"
+    }
+    val wasMaybe = sender in model.maybe.getValue(mark)
+    if (on) {
+        model.maybe.getValue(mark) += sender
+        excuseNotYetAlerted(sender)
+    }
+    // Lifting a rule, or trusting, lets it be heard again: from now on it is not held to silence.
+    louder(sender)
     background {
-        val decided = data.decisions.setOnList(keyOf(sender), list, on)
-        if (decided.outcome != DecisionOutcome.DONE) return@background
+        val outcome = decide(mark, sender, on)
+        if (outcome != DecisionOutcome.DONE) {
+            if (on && !wasMaybe && sender !in model.saved.getValue(mark)) model.maybe.getValue(mark) -= sender
+            return@background
+        }
         if (on) {
-            saved += sender
-            model.savedAtDeath["$list $sender"] = model.deaths
+            model.saved.getValue(mark) += sender
+            // Also where one asked for earlier, and saved just now, had taken its place.
+            model.maybe.getValue(mark) += sender
+            model.savedAtDeath["$mark $sender"] = model.deaths
+            opposite?.let {
+                model.saved.getValue(it) -= sender
+                model.maybe.getValue(it) -= sender
+            }
         } else {
             // One asked for earlier, which waited for the database, has been saved before this one.
-            saved -= sender
+            model.saved.getValue(mark) -= sender
+            model.maybe.getValue(mark) -= sender
+            louder(sender)
         }
     }
+}
+
+private suspend fun Process.decide(
+    mark: Mark,
+    sender: String,
+    on: Boolean,
+): DecisionOutcome {
+    val key = keyOf(sender)
+    return when {
+        mark != Mark.SPAM -> {
+            data.decisions.setOnList(key, SenderList.valueOf(mark.name), on).outcome
+        }
+
+        on -> {
+            data.decisions.markSpam(key).outcome
+        }
+
+        else -> {
+            val rules = data.decisions.spamRules().first() ?: return DecisionOutcome.MESSAGE_CHANGED
+            val mine = rules.filter { it.senderKey == key }
+            mine.map { data.decisions.removeSpamRule(it).outcome }.firstOrNull { it != DecisionOutcome.DONE }
+                ?: DecisionOutcome.DONE
+        }
+    }
+}
+
+private fun World.louder(sender: String) {
+    model.sms.filter { it.sender == sender }.forEach {
+        it.mustBeSilent =
+            it.mustBeSilent && isSilenced(sender, it.isCode)
+    }
+    model.notices.filter { it.sender == sender }.forEach {
+        it.mustBeSilent = it.mustBeSilent && isSilenced(sender, false)
+    }
+}
+
+// A message whose alert is still to come, held or with no announcement that ran to its end, is alerted by the
+// rules of that moment (DATA-18).
+private fun World.excuseNotYetAlerted(sender: String) {
+    look()
+    val held = Seen(this).held
+    model.sms
+        .filter { sms -> sms.sender == sender && tagsNow(sms).none { tag -> isHeardOf(tag, sms.isCode) } }
+        .filter { sms -> !sms.isTaken || held.any { it is HeldMessage.Sms && it.sms.body == sms.body } }
+        .forEach {
+            noteRules(it, sender)
+        }
+    model.notices
+        .filter { it.sender == sender && !it.isTaken && it.tags.none { tag -> isHeardOf(tag) } }
+        .forEach {
+            noteRules(it, sender)
+        }
 }
 
 internal fun World.roleToggle() {

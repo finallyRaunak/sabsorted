@@ -61,6 +61,12 @@ internal class Phone(
     /** The chats the person was told a typed answer is lost for. */
     val toldLost = mutableListOf<String?>()
 
+    /** What would have ended the app by its own error, in any process. */
+    val errors = mutableListOf<Throwable>()
+
+    /** Run once, at the next asking for the SIMs. */
+    var atSims: (() -> Unit)? = null
+
     /** Places passed where a process can end; it ends at [dieAt]. */
     var points = 0
         private set
@@ -163,6 +169,7 @@ internal fun <T : Any> Phone.pointed(
         Proxy.newProxyInstance(type.classLoader, arrayOf(type)) { _, method, arguments ->
             val own = method.declaringClass == Any::class.java
             if (!own) point()
+            if (!own && method.name == "sims") atSims?.also { atSims = null }?.invoke()
             val answer =
                 try {
                     method.invoke(real, *(arguments ?: emptyArray()))

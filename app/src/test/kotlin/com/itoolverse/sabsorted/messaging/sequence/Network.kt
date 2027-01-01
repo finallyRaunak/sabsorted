@@ -39,6 +39,7 @@ internal fun World.smsArrives(step: Step) {
     }
     sms.mustBeSilent = isSilenced(sms.sender, sms.isCode)
     sms.wasRefused = phone.tables.refuses
+    noteRules(sms, sms.sender)
     model.sms += sms
     note("  arrives m${sms.n} from ${sms.sender.takeLast(1)} code=${sms.isCode} parts=${sms.parts.size}")
     when (step.b % 8) {
@@ -48,22 +49,38 @@ internal fun World.smsArrives(step: Step) {
     }
 }
 
-// Held to only what the alerts had been told: the file is what receiving reads.
-private fun World.isSilenced(
+// Held to what the alerts had been told: by the file, by the process that saved it, or by a later start.
+internal fun World.isSilenced(
     sender: String,
     isCode: Boolean,
 ): Boolean {
-    val state = process.receive.state.read() ?: return false
+    val state = process.receive.state.read()
 
     // A change that only quiets reaches the database first: a process that ends between leaves the file as it was.
     fun holds(
-        list: SenderList,
-        saved: Set<String>,
-        inFile: Set<String>,
-    ) = sender in saved && (keyOf(sender) in inFile || model.savedAtDeath["$list $sender"] == model.deaths)
-    val blocked = holds(SenderList.BLOCKED, model.blocked, state.blocked)
-    val muted = holds(SenderList.MUTED, model.muted, state.muted)
-    return blocked || (muted && !isCode)
+        mark: Mark,
+        inFile: Set<String>?,
+    ) = sender in model.saved.getValue(mark) &&
+        (
+            keyOf(sender) in inFile.orEmpty() ||
+                model.savedAtDeath["$mark $sender"] == model.deaths ||
+                "$mark $sender" in model.sure
+        )
+    if (holds(Mark.BLOCKED, state?.blocked)) return true
+    val isSpam = holds(Mark.SPAM, state?.spam) && sender !in model.maybe.getValue(Mark.TRUSTED)
+    return !isCode && (holds(Mark.MUTED, state?.muted) || isSpam)
+}
+
+/** Takes down what may keep [sender] quiet at this moment. */
+internal fun World.noteRules(
+    arrival: Excused,
+    sender: String,
+) {
+    fun may(mark: Mark) = sender in model.maybe.getValue(mark)
+    if (may(Mark.BLOCKED)) arrival.mayBeBlocked = true
+    // SENDER rules: trust outweighs a spam mark, so it excuses nothing of a sender whose trust stands.
+    val isSpam = may(Mark.SPAM) && sender !in model.saved.getValue(Mark.TRUSTED)
+    if (may(Mark.MUTED) || isSpam) arrival.mayBeQuiet = true
 }
 
 internal fun World.firstDelivery(sms: Arrived) {
@@ -73,9 +90,13 @@ internal fun World.firstDelivery(sms: Arrived) {
     if (!phone.role) return
     if (!sms.toAnnounce) sms.isReversed = true
     sms.deliveredAt = phone.now
+    noteRules(sms, sms.sender)
     val before = Seen(this).rowsOf(sms.body).map { it.ref }.toSet()
-    if (deliver(sms)) sms.isTaken = true else sms.deaths++
-    smsDoneAtOnce(sms, before)
+    val tagsBefore = tagsNow(sms)
+    val isDone = deliver(sms)
+    if (isDone) sms.isTaken = true else sms.deaths++
+    if (isDone) smsAlertedAtOnce(sms, tagsNow(sms) - tagsBefore)
+    smsSortedAtOnce(sms, before)
 }
 
 internal fun World.secondAnnouncement(sms: Arrived) {
@@ -85,7 +106,12 @@ internal fun World.secondAnnouncement(sms: Arrived) {
     val isLongAfter = !sms.toDeliver && phone.now - sms.deliveredAt > ANNOUNCED_WITHIN_MS
     // Without the role the app that has it saves the message.
     if (isLongAfter || !phone.role) return
-    if (announce(sms)) sms.isTaken = true else sms.deaths++
+    noteRules(sms, sms.sender)
+    val tagsBefore = tagsNow(sms)
+    val isDone = announce(sms)
+    if (isDone) sms.isTaken = true else sms.deaths++
+    // What the announcement saved, it alerts: where the delivery died or has not come.
+    if (isDone) smsAlertedAtOnce(sms, tagsNow(sms) - tagsBefore)
 }
 
 internal fun World.lateAnnouncement(step: Step) {
@@ -107,6 +133,7 @@ internal fun World.noticeArrives(step: Step) {
     val sender = SENDERS[step.a % SENDERS.size]
     val noticed = Noticed(n, sender, "T$n", noticeBytes("T$n", sender, "http://mmsc.invalid/$n"))
     noticed.mustBeSilent = isSilenced(sender, false)
+    noteRules(noticed, sender)
     model.notices += noticed
     note("  notice m$n from ${sender.takeLast(1)}")
     push(noticed)
@@ -115,12 +142,15 @@ internal fun World.noticeArrives(step: Step) {
 private fun World.push(noticed: Noticed) {
     // Pushed again, a notice saved while nothing could ask for it waits for the next start or the job.
     val before = noticeRows(noticed.transactionId).mapNotNull { it.number("_id") }.toSet()
+    val isFirst = before.isEmpty() && heldFiles().none { noticed.isIn(it) }
+    noteRules(noticed, noticed.sender)
     val lived =
         entry {
             receiver.notice({ receiveNotices }, noticed.bytes, 1, receive.inHand.take())
         }
     if (lived) noticed.isTaken = true
-    if (lived) noticeDoneAtOnce(noticed, before)
+    if (lived && isFirst) noticeAlertedAtOnce(noticed)
+    if (lived) noticeAskedAtOnce(noticed, before)
 }
 
 internal fun World.answerFetch(
@@ -142,11 +172,12 @@ internal fun World.answerFetch(
             2 -> refusal()
             else -> null
         }
-    if (bytes != null) noticed.isGiven = true
+    if (how == 2) noticed.isRefused = true
     note("  fetch of m${noticed.n} answered $how")
     val file = File(phone.folder, "mms/${call.file}")
     background {
         bytes?.let(file::writeBytes)
+        if (how <= 1) noticed.isGiven = true
         send.downloader.result(call.address, MmsResult(isSent = how != 3, httpStatus = if (how == 4) 404 else 0))
     }
     // An answer to an earlier fetch of the same notice may rightly be let go by.
