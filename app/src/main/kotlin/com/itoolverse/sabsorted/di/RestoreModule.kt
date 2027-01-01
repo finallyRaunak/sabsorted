@@ -9,6 +9,7 @@ import com.itoolverse.sabsorted.backup.Locks
 import com.itoolverse.sabsorted.backup.file.BackupReader
 import com.itoolverse.sabsorted.backup.file.KeystoreKeyWrapper
 import com.itoolverse.sabsorted.backup.restore.BackupFinder
+import com.itoolverse.sabsorted.backup.restore.RESTORE_ROOM_WORK
 import com.itoolverse.sabsorted.backup.restore.RestoreData
 import com.itoolverse.sabsorted.backup.restore.RestoreEngine
 import com.itoolverse.sabsorted.backup.restore.RestoreFiles
@@ -17,6 +18,7 @@ import com.itoolverse.sabsorted.backup.restore.RestorePhone
 import com.itoolverse.sabsorted.backup.restore.Restores
 import com.itoolverse.sabsorted.backup.restore.StoredRestoreFiles
 import com.itoolverse.sabsorted.backup.restore.scheduleRestore
+import com.itoolverse.sabsorted.backup.restore.scheduleRestoreWhenRoom
 import com.itoolverse.sabsorted.backup.restore.startRestore
 import com.itoolverse.sabsorted.backup.run.BackupPlaces
 import com.itoolverse.sabsorted.backup.run.BackupRunner
@@ -57,10 +59,8 @@ private fun workFolder(context: Context) = File(context.noBackupFilesDir, "resto
 class RestoreStart(
     private val engine: RestoreEngine,
     private val work: UniqueWork,
-    private val folder: File,
 ) {
     suspend fun run() {
-        XmlSource.clearLeftovers(folder)
         startRestore(engine, work)
     }
 }
@@ -160,15 +160,20 @@ object RestoreModule {
                 driver = BundledSQLiteDriver(),
                 xmlKeeps = ::asXmlKeeps,
                 schedule = { scheduleRestore(work) },
-                // Begun again, it sees the restore and waits.
-                stopBackup = { runner.get().stopFor { } },
+                // One that starts afterwards sees the restore and waits.
+                withBackupStopped = { work -> runner.get().stopFor(work) },
+                waitForRoom = { scheduleRestoreWhenRoom(work, it) },
+                dropRoomWait = { work.cancel(RESTORE_ROOM_WORK) },
                 refreshAlerts = { keeper.get().refresh() },
             )
         return RestoreEngine(phone, data, host)
     }
 
     @Provides
-    fun backupFinder(places: BackupPlaces) = BackupFinder(places, Dispatchers.IO)
+    fun backupFinder(
+        places: BackupPlaces,
+        databases: DatabaseAccess,
+    ) = BackupFinder(places, Dispatchers.IO, { databases.user { it.backups().all() }.orEmpty() })
 
     @Provides
     fun restores(engine: RestoreEngine): Restores = engine
@@ -177,5 +182,5 @@ object RestoreModule {
     fun restoreStart(
         @ApplicationContext context: Context,
         engine: RestoreEngine,
-    ) = RestoreStart(engine, ManagedWork { WorkManager.getInstance(context) }, workFolder(context))
+    ) = RestoreStart(engine, ManagedWork { WorkManager.getInstance(context) })
 }

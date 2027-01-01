@@ -68,7 +68,14 @@ class RestoreHost(
     val xmlKeeps: (String) -> String,
     /** Has [Restores.goOn] run. */
     val schedule: () -> Unit,
-    /** Ends a running backup, which would otherwise hold half a restore. */
-    val stopBackup: suspend () -> Unit,
+    /**
+     * Runs the block with no backup running and none starting. Whatever makes a restore RUNNING is done inside it,
+     * as a backup would otherwise hold half of the restore. The block takes no lock that a backup's holder waits for.
+     */
+    val withBackupStopped: suspend (suspend () -> Unit) -> Unit,
+    /** Has the restore tried again once storage is not low. Longer each time, by [waitsBefore]. */
+    val waitForRoom: (waitsBefore: Int) -> Unit,
+    /** Takes back a wait that is pending, which was for another restore. */
+    val dropRoomWait: () -> Unit,
     val refreshAlerts: suspend () -> Unit,
 )
