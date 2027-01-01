@@ -46,8 +46,9 @@ internal class DataParts(
     val writerLock = WriterLock()
     val countries = Countries(phone.phoneState, phone.facts)
     val catchUp = CatchUp(databases, writerLock, phone.facts, phone.facts)
-    private val decisionWriter =
-        DecisionWriter(databases, store, countries, phone.facts, numbers::now, phone.facts, DecisionLock())
+    val decisionLock = DecisionLock()
+    val decisionWriter =
+        DecisionWriter(databases, store, countries, phone.facts, numbers::now, phone.facts, decisionLock)
     private val sorting =
         MessageSorting(
             SenderFactsReader(phone.facts, store, phone.facts, numbers::now),
@@ -55,7 +56,7 @@ internal class DataParts(
             numbers::now,
             phone.facts,
         )
-    private val writer =
+    val writer =
         MessageWriter(
             databases = databases,
             store = store,
@@ -72,14 +73,14 @@ internal class DataParts(
             codeRing = syncCodeRing(floor, received, phone.phoneState, PACKAGE),
         )
     val firstImport = FirstImport(store, databases, writer, phone.facts)
-    private val rebuild = Rebuild(store, databases, writer)
+    val rebuild = Rebuild(store, databases, writer)
     val decisions =
         StoredDecisionRepository(databases, decisionWriter, catchUp, SnapshotDecisionHook(keeper)) {
             app.launch { rebuild.run() }
         }
     private val contacts = ContactChanges(phone.facts, databases, writerLock, phone.facts, numbers::now)
     private val arrivals = Arrivals(store, writer, databases, writerLock, contacts, phone.facts)
-    private val pass =
+    val pass =
         LightPass(
             store,
             databases,

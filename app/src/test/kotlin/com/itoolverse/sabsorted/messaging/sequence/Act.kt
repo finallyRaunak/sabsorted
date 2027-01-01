@@ -21,6 +21,7 @@ internal fun World.act(step: Step) {
     if (phone.isDead) {
         note("  the process ended")
         model.deaths++
+        long?.excuseUnrowed()
         val ended = process
         restart()
         noteGivenBack(ended)
@@ -57,6 +58,7 @@ private fun World.carryOut(step: Step) {
         Kind.STORE_CHANGED -> storeChanged()
         Kind.WAIT_JOB -> waitJob()
         Kind.LEAVE -> leave(step)
+        else -> longWork(step)
     }
 }
 

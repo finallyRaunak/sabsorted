@@ -3,6 +3,7 @@
 package com.itoolverse.sabsorted.messaging.sequence
 
 import android.content.Intent
+import com.itoolverse.sabsorted.backup.run.RunReason
 import com.itoolverse.sabsorted.data.user.DownloadState
 import com.itoolverse.sabsorted.data.user.SendState
 
@@ -26,7 +27,7 @@ internal fun World.heal() {
         secondAnnouncement(it)
     }
     var round = 0
-    while (round++ < ROUNDS && (round <= 2 || isStillWaiting())) {
+    while (round++ < ROUNDS && (round <= 2 || isWaitingStill())) {
         heldJob()
         var calls = 0
         while (phone.mms.fetches.size > model.answeredFetches.size && calls++ < 10) {
@@ -38,6 +39,9 @@ internal fun World.heal() {
         waitJob()
         storeChanged()
         open()
+        long?.let { longJobs() }
+        // The weekly backup comes sooner or later, and clears what a run that ended left.
+        if (round == 1) long?.let { background { long!!.runner.run(RunReason.WEEKLY) } }
         look()
     }
 }
@@ -50,3 +54,5 @@ private fun World.isStillWaiting(): Boolean {
             it.state == DownloadState.MMS_WAITING || it.state == DownloadState.MMS_DOWNLOADING
         }
 }
+
+private fun World.isWaitingStill() = isStillWaiting() || (long != null && isLongWaiting())

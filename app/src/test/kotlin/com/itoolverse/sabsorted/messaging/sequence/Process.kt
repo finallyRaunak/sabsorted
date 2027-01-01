@@ -28,6 +28,7 @@ import com.itoolverse.sabsorted.messaging.receive.MissedAlerts
 import com.itoolverse.sabsorted.messaging.receive.ReceiveMemory
 import com.itoolverse.sabsorted.messaging.receive.Receiver
 import com.itoolverse.sabsorted.messaging.receive.StartCalls
+import com.itoolverse.sabsorted.messaging.receive.StartStepName
 import com.itoolverse.sabsorted.messaging.receive.StorageWatch
 import com.itoolverse.sabsorted.messaging.receive.SystemEvents
 import com.itoolverse.sabsorted.messaging.receive.readOrNone
@@ -190,7 +191,9 @@ internal class Process(
                     appOpened = {
                         data.startup.run()
                         keeper.refresh()
+                        long?.longWork?.begin(StartStepName.REMOVALS)
                     },
+                    longWork = { long?.longWork?.begin(it) },
                 ),
             clock = { clockWatch },
             floor = { floorKeeper },
@@ -210,6 +213,21 @@ internal class Process(
             work = work::run,
         )
     val events = SystemEvents({ start }, phone.phoneState) { receive.alerts }
+
+    val long: LongSide? =
+        phone.long?.let {
+            LongSide(
+                phone,
+                it,
+                data,
+                receive,
+                send,
+                clockWatch,
+                app,
+                StandardTestDispatcher(scheduler),
+                keeper = { keeper.refresh() },
+            )
+        }
 
     private var imported = 0
 

@@ -9,16 +9,10 @@ import com.itoolverse.sabsorted.data.user.SendState
 import com.itoolverse.sabsorted.messaging.send.OpenReplies
 import kotlinx.coroutines.flow.first
 
-private fun check(
-    isKept: Boolean,
-    law: String,
-    text: () -> String,
-) {
-    if (!isKept) throw Fault(law, text())
-}
-
 /** After every step. */
 internal fun World.checkStep() {
+    // First, as what broke inside a call also shows in what is looked at below.
+    long?.broken?.let { throw it }
     look()
     phone.errors.firstOrNull()?.let { thrown ->
         val at = thrown.stackTrace.filter { "sabsorted" in it.className }.take(8)
@@ -29,14 +23,15 @@ internal fun World.checkStep() {
     oneHandOver()
     silentWhenSaved(seen)
     soundsOnce(seen)
+    long?.let { longLaws() }
 }
 
 private fun World.neverGone(seen: Seen) {
-    model.sms.filter { it.isTaken }.groupBy { it.body }.forEach { (body, arrivals) ->
+    model.sms.filter { it.isTaken && !it.isGone }.groupBy { it.body }.forEach { (body, arrivals) ->
         val kept = seen.rowsOf(body).size + seen.heldOf(body)
         check(kept >= arrivals.size, "1 gone") { "m${arrivals.first().n}: $kept kept of ${arrivals.size}" }
     }
-    model.notices.filter { it.isTaken }.forEach { noticed ->
+    model.notices.filter { it.isTaken && !it.isGone }.forEach { noticed ->
         val isThere =
             seen.inbox.any { it.ref.kind == MessageKind.MMS && ("m${noticed.n}." in it.body) } ||
                 noticeRows(noticed.transactionId).isNotEmpty() ||
@@ -101,24 +96,28 @@ internal fun World.checkEnd() {
     nothingWaits(seen)
     everyNoticeAsked(seen)
     noAnswerLeftOpen()
+    long?.let { longEndLaws() }
 }
 
 private fun World.savedSms(seen: Seen) {
     model.sms.filter { it.isTaken }.groupBy { it.body }.forEach { (body, arrivals) ->
         val rows = seen.rowsOf(body).size
         val held = seen.heldOf(body)
-        check(held == 0, "1 left held") { "m${arrivals.first().n}: $held held, $rows rows" }
+        // Deleted, and perhaps brought back by a restore: only that it did not pile up is asked.
+        val isGone = arrivals.any { it.isGone }
+        check(isGone || held == 0, "1 left held") { "m${arrivals.first().n}: $held held, $rows rows" }
         // A second row is allowed where a process ended or the store refused while it was being kept.
         // One that the process ended inside before it was taken may have its row all the same.
         val all = model.sms.filter { it.body == body }
         val troubled = all.sumOf { it.deaths + listOf(it.wasRefused, it.isReversed).count { flag -> flag } }
-        check(rows <= all.size + troubled, "1 piled") { "m${arrivals.first().n}: $rows rows" }
+        val twins = model.twins[body] ?: 0
+        check(rows <= all.size + troubled + twins, "1 piled") { "m${arrivals.first().n}: $rows rows" }
     }
 }
 
 // RECV-4, RECV-6, ALERT-4, ALERT-7: every message not under a rule and not read has sounded, or is counted.
 private fun World.alerted(seen: Seen) {
-    model.sms.filter { it.isTaken }.forEach { sms ->
+    model.sms.filter { it.isTaken && !it.isGone }.forEach { sms ->
         val rows = seen.rowsOf(sms.body)
         val excused =
             sms.mayBeBlocked ||
@@ -136,7 +135,7 @@ private fun World.alerted(seen: Seen) {
 }
 
 private fun World.notices(seen: Seen) {
-    model.notices.filter { it.isTaken }.forEach { noticed ->
+    model.notices.filter { it.isTaken && !it.isGone }.forEach { noticed ->
         val messages = seen.inbox.filter { it.ref.kind == MessageKind.MMS && "m${noticed.n}." in it.body }
         // A good answer ends in the message; a later refusal leaves at least the notice (docs/data-model.md).
         val isLeft = noticed.isRefused && noticeRows(noticed.transactionId).isNotEmpty()
@@ -153,7 +152,7 @@ private fun World.oneTextPlace(seen: Seen) {
     val told = phone.toldLost.toMutableList()
     val drafts = seen.drafts
     val sends = seen.sends
-    model.taps.forEach { tap ->
+    model.taps.filterNot { it.isGone }.forEach { tap ->
         val inDraft = drafts.sumOf { it.body.split(tap.text).size - 1 }
         val inSend = sends.count { it.body == tap.text }
         val inStore = seen.store.count { it.body == tap.text }
@@ -225,7 +224,7 @@ private fun World.fileIsTheRules() {
 // A notice that is still only a notice has its download row: it is fetched, waits for the person, or is gone.
 private fun World.everyNoticeAsked(seen: Seen) {
     val asked = seen.downloads.map { it.providerId }.toSet()
-    model.notices.filter { it.isTaken }.forEach { noticed ->
+    model.notices.filter { it.isTaken && !it.isGone }.forEach { noticed ->
         val never = noticeRows(noticed.transactionId).mapNotNull { it.number("_id") }.filter { it !in asked }
         check(never.isEmpty(), "6 notice never fetched") { "m${noticed.n}: $never" }
     }
