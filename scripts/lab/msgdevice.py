@@ -292,7 +292,7 @@ class MsgDevice(Bench):
         if self.pid():
             self.kill()
         self.clear_events()
-        self.shell("logcat -b crash -c")
+        self.device.clear_log("-b crash", self.sleep)
 
     def number(self, count=1):
         """Numbers no message of this device has had."""

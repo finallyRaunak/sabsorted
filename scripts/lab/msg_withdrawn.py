@@ -151,7 +151,7 @@ def withdrawn(run, bench, args, server):
         bench.reset()
         bench.open_lab()
         bench.leave_app()
-        bench.shell("logcat -b all -c")
+        bench.device.clear_log("-b all", bench.sleep)
         bench.give_role("")
         try:
             bench.sleep(8)
