@@ -127,4 +127,18 @@ class RemovalSelectionTest {
 
         assertEquals(1, delete("sms", storedSms(id = 1, body = "Made-up line.", box = MessageBox.SENT)))
     }
+
+    @Test
+    fun `a picture message's row has to hold all that was read of it`() {
+        // Named here again, so that a column left out of the list is noticed.
+        val columns = listOf("msg_box", "m_type", "tr_id", "m_id", "ct_l")
+        val guard = RowGuard(GUARD_COLUMNS.associateWith { "1" })
+        columns.forEach { changed ->
+            val values = columns.joinToString { if (it == changed) "'2'" else "'1'" }
+            database.execSQL("INSERT OR REPLACE INTO pdu (_id, date, ${columns.joinToString()}) " +
+                "VALUES (7, ${DATE / 1000}, $values)")
+
+            assertEquals(changed, 0, delete("pdu", storedMms(id = 7, dateMs = DATE), guard))
+        }
+    }
 }

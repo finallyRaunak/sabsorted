@@ -90,4 +90,49 @@ class RemovalDaoTest {
 
         assertFalse(runBlocking { beingDeleted(databases)(7) })
     }
+
+    private fun note(
+        providerId: Long?,
+        print: String = "p",
+    ) = runBlocking {
+        database.dao().insertNote(
+            MessageDecisionRow(
+                kind = MessageKind.SMS,
+                providerId = providerId,
+                fingerprint = "f",
+                exactPrint = print,
+                recipe = 1,
+                dateMs = 0,
+                binAt = 10,
+                changeSeq = 1,
+            ),
+        )
+    }
+
+    private fun notes(id: Long) = runBlocking { database.dao().notesById(listOf(id)) }
+
+    @Test
+    fun `a note is deleted only while it holds the print of the removed message`() {
+        val id = note(providerId = 1)
+
+        runBlocking { database.removals().deleteNote(id, "another") }
+        assertTrue(notes(id).isNotEmpty())
+
+        runBlocking { database.removals().deleteNote(id, "p") }
+        assertTrue(notes(id).isEmpty())
+    }
+
+    @Test
+    fun `a bin note that waits for its message is not due`() {
+        note(providerId = null)
+
+        assertFalse(runBlocking { database.removals().hasDue(20) })
+        runBlocking {
+            database.sends().insertOperation(
+                OperationRow(2, OperationType.DELETE_FOREVER, OperationState.RUNNING, "made up", 0, 0),
+            )
+            database.removals().addDue(2, 20)
+        }
+        assertTrue(runBlocking { database.removals().open(2, Long.MIN_VALUE, 10) }.isEmpty())
+    }
 }
