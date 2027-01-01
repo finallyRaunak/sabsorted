@@ -28,8 +28,8 @@ class ReplyCall(
     val isAgain: Boolean,
     val cameMs: Long,
     val isUnreadable: Boolean,
-    /** The request names two SIMs that are not the same: [subId] is then null. */
-    val isTwoSims: Boolean = false,
+    /** The request names a SIM, and which one cannot be told: [subId] is then null. */
+    val isSimUnclear: Boolean = false,
 ) {
     override fun toString() = "ReplyCall(content hidden)"
 }
@@ -47,18 +47,47 @@ fun replyCall(
             text?.take(MOST_TEXT + 1)?.toString().orEmpty()
         }
     val written = read.getOrDefault("")
-    // Ids of SIMs count from zero: a negative one is Android's way of saying none.
-    val named = SIM_EXTRAS.mapNotNull { extra(it).getOrNull() as? Int }.filter { it >= 0 }.distinct()
+    val sims = SIM_EXTRAS.map { simNamed(extra(it)) }.filter { it != NamedId.None }
+    val ids = sims.map { (it as? NamedId.Id)?.subId }.distinct()
     return ReplyCall(
         link = intent.link,
         text = written.take(MOST_TEXT),
         isCut = written.length > MOST_TEXT,
-        subId = named.singleOrNull(),
+        subId = ids.singleOrNull(),
         isAgain = isAgain,
         cameMs = cameMs,
         isUnreadable = read.isFailure,
-        isTwoSims = named.size > 1,
+        isSimUnclear = ids.size > 1 || null in ids,
     )
+}
+
+/** What one extra says of the SIM. */
+private sealed interface NamedId {
+    data class Id(
+        val subId: Int,
+    ) : NamedId
+
+    data object None : NamedId
+
+    /** Something is named, and it is no id of a SIM. */
+    data object Unclear : NamedId
+}
+
+// Ids of SIMs count from zero: a negative one is Android's way of saying none. A dialer may give a Long.
+private fun simNamed(read: Result<Any?>): NamedId {
+    val value = read.getOrElse { return NamedId.Unclear }
+    val number =
+        when (value) {
+            null -> return NamedId.None
+            is Int -> value.toLong()
+            is Long -> value
+            else -> return NamedId.Unclear
+        }
+    return when (number) {
+        in 0L..Int.MAX_VALUE -> NamedId.Id(number.toInt())
+        in Int.MIN_VALUE..-1L -> NamedId.None
+        else -> NamedId.Unclear
+    }
 }
 
 /** What the person is told of a quick reply. LOST is never told as one that was kept. */
@@ -151,21 +180,23 @@ class QuickReply(
     // What the note of this request is kept under, empty where none was made.
     private suspend fun answer(call: ReplyCall): String {
         val link = readLink(call.link)
-        val named =
+        val written =
             link
                 ?.recipients
                 .orEmpty()
                 .map { it.trim() }
                 .filter { it.isNotEmpty() }
-        val numbers = named.mapNotNull(::asNumber).distinct()
-        val what = listOf(numbers.joinToString(","), call.subId, call.text).joinToString("\u0000")
+        val numbers = written.mapNotNull(::asNumber).distinct()
+        // A SIM that cannot be told is not the same choice as none named.
+        val sim = if (call.isSimUnclear) "?" else call.subId
+        val what = listOf(numbers.joinToString(","), sim, call.text).joinToString("\u0000")
         val isNothing = !call.isUnreadable && (call.text.isBlank() || isTwice(what, call))
         val isNobody = call.isUnreadable || numbers.isEmpty()
         if (!isNothing && isNobody) tell { notices.lost(null) }
         if (isNothing || isNobody) return NO_NOTE
         val isWhole = !call.isCut && link?.isPathCut == false && numbers.size <= MOST_RECIPIENTS
         val date = dateOf(what, call.isAgain)
-        val asked = asked(call, numbers.take(MOST_RECIPIENTS), isWhole, named.any { asNumber(it) == null })
+        val asked = asked(call, numbers.take(MOST_RECIPIENTS), isWhole, written.any { asNumber(it) == null })
         val outcome = attempt(asked.reply, date, call.isAgain)
         // Handed over to any of them: the same again at once would reach that one twice.
         if (outcome.end == Replied.HANDED_ON || outcome.end == Replied.PARTLY) sent[what] = call.cameMs
@@ -198,7 +229,7 @@ class QuickReply(
         val active = runCatching { sims() }.getOrNull()
         // The SIM the call names, or none: only where it names none does the one SIM of the phone stand for it.
         val sim =
-            if (call.subId == null && !call.isTwoSims) {
+            if (call.subId == null && !call.isSimUnclear) {
                 active?.singleOrNull()?.subId
             } else {
                 call.subId?.takeIf { named -> active.orEmpty().any { it.subId == named } }

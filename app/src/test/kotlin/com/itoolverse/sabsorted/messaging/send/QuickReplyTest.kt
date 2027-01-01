@@ -117,24 +117,104 @@ class QuickReplyTest {
 
     @Test
     fun theSameNameTwiceOrBesideNoneIsOneName() {
-        listOf(2 to 2, 2 to -1, "1" to 2).forEach { (first, older) ->
+        listOf(2 to 2, 2 to -1, null to 2, 2 to 2L, 2L to -1L).forEach { (first, older) ->
             deliver(call(extras = arrayOf(TEXT_EXTRA to TEXT, INDEX_EXTRA to first, "subscription" to older)))
             world.radio.elapsed += 60_000
         }
 
-        assertEquals(listOf(2, 2, 2), sims())
+        assertEquals(List(5) { 2 }, sims())
     }
 
     @Test
     fun aSimIdThatIsNoneIsNoName() {
         oneSim()
 
-        listOf(-1, "2", null).forEach {
+        listOf(-1, -1L, null).forEach {
             deliver(named(it))
             world.radio.elapsed += 60_000
         }
 
         assertEquals(listOf(1, 1, 1), sims())
+    }
+
+    @Test
+    fun aLongNamesASimAsAnIntDoes() {
+        deliver(named(2L))
+
+        assertEquals(listOf(2), sims())
+    }
+
+    @Test
+    fun aLongNameOfASimThatIsGoneIsNotReplacedByTheOnlyOneLeft() {
+        oneSim()
+
+        deliver(named(2L))
+
+        assertKept()
+        assertEquals(listOf(Told.CHOOSE_SIM), world.told)
+    }
+
+    // It names a SIM, and which one cannot be told: not the same as naming none.
+    @Test
+    fun aNameThatIsNoSimIdAsks() {
+        oneSim()
+        val names = listOf<Any>("2", 2.0, true, Int.MAX_VALUE + 1L, Long.MIN_VALUE)
+
+        names.forEach {
+            deliver(named(it))
+            world.radio.elapsed += 60_000
+        }
+
+        assertEquals(emptyList<Int>(), sims())
+        assertEquals(List(names.size) { SendState.FAILED }, world.states())
+        assertEquals(List(names.size) { Told.CHOOSE_SIM }, world.told)
+    }
+
+    @Test
+    fun aNameThatCannotBeReadAsks() {
+        oneSim()
+        val intent =
+            OutsideIntent(RESPOND_VIA_MESSAGE, "smsto:$CALLER", { name ->
+                if (name == INDEX_EXTRA) error("made-up unreadable parcel")
+                TEXT.takeIf { name == TEXT_EXTRA }
+            }) { null }
+
+        deliver(replyCall(intent, isAgain = false, cameMs = 0))
+
+        assertKept()
+        assertEquals(listOf(Told.CHOOSE_SIM), world.told)
+    }
+
+    @Test
+    fun anIntAndALongThatDifferAsk() {
+        oneSim()
+
+        deliver(call(extras = arrayOf(TEXT_EXTRA to TEXT, INDEX_EXTRA to 1L, "subscription" to 2)))
+
+        assertKept()
+        assertEquals(listOf(Told.CHOOSE_SIM), world.told)
+    }
+
+    @Test
+    fun aUsableNameBesideOneThatIsNotAsks() {
+        oneSim()
+
+        deliver(call(extras = arrayOf(TEXT_EXTRA to TEXT, INDEX_EXTRA to 1, "subscription" to "1")))
+
+        assertKept()
+        assertEquals(listOf(Told.CHOOSE_SIM), world.told)
+    }
+
+    // The same words with no SIM named have just gone: this one is still kept and asked about.
+    @Test
+    fun anUnclearNameRightAfterASentReplyIsNotDroppedAsGivenTwice() {
+        oneSim()
+        deliver()
+
+        deliver(named("2"))
+
+        assertEquals(1, sims().size)
+        assertEquals(listOf(Told.CHOOSE_SIM), world.told)
     }
 
     @Test
