@@ -111,9 +111,19 @@ def settle(bench, seconds=LONG):
         bench.sleep(3)
 
 
+def kill(bench):
+    """Ends the process. The holder of the role may be started anew at once, which is as good."""
+    was = bench.pid()
+    try:
+        bench.kill()
+    except labkit.LabError:
+        if bench.pid() == was:
+            raise
+
+
 def reopen(bench):
     if bench.pid():
-        bench.kill()
+        kill(bench)
     bench.next_start()
 
 
@@ -166,6 +176,34 @@ def decisions(bench, messages):
 
 # Rows 1 and 2.
 
+# {print: what it was made of}. The messages are made up; kept only to name the field that differs.
+SAID = {}
+_message = bkp_judge.message
+
+
+def _noting(kind, row, address, date, box, text, parts=()):
+    if isinstance(address, list):
+        # What Android writes where a message was stored with no recipient. It is no address.
+        address = [person for person in address if person[1] != "insert-address-token"]
+    found = _message(kind, row, address, date, box, text, parts)
+    SAID[found.print] = {"address": address, "date": date, "box": box, "text": text, "parts": sorted(parts)}
+    return found
+
+
+bkp_judge.message = _noting
+
+
+def differing(file, here, names):
+    """{field: how many of the changed messages differ in it}"""
+    found = Counter()
+    for old in file["messages"]:
+        if old.number not in names:
+            continue
+        for new in (m for m in here if m.number == old.number):
+            a, b = file["said"].get(old.print, {}), SAID.get(new.print, {})
+            found.update(field for field in a if a[field] != b.get(field))
+    return dict(found)
+
 def source(bench, out):
     empty_store(bench)
     first = seed(bench, 300, 10)
@@ -184,10 +222,14 @@ def source(bench, out):
     noted = decisions(bench, messages)
     answer = ask(bench, "bkp-backup", LONG, protect=True)
     pull_backup(bench, out / "made.ssbak")
+    bench.sleep(65)  # A name is to the minute.
+    ask(bench, "bkp-backup", LONG, protect=False)
+    pull_backup(bench, out / "plain.ssbak")
     rows = bkp_store._provider(bench, "sms", bkp_store.SMS)
     twenty = [{k: row[k] for k in ("address", "body", "date", "type")} for row in rows
               if row["type"] in ("1", "2")][20:40]
-    (out / "source.pickle").write_bytes(pickle.dumps({"messages": messages, "noted": noted, "twenty": twenty}))
+    (out / "source.pickle").write_bytes(pickle.dumps(
+        {"messages": messages, "noted": noted, "twenty": twenty, "said": dict(SAID)}))
     say("source: %d messages (%d pictures), decide %s, %d noted, backup %s %s, file %d bytes" % (
         len(messages), len(pictures), done, sum(noted.values()), answer.get("end"), answer.get("messages"),
         (out / "made.ssbak").stat().st_size))
@@ -207,16 +249,17 @@ def target(bench, out):
     numbers = {m.number for m in made["messages"]}
     own = [m for m in before if m.number not in numbers]
     say("target: %d before, %d own, %d the same as in the file" % (len(before), len(own), len(before) - len(own)))
-    push(bench, out / "made.ssbak", "made.ssbak")
+    locked = not bench.plain
+    push(bench, out / ("made.ssbak" if locked else "plain.ssbak"), "made.ssbak")
     bench.clear_events()
-    wrong = restore(bench, file="made.ssbak", protect=True, wrong=True)
+    wrong = restore(bench, file="made.ssbak", protect=True, wrong=True) if locked else {}
     say("wrong passphrase: %s %s, store changed: %s" % (
         wrong.get("end"), wrong.get("problem"), bkp_store.read_store(bench) != before))
     bench.plan("after AddingStore.insertSms 100")
     bkp_device.send(bench, "bkp-about")
-    bench.kill()
+    kill(bench)
     ask(bench, "bkp-about")
-    answer = restore(bench, file="made.ssbak", protect=True)
+    answer = restore(bench, file="made.ssbak", protect=locked)
     say("ended in the middle: answer %s, rule met %s" % (answer, bool(bench.fired())))
     bench.as_app("rm -f %s/plan" % PARTS)
     half = len(bkp_store.read_store(bench))
@@ -226,11 +269,18 @@ def target(bench, out):
     after = bkp_store.read_store(bench)
     findings = bkp_judge.judge(expected, after)
     say("at death %d in the store; after going on %d, expected %d: %s" % (half, len(after), len(expected), findings))
+    if findings["changed"] and made.get("said"):
+        changed = set(findings["changed"])
+        say("changed in:", differing(made, after, changed))
+        old = next(m for m in made["messages"] if m.number in changed)
+        new = next(m for m in after if m.number == old.number)
+        say("one, in the file:", made["said"][old.print])
+        say("one, here:", SAID[new.print])
     noted = decisions(bench, after)
     say("decisions: file %d, here %d, missing %d, more %d" % (
         sum(made["noted"].values()), sum(noted.values()), sum((made["noted"] - noted).values()),
         sum((noted - made["noted"]).values())))
-    again = restore(bench, file="made.ssbak", protect=True)
+    again = restore(bench, file="made.ssbak", protect=locked)
     say("second restore: %s added %s, %s" % (again.get("end"), again.get("added"), verdict(bench, expected)))
     outbox = bench.ids("sms", "type=4 OR type=6")
     say("waiting to be sent: %d; message alerts: %d" % (len(outbox), len(posted(bench))))
@@ -279,6 +329,13 @@ def _now(bench):
     return int(bench.ask("date +%s"))
 
 
+def _booted(bench):
+    try:
+        return bench.device.shell("getprop sys.boot_completed").strip() == "1"
+    except labkit.LabError:
+        return False
+
+
 def clock(bench, out):
     empty_store(bench)
     seed(bench, 20)
@@ -306,10 +363,13 @@ def clock(bench, out):
         look("back")
         _date(bench, int(bench.clock()) + 3 * day)
         look("+3 days")
-        bench.shell("reboot")
-        bench.sleep(15)
+        try:
+            bench.shell("reboot")
+        except labkit.LabError:
+            pass  # The connection ends with the device.
+        bench.sleep(30)
         end = time.monotonic() + 200
-        while "1" != bench.device.shell("getprop sys.boot_completed").strip():
+        while not _booted(bench):
             if time.monotonic() >= end:
                 raise labkit.LabError("The emulator did not start again")
             time.sleep(3)
@@ -335,17 +395,21 @@ def role(bench, out):
     bench.start_app_data()
     messages, gone = _chosen(bench, 10)
     bench.plan("before RemovingStore.delete 4")
-    bench.kill()
+    kill(bench)
     ask(bench, "bkp-about")
     bkp_device.send(bench, "bkp-remove", ids=",".join("s%d" % m.row for m in gone), due=False)
     say("ended at delete 4:", bkp_device.wait_for(bench, "bkp-remove", 90), "met", bool(bench.fired()))
     bench.as_app("rm -f %s/plan" % PARTS)
-    bench.give_role("")
+    # Another messaging app takes the role, as a person would choose it.
+    other = "com.google.android.apps.messaging"
+    bench.shell("pm enable %s >/dev/null" % other)
+    bench.give_role(other)
     held = len(bkp_store.read_store(bench))
     reopen(bench)
     bench.sleep(20)
     without = len(bkp_store.read_store(bench))
     bench.give_role(PKG)
+    bench.shell("pm disable-user --user 0 %s >/dev/null" % other)
     reopen(bench)
     settle(bench)
     expected = [m for m in messages if m not in gone]
@@ -359,7 +423,7 @@ def reuse(bench, out):
     bench.start_app_data()
     messages, (newest,) = _chosen(bench, 1)
     bench.plan("before RemovingStore.delete 1")
-    bench.kill()
+    kill(bench)
     ask(bench, "bkp-about")
     bkp_device.send(bench, "bkp-remove", ids="s%d" % newest.row, due=False)
     say("ended before the delete:", bkp_device.wait_for(bench, "bkp-remove", 90), "met", bool(bench.fired()))
@@ -420,6 +484,8 @@ def full(bench, out):
         say("did not go on by itself; asked again:", restore(bench))
     say("after space was made: %s, %s; crashes %d" % (
         len(bkp_store.read_store(bench)), verdict(bench, messages), bench.crashes()))
+    # Stacks only: the app's exceptions carry no message text, and what does is marked and counted below.
+    (out / "crash.log").write_text(bench.shell("logcat -b crash -d"))
 
 
 def folder(bench, out):
@@ -449,7 +515,15 @@ def xml(bench, out):
     say("export:", ask(bench, "bkp-xml-export", LONG))
     empty_store(bench)
     answer = restore(bench, xml=True)
-    say("import: %s added %s; %s" % (answer.get("end"), answer.get("added"), verdict(bench, messages)))
+    after = bkp_store.read_store(bench)
+    findings = bkp_judge.judge(messages, after)
+    say("import: %s added %s; %s" % (answer.get("end"), answer.get("added"), findings))
+    if findings["changed"]:
+        old = next(m for m in messages if m.number == findings["changed"][0])
+        new = next(m for m in after if m.number == old.number)
+        say("changed in:", differing({"messages": messages, "said": SAID}, after, set(findings["changed"])))
+        say("one, before:", SAID[old.print])
+        say("one, after:", SAID[new.print])
     again = restore(bench, xml=True)
     say("again: added %s; %s" % (again.get("added"), verdict(bench, messages)))
 
@@ -513,7 +587,7 @@ def _latency(bench, sent, above):
     for post in msgparse.enqueued(bench.events()):
         row = msgparse.tag_row(post.tag)
         if row and rows.get(row[1]) in sent:
-            first.setdefault(rows[row[1]], post.at_ms / 1000)
+            first.setdefault(rows[row[1]], post.at / 1000)
     gaps = [at - sent[number] for number, at in first.items()]
     return (round(statistics.median(gaps), 2) if gaps else None), len(gaps)
 
@@ -540,6 +614,7 @@ def large(bench, out, count=10_000):
         first = ask(bench, "bkp-backup", LONG, protect=False)
     say("backup: %s %s, %.0f s, peak %d MB" % (first.get("end"), first.get("messages"), memory.seconds, memory.mb))
     messages = bkp_store.read_store(bench)
+    pull_backup(bench, out / "large.ssbak")
     top = bench.top("sms")
     bench.clear_events()
     left = [20]
@@ -579,6 +654,24 @@ def large(bench, out, count=10_000):
     other = [t for t in posted(bench) if msgparse.tag_row(t)[1] not in
              {int(row["_id"]) for row in bench.sms_rows("_id>%d" % top) if row["msg"] in during}]
     say("alerts for anything but what arrived: %d; crashes %d" % (len(set(other)), bench.crashes()))
+    cut_large(bench, out, messages)
+
+
+def cut_large(bench, out, messages):
+    """A file of many pieces, cut: "messages only" is to give whole messages of the file, and only those."""
+    wanted = Counter(m.print for m in messages)
+    data = (out / "large.ssbak").read_bytes()
+    for part in (0.5, 0.95):
+        empty_store(bench)
+        (out / "bad.ssbak").write_bytes(data[: int(len(data) * part)])
+        push(bench, out / "bad.ssbak", "bad.ssbak")
+        look = restore(bench, file="bad.ssbak", lookOnly=True) or {}
+        done = restore(bench, file="bad.ssbak", messagesOnly=True) or {}
+        got = bkp_store.read_store(bench)
+        say("%d-byte file of %d cut at %g: %s damaged=%s inFile=%s; messagesOnly %s added %s; %d rows, "
+            "%d not whole messages of the file" % (
+                len(data), len(messages), part, look.get("end"), look.get("damaged"), look.get("inFile"),
+                done.get("end"), done.get("added"), len(got), sum((Counter(m.print for m in got) - wanted).values())))
 
 
 PARTS_OF = {"source": source, "target": target, "damage": damage, "clock": clock, "role": role, "reuse": reuse,
@@ -590,10 +683,12 @@ def main(argv=None):
     parser.add_argument("part", choices=list(PARTS_OF))
     parser.add_argument("serial")
     parser.add_argument("--out", required=True)
+    parser.add_argument("--plain", action="store_true", help="target: the file without a passphrase")
     args = parser.parse_args(argv)
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     bench = MsgDevice(bkp_device.safe_device(args.serial), Verdict())
+    bench.plain = args.plain
     bench.prepare(fresh=True)
     for other in OTHER_APPS:
         bench.shell("pm disable-user --user 0 %s >/dev/null 2>&1 || true" % other)
