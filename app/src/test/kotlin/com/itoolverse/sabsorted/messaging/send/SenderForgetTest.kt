@@ -149,6 +149,7 @@ class SenderForgetTest {
         recipient: String = CHAT,
         dateMs: Long = MADE_UP_TIME,
         id: Long = 1,
+        body: String? = null,
     ) = runBlocking {
         world.dao.insertOperation(OperationRow(id, OperationType.SEND, OperationState.FAILED, "made up", 0, 0))
         world.dao.insertSend(
@@ -161,7 +162,7 @@ class SenderForgetTest {
                 providerId = providerId,
                 fingerprint = "made up",
                 exactPrint = print,
-                body = null,
+                body = body,
                 messageDateMs = dateMs,
                 simSlot = null,
                 simSubId = null,
@@ -198,14 +199,26 @@ class SenderForgetTest {
     }
 
     @Test
-    fun `a picture send with no row recorded and another print is ended by date and people`() {
+    fun `a picture send with no row recorded and another print is ended by date, people and words`() {
         val message = stored()
-        pictureSend(SendState.FAILED, providerId = null, print = "with this phone", recipient = "$CHAT\n$OTHER")
+        val words = message.parts.single().text
+        pictureSend(SendState.FAILED, null, "with this phone", recipient = "$CHAT\n$OTHER", body = words)
 
         val result = forget(message.ref, printsOf(message, world.ownNumbers).exact)
 
         assertEquals(Forgotten.FORGOTTEN, result)
         assertEquals(emptyList<SendRow>(), world.sends())
+    }
+
+    @Test
+    fun `one with no row recorded and other words, to the same people in the same second, stays`() {
+        val message = stored()
+        pictureSend(SendState.FAILED, null, "x", recipient = "$CHAT\n$OTHER", body = "other made-up words")
+
+        val result = forget(message.ref, printsOf(message, world.ownNumbers).exact)
+
+        assertEquals(Forgotten.NONE, result)
+        assertEquals(1, world.sends().size)
     }
 
     @Test
