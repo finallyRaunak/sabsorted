@@ -34,6 +34,19 @@ class CompareTest(unittest.TestCase):
         self.assertEqual({"read": 1, "seen": 1, "parts": 1}, found["differs"])
         self.assertEqual(([], []), (found["lost"], found["extra"]))
 
+    def test_seen_set_by_a_restore_is_told_apart_from_a_difference(self):
+        before = [message(1, seen="0"), message(2, seen="1"), message(3, seen="0", read="0")]
+        after = [message(1, seen="1"), message(2, seen="0"), message(3, seen="1", read="1")]
+
+        found = bkp_strict.compare(before, after, restored=True)
+
+        self.assertEqual(2, found["marked seen"])
+        self.assertEqual({"seen": 1, "read": 1}, found["differs"])
+        self.assertEqual([2, 3], found["which"])
+
+    def test_who_a_message_is_leaves_out_what_opening_it_changes(self):
+        self.assertEqual(bkp_strict.who(message(1, read="0", seen="0", row=4)), bkp_strict.who(message(1, row=9)))
+
 
 if __name__ == "__main__":
     unittest.main()

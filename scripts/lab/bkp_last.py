@@ -374,7 +374,7 @@ def xml(bench, out):
     empty_store(bench)
     answer = restore(bench, xml=True)
     say("import: %s added %s; %s" % (answer.get("end"), answer.get("added"), verdict(bench, messages)))
-    say("strict: %s" % bkp_strict.compare(strict, bkp_strict.read(bench)))
+    say("strict: %s" % bkp_strict.compare(strict, bkp_strict.read(bench), restored=True))
     again = restore(bench, xml=True)
     say("again: added %s; %s" % (again.get("added"), verdict(bench, messages)))
 
@@ -423,6 +423,8 @@ def main(argv=None):
     app, lines = bkp_marker.start(bench)
     try:
         PARTS_OF[args.part](bench, out)
+        # What a script pushed in, or exported, is a backup or an export and may hold the marker.
+        bench.as_app("rm -f %s/*.ssbak %s/export.xml" % (LAB, LAB))
         msg_marker._log(bench, app, lines)
         say("marker:", bkp_marker.judged(bkp_marker.look(bench, app, lines)))
     except Exception as error:  # noqa: BLE001 - only the type and our own words are printed.

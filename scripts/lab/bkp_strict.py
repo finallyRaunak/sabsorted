@@ -62,18 +62,35 @@ def whole(message):
     return json.dumps({k: v for k, v in message.items() if k != "row"}, sort_keys=True)
 
 
-def compare(before, after):
-    """{"lost": [number], "extra": [number], "differs": {field: messages}}. Twins count."""
+def who(message):
+    """The message's identity: what opening it changes is left out."""
+    return json.dumps({k: v for k, v in message.items() if k not in ("row", "read", "seen")}, sort_keys=True)
+
+
+def compare(before, after, restored=False):
+    """{"lost": [number], "extra": [number], "differs": {field: messages}}. Twins count. With `restored`, a
+    message that came back `seen` is told apart ("marked seen"): a restore writes that, so that none rings.
+    "which" names the messages that differ otherwise."""
     old, new = Counter(map(whole, before)), Counter(map(whole, after))
     gone = [json.loads(k) for k in (old - new).elements()]
     more = [json.loads(k) for k in (new - old).elements()]
-    differs, lost = Counter(), []
+    differs, lost, which, marked = Counter(), [], [], 0
     for each in gone:
-        pair = next((m for m in more if m["number"] == each["number"] and m["kind"] == each["kind"]), None)
-        if pair is None:
+        pairs = [m for m in more if m["number"] == each["number"] and m["kind"] == each["kind"]]
+        if not pairs:
             lost.append(each["number"])
             continue
+        pair = min(pairs, key=lambda m: sum(each[field] != m.get(field) for field in each))
         more.remove(pair)
-        differs.update(field for field in each if each[field] != pair.get(field))
-    return {"lost": sorted(lost, key=str), "extra": sorted((m["number"] for m in more), key=str),
-            "differs": dict(differs)}
+        fields = [field for field in each if each[field] != pair.get(field)]
+        if restored and "seen" in fields and pair["seen"] == "1":
+            fields.remove("seen")
+            marked += 1
+        differs.update(fields)
+        if fields:
+            which.append(each["number"])
+    found = {"lost": sorted(lost, key=str), "extra": sorted((m["number"] for m in more), key=str),
+             "differs": dict(differs)}
+    if restored:
+        found.update({"marked seen": marked, "which": sorted(which, key=str)})
+    return found

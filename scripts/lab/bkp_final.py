@@ -47,7 +47,7 @@ def backup(bench, protect=True, seconds=LONG):
 
 
 def keys(messages):
-    return {"%s%d" % (m["kind"][0], m["row"]): bkp_strict.whole(m) for m in messages}
+    return {"%s%d" % (m["kind"][0], m["row"]): bkp_strict.who(m) for m in messages}
 
 
 def noted(bench, messages):
@@ -162,7 +162,9 @@ def target(bench, out):
     settle(bench)
     after = bkp_strict.read(bench)
     say("at death %d; after going on %d, expected %d: %s" % (
-        half, len(after), len(wanted) + len(own), bkp_strict.compare(wanted + own, after)))
+        half, len(after), len(wanted) + len(own), bkp_strict.compare(wanted + own, after, restored=True)))
+    say("read flag of those that differ: %s" % [(m["kind"], m["number"], m["read"], m["number"] in {t["number"] for t in made["twenty"]})
+        for m in after if m["number"] in bkp_strict.compare(wanted + own, after, restored=True)["which"]])
     state = ask(bench, "bkp-state")
     say("result by the app: %s %s added %s, already here %s, refused %s, skipped %s" % tuple(
         state.get(k) for k in ("restoreEnd", "restoreProblem", "added", "alreadyHere", "refused", "skipped")))
@@ -280,7 +282,10 @@ def folder(bench, out):
     bench.start_app_data()
     backup(bench, protect=False)
     _state(bench, "default folder, backed up")
-    bench.shell("su 0 rm -rf %s" % last.BACKUPS)
+    # As the shell and not as root: what a file manager does, which Android's media store is told of.
+    say("files before the delete: %s" % bench.ask("ls %s 2>/dev/null | wc -l" % last.BACKUPS).strip())
+    bench.shell("rm -rf %s" % last.BACKUPS)
+    say("files after it: %s" % bench.ask("ls %s 2>/dev/null | wc -l" % last.BACKUPS).strip())
     reopen(bench)
     bench.sleep(8)
     _state(bench, "deleted, after a start")
@@ -409,7 +414,8 @@ def full(bench, out):
     say("with room again and nothing asked: %d SMS after %.0f s, same process %s" % (
         len(bench.ids("sms")), time.monotonic() - began, bench.pid() == pid))
     settle(bench)
-    say("at rest: %s; crashes %d" % (bkp_strict.compare(messages, bkp_strict.read(bench)), bench.crashes()))
+    say("at rest: %s; crashes %d" % (bkp_strict.compare(messages, bkp_strict.read(bench), restored=True),
+                                   bench.crashes()))
 
 
 # Row 7: a file of more than one piece.
@@ -429,7 +435,7 @@ def partial(bench, out):
         whole = restore(bench, file="bad.ssbak") or {}
         untouched = not bench.ids("sms")
         done = restore(bench, file="bad.ssbak", messagesOnly=True) or {}
-        found = bkp_strict.compare(messages, bkp_strict.read(bench))
+        found = bkp_strict.compare(messages, bkp_strict.read(bench), restored=True)
         say("%d bytes cut at %g: %s, nothing written %s; messages only: %s added %s, %d of %d back, "
             "not whole messages of the file: %d extra, differs %s" % (
                 len(data), part, whole.get("end"), untouched, done.get("end"), done.get("added"),
