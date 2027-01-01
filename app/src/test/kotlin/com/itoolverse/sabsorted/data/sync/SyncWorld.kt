@@ -1,9 +1,9 @@
 package com.itoolverse.sabsorted.data.sync
 
-import com.itoolverse.sabsorted.data.decisions.DecisionLock
 import com.itoolverse.sabsorted.data.db.openDerived
 import com.itoolverse.sabsorted.data.db.openUser
 import com.itoolverse.sabsorted.data.decisions.CatchUp
+import com.itoolverse.sabsorted.data.decisions.DecisionLock
 import com.itoolverse.sabsorted.data.decisions.DecisionWriter
 import com.itoolverse.sabsorted.data.decisions.WriterLock
 import com.itoolverse.sabsorted.data.derived.DerivedDatabase

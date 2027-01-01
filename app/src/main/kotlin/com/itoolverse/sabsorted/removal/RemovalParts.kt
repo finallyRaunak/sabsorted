@@ -2,10 +2,10 @@
 
 package com.itoolverse.sabsorted.removal
 
-import com.itoolverse.sabsorted.data.decisions.DecisionLock
 import com.itoolverse.sabsorted.backup.Locks
 import com.itoolverse.sabsorted.data.db.DatabaseAccess
 import com.itoolverse.sabsorted.data.decisions.CatchUp
+import com.itoolverse.sabsorted.data.decisions.DecisionLock
 import com.itoolverse.sabsorted.data.decisions.WriterLock
 import com.itoolverse.sabsorted.data.identity.OwnNumbers
 import com.itoolverse.sabsorted.data.repository.MessageHandle

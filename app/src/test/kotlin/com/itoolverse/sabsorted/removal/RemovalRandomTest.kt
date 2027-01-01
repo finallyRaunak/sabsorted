@@ -91,7 +91,9 @@ class RemovalRandomTest {
     }
 
     private fun watch() {
-        world.settings.values.value = world.settings.values.value.copy(deleteOldCodes = true)
+        world.settings.values.value =
+            world.settings.values.value
+                .copy(deleteOldCodes = true)
         world.onDelete = { deleting(it) }
         world.onCodeBinned = { ref, before ->
             val message = checkNotNull(world.now(ref))

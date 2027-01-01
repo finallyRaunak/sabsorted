@@ -134,7 +134,8 @@ class ClockJumpTest {
         note()
         later(HOUR, jumpedBy = 2 * DAY)
 
-        later(23 * HOUR, jumpedBy = 2 * HOUR)
+        // Under a day since the last note, so the jump itself starts no hold.
+        later(20 * HOUR, jumpedBy = 2 * HOUR)
 
         assertEquals(ClockJump(now, elapsed, boot), state().jump)
     }

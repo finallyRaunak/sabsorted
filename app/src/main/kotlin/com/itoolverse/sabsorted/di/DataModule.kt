@@ -156,6 +156,7 @@ object DataModule {
 
     @Provides
     @Singleton
+    @Suppress("LongParameterList") // What the writer needs.
     fun decisionWriter(
         databases: DatabaseAccess,
         store: MessageStore,

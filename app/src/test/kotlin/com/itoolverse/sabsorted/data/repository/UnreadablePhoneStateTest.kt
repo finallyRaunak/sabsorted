@@ -191,7 +191,16 @@ class UnreadablePhoneStateTest {
     fun noChatIsPinnedOrMutedWhileTheNumbersCannotBeRead() =
         runBlocking {
             fill()
-            val writer = DecisionWriter(sync.databases, sync.store, countries, sync.phone, known::now, sync.phone, DecisionLock())
+            val writer =
+                DecisionWriter(
+                    sync.databases,
+                    sync.store,
+                    countries,
+                    sync.phone,
+                    known::now,
+                    sync.phone,
+                    DecisionLock(),
+                )
             val decisions = StoredDecisionRepository(sync.databases, writer, sync.catchUp, NO_HOOK) {}
 
             assertEquals(DecisionOutcome.UNAVAILABLE, decisions.setPinned(world.key(1), true).outcome)
@@ -206,7 +215,15 @@ class UnreadablePhoneStateTest {
             val notes = sync.user.dao().info()
             val rows = sync.rows().size
             val writer =
-                DecisionWriter(sync.databases, sync.store, countries, sync.phone, known::now, sync.phone, DecisionLock())
+                DecisionWriter(
+                    sync.databases,
+                    sync.store,
+                    countries,
+                    sync.phone,
+                    known::now,
+                    sync.phone,
+                    DecisionLock(),
+                )
             val decisions = StoredDecisionRepository(sync.databases, writer, sync.catchUp, NO_HOOK) {}
 
             assertEquals(DecisionOutcome.UNAVAILABLE, decisions.setArchived(world.key(1), true).outcome)

@@ -135,8 +135,10 @@ class RemovalSelectionTest {
         val guard = RowGuard(GUARD_COLUMNS.associateWith { "1" })
         columns.forEach { changed ->
             val values = columns.joinToString { if (it == changed) "'2'" else "'1'" }
-            database.execSQL("INSERT OR REPLACE INTO pdu (_id, date, ${columns.joinToString()}) " +
-                "VALUES (7, ${DATE / 1000}, $values)")
+            database.execSQL(
+                "INSERT OR REPLACE INTO pdu (_id, date, ${columns.joinToString()}) " +
+                    "VALUES (7, ${DATE / 1000}, $values)",
+            )
 
             assertEquals(changed, 0, delete("pdu", storedMms(id = 7, dateMs = DATE), guard))
         }

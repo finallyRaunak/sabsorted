@@ -1,23 +1,25 @@
 package com.itoolverse.sabsorted.removal
 
-import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.coroutines.async
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Deferred
-import kotlinx.coroutines.CoroutineScope
-import com.itoolverse.sabsorted.data.repository.StoredDecisionRepository
-import com.itoolverse.sabsorted.data.repository.DecisionOutcome
-import com.itoolverse.sabsorted.data.repository.Decided
+import com.itoolverse.sabsorted.data.decisions.NoteSlot
+import com.itoolverse.sabsorted.data.decisions.STAR
 import com.itoolverse.sabsorted.data.fake.filePart
 import com.itoolverse.sabsorted.data.fake.storedMms
 import com.itoolverse.sabsorted.data.fake.storedSms
 import com.itoolverse.sabsorted.data.model.MessageKind
 import com.itoolverse.sabsorted.data.model.PictureNotice
+import com.itoolverse.sabsorted.data.repository.Decided
+import com.itoolverse.sabsorted.data.repository.DecisionOutcome
+import com.itoolverse.sabsorted.data.repository.StoredDecisionRepository
 import com.itoolverse.sabsorted.data.sync.SyncWorld
 import com.itoolverse.sabsorted.data.user.OperationState
 import com.itoolverse.sabsorted.messaging.alert.AlertKey
 import com.itoolverse.sabsorted.messaging.send.Forgotten
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -440,6 +442,18 @@ class DeleteForeverTest {
 
             assertEquals(DecisionOutcome.MESSAGE_CHANGED, repository.undo(checkNotNull(binned.undo)))
             assertEquals(DecisionOutcome.MESSAGE_CHANGED, repository.undo(checkNotNull(starred.undo)))
+            assertTrue(sync.allNotes().isEmpty())
+        }
+
+    // As an arrival in the chat, or an Undo, can meet a note that removal deleted a moment before.
+    @Test
+    fun `a note that went with its message reads as blank and takes no write`() =
+        runBlocking<Unit> {
+            val slot = NoteSlot(404, STAR, nowMs = 1)
+
+            assertNull(slot.read(sync.user.dao()))
+            slot.write(sync.user.dao(), 5, 1)
+
             assertTrue(sync.allNotes().isEmpty())
         }
 

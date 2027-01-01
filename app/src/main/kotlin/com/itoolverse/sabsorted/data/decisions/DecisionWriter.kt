@@ -222,7 +222,13 @@ class DecisionWriter(
     suspend fun undo(undo: Undo): Boolean = lock.withLock { takeBack(undo as ActUndo) }
 
     private suspend fun takeBack(act: ActUndo): Boolean {
-        val gone = gone(act.steps.flatten().mapNotNull { it.noteId }.distinct())
+        val gone =
+            gone(
+                act.steps
+                    .flatten()
+                    .mapNotNull { it.noteId }
+                    .distinct(),
+            )
         // The store is asked before the transaction, not inside it.
         val equalNow = equalNow(act.steps.flatten().mapNotNull { it.binnedAgain })
         var wordRuleLive = false
@@ -234,8 +240,8 @@ class DecisionWriter(
                 val untouched =
                     group.none { it.noteId in gone } &&
                         group.all { step ->
-                        step.slot.keys.all { lastSet[keyOf(generationId, it)] == act.seq } && step.holds(dao)
-                    }
+                            step.slot.keys.all { lastSet[keyOf(generationId, it)] == act.seq } && step.holds(dao)
+                        }
                 if (untouched) {
                     group.forEach { step ->
                         step.revert(this, step.binnedAgain?.let(equalNow::get))
@@ -346,8 +352,8 @@ class DecisionWriter(
 
     private suspend fun commit(work: suspend Change.() -> Unit): Decided = lock.withLock { write(work) }
 
-    // One transaction, under the decision lock. The change number is taken only if something was written. Nothing that can fail follows
-    // it, so that a saved act is not called unsaved.
+    // One transaction, under the decision lock. The change number is taken only if something was written.
+    // Nothing that can fail follows it, so that a saved act is not called unsaved.
     private suspend fun write(work: suspend Change.() -> Unit): Decided {
         val change =
             databases.requireUser { user ->

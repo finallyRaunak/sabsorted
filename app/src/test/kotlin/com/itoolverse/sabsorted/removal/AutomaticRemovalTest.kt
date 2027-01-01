@@ -1,15 +1,16 @@
 package com.itoolverse.sabsorted.removal
 
 import androidx.room3.useWriterConnection
-import com.itoolverse.sabsorted.parser.Category
-import com.itoolverse.sabsorted.data.model.StoredPart
 import com.itoolverse.sabsorted.data.fake.copy
-import com.itoolverse.sabsorted.data.fake.textPart
+import com.itoolverse.sabsorted.data.fake.filePart
 import com.itoolverse.sabsorted.data.fake.storedMms
 import com.itoolverse.sabsorted.data.fake.storedSms
+import com.itoolverse.sabsorted.data.fake.textPart
+import com.itoolverse.sabsorted.data.model.StoredPart
 import com.itoolverse.sabsorted.data.settings.BinLimit
 import com.itoolverse.sabsorted.data.sync.SyncWorld
 import com.itoolverse.sabsorted.data.user.OperationState
+import com.itoolverse.sabsorted.parser.Category
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -112,7 +113,7 @@ class AutomaticRemovalTest {
     @Test
     fun `the first start confirms the default and nothing else`() =
         runBlocking<Unit> {
-            world.removal.atStart()
+            world.appStarts()
             assertEquals(BinLimit.DAYS_30, world.phoneStateNow().confirmedBinLimit)
 
             val lost =
@@ -124,7 +125,7 @@ class AutomaticRemovalTest {
                 )
             lost.forEach { state ->
                 sync.phoneState.update { state }
-                world.removal.atStart()
+                world.appStarts()
                 assertNull(world.phoneStateNow().confirmedBinLimit)
             }
 
@@ -132,7 +133,7 @@ class AutomaticRemovalTest {
             world.settings.values.value =
                 world.settings.values.value
                     .copy(binLimit = BinLimit.DAYS_7)
-            world.removal.atStart()
+            world.appStarts()
             assertNull(world.phoneStateNow().confirmedBinLimit)
         }
 
@@ -351,7 +352,9 @@ class AutomaticRemovalTest {
     fun `a code of a minute ago is not binned after a jump of more than a week`() =
         runBlocking<Unit> {
             world.confirmed()
-            world.settings.values.value = world.settings.values.value.copy(deleteOldCodes = true)
+            world.settings.values.value =
+                world.settings.values.value
+                    .copy(deleteOldCodes = true)
             val message = world.arrive(1, code(1), world.phone.now - MINUTE_MS, isRead = true)
             world.phone.now += 8 * DAY
 
@@ -364,7 +367,9 @@ class AutomaticRemovalTest {
     fun `a code starred, moved or kept while the run is on is not binned`() =
         runBlocking<Unit> {
             world.confirmed()
-            world.settings.values.value = world.settings.values.value.copy(deleteOldCodes = true)
+            world.settings.values.value =
+                world.settings.values.value
+                    .copy(deleteOldCodes = true)
             val old = world.phone.now - 2 * DAY
             val starred = world.arrive(1, code(1), old, isRead = true)
             val moved = world.arrive(2, code(2), old, isRead = true)
@@ -389,7 +394,9 @@ class AutomaticRemovalTest {
     fun `a code the rules do not take for one is not binned`() =
         runBlocking<Unit> {
             world.confirmed()
-            world.settings.values.value = world.settings.values.value.copy(deleteOldCodes = true)
+            world.settings.values.value =
+                world.settings.values.value
+                    .copy(deleteOldCodes = true)
             val message = world.arrive(1, code(1), world.phone.now - 2 * DAY, isRead = true)
             sync.derived.useWriterConnection { connection ->
                 connection.usePrepared("UPDATE message SET rule_category = 'PEOPLE'") { it.step() }
@@ -405,7 +412,9 @@ class AutomaticRemovalTest {
     fun `a code with a starred note that waits for it is not binned`() =
         runBlocking<Unit> {
             world.confirmed()
-            world.settings.values.value = world.settings.values.value.copy(deleteOldCodes = true)
+            world.settings.values.value =
+                world.settings.values.value
+                    .copy(deleteOldCodes = true)
             val message = world.arrive(1, code(1), world.phone.now - 2 * DAY, isRead = true)
             sync.addNote(message, providerId = null) { it.copy(starredAt = 1) }
 
@@ -415,17 +424,21 @@ class AutomaticRemovalTest {
         }
 
     @Test
-    fun `a code whose words cannot be read now is not binned`() =
+    fun `a code sorted while a part could not be read is not binned by that sorting`() =
         runBlocking<Unit> {
             world.confirmed()
-            world.settings.values.value = world.settings.values.value.copy(deleteOldCodes = true)
+            world.settings.values.value =
+                world.settings.values.value
+                    .copy(deleteOldCodes = true)
             val old = world.phone.now - 2 * DAY
 
-            fun picture(part: StoredPart) = storedMms(id = 5, dateMs = old, parts = listOf(part)).copy(isRead = true)
-            val message = picture(textPart(0, code(1)))
+            fun picture(other: StoredPart) =
+                storedMms(id = 5, dateMs = old, parts = listOf(textPart(0, code(1)), other)).copy(isRead = true)
+            val message = picture(filePart(1, null, byteLength = 0))
             sync.arrive(message)
             assertEquals(Category.OTP, sync.rowOf(message.ref).category)
-            sync.store.replace(message.ref, picture(StoredPart(0, "text/plain", null, 0, null)))
+            // Read whole since, and not sorted again: what is there now may be something else.
+            sync.store.replace(message.ref, picture(filePart(1, "ab12")))
 
             world.removal.binOldCodes()
 
@@ -438,7 +451,9 @@ class AutomaticRemovalTest {
             binnedAndWaited()
             world.before = {
                 if (it == "forget") {
-                    world.settings.values.value = world.settings.values.value.copy(binLimit = BinLimit.DAYS_90)
+                    world.settings.values.value =
+                        world.settings.values.value
+                            .copy(binLimit = BinLimit.DAYS_90)
                     runBlocking { sync.phoneState.update { phone -> phone.copy(confirmedBinLimit = BinLimit.DAYS_90) } }
                 }
             }
@@ -481,13 +496,38 @@ class AutomaticRemovalTest {
             run()
             world.phone.now += 3 * DAY
             run()
-            world.pass(23 * HOUR)
+            // Less than a day since the run before, so only the hold's starting again can keep it.
+            world.pass(20 * HOUR)
             world.phone.now += 2 * HOUR
             run()
 
-            world.pass(2 * HOUR)
+            world.pass(5 * HOUR)
             run()
 
+            assertTrue(isThere())
+        }
+
+    @Test
+    fun `a correction that falls short after a restart keeps the step, and the days count from it`() =
+        runBlocking<Unit> {
+            world.confirmed()
+            val message = world.arrive(1)
+            world.pass(HOUR)
+            world.phone.now -= 100 * DAY
+            run()
+            world.binned(message)
+            world.boot++
+            world.elapsed = HOUR
+            world.pass(HOUR)
+            world.phone.now += 70 * DAY
+
+            run()
+
+            assertNotNull(world.phoneStateNow().binStep)
+            assertEquals(world.phone.now, sync.noteAt(message.ref)?.binAt)
+            assertTrue(world.removal.confirmLimit(BinLimit.DAYS_30))
+            world.pass(2 * DAY)
+            run()
             assertTrue(isThere())
         }
 

@@ -1,6 +1,5 @@
 package com.itoolverse.sabsorted.removal
 
-import com.itoolverse.sabsorted.data.user.MessageDecisionRow
 import com.itoolverse.sabsorted.backup.Locks
 import com.itoolverse.sabsorted.data.derived.HitFilter
 import com.itoolverse.sabsorted.data.fake.Died
@@ -20,11 +19,13 @@ import com.itoolverse.sabsorted.data.store.RemovingStore
 import com.itoolverse.sabsorted.data.store.RowGuard
 import com.itoolverse.sabsorted.data.store.StoreAnswer
 import com.itoolverse.sabsorted.data.sync.SyncWorld
+import com.itoolverse.sabsorted.data.user.MessageDecisionRow
 import com.itoolverse.sabsorted.messaging.alert.AlertKey
 import com.itoolverse.sabsorted.messaging.receive.ClockWatch
 import com.itoolverse.sabsorted.messaging.send.Forgotten
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -102,6 +103,7 @@ internal class RemovalWorld(
     lateinit var clock: ClockWatch
         private set
     val locks = Locks()
+    private val started = SupervisorJob()
 
     private fun point(name: String) {
         if (!isCounting) return
@@ -211,11 +213,17 @@ internal class RemovalWorld(
                         sync.catchUp.run()
                     },
                     tidyIndex = { IndexCleaner(sync.databases).run() },
-                    scope = CoroutineScope(Dispatchers.Unconfined),
+                    scope = CoroutineScope(Dispatchers.Unconfined + started),
                 ),
             )
         sync.driver.onStep = { _, _ -> point("database") }
         sync.store.onCall = { point(it) }
+    }
+
+    /** [MessageRemoval.atStart], and the work it launches. */
+    suspend fun appStarts() {
+        removal.atStart()
+        started.children.forEach { it.join() }
     }
 
     fun restart() {
