@@ -92,14 +92,17 @@ def death(flow, when, call, nth):
     met = not early and answer is None and bool(bench.fired())
     bench.as_app("rm -f files/lab/parts/plan")
     # Before the app is started again: what recovery repairs was wrong all the same.
-    at_death = bkp_judge.judge_between(flow.before, flow.expected, bkp_store.read_store(bench))
+    dead = bkp_store.read_store(bench)
+    at_death = bkp_judge.judge_between(flow.before, flow.expected, dead)
     bench.next_start()
     rested = _rest(bench) is not None
-    recovered = bkp_judge.judge_between(flow.before, flow.expected, bkp_store.read_store(bench), drafts=False)
+    now = bkp_store.read_store(bench)
+    recovered = dict(bkp_judge.judge_between(flow.before, flow.expected, now, drafts=False),
+                     unfinished=bkp_judge.unfinished(flow.before, now))
     again = flow.act()
     state = _rest(bench)
     after = bkp_store.read_store(bench)
-    final = bkp_judge.judge(flow.expected, after)
+    final = dict(bkp_judge.judge(flow.expected, after), unfinished=bkp_judge.unfinished(flow.before, after))
     alerts = flow.alerts(after)
     # A restore that was already done may answer that it added nothing: the store is what counts.
     finished = rested and state is not None and flow.done(again) and state.get("unverified") == 0
@@ -107,5 +110,6 @@ def death(flow, when, call, nth):
     crashes = bench.crashes()
     bad = failed or not finished or crashes or any(
         any(found.values()) for found in (at_death, recovered, final, alerts))
-    return {"rule_met": met, "at_death": at_death, "recovered": recovered, "final": final, "alerts": alerts,
+    # Allowed at the death, and told.
+    return {"rule_met": met, "unfinished_at_death": bkp_judge.unfinished(flow.before, dead), "at_death": at_death, "recovered": recovered, "final": final, "alerts": alerts,
             "finished": finished, "crashes": crashes, "pass": False if bad else True if met else None}

@@ -63,6 +63,12 @@ def judge(before, after, arrived=()):
     return {kind: sorted(names, key=str) for kind, names in findings.items()}
 
 
+def unfinished(before, now):
+    """The drafts of `now` that were not there in `before`: rows that were begun and left."""
+    there = {(m.kind, m.row) for m in before}
+    return sorted((_name(m) for m in now if m.box == DRAFT and (m.kind, m.row) not in there), key=str)
+
+
 def judge_alerts(posts, rows, arrived=()):
     """`posts`: [(tag, whether it made a sound)] of every post since the flow began. `rows`: {(kind, row id):
     number} of the store now. Only what is in `arrived` may be alerted, once."""

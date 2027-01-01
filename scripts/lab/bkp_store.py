@@ -136,7 +136,9 @@ def read_store(bench):
     for row in pdus:
         mine = [part for part in parts if part["mid"] == row["_id"]]
         words = [row["sub"] or ""] + sorted(part["text"] or "" for part in mine if part["ct"] == "text/plain")
-        hashes = [(part["ct"], _part_hash(bench, part)) for part in mine]
+        # A draft may be half written, as a death leaves it: its bytes are not asked for. None is seeded.
+        hashes = [(part["ct"], "unfinished" if row["msg_box"] == bkp_judge.DRAFT else _part_hash(bench, part))
+                  for part in mine]
         found.append(bkp_judge.message("mms", int(row["_id"]), sorted(people.get(row["_id"], []), key=str),
                                        int(row["date"]), row["msg_box"], "\n".join(words), hashes))
     return found

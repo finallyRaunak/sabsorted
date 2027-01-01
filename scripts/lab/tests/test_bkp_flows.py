@@ -383,9 +383,14 @@ class DeathTest(unittest.TestCase):
         self.assertFalse(found["final"]["doubled"])
 
     def test_a_half_written_picture_must_be_gone_after_recovery(self):
-        self.assertIs(True, death("restore", "draft")["pass"])
+        for name in ("restore", "xml"):
+            allowed = death(name, "draft")
+            self.assertIs(True, allowed["pass"], name)
+            self.assertTrue(allowed["unfinished_at_death"], name)
         found = death("restore", "keeps draft")
         self.assertIs(False, found["pass"])
+        self.assertTrue(found["recovered"]["unfinished"])
+        self.assertTrue(found["final"]["unfinished"])
         self.assertTrue(any(found["recovered"].values()))
 
     def test_what_is_wrong_at_the_end_fails(self):

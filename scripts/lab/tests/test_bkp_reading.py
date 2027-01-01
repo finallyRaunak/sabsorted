@@ -100,6 +100,31 @@ class ReadStoreTest(unittest.TestCase):
                 bkp_store.read_store(bench)
 
 
+class HalfWritten(Rooted):
+    """A picture message whose picture has its part row and no bytes yet, in the box `box`."""
+
+    def __init__(self, box):
+        super().__init__(md5=NOTHING)
+        self.box = box
+
+    def ask(self, command, timeout=0):
+        if "from pdu" in command:
+            return "7|%s|1798|\n" % self.box
+        return super().ask(command, timeout)
+
+
+class HalfWrittenTest(unittest.TestCase):
+    def test_a_draft_with_an_empty_part_is_read_as_unfinished(self):
+        found = bkp_store.read_store(HalfWritten(3))[-1]
+
+        self.assertEqual(("3", 3), (found.box, found.number))
+
+    def test_in_any_other_box_an_empty_part_still_stops(self):
+        for box in (1, 2, 5):
+            with self.assertRaises(labkit.LabError):
+                bkp_store.read_store(HalfWritten(box))
+
+
 class Seeded(Rooted):
     def __init__(self, md5):
         super().__init__(md5=md5)

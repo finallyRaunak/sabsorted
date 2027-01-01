@@ -101,6 +101,12 @@ class BetweenTest(unittest.TestCase):
         self.assertEqual(NOTHING, bkp_judge.judge_between([kept, going], [kept], [kept]))
         self.assertEqual(found(lost=[1]), bkp_judge.judge_between([kept, going], [kept], [going]))
 
+    def test_an_unfinished_row_that_was_not_there_before_is_named(self):
+        old, new = message(1, 4, box="3", kind="mms"), message(2, 9, box="3", kind="mms")
+
+        self.assertEqual([2], bkp_judge.unfinished([old], [old, new, message(3, 10)]))
+        self.assertEqual(["m8"], bkp_judge.unfinished([], [message(None, 8, box="3", kind="mms")]))
+
     def test_the_draft_of_a_picture_being_written_is_left_out(self):
         draft = message(2, 9, box="3", kind="mms")
 
