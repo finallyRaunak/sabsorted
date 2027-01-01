@@ -101,10 +101,17 @@ class MessageRemoval(
     override suspend fun confirmLimit(limit: BinLimit): Boolean =
         quietly(false) {
             // First, so that a jump not yet noted is covered by this confirmation and does not undo it.
-            parts.clock.note() &&
+            val isClockNoted = parts.clock.note()
+            // What a restore still brings has not been seen yet: its own hold stays until it is over.
+            val isRestoring = parts.isRestoring()
+            isClockNoted &&
                 parts.settings.update { it.copy(binLimit = limit) } &&
                 parts.phoneState.update {
-                    it.copy(confirmedBinLimit = limit, purgeSuspended = false, restoreSuspendsPurge = false)
+                    it.copy(
+                        confirmedBinLimit = limit,
+                        purgeSuspended = false,
+                        restoreSuspendsPurge = it.restoreSuspendsPurge && isRestoring,
+                    )
                 }
         }
 

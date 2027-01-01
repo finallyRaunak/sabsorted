@@ -116,6 +116,23 @@ class AutomaticRemovalTest {
         }
 
     @Test
+    fun `a limit confirmed while a restore runs does not lift the hold of that restore`() =
+        runBlocking<Unit> {
+            binnedAndWaited()
+            sync.phoneState.update { it.copy(restoreSuspendsPurge = true) }
+            world.isRestoring = true
+            assertTrue(world.removal.confirmLimit(BinLimit.DAYS_30))
+
+            world.isRestoring = false
+            run()
+            assertTrue(isThere())
+
+            assertTrue(world.removal.confirmLimit(BinLimit.DAYS_30))
+            run()
+            assertFalse(isThere())
+        }
+
+    @Test
     fun `the first start confirms the default and nothing else`() =
         runBlocking<Unit> {
             world.appStarts()
