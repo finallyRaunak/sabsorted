@@ -296,15 +296,17 @@ class MessageRemoval(
         it.removals().change(id, OperationState.RUNNING, process, to, process, now, error)
     }
 
-    private suspend fun over(id: Long) {
-        move(id, OperationState.DONE, null)
+    // Done and its items gone in one transaction: nothing looks at finished work again.
+    private suspend fun over(id: Long) =
         parts.databases.requireUser { user ->
             user.withWriteTransaction {
-                user.removals().deleteItems(id)
-                user.removals().deleteFinished()
+                val now = parts.time.nowMs()
+                val removals = user.removals()
+                removals.change(id, OperationState.RUNNING, process, OperationState.DONE, process, now, null)
+                removals.deleteItems(id)
+                removals.deleteFinished()
             }
         }
-    }
 
     // What was thrown may quote a message, and is dropped. The next run goes on from what was saved.
     @Suppress("TooGenericExceptionCaught", "SwallowedException")
