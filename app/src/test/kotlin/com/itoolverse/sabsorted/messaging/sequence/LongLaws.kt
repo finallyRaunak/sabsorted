@@ -131,6 +131,10 @@ internal fun World.longLaws() {
     val long = checkNotNull(long)
     syncRules()
     long.noteBin()
+    long.chosenLimit?.let { chosen ->
+        val set = runBlocking { phone.settings.settings.first() }.binLimit
+        check(set == chosen, "7 the file's limit written over the person's") { "$set for $chosen" }
+    }
     long.readGood()
     val sounds =
         phone.android.sounds

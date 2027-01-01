@@ -137,6 +137,7 @@ internal class LongSide(
                 clock = clock,
                 time = PhoneTime({ phone.now }, phone.clock::now, { phone.boot }),
                 bin = {
+                    phone.onOldCodes()
                     data.decisionWriter.moveOldCodesToBin(it)
                     data.catchUp.run()
                 },
@@ -187,7 +188,10 @@ internal class LongSide(
                 folder = work,
                 driver = BundledSQLiteDriver(),
                 xmlKeeps = ::asXmlKeeps,
-                schedule = { scheduleRestore(phone.work) },
+                schedule = {
+                    phone.gate("schedule")
+                    scheduleRestore(phone.work)
+                },
                 stopBackup = { runner.stopFor { } },
                 refreshAlerts = keeper,
             ),

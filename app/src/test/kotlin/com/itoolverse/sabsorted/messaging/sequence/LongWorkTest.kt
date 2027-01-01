@@ -1,5 +1,7 @@
 package com.itoolverse.sabsorted.messaging.sequence
 
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.fail
 import org.junit.Test
 import kotlin.random.Random
@@ -8,6 +10,7 @@ private const val SEEDS = 16
 
 private const val SHORT = 30
 private const val LONG = 60
+private const val PLACES = 24
 
 private val WEIGHTS =
     mapOf(
@@ -58,6 +61,8 @@ private val MOTIFS: List<(Random) -> List<Step>> =
                 Step(Kind.SMS, random.nextInt(1_000), random.nextInt(1_000), 0),
                 Step(Kind.BIN, random.nextInt(1_000), 1, die(random)),
                 Step(Kind.CLOCK_JUMP, 0, 1, die(random)),
+                // A day, so that the wait after a jump is over.
+                Step(Kind.DAYS, 0, 2, 0),
                 Step(Kind.CONFIRM, 0, 1, die(random)),
                 Step(Kind.JOBS, 0, 1, die(random)),
             )
@@ -70,6 +75,37 @@ private val MOTIFS: List<(Random) -> List<Step>> =
                 Step(Kind.BACKUP, 0, 2, 0),
                 Step(Kind.OTHER_APP, random.nextInt(1_000), 4, 0),
                 Step(Kind.RESTORE, 1, random.nextInt(1_000), 1 + random.nextInt(60)),
+            )
+        },
+        // A code of a moment ago, gone from the phone and brought back.
+        { random ->
+            listOf(
+                Step(Kind.SMS, random.nextInt(1_000), 3, 0),
+                Step(Kind.BACKUP, 0, 2, 0),
+                Step(Kind.OTHER_APP, random.nextInt(1_000), 4, 0),
+                Step(Kind.RESTORE, 1, random.nextInt(1_000), die(random)),
+                Step(Kind.OPEN, 0, 0, 0),
+            )
+        },
+        // A limit confirmed while a restore that brings another has not ended.
+        { random ->
+            listOf(
+                Step(Kind.CONFIRM, 2, 1, 0),
+                Step(Kind.BACKUP, 0, 2, 0),
+                Step(Kind.CONFIRM, 0, 1, 0),
+                Step(Kind.RESTORE, 2, random.nextInt(1_000), 20 + random.nextInt(130)),
+                Step(Kind.CONFIRM, 0, 1, die(random)),
+                Step(Kind.JOBS, 0, 1, die(random)),
+            )
+        },
+        // Old codes due to go while a restore has not ended.
+        { random ->
+            listOf(
+                Step(Kind.SWITCH, 5, 1, 0),
+                Step(Kind.SMS, random.nextInt(1_000), 3, 0),
+                Step(Kind.BACKUP, 0, 2, 0),
+                Step(Kind.RESTORE, 0, random.nextInt(1_000), 20 + random.nextInt(130)),
+                Step(Kind.DAYS, 0, 2, die(random)),
             )
         },
     )
@@ -137,5 +173,29 @@ class LongWorkTest {
                 "$law: ${seeds.size} seeds ${seeds.take(20)}\n" + story(shortest.first, shortest.second, isLong = true)
             }
         fail(report)
+    }
+
+    // Two windows that chance seldom meets, told outright.
+    @Test
+    fun aClockPutRightAndARestoreCutAsItIsBegunHold() {
+        val clock =
+            listOf(
+                Step(Kind.CLOCK_JUMP, 0, 1, 0),
+                Step(Kind.SMS, 1, 1, 0),
+                Step(Kind.BIN, 0, 1, 0),
+                Step(Kind.CLOCK_JUMP, 0, 1, 0),
+                Step(Kind.DAYS, 0, 2, 0),
+                Step(Kind.CONFIRM, 0, 1, 0),
+                Step(Kind.DAYS, 0, 2, 0),
+                Step(Kind.JOBS, 0, 1, 0),
+            )
+        assertNull(run(0, clock, isLong = true)?.law)
+        // The process ends at each place of the beginning in turn.
+        val cut =
+            (1..PLACES).mapNotNull { die ->
+                val steps = listOf(Step(Kind.BACKUP, 0, 2, 0), Step(Kind.RESTORE, 1, 1, die))
+                run(0, steps, isLong = true)?.let { die to it.law }
+            }
+        assertEquals(emptyList<Pair<Int, String>>(), cut)
     }
 }

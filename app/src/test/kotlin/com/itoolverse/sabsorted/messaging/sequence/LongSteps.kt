@@ -24,6 +24,8 @@ import java.io.ByteArrayOutputStream
 
 private val REMOVING = setOf(Kind.FOREVER, Kind.DAYS, Kind.JOBS, Kind.CONFIRM)
 
+private val RESTORING = setOf(Kind.RESTORE, Kind.IMPORT)
+
 private val LIMITS = listOf(BinLimit.DAYS_7, BinLimit.DAYS_7, BinLimit.DAYS_30, BinLimit.NEVER)
 
 internal fun World.longWork(step: Step) {
@@ -58,7 +60,12 @@ internal fun World.longWork(step: Step) {
 // Something happens at one place in the middle of the work of this step.
 private fun World.meanwhile(step: Step) {
     var left = 1 + (step.a + step.b / 3) % 23
-    val which = if (step.kind in REMOVING && step.b % 2 == 0) 3 else step.b / 3 % 6
+    val which =
+        when {
+            step.kind in REMOVING && step.b % 2 == 0 -> 3
+            step.kind in RESTORING && step.a % 5 < 2 -> 6
+            else -> step.b / 3 % 6
+        }
     // In the work that removes, the person acts between its last looks and the delete.
     val aimed = if (step.kind in REMOVING && step.b % 2 == 0) listOf("forget", "delete")[step.a % 2] else null
     phone.long!!.removing = null
@@ -73,6 +80,7 @@ private fun World.meanwhile(step: Step) {
                     2 -> otherApp(step)
                     3 -> takeOut(step, isInside = true)
                     4 -> process.launchNow { this.long!!.engine.stop() }
+                    6 -> confirm(step, isInside = true)
                     else -> decide(step, isInside = true) { process.data.decisions.setStarred(it, true) }
                 }
             }
@@ -187,12 +195,24 @@ private fun World.jump(step: Step) {
     open()
 }
 
-private fun World.confirm(step: Step) {
+private fun World.confirm(
+    step: Step,
+    isInside: Boolean = false,
+) {
     val limit = LIMITS[step.a % LIMITS.size]
     val model = long!!
-    background {
-        if (process.long!!.removal.confirmLimit(limit)) model.isSuspended = false
+    val act: suspend Process.() -> Unit = {
+        val isDuringRestore = model.isRestoreUnfinished()
+        model.chosenLimit = null
+        if (long!!.removal.confirmLimit(limit)) {
+            model.isSuspended = false
+            if (isDuringRestore) {
+                model.chosenLimit = limit
+                model.count("limit confirmed during a restore")
+            }
+        }
     }
+    if (isInside) process.launchNow(act) else background(act)
 }
 
 private fun World.backUp(step: Step) {
@@ -267,17 +287,22 @@ private fun World.restore(
             return@background
         }
         val records = model.records(bytes, source == RestoreSource.XML)
-        if (records != null) model.inFile = model.saidIn(records)
         // A damaged one gives what it still holds.
-        if (records == null) model.inFile = model.inFile + anyNumber(copied())
+        val ofThis = if (records != null) model.saidIn(records) else model.inFile + anyNumber(copied())
+        // Where this one is not begun, an unfinished one goes on with its own file.
+        model.inFile = if (model.isRestoreUnfinished()) model.inFile.most(ofThis) else ofThis
         wasSuspended = model.isSuspended
         model.isSuspended = true
         model.isLimitComing = source == RestoreSource.BACKUP && withSettings && !ready.isDamaged
+        model.chosenLimit = null
         isBegun = engine.begin(ready, withSettings, messagesOnly = ready.isDamaged)
         if (!isBegun) {
             model.isSuspended = wasSuspended
             return@background
         }
+        // Again: this one may have been held up, and the person's confirmation come in between.
+        model.chosenLimit = null
+        model.inFile = ofThis
         model.count("restore begun $source damaged=${ready.isDamaged}")
         engine.goOn()
         val state = engine.progress.first()
@@ -292,6 +317,9 @@ private fun World.restore(
     if (isBegun || phone.isDead) kept.check()
     return isBegun
 }
+
+private fun Map<Said, Int>.most(other: Map<Said, Int>) =
+    (keys + other.keys).associateWith { maxOf(this[it] ?: 0, other[it] ?: 0) }
 
 private fun anyNumber(messages: List<StoredMessage>) = messages.associate { it.said to Int.MAX_VALUE }
 

@@ -2,6 +2,7 @@
 
 package com.itoolverse.sabsorted.messaging.sequence
 
+import com.itoolverse.sabsorted.data.settings.BinLimit
 import com.itoolverse.sabsorted.data.user.OperationState
 import com.itoolverse.sabsorted.backup.file.BackupFileException
 import com.itoolverse.sabsorted.backup.file.BackupReader
@@ -79,6 +80,7 @@ internal class LongModel(
     init {
         phone.onAdded = { kind, id -> holding { added(kind, id) } }
         phone.onRemoved = { holding { removed(it) } }
+        phone.onOldCodes = { holding { oldCodesGo() } }
     }
 
     /** A law broken inside a call of the app, which would catch it as a failure of its own: it ends the step. */
@@ -158,6 +160,17 @@ internal class LongModel(
                 ?.let { message to it }
         }
     }
+
+    // What a restore still brings has not been seen yet: no code goes to the bin by itself meanwhile.
+    private fun oldCodesGo() {
+        count("old codes binned")
+        check(!isRestoreUnfinished(), "7 old code binned during a restore") { "" }
+    }
+
+    fun isRestoreUnfinished() = world.process.databases.userNow { it.restores().unfinished() }.isNotEmpty()
+
+    /** The limit the person confirmed while a restore was unfinished: no file takes its place. */
+    var chosenLimit: BinLimit? = null
 
     // Asked at the very moment the row goes: was it to go?
     private fun removed(message: StoredMessage) =

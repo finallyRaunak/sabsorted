@@ -102,6 +102,7 @@ internal class Phone(
     var inside: ((String) -> Unit)? = null
     var onAdded: (MessageKind, Long) -> Unit = { _, _ -> }
     var onRemoved: (StoredMessage) -> Unit = {}
+    var onOldCodes: () -> Unit = {}
 
     fun gate(name: String) {
         point()
