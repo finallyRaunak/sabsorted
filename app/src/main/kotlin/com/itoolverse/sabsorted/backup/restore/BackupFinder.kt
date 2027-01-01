@@ -83,8 +83,8 @@ class BackupFinder(
         val at = all.indexOfFirst { it.file.uri == file.uri }
         if (at >= 0) return all.getOrNull(at + 1)
         // Chosen through the system's picker, which gives another address: its own time then says what is older.
-        val madeAt = withContext(dispatcher) { runCatching { headerTime(file.uri) }.getOrNull() } ?: return null
-        return all.firstOrNull { it.madeAtMs != null && it.madeAtMs < madeAt }
+        val madeAt = withContext(dispatcher) { runCatching { headerTime(file.uri) }.getOrNull() }
+        return madeAt?.let { time -> all.firstOrNull { it.madeAtMs != null && it.madeAtMs < time } }
     }
 
     // Null for what holds nothing of ours: an empty file or another kind.
