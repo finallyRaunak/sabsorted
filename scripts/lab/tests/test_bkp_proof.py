@@ -14,6 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import bkp_header  # noqa: E402
 import bkp_marker  # noqa: E402
 import bkp_proof  # noqa: E402
+import bkp_store  # noqa: E402
 import labkit  # noqa: E402
 
 
@@ -121,6 +122,22 @@ class SecretTest(unittest.TestCase):
 
     def test_how_many_files_of_workmanager_were_searched_is_told(self):
         self.assertEqual(1, bkp_marker.judged(self.FOUND)["work_files"])
+
+
+
+class PictureBytesTest(unittest.TestCase):
+    def written(self, rooted):
+        bench = types.SimpleNamespace(rooted=rooted, said=[])
+        bench.shell = bench.said.append
+        with mock.patch("bkp_store._database", return_value=[{"_id": 7, "_data": "/made/up/PART_1", "ct": "i"}]):
+            bkp_store._write_part(bench, 7, "made up")
+        return bench.said[0]
+
+    def test_as_root_into_the_file_and_without_through_the_provider(self):
+        # The provider's own write fails for the shell on Android 11 and leaves the file empty.
+        self.assertIn("su 0", self.written(True))
+        self.assertIn("/made/up/PART_1", self.written(True))
+        self.assertIn("content write --uri content://mms/part/7", self.written(False))
 
 
 if __name__ == "__main__":

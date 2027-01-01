@@ -226,7 +226,7 @@ class Record(unittest.TestCase):
 
     def run_deaths(self, out, death, stamp="one"):
         flow = mock.Mock()
-        flow.lanes = ()
+        flow.lanes = flow.musts = ()
         with mock.patch.dict(backupflow.bkp_flows.FLOWS, {"restore": lambda bench: flow}), \
                 mock.patch.object(backupflow, "stamp", return_value=stamp), \
                 mock.patch.object(bkp_device, "need"), \

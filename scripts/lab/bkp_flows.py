@@ -35,6 +35,7 @@ class Flow:
     """A subclass names the lanes it needs, and says `setup`, `act`, `done` and `expected`."""
 
     lanes = ()
+    musts = ()
 
     def __init__(self, bench):
         self.bench = bench
@@ -180,28 +181,35 @@ class Backup(Flow):
 
 
 class Restore(Flow):
-    """After a backup, most messages are deleted and one twin is left. A restore brings back exactly those, and a
-    second one adds nothing."""
+    """After a backup with a passphrase, all but one twin of the seeded messages are deleted. A restore brings back
+    exactly those, and a second one of the same file adds nothing."""
 
     lanes = ("backup", "restore")
-    source = "backup"
+    xml, protect, keeps_one = False, True, True
+    musts = (("before", "AddingStore.insertSms"), ("before", "AddingStore.insertDraft"),
+             ("after", "AddingStore.addPart"), ("before", "AddingStore.moveToBox"))
 
     def setup(self):
         self.expected = self.seed()
-        self.write_file()
-        twin = next(m for m in self.mine(self.expected) if m.number == self.numbers[4])
-        self.before = self.remove([m for m in self.mine(self.expected) if m != twin])
+        self.seq = self.write_file()
+        gone = self.mine(self.expected)
+        if self.keeps_one:
+            gone.remove(next(m for m in gone if m.number == self.numbers[4]))
+        self.before = self.remove(gone)
 
     def write_file(self):
-        answer = self.command("bkp-backup", protect=True)
+        """Returns which record the file is, so that no later backup takes its place."""
+        answer = self.command("bkp-backup", protect=self.protect)
         if not answer or answer.get("end") != "DONE":
             raise labkit.LabError("No backup to restore from")
+        state = bkp_device.ask(self.bench, "bkp-state", seconds=30) or {}
+        return max((each["seq"] for each in state.get("records", []) if each.get("verified")), default=0)
 
     def act(self, arrival=False):
-        return self.command("bkp-restore", arrival, source=self.source, protect=True)
+        return self.command("bkp-restore", arrival, xml=self.xml, messagesOnly=False, seq=self.seq)
 
     def done(self, answer):
-        return bool(answer and answer.get("state") == "DONE")
+        return bool(answer and answer.get("end") == "DONE")
 
     def again(self, findings):
         answer = self.act()
@@ -209,22 +217,33 @@ class Restore(Flow):
         return self.done(answer) and answer.get("added") == 0
 
 
-class Xml(Restore):
+class EmptyRestore(Restore):
+    """The same from a plain file, with none of the seeded messages left."""
+
+    protect, keeps_one = False, False
+
+
+class Xml(EmptyRestore):
     """Export, delete, import, and import again."""
 
     lanes = ("xml", "restore")
-    source = "xml"
+    xml = True
+    musts = (("before", "AddingStore.insertSms"), ("after", "AddingStore.insertDraft"),
+             ("after", "AddingStore.addPart"), ("before", "AddingStore.moveToBox"))
 
     def write_file(self):
         answer = self.command("bkp-xml-export")
         if not answer or answer.get("end") != "DONE":
             raise labkit.LabError("No XML file to import")
+        return 0
 
 
 class Removal(Flow):
     """One twin, one SMS and one picture message are deleted for good; everything else stays."""
 
     lanes = ("removal",)
+    due = False
+    musts = (("before", "RemovingStore.delete"), ("after", "RemovingStore.delete"))
 
     def setup(self):
         self.before = self.seed()
@@ -236,10 +255,17 @@ class Removal(Flow):
 
     def act(self, arrival=False):
         ids = ",".join("%s%d" % (m.kind[0], m.row) for m in self.gone)
-        return self.command("bkp-remove", arrival, ids=ids)
+        return self.command("bkp-remove", arrival, ids=ids, due=self.due)
 
     def done(self, answer):
         return bool(answer and answer.get("end") == "DONE")
 
 
-FLOWS = {"backup": Backup, "restore": Restore, "removal": Removal, "xml": Xml}
+class Due(Removal):
+    """The same messages, removed by the emptying of the bin after their time."""
+
+    due = True
+
+
+FLOWS = {"backup": Backup, "restore": Restore, "restore-empty": EmptyRestore, "xml": Xml, "removal": Removal,
+         "due": Due}

@@ -15,6 +15,7 @@ import bkp_flows  # noqa: E402
 import bkp_judge  # noqa: E402
 import bkp_marker  # noqa: E402
 import bkp_store  # noqa: E402
+import labkit  # noqa: E402
 
 # The parts a process calls when it starts, by a work command, and after it has answered. `S.s` is called by both
 # of the first two, so that its count in the work does not begin at one.
@@ -29,6 +30,7 @@ class World:
 
     def __init__(self, *faults):
         self.faults, self.store, self.row, self.clock_ = faults, {}, 0, 1_000_000
+        self.sent, self.records = [], []
         self.files, self.xml, self.base, self.rooted, self.last = [], None, (0, 0), True, 0
         self.posts, self.answers, self.works = [], {}, 0
         self.rule, self.done, self.made, self.recording, self.alive = None, [], [], False, False
@@ -59,7 +61,9 @@ class World:
 
     def state(self):
         self.process()
-        return {} if "says nothing" in self.faults else {"unverified": 0}
+        if "says nothing" in self.faults:
+            return {}
+        return {"unverified": 0, "records": list(self.records)}
 
     def kill(self):
         self.alive = False
@@ -182,19 +186,22 @@ class World:
         answer = {"end": "DONE"}
         if name == "bkp-backup":
             self.files.append(dict(self.store))
+            self.records.append({"seq": 10 + len(self.files), "verified": 1})
             answer["messages"] = len(self.store)
         elif name == "bkp-xml-export":
             self.xml = dict(self.store)
         elif name == "bkp-remove":
+            self.sent.append((name, args))
             for each in args["ids"].split(","):
                 key = ({"s": "sms", "m": "mms"}[each[0]], int(each[1:]))
                 if "keeps" not in self.faults:
                     self.store.pop(key, None)
         elif name == "bkp-restore":
-            added = self.restore(self.xml if args["source"] == "xml" else self.files[-1])
-            answer = {"state": "DONE", "added": added}
+            self.sent.append((name, args))
+            added = self.restore(self.xml if args["xml"] else self.files[-1])
+            answer = {"end": "DONE", "added": added}
             if "stuck" in self.faults and self.done:
-                answer["state"] = "PAUSED"
+                answer["end"] = "PAUSED"
             if "adds again" in self.faults and not added:
                 answer["added"] = 1
         return answer
@@ -336,19 +343,83 @@ class BackupDoneTest(unittest.TestCase):
             self.assertIs(False, self.done(answer, sizes), (answer, sizes))
 
 
+class SentTest(unittest.TestCase):
+    def sent(self, name, command):
+        world = World()
+        with world.patched():
+            found = bkp_flows.FLOWS[name](world).run()
+        self.assertIs(True, found["pass"], name)
+        return [args for sent, args in world.sent if sent == command]
+
+    def test_each_restore_asks_for_its_own_file(self):
+        for name, xml in (("restore", False), ("restore-empty", False), ("xml", True)):
+            first, second = self.sent(name, "bkp-restore")[:2]
+            self.assertEqual((xml, False), (first["xml"], first["messagesOnly"]), name)
+            self.assertEqual(first, second, "the same file again")
+        # The backup made before the messages were removed, and no later one.
+        self.assertEqual(11, self.sent("restore", "bkp-restore")[0]["seq"])
+
+    def test_by_hand_and_by_the_due_date(self):
+        self.assertIs(False, self.sent("removal", "bkp-remove")[0]["due"])
+        self.assertIs(True, self.sent("due", "bkp-remove")[0]["due"])
+
+    def test_restore_onto_emptied_leaves_none_of_the_seeded(self):
+        for name, left in (("restore-empty", 0), ("xml", 0), ("restore", 1)):
+            world = World()
+            with world.patched():
+                flow = bkp_flows.FLOWS[name](world)
+                flow.setup()
+            self.assertEqual(left, len(flow.mine(flow.before)), name)
+
+
+class ChosenTest(unittest.TestCase):
+    CALLS = ["S.s", "A.a", "B.b", "A.a", "C.c", "A.a", "D.d", "E.e", "F.f", "G.g", "A.a", "L.l"]
+    MUSTS = (("before", "C.c"), ("after", "E.e"), ("before", "Z.z"))
+
+    def test_the_named_moments_and_others_spread_over_the_work(self):
+        found = bkp_deaths.chosen(self.CALLS, 1, 11, self.MUSTS, count=6)
+
+        self.assertEqual(6, len(found))
+        self.assertIn(("before", "C.c", 1), found)
+        self.assertIn(("after", "E.e", 1), found)
+        # The first and the last of the work, and none from outside it.
+        self.assertIn("A.a", [call for _, call, nth in found if nth == 1])
+        self.assertTrue(any(call == "A.a" and nth == 4 for _, call, nth in found))
+        self.assertFalse(any(call in ("S.s", "L.l", "Z.z") for _, call, _ in found))
+        self.assertEqual({"before", "after"}, {when for when, _, _ in found})
+        self.assertEqual(found, sorted(set(found), key=found.index))
+
+    def test_a_short_work_and_none(self):
+        self.assertEqual(2, len(bkp_deaths.chosen(self.CALLS, 1, 3, self.MUSTS)))
+        self.assertEqual([], bkp_deaths.chosen(self.CALLS, 3, 3, self.MUSTS))
+
+
+class WakeTest(unittest.TestCase):
+    def wake(self, after):
+        """A kill that never sees the process gone, and the process id it leaves behind."""
+        bench = mock.Mock()
+        bench.pid.side_effect = ["100", after]
+        bench.kill.side_effect = labkit.LabError("Waited 5 s for the process to end")
+        with mock.patch.object(bkp_device, "ask", return_value={}):
+            bkp_deaths._wake(bench)
+
+    def test_a_process_that_android_started_again_at_once_is_new_all_the_same(self):
+        self.wake("200")
+
+    def test_one_that_did_not_end_stops(self):
+        with self.assertRaises(labkit.LabError):
+            self.wake("100")
+
+
 class DeathTest(unittest.TestCase):
     def test_only_the_calls_of_the_work_are_kill_points(self):
         found = learn("restore")
 
         self.assertIs(True, found["pass"])
         self.assertEqual(1, found["from"])
-        cases = bkp_deaths.cases(found["calls"][:found["to"]], found["from"])
+        cases = bkp_deaths.chosen(found["calls"], found["from"], found["to"], ())
         # The one of the start is the first `S.s`, and none of `L.l`, which comes after the answer.
-        self.assertEqual([(when, call, nth) for call, nth in (("S.s", 2), ("W.w", 1), ("W.w", 2))
-                          for when in ("before", "after")], cases)
-
-    def test_of_a_call_made_often_the_first_the_second_and_the_last(self):
-        self.assertEqual([2, 2, 3, 3, 5, 5], [nth for _, _, nth in bkp_deaths.cases(["B.b"] * 5, 1)])
+        self.assertEqual([("before", "S.s", 2), ("after", "W.w", 1), ("before", "W.w", 2)], cases)
 
     def test_a_work_that_fails_while_learning_is_a_fail_with_what_was_lost(self):
         found = learn("removal", "fails")

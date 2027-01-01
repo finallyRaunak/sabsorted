@@ -5,6 +5,7 @@ import contextlib
 import io
 import sys
 import unittest
+from unittest import mock
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -182,6 +183,21 @@ class CommandLineTest(unittest.TestCase):
         self.assertEqual(2, backupflow.exit_code([True, None], complete=True))
         self.assertEqual(2, backupflow.exit_code([], complete=True))
         self.assertEqual(4, backupflow.exit_code([True], complete=False))
+
+
+class RestartedTest(unittest.TestCase):
+    def test_no_answer_is_waited_for_from_a_process_that_replaced_the_one_asked(self):
+        ticks, pids = [], iter(["100", "100", "200", "200", "200"])
+        bench = mock.Mock()
+        bench.pid.side_effect = lambda: next(pids, "200")
+        bench.app_file.return_value = ""
+        bench.clock.side_effect = lambda: len(ticks)
+        bench.sleep.side_effect = ticks.append
+
+        bkp_device.send(bench, "bkp-remove")
+
+        self.assertIsNone(bkp_device.wait_for(bench, "bkp-remove", 90))
+        self.assertLess(len(ticks), 5)
 
 
 if __name__ == "__main__":

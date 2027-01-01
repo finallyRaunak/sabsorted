@@ -32,6 +32,8 @@ def safe_device(serial, runner=labkit.run_adb):
 def send(bench, name, /, **args):
     """Starts a command and returns at once."""
     bench.as_app("mkdir -p %s; rm -f %s/%s.json" % (FOLDER, FOLDER, name))
+    # Which process is asked, where one is there already: no answer comes from one that takes its place.
+    bench.asked = bench.pid()
     try:
         bench.device.command(name, **args)
     except labkit.LabError:
@@ -51,7 +53,9 @@ def wait_for(bench, name, seconds=60):
                 found = None  # Half written.
             if found is not None:
                 return found
-        if bench.clock() >= end or not bench.pid():
+        pid = bench.pid()
+        asked = getattr(bench, "asked", None)
+        if bench.clock() >= end or not pid or (isinstance(asked, str) and asked and pid != asked):
             return None
         bench.sleep(0.5)
 

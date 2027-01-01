@@ -159,6 +159,17 @@ def seed_sms(bench, address, body, date_ms, box=1):
             read=("i", 1), seen=("i", 1))
 
 
+def _write_part(bench, part, body):
+    """The picture's bytes: `body` and a newline. As root straight into the part's file, since `content write`
+    of the shell fails inside Android 11's provider and leaves the file empty."""
+    if bench.rooted:
+        row, = _database(bench, "part where _id=%d" % part, PART + ("_data",), ("text",))
+        write = "echo %s > %s" % (shlex.quote(body), shlex.quote(row["_data"]))
+        bench.shell("su 0 sh -c %s" % shlex.quote(write))
+    else:
+        bench.shell("echo %s | content write --uri content://mms/part/%d" % (shlex.quote(body), part))
+
+
 def seed_mms(bench, address, body, date_s, thread):
     """A made-up received picture message: sender, a text part and a small part of bytes."""
     above = bench.top("mms")
@@ -171,7 +182,7 @@ def seed_mms(bench, address, body, date_s, thread):
     _insert(bench, "mms/%d/part" % row, seq=("i", 0), ct=("s", "text/plain"), chset=("i", 106), text=("s", body))
     _insert(bench, "mms/%d/part" % row, seq=("i", 1), ct=("s", "image/png"), cl=("s", "made-up.png"))
     part = max(int(line.rsplit("_id=", 1)[1]) for line in bench.query("content://mms/%d/part" % row, "_id"))
-    bench.shell("echo %s | content write --uri content://mms/part/%d" % (shlex.quote(body), part))
+    _write_part(bench, part, body)
     if bench.rooted:
         written, = _database(bench, "part where _id=%d" % part, PART + ("_data",), ("text",))
     else:

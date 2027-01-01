@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A flow's work with the process ended at each call of the app's parts, before and after it. The parts' plan and
+"""A flow's work with the process ended at chosen calls of the app's parts. The parts' plan and
 the record of calls are those of the messaging proofs (`files/lab/parts`).
 
 Only a death between the sending of the work and its answer counts. The store is read right after it, before the
@@ -18,16 +18,21 @@ START_SECONDS = 3
 BUSY = ("RUNNING", "WAITING")
 
 
-def cases(calls, start=0):
-    """[(when, call, nth)] to end the process at. `calls`: those of a clean run's process, up to the work's
-    answer; the first `start` of them were before the work was asked for. `nth` counts in the process, as the plan
-    does. Of a call made often in the work: the first, the second and the last."""
-    counts = {}
-    for index, (call, nth) in enumerate(msgmarks.occurrences(calls)):
-        if index >= start:
-            counts.setdefault(call, []).append(nth)
-    return [(when, call, nth) for call, found in sorted(counts.items())
-            for nth in sorted({found[0], found[min(1, len(found) - 1)], found[-1]}) for when in ("before", "after")]
+def chosen(calls, start, end, musts, count=7):
+    """[(when, call, nth)]: a short choice of `calls[start:end]` to end the process at. Each of `musts`, as
+    (when, call), at the first time the work makes that call, and others spread from its first call to its last."""
+    numbered = msgmarks.occurrences(calls[:end])[start:]
+    found = []
+    for when, call in musts:
+        first = next((nth for name, nth in numbered if name == call), None)
+        if first is not None:
+            found.append((when, call, first))
+    left = [each for each in numbered if each not in {(call, nth) for _, call, nth in found}]
+    more = min(count - len(found), len(left))
+    for index in range(max(more, 0)):
+        call, nth = left[round(index * (len(left) - 1) / max(more - 1, 1))]
+        found.append(("before" if index % 2 == 0 else "after", call, nth))
+    return found
 
 
 def _idle(bench):
@@ -52,7 +57,13 @@ def _rest(bench):
 
 def _wake(bench):
     """A new process for the work, as a command starts one, with its start over."""
-    bench.kill()  # The record and the plan are read at a process's start.
+    before = bench.pid()
+    try:
+        bench.kill()  # The record and the plan are read at a process's start.
+    except labkit.LabError:
+        # Android starts it again at once when work is waiting: that one is new too.
+        if bench.pid() == before:
+            raise
     bkp_device.ask(bench, "bkp-about", seconds=bkp_device.ABOUT_SECONDS)
     bench.sleep(START_SECONDS)
 

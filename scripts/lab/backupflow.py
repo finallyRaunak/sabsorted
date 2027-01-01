@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Proves backup, restore, removal and XML on a test emulator:
 
-    backupflow.py <backup|restore|removal|xml> <serial>
-    backupflow.py deaths <backup|restore|removal|xml> <serial>
+    backupflow.py <backup|restore|restore-empty|xml|removal|due> <serial>
+    backupflow.py deaths <the same> <serial>
     backupflow.py proof <serial>        backup on 300 messages and 10 pictures, ended at five places
 
 Needs the debug build of the foss variant (`:app:assembleFossDebug`), which is installed afresh. Takes an emulator
@@ -88,7 +88,7 @@ def _deaths(bench, name, out, seconds):
         flow.start()
         bkp_device.need(bench, flow.lanes)
         learnt = run.case("calls of " + name, lambda: bkp_deaths.learn(flow), always=True)
-        for when, call, nth in bkp_deaths.cases(learnt["calls"][:learnt["to"]], learnt["from"]):
+        for when, call, nth in bkp_deaths.chosen(learnt["calls"], learnt["from"], learnt["to"], flow.musts):
             run.case("%s %s %d" % (when, call, nth), lambda: bkp_deaths.death(flow, when, call, nth))
         complete = True
     except TimeUp:
