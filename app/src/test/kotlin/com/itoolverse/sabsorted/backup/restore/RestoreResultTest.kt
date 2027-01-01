@@ -114,6 +114,41 @@ class RestoreResultTest {
             assertEquals(1, engine.progress.first().added)
         }
 
+    // One that was here is deleted after it was counted, and the next run ends before it adds anything.
+    private suspend fun RestoreWorld.endedAfterOneHereIsDeleted() {
+        sync.store.add(storedSms(1, body = "Made-up message 1", dateMs = TIME + 1_000))
+        file(sms(1), sms(2), sms(3))
+        check(engine.begin(look(), withSettings = false))
+        repeat(2) { run ->
+            if (run == 1) sync.store.remove(messages().single().ref)
+            adding.dieAt = adding.steps + 1
+            runCatching { engine.goOn() }
+            adding.dieAt = Int.MAX_VALUE
+            restart()
+        }
+    }
+
+    @Test
+    fun oneThatWasHereAndIsGoneDoesNotTakeTheCountBelowNothing() =
+        world.run {
+            endedAfterOneHereIsDeleted()
+
+            assertEquals(listOf(0, 1), listOf(lastState().added, lastState().alreadyHere))
+        }
+
+    // It is added again, and is still told as one that was here: the two make up the file.
+    @Test
+    fun oneThatWasHereAndIsAddedAgainIsNotToldTwice() =
+        world.run {
+            endedAfterOneHereIsDeleted()
+
+            engine.goOn()
+
+            assertEquals(3, messages().size)
+            assertEquals(listOf(2, 1, 0, 0), told())
+            assertEquals(2, lastState().added)
+        }
+
     // A picture message of the file with a part too large to have been kept.
     private fun cut(n: Int) =
         mms(

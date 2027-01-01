@@ -248,7 +248,8 @@ class RestoreWatchedTest {
                     isDone = true
                     val added = runBlocking { messages().single() }
                     sync.store.remove(added.ref)
-                    sync.store.add(storedSms(added.ref.id, body = added.body, dateMs = added.dateMs + 90_000))
+                    val later = added.dateMs + 90_000
+                    sync.store.add(storedSms(added.ref.id, phoneSender(2), added.body, later))
                 }
             }
 
