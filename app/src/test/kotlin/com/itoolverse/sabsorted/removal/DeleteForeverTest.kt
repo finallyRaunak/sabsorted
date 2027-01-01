@@ -692,6 +692,66 @@ class DeleteForeverTest {
             assertEquals(listOf(whole.ref), world.deleted)
         }
 
+    @Test
+    fun `a later unfinished removal that can go stops the backup though the first cannot`() =
+        runBlocking<Unit> {
+            val first = world.arrive(1)
+            val second = world.arrive(2)
+            world.binned(first, second)
+            world.sends = { Forgotten.SENDING }
+            world.delete(first)
+            world.pass(1)
+            world.delete(second)
+            sync.store.remove(first.ref)
+            world.sends = { Forgotten.NONE }
+            val pauses = world.pauses
+
+            world.removal.recover()
+
+            assertEquals(pauses + 1, world.pauses)
+            assertEquals(listOf(second.ref), world.deleted)
+        }
+
+    @Test
+    fun `an item past the first hundred that can go stops the backup`() =
+        runBlocking<Unit> {
+            val messages = (1L..101L).map { world.arrive(it) }
+            world.binned(*messages.toTypedArray())
+            world.sends = { Forgotten.SENDING }
+            world.delete(*messages.toTypedArray())
+            val work = world.work().single()
+            val last =
+                sync.user
+                    .removals()
+                    .open(work.id, Long.MIN_VALUE, messages.size)
+                    .last()
+            messages.filter { it.ref.id != last.providerId }.forEach { sync.store.remove(it.ref) }
+            world.sends = { Forgotten.NONE }
+
+            world.removal.recover()
+
+            assertEquals(listOf(last.providerId), world.deleted.map { it.id })
+        }
+
+    @Test
+    fun `an item held by a restore stops no backup`() =
+        runBlocking<Unit> {
+            world.confirmed()
+            val message = world.arrive(1)
+            world.binned(message)
+            world.pass(31 * DAY)
+            world.sends = { Forgotten.SENDING }
+            world.removal.emptyDue()
+            world.sends = { Forgotten.NONE }
+            world.isRestoring = true
+            val pauses = world.pauses
+
+            world.removal.recover()
+
+            assertEquals(pauses, world.pauses)
+            assertEquals(1, world.work().size)
+        }
+
     private fun repository() =
         StoredDecisionRepository(sync.databases, sync.decisions, sync.catchUp, { _, write -> write() }, {})
 }
