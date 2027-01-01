@@ -12,10 +12,13 @@ import com.itoolverse.sabsorted.data.model.MessageKind
 import com.itoolverse.sabsorted.data.model.MessageRef
 import com.itoolverse.sabsorted.data.model.StoredMessage
 import com.itoolverse.sabsorted.data.store.ContentStore
+import com.itoolverse.sabsorted.data.store.HighestIds
 import com.itoolverse.sabsorted.data.store.MessageStore
 import com.itoolverse.sabsorted.data.store.SimPlace
+import com.itoolverse.sabsorted.data.store.StoreAnswer
 import java.io.File
 import java.io.InputStream
+import java.util.UUID
 
 /** The content of part [index] that is not in the record itself: [size] bytes, good only until `each` returns. */
 class ContentBytes(
@@ -50,6 +53,8 @@ sealed interface ContentEnd {
         val notDownloaded: Int,
         /** Picture messages the store never gave, and that the file is without. */
         val unreadable: Int = 0,
+        /** SMS the file holds whole and a restore cannot put back, as their body is too long. */
+        val tooLong: Int = 0,
     ) : ContentEnd
 
     data object NoAccess : ContentEnd
@@ -61,13 +66,20 @@ sealed interface ContentEnd {
     data object NoSpace : ContentEnd
 }
 
+/** How many messages a reading would hand on, and the ids it counted up to. */
+class Counted(
+    val messages: Int,
+    val highest: HighestIds,
+)
+
 /**
  * The ids are noted first, pages are read by id, and the rows are counted again at the end: a message that the
  * store holds and did not hand on ends the reading. Those that arrive meanwhile wait for the next time.
  *
- * [spool] is a private folder, emptied here, where the bytes of one message's parts lie while it is handed on. So
- * the size stated for a part is the size of what follows, whatever the store does, and a part that breaks off is
- * known before anything of it is written.
+ * [spool] is a private folder where the bytes of one message's parts lie while it is handed on. So the size stated
+ * for a part is the size of what follows, whatever the store does, and a part that breaks off is known before
+ * anything of it is written. Each reading has a folder of its own in it, so that two at once keep their own, and
+ * clears away what readings of a process that ended have left.
  */
 class PhoneContent(
     private val store: MessageStore,
@@ -76,19 +88,55 @@ class PhoneContent(
     private val ownNumbers: suspend () -> OwnNumbers,
     private val spool: File,
 ) {
-    suspend fun messages(each: suspend (ContentMessage) -> Unit): ContentEnd =
-        try {
-            spool.deleteRecursively()
-            ContentRead(store, content, unsent, ownNumbers(), spool, each).run()
+    /** [upTo] as [count] gave it, so that what arrived since is left for the next time. */
+    suspend fun messages(
+        upTo: HighestIds? = null,
+        each: suspend (ContentMessage) -> Unit,
+    ): ContentEnd = reading(upTo, each)
+
+    /** What a reading would hand on now, or null when the store does not say. Nothing is copied. */
+    suspend fun count(): Counted? =
+        (store.highestIds() as? StoreAnswer.Rows)?.value?.let { highest ->
+            (reading(highest, null) as? ContentEnd.Done)?.let { Counted(it.messages, highest) }
+        }
+
+    private suspend fun reading(
+        upTo: HighestIds?,
+        each: (suspend (ContentMessage) -> Unit)?,
+    ): ContentEnd {
+        val own = File(spool, "run-${UUID.randomUUID()}").absoluteFile
+        synchronized(inUse) {
+            sweep()
+            inUse += own
+        }
+        return try {
+            ContentRead(store, content, unsent, ownNumbers(), own, upTo, each).run()
         } catch (ended: ContentEnded) {
             ended.end
         } finally {
-            spool.deleteRecursively()
+            own.deleteRecursively()
+            synchronized(inUse) { inUse -= own }
+            // Goes only when no other reading has a folder in it.
+            spool.delete()
         }
+    }
 
     /** What a run that died left behind. */
     fun clear() {
-        spool.deleteRecursively()
+        synchronized(inUse) { sweep() }
+    }
+
+    private fun sweep() {
+        spool.absoluteFile
+            .listFiles()
+            .orEmpty()
+            .filterNot { it in inUse }
+            .forEach { it.deleteRecursively() }
+    }
+
+    private companion object {
+        /** The folders of the readings of this process that run now. */
+        val inUse = HashSet<File>()
     }
 }
 

@@ -70,6 +70,9 @@ class AndroidBackupPlaces(
             }
         } == true
 
+    override fun isGone(record: BackupFileRow): Boolean =
+        record.uri?.let { uri -> quietly { of(uri).isAbsent(uri) } } == true
+
     // After a reinstall the media store hides what the removed app had made, so the person is asked for the folder.
     override fun find(): FoundFiles {
         val files = quietly { current.list() }

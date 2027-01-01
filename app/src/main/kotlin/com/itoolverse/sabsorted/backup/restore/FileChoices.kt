@@ -3,15 +3,11 @@
 
 package com.itoolverse.sabsorted.backup.restore
 
+import com.itoolverse.sabsorted.backup.MOST_CHOICES
+import com.itoolverse.sabsorted.backup.MOST_CHOICE_CHARS
 import com.itoolverse.sabsorted.backup.file.BackupFileException
 import com.itoolverse.sabsorted.backup.file.BackupRecord
 import com.itoolverse.sabsorted.backup.file.FileProblem
-
-// Far more than a person makes. Beyond it the file is not ours.
-private const val MOST_CHOICES = 50_000
-
-// A few of them can be very long, so what they take in all is bounded too.
-private const val MOST_CHOICE_CHARS = 8_000_000L
 
 internal class FileChoices {
     val senders = mutableListOf<BackupRecord.SenderNote>()

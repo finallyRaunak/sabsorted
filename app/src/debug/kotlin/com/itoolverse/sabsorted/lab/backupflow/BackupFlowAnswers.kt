@@ -26,7 +26,13 @@ private val PEOPLE = listOf("+15550000001", "+447700900123")
 private const val NAMED = "AD-MADEUP-S"
 
 private val PAUSING =
-    setOf(BackupProblem.NO_ROLE, BackupProblem.NO_KEY, BackupProblem.NO_FOLDER, BackupProblem.LOW_STORAGE)
+    setOf(
+        BackupProblem.NO_ROLE,
+        BackupProblem.NO_KEY,
+        BackupProblem.NO_FOLDER,
+        BackupProblem.LOW_STORAGE,
+        BackupProblem.LOW_WORKING_STORAGE,
+    )
 
 /** Which lanes have commands here. */
 internal fun aboutAnswer(): Map<String, Any?> = mapOf("backup" to 1, "restore" to 1, "removal" to 1, "xml" to 1)

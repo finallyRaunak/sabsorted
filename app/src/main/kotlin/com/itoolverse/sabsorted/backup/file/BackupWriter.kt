@@ -1,5 +1,8 @@
 package com.itoolverse.sabsorted.backup.file
 
+import com.itoolverse.sabsorted.backup.MOST_CHOICES
+import com.itoolverse.sabsorted.backup.MOST_CHOICE_CHARS
+import com.itoolverse.sabsorted.backup.restore.charsOf
 import java.io.ByteArrayOutputStream
 import java.io.Closeable
 import java.io.DataOutputStream
@@ -14,6 +17,8 @@ class Written(
     val messages: Int,
     val records: Int,
     val headerHash: ByteArray,
+    /** Rules, list entries and chats left out of the file, as a restore would not take them. */
+    val choicesLeftOut: Int = 0,
 )
 
 /**
@@ -39,6 +44,7 @@ class BackupWriter internal constructor(
     private val gzip: Gzip
     private val data: DataOutputStream
     private val due = PartsDue()
+    private val choices = ChoiceRoom()
     private val counts = sortedMapOf<Int, Int>()
     private var records = 0
     private var finished = false
@@ -68,6 +74,7 @@ class BackupWriter internal constructor(
                     else -> due.end()
                 }
             }
+            if (!choices.takes(record)) return@unlessSpoilt
             // One place is kept for END.
             if (records + 1 >= limits.maxRecords) refuse(FileProblem.OVER_LIMIT)
             put(record)
@@ -102,7 +109,7 @@ class BackupWriter internal constructor(
             put(BackupRecord.End(messages, counts.mapKeys { it.key.toString() }))
             gzip.close()
             finished = true
-            Written(messages, records, sink.hash())
+            Written(messages, records, sink.hash(), choices.leftOut)
         }
 
     override fun close() {
@@ -145,6 +152,42 @@ class BackupWriter internal constructor(
         bytes: InputStream,
         into: ByteArray,
     ): Int = runCatching { bytes.fill(into) }.getOrElse { refuse(FileProblem.UNREADABLE) }
+}
+
+// Room left for the settings, which come after the rules and must not be what a file has no room for.
+private const val SETTINGS_ROOM = 256_000
+
+/** What a restore takes of rules, list entries, chats and settings, as they are written. */
+private class ChoiceRoom {
+    private val counts = HashMap<Class<*>, Int>()
+    private var chars = 0L
+
+    /** Those not written. */
+    var leftOut = 0
+        private set
+
+    fun takes(record: BackupRecord): Boolean {
+        val isRule =
+            record is BackupRecord.SenderNote ||
+                record is BackupRecord.CorrectionNote ||
+                record is BackupRecord.SpamNote ||
+                record is BackupRecord.ChatNote
+        if (record is BackupRecord.Settings) {
+            // The run says why: a file without its settings is not one to keep quiet about.
+            if (chars + charsOf(record) > MOST_CHOICE_CHARS) refuse(FileProblem.OVER_LIMIT)
+            chars += charsOf(record)
+        }
+        if (!isRule) return true
+        val count = counts[record.javaClass] ?: 0
+        val isRoom = count < MOST_CHOICES && chars + charsOf(record) <= MOST_CHOICE_CHARS - SETTINGS_ROOM
+        if (isRoom) {
+            counts[record.javaClass] = count + 1
+            chars += charsOf(record)
+        } else {
+            leftOut++
+        }
+        return isRoom
+    }
 }
 
 /** Passes everything on, keeps the first [keep] bytes for the hash, and does not close what is under it. */

@@ -1,7 +1,9 @@
 package com.itoolverse.sabsorted.backup
 
 import com.itoolverse.sabsorted.backup.file.BackupRecord
+import com.itoolverse.sabsorted.backup.xml.ExportContent
 import com.itoolverse.sabsorted.backup.xml.ExportEnd
+import com.itoolverse.sabsorted.backup.xml.ExportProblem
 import com.itoolverse.sabsorted.backup.xml.XmlExporter
 import com.itoolverse.sabsorted.backup.xml.XmlSource
 import com.itoolverse.sabsorted.data.fake.FakeMessageStore
@@ -21,8 +23,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import org.w3c.dom.Element
 import java.io.ByteArrayOutputStream
 import java.time.ZoneOffset
+import javax.xml.parsers.DocumentBuilderFactory
 
 class PhoneExportContentTest {
     @get:Rule
@@ -105,6 +109,86 @@ class PhoneExportContentTest {
 
         assertEquals(1, export.without.unreadable)
         assertEquals(1, export.without.notDownloaded)
+    }
+
+    private class Exported(
+        val xml: String,
+        val end: ExportEnd,
+    ) {
+        private val root =
+            DocumentBuilderFactory
+                .newInstance()
+                .newDocumentBuilder()
+                .parse(xml.byteInputStream())
+                .documentElement
+
+        /** As another program counts them, not by our own reader. */
+        val elements get() = (0 until root.childNodes.length).count { root.childNodes.item(it) is Element }
+        val stated get() = root.getAttribute("count").toInt()
+    }
+
+    /** [between] runs after the counting and before the first message is written. */
+    private fun exported(between: () -> Unit = {}): Exported {
+        val changed =
+            object : ExportContent by export {
+                override suspend fun count() = export.count().also { between() }
+            }
+        val out = ByteArrayOutputStream()
+        val end = runBlocking { XmlExporter(changed, { 0 }, ZoneOffset.UTC).write(out) }
+        return Exported(out.toString("UTF-8"), end)
+    }
+
+    @Test
+    fun `a picture the store never gives is not in the count`() {
+        store.add(storedSms())
+        content.plainPart(1, 0)
+        store.add(storedMms())
+        reading.broken += MessageRef(MessageKind.MMS, 1)
+
+        val got = exported()
+
+        assertEquals(1, got.elements)
+        assertEquals(1, got.stated)
+        assertEquals(1, (got.end as ExportEnd.Done).messages)
+    }
+
+    @Test
+    fun `a message that arrives between the count and the writing waits for the next export`() {
+        store.add(storedSms(id = 1))
+
+        val got = exported { store.add(storedSms(id = 2)) }
+
+        assertEquals(1, got.elements)
+        assertEquals(1, got.stated)
+        assertTrue(got.end is ExportEnd.Done)
+    }
+
+    @Test
+    fun `a message removed between the count and the writing ends the export as not whole`() {
+        store.add(storedSms(id = 1))
+        store.add(storedSms(id = 2))
+
+        val out = ByteArrayOutputStream()
+        val changed =
+            object : ExportContent by export {
+                override suspend fun count() = export.count().also { store.remove(MessageRef(MessageKind.SMS, 2)) }
+            }
+        val end = runBlocking { XmlExporter(changed, { 0 }, ZoneOffset.UTC).write(out) }
+
+        assertEquals(ExportProblem.COUNT_CHANGED, (end as ExportEnd.Failed).problem)
+        assertFalse("</smses>" in out.toString("UTF-8"))
+    }
+
+    @Test
+    fun `a count the store does not answer fails the export`() {
+        store.add(storedSms())
+        store.failNext = 1
+
+        val out = ByteArrayOutputStream()
+        val end = runBlocking { XmlExporter(export, { 0 }, ZoneOffset.UTC).write(out) }
+
+        assertEquals(ExportProblem.UNREADABLE_CONTENT, (end as ExportEnd.Failed).problem)
+        assertEquals(0, out.size())
     }
 
     @Test

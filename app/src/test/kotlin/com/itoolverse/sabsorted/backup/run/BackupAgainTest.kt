@@ -180,7 +180,9 @@ class BackupAgainTest {
     @Test
     fun `of a record without a size the file is read through`() {
         threeGood()
-        world.write { db -> db.backups().all().forEach { db.backups().update(it.copy(bytes = null)) } }
+        world.write { db ->
+            db.backups().all().forEach { db.backups().update(it.copy(bytes = null, digest = null)) }
+        }
         cut(3)
 
         runBlocking { world.runner.cleanUp() }

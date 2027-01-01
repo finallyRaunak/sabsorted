@@ -36,6 +36,12 @@ internal class PlainFolder(
         return allowed() && (!file.exists() || file.delete())
     }
 
+    // Without the permission, or without Documents, a file may only seem to be gone.
+    override fun isAbsent(uri: String): Boolean {
+        val file = fileOf(uri)
+        return allowed() && !file.exists() && file.parentFile?.parentFile?.isDirectory == true
+    }
+
     override fun list(): List<Listed>? =
         folder.listFiles()?.filter { it.isFile && isBackupName(it.name) }?.map {
             Listed(FoundFile(SCHEME + it.absolutePath, it.name), it.length())

@@ -257,7 +257,9 @@ class RestoreEndWaysTest {
 
             restore()
 
-            assertNull(noteOf(messages().single().ref)?.binAt)
+            val (arrival, ofFile) = messages().partition { it.body == "Made-up arrival" }
+            assertNull(noteOf(arrival.single().ref)?.binAt)
+            assertEquals(1, ofFile.size)
         }
 
     @Test

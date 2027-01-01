@@ -113,4 +113,17 @@ abstract class RestoreDao {
         id: Long,
         count: Int,
     )
+
+    @Query("UPDATE restore_state SET added = :count WHERE operation_id = :id")
+    abstract suspend fun setAdded(
+        id: Long,
+        count: Int,
+    )
+
+    /** Kept as first counted: a later run finds what an earlier one added on the phone too. */
+    @Query("UPDATE restore_state SET already_here = :count WHERE operation_id = :id AND already_here IS NULL")
+    abstract suspend fun setAlreadyHere(
+        id: Long,
+        count: Int,
+    )
 }

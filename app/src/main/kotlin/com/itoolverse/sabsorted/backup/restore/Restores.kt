@@ -34,10 +34,14 @@ enum class RestoreProblem {
 
     /** The person stopped it, or chose another file. */
     ENDED,
+
+    /** Only beside a finished restore: the file's settings were asked for and could not be saved. */
+    SETTINGS_NOT_SAVED,
 }
 
 class RestoreCounts(
     val inFile: Int,
+    /** How many of the file's messages are on the phone, not how many the phone has. */
     val onPhone: Int,
     val toAdd: Int,
     val skippedInFile: Map<SkipReason, Int>,
@@ -66,18 +70,26 @@ sealed interface Looked {
     ) : Looked
 }
 
-/** [state] is null while there was no restore in this process. */
+/**
+ * [state] is null while there was no restore in this process. [toAdd] is how many of the file's messages were
+ * not on the phone when this restore first counted, and [added] how many of those are on it now.
+ */
 @Suppress("LongParameterList") // One for each thing a screen shows.
 class RestoreProgress(
     val state: OperationState? = null,
     val problem: RestoreProblem? = null,
     val added: Int = 0,
+    /** Records of the file passed over, as too long or not to be read. */
     val skipped: Int = 0,
     val toAdd: Int = 0,
     /** Senders the file's blocks newly block, whose messages are now under Blocked. */
     val blockedSenders: Int = 0,
     /** Decisions of the file left out, as they name something this version does not know. */
     val choicesSkipped: Int = 0,
+    /** Messages of the file the phone had before this restore added the first. */
+    val alreadyHere: Int = 0,
+    /** Messages the store would not take. */
+    val refused: Int = 0,
 )
 
 interface Restores {
@@ -103,10 +115,19 @@ interface Restores {
     /** Ends an unfinished restore, between two messages. What was added stays. */
     suspend fun stop()
 
+    /**
+     * Saves the settings of a finished restore whose write failed. False when they are still not saved, or none
+     * are waiting. After a new start, [unlock] first where the phone kept no key.
+     */
+    suspend fun retrySettings(): Boolean
+
     /** Takes the passphrase of an unfinished restore again. False when it does not open that file. */
     suspend fun unlock(unlock: Unlock): Boolean
 
     val progress: Flow<RestoreProgress>
+
+    /** The wait for storage that was asked for is over: it counts towards the most there are for a restore. */
+    suspend fun countRoomWait()
 
     /** True also when that cannot be told, as nothing may then be removed for good. */
     suspend fun isUnfinished(): Boolean

@@ -1,5 +1,7 @@
 // Which message of a file the phone already has (DATA-31, DATA-42). What is left unpaired is added. Every rule
-// here errs towards adding: a message twice can be seen and deleted, one taken for another is gone.
+// here errs towards adding: a message twice can be seen and deleted, one taken for another is gone. Nor is a
+// message hidden on a guess: where a record does not hold the whole of its message, only the print it claims for
+// the whole one, borne out by all it does hold, says that a message of the phone is certainly it.
 
 package com.itoolverse.sabsorted.backup.restore
 
@@ -30,6 +32,29 @@ private const val GONE = -1
 
 // More messages than this that could be one record are beyond telling apart.
 private const val MOST_CANDIDATES = 32
+
+// Half of a character pair, which a long text in a file cannot hold: it has the replacement character there.
+private val HALF = Regex("\\p{Cs}")
+
+/** One way a record and a message of the phone are alike: what of the record against which column of the phone. */
+private class Likeness(
+    val mine: String,
+    val theirs: String,
+    val isCut: Boolean,
+    /** Not certainly the same message: it counts as there, and gets nothing that hides it. */
+    val isCompatibleOnly: Boolean,
+)
+
+// In this order, each over the whole file: no record takes by a weaker likeness what another is by a stronger one.
+private val LIKENESSES =
+    listOf(
+        Likeness("claim", "print", isCut = true, isCompatibleOnly = false),
+        Likeness("bare", "bare", isCut = false, isCompatibleOnly = false),
+        Likeness("print", "xml_print", isCut = false, isCompatibleOnly = false),
+        Likeness("print", "print", isCut = true, isCompatibleOnly = true),
+        Likeness("bare", "bare", isCut = true, isCompatibleOnly = true),
+        Likeness("print", "xml_print", isCut = true, isCompatibleOnly = true),
+    )
 
 internal class StoreSilent : Exception()
 
@@ -117,22 +142,27 @@ internal class Pairing(
         val stored = message.message
         val kind = stored.ref.kind.name
         val prints = printsOf(stored, rules.own)
+        val claimed = (message.record as? BackupRecord.Mms)?.exactPrint
+        val isPartial = message.leftOut.isNotEmpty() || message.moreLeftOut > 0
+        val isAltered = claimed != null && stored.parts.any { it.text?.contains('\uFFFD') == true }
+        val isCut = isPartial || isAltered
+        val claim =
+            claimed
+                ?.takeIf { isCut && rules.recipe == PRINT_RECIPE }
+                ?.takeIf { isBorneOut(it, message) }
         scratch.run(
-            "INSERT INTO file (n, kind, fp, print, has_whole) VALUES (?, ?, ?, ?, ?)",
+            "INSERT INTO file (n, kind, fp, print, bare, claim, cut) VALUES (?, ?, ?, ?, ?, ?, ?)",
             message.n,
             kind,
             prints.fingerprint,
             prints.exact,
-            rules.recipe == PRINT_RECIPE && (message.record as? BackupRecord.Mms)?.exactPrint != null,
+            bareOf(stored),
+            claim,
+            isCut,
         )
-        val record = message.record as? BackupRecord.Mms
-        val whole = record?.exactPrint?.takeIf { rules.recipe == PRINT_RECIPE }
-        val isPaired =
-            (whole != null && pairByPrint(message.n, kind, "print", whole)) ||
-                pairByPrint(message.n, kind, "print", prints.exact) ||
-                pairByPrint(message.n, kind, "bare", bareOf(stored)) ||
-                (rules.xmlKeeps != null && pairByPrint(message.n, kind, "xml_print", prints.exact))
-        if (!isPaired && (message.leftOut.isNotEmpty() || message.moreLeftOut > 0)) noteFits(message)
+        // A whole record that is a message of the phone to the letter: nothing comes before that.
+        if (!isCut) pairByPrint(message.n, kind, "print", prints.exact, isCompatibleOnly = false)
+        if (isPartial) noteFits(message)
         noteCompatible(message, prints.fingerprint, prints.exact)
     }
 
@@ -142,12 +172,37 @@ internal class Pairing(
         kind: String,
         column: String,
         print: String,
-    ): Boolean {
+        isCompatibleOnly: Boolean,
+    ) {
         val id =
             scratch.number("SELECT MIN(id) FROM phone WHERE kind = ? AND $column = ? AND paired = 0", kind, print)
-                ?: return false
-        pair(n, kind, id, isCompatibleOnly = false)
-        return true
+                ?: return
+        pair(n, kind, id, isCompatibleOnly)
+    }
+
+    // A print the file claims for a whole message counts only where the message of the phone that has it holds all
+    // the record holds. One of another recipe, or borne out by nothing here, is no print at all.
+    private suspend fun isBorneOut(
+        claim: String,
+        message: FileMessage,
+    ): Boolean {
+        val id = scratch.number("SELECT MIN(id) FROM phone WHERE kind = 'MMS' AND print = ?", claim)
+        val found = id?.let { read(listOf(MessageRef(MessageKind.MMS, it))).singleOrNull() }
+        return found != null && agrees(found, message)
+    }
+
+    private fun agrees(
+        phone: StoredMessage,
+        message: FileMessage,
+    ): Boolean {
+        val parts =
+            phone.parts.map { part ->
+                val text = part.text?.replace(HALF, "\uFFFD")
+                StoredPart(part.index, part.contentType, text, part.byteLength, part.sha256)
+            }
+        return Math.floorDiv(phone.dateMs, SECOND) == Math.floorDiv(message.message.dateMs, SECOND) &&
+            sameOutside(phone, message) &&
+            holds(parts, message)
     }
 
     private fun pair(
@@ -265,8 +320,28 @@ internal class Pairing(
         contentType == other.contentType && text == other.text && sha256 == other.sha256
 
     fun finish() {
+        LIKENESSES.forEach(::pairAll)
         eachUnpaired("fit", ::pairFit)
         eachUnpaired("compatible", ::pairCompatible)
+    }
+
+    private fun pairAll(likeness: Likeness) {
+        var after = 0L
+        while (true) {
+            val found =
+                scratch.rows(
+                    "SELECT n, kind, ${likeness.mine} FROM file f WHERE n > ? AND pair_id IS NULL AND cut = ? " +
+                        "AND EXISTS (SELECT 1 FROM phone p WHERE p.kind = f.kind " +
+                        "AND p.${likeness.theirs} = f.${likeness.mine} AND p.paired = 0) ORDER BY n LIMIT $PAGE",
+                    after,
+                    likeness.isCut,
+                ) { Triple(it.getLong(0), it.getText(1), it.getText(2)) }
+            if (found.isEmpty()) return
+            after = found.last().first
+            found.forEach { (n, kind, print) ->
+                pairByPrint(n.toInt(), kind, likeness.theirs, print, likeness.isCompatibleOnly)
+            }
+        }
     }
 
     private fun eachUnpaired(
@@ -285,18 +360,13 @@ internal class Pairing(
         }
     }
 
-    // Only when it cannot be another: one message fits, or all that fit are identical.
+    // Only when it cannot be another: one message fits, or all that fit are identical. What was left out cannot
+    // be compared, so the one it pairs with is not certainly it.
     private fun pairFit(n: Int) {
-        val found =
-            scratch.rows(
-                "SELECT p.id, p.print FROM fit t JOIN phone p ON p.kind = 'MMS' AND p.id = t.id " +
-                    "WHERE t.n = ? AND p.paired = 0 ORDER BY p.id LIMIT $PAGE",
-                n,
-            ) { it.getLong(0) to it.getText(1) }
-        if (found.isNotEmpty() && found.all { it.second == found.first().second }) {
-            val hasWhole = scratch.number("SELECT has_whole FROM file WHERE n = ?", n) == 1L
-            pair(n, MessageKind.MMS.name, found.first().first, isCompatibleOnly = hasWhole)
-        }
+        val unpaired = "FROM fit t JOIN phone p ON p.kind = 'MMS' AND p.id = t.id WHERE t.n = ? AND p.paired = 0"
+        if (scratch.number("SELECT COUNT(DISTINCT p.print) $unpaired", n) != 1L) return
+        val id = checkNotNull(scratch.number("SELECT MIN(p.id) $unpaired", n))
+        pair(n, MessageKind.MMS.name, id, isCompatibleOnly = true)
     }
 
     // Only when each is the other's single candidate.
