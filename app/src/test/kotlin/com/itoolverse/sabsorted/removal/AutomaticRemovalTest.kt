@@ -317,6 +317,22 @@ class AutomaticRemovalTest {
             assertTrue(world.deleted.isEmpty())
         }
 
+    @Test
+    fun `a code moves to the bin only once it is more than 24 hours old`() =
+        runBlocking<Unit> {
+            world.confirmed()
+            world.settings.values.value =
+                world.settings.values.value
+                    .copy(deleteOldCodes = true)
+            val under = world.arrive(1, code(1), world.phone.now - DAY + MINUTE_MS, isRead = true)
+            val over = world.arrive(2, code(2), world.phone.now - DAY - MINUTE_MS, isRead = true)
+
+            world.removal.binOldCodes()
+
+            assertNull("a minute under", sync.noteAt(under.ref)?.binAt)
+            assertNotNull("a minute over", sync.noteAt(over.ref)?.binAt)
+        }
+
     // Its stars and take-outs may not be on the messages yet.
     @Test
     fun `no code moves while a restore is unfinished, or when that cannot be told`() =
