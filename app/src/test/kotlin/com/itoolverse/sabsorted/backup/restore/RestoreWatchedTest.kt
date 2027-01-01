@@ -184,20 +184,19 @@ class RestoreWatchedTest {
             assertEquals(1, sendRows(10_001).size)
         }
 
+    // Found broken once gone through, which a run that hears the stop in time never gets to.
     @Test
     fun aStopIsHeardWhileTheFileIsGoneThrough() =
         world.run {
-            files.file = FakeFile(listOf(manifest(), sms(1), sms(2)), damagedAfter = 1)
-            val looked = look()
-            check(engine.begin(looked, withSettings = false, messagesOnly = true))
-            // Whole now, so that only a run that goes on past the stop would find it changed.
+            file(sms(1), sms(2))
+            check(engine.begin(look(), withSettings = false))
             coroutineScope {
                 var stopping = false
                 files.onRead = {
                     if (!stopping) {
                         stopping = true
                         launch(start = CoroutineStart.UNDISPATCHED) { engine.stop() }
-                        files.file = FakeFile(listOf(manifest(), sms(1), sms(2)))
+                        files.file = FakeFile(files.file.records, damagedAfter = 1)
                     }
                 }
                 engine.goOn()
