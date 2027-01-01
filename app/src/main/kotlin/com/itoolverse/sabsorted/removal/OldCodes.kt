@@ -24,6 +24,7 @@ internal class OldCodes(
     private val conditions: Conditions,
 ) {
     /** Nothing where the clock may be wrong: a code of a minute ago could pass for a day old. */
+    @Suppress("ReturnCount") // Each early answer moves nothing.
     suspend fun bin() {
         if (conditions.settings()?.deleteOldCodes != true || !parts.access.isReady()) return
         val phone = conditions.phone() ?: return

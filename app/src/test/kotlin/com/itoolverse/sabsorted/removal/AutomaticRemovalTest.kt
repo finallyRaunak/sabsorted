@@ -70,7 +70,9 @@ class AutomaticRemovalTest {
         runBlocking<Unit> {
             binnedAndWaited()
 
-            world.settings.values.value = world.settings.values.value.copy(binLimit = BinLimit.DAYS_7)
+            world.settings.values.value =
+                world.settings.values.value
+                    .copy(binLimit = BinLimit.DAYS_7)
             run()
             assertTrue(isThere())
 
@@ -119,7 +121,9 @@ class AutomaticRemovalTest {
             }
 
             sync.phoneState.update { it.copy(userDataSetAsideAt = null) }
-            world.settings.values.value = world.settings.values.value.copy(binLimit = BinLimit.DAYS_7)
+            world.settings.values.value =
+                world.settings.values.value
+                    .copy(binLimit = BinLimit.DAYS_7)
             world.removal.atStart()
             assertNull(world.phoneStateNow().confirmedBinLimit)
         }
@@ -270,7 +274,9 @@ class AutomaticRemovalTest {
             world.removal.binOldCodes()
             assertNull(sync.noteAt(read.ref)?.binAt)
 
-            world.settings.values.value = world.settings.values.value.copy(deleteOldCodes = true)
+            world.settings.values.value =
+                world.settings.values.value
+                    .copy(deleteOldCodes = true)
             world.removal.binOldCodes()
 
             assertNotNull(sync.noteAt(read.ref)?.binAt)
@@ -285,7 +291,9 @@ class AutomaticRemovalTest {
     fun `no code moves while the clock is held or the role is gone`() =
         runBlocking<Unit> {
             world.confirmed()
-            world.settings.values.value = world.settings.values.value.copy(deleteOldCodes = true)
+            world.settings.values.value =
+                world.settings.values.value
+                    .copy(deleteOldCodes = true)
             val message =
                 world.arrive(1, "482915 is your OTP to sign in. Do not share it.", world.phone.now, isRead = true)
             world.phone.now += 3 * DAY
@@ -303,7 +311,9 @@ class AutomaticRemovalTest {
     fun `a code moved to codes by the person, and one of a contact, are not binned`() =
         runBlocking<Unit> {
             world.confirmed()
-            world.settings.values.value = world.settings.values.value.copy(deleteOldCodes = true)
+            world.settings.values.value =
+                world.settings.values.value
+                    .copy(deleteOldCodes = true)
             val old = world.phone.now - 2 * DAY
             val moved = world.arrive(1, "Made-up line: your ref is 482915.", old, isRead = true)
             sync.decisions.moveTo(sync.handle(moved), com.itoolverse.sabsorted.parser.Category.OTP, false)

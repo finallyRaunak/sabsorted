@@ -46,7 +46,12 @@ class DeleteForeverTest {
             assertEquals(listOf(2L), sync.rows().map { it.providerId })
             assertEquals(listOf(AlertKey.Row(chosen.ref, chosen.dateMs)), world.alertsRemoved)
             assertTrue(world.work().isEmpty())
-            assertTrue(sync.user.removals().all().isEmpty())
+            assertTrue(
+                sync.user
+                    .removals()
+                    .all()
+                    .isEmpty(),
+            )
             assertEquals(1, world.pauses)
             // Only the twin's words are left in the search index.
             world.restore(twin)
@@ -114,6 +119,30 @@ class DeleteForeverTest {
                 assertNotNull(at, world.now(message.ref))
                 assertNotNull(at, sync.noteAt(message.ref)?.keptAt)
             }
+            assertTrue(world.deleted.isEmpty())
+        }
+
+    @Test
+    fun `a message taken out and binned again in between is not the one asked for`() =
+        runBlocking<Unit> {
+            val message = world.arrive(1)
+            world.binned(message)
+            var isDone = false
+            world.before = {
+                if (it == "forget" && !isDone) {
+                    isDone = true
+                    runBlocking {
+                        world.restore(message)
+                        world.pass(1)
+                        world.binned(message)
+                    }
+                }
+            }
+
+            var end = RemovalEnd()
+            world.watched { end = world.delete(message) }
+
+            assertEquals(RemovalEnd(kept = 1), end)
             assertTrue(world.deleted.isEmpty())
         }
 
@@ -258,7 +287,11 @@ class DeleteForeverTest {
             val old = notice("made-up-tr-1")
             sync.arrive(old)
             world.binned(old)
-            val deleting = BeingDeleted(sync.databases, sync.store) { com.itoolverse.sabsorted.data.identity.OwnNumbers() }
+            val deleting =
+                BeingDeleted(sync.databases, sync.store) {
+                    com.itoolverse.sabsorted.data.identity
+                        .OwnNumbers()
+                }
             var during = false
             world.before = { if (it == "forget") during = runBlocking { deleting.at(MessageKind.MMS, 3) } }
             // The process ends right after the store deleted the row.
@@ -267,7 +300,8 @@ class DeleteForeverTest {
                 if (it == "forget") during = runBlocking { deleting.at(MessageKind.MMS, 3) }
                 if (it == "deleted") {
                     ended = true
-                    throw com.itoolverse.sabsorted.data.fake.Died()
+                    throw com.itoolverse.sabsorted.data.fake
+                        .Died()
                 }
             }
             world.watched { world.delete(old) }

@@ -217,6 +217,7 @@ class MessageRemoval(
             same.map { it.second } + ofBoth(other)
         }
 
+    @Suppress("ReturnCount") // Each early answer is plain.
     private suspend fun ofBoth(found: List<Pair<MessageHandle, MessageDecisionRow>>): List<MessageDecisionRow> {
         if (found.isEmpty()) return emptyList()
         val read = parts.store.read(found.map { it.first.ref }) as? StoreAnswer.Rows ?: return emptyList()

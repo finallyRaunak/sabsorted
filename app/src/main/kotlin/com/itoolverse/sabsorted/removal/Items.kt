@@ -48,6 +48,7 @@ private sealed interface Found {
 private val DeleteItemRow.ref get() = MessageRef(kind, providerId)
 
 /** Used under the removal lock. */
+@Suppress("TooManyFunctions") // The steps for one item, each with its own checks.
 internal class Items(
     private val parts: RemovalParts,
     private val conditions: Conditions,
@@ -88,6 +89,7 @@ internal class Items(
     }
 
     // The note still holds the message in the bin as it did when the item was made.
+    @Suppress("ReturnCount") // Each early answer is a no.
     private suspend fun UserDatabase.isNoteOf(
         item: DeleteItemRow,
         latestBinAt: Long,
@@ -143,6 +145,7 @@ internal class Items(
 
     private fun unsure(): Took = if (parts.access.isReady()) Took.Left else Took.Paused(RemovalWait.NO_ROLE)
 
+    @Suppress("ReturnCount") // Each early answer deletes nothing.
     private suspend fun look(item: DeleteItemRow): Found {
         val read = parts.store.read(listOf(item.ref)) as? StoreAnswer.Rows ?: return Found.Unsure
         val message = read.value.firstOrNull { it.ref == item.ref } ?: return Found.Gone

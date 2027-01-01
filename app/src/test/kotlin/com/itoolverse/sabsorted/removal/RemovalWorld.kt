@@ -263,7 +263,11 @@ internal class RemovalWorld(
             stubs.map { now(it.ref)!!.let { message -> "${message.ref.id} ${message.body}" } }
         }
 
-    suspend fun found(words: String) = sync.derived.search().hits(HitFilter(words), 10).size
+    suspend fun found(words: String) =
+        sync.derived
+            .search()
+            .hits(HitFilter(words), 10)
+            .size
 
     suspend fun work() = sync.user.removals().unfinished()
 
@@ -274,7 +278,12 @@ internal class RemovalWorld(
             appendLine(sync.allNotes().map { "${it.id}:${it.providerId}:${it.binAt != null}" })
             appendLine(sync.rows().map { "${it.providerId}:${it.placement}" }.sorted())
             appendLine(work().size)
-            appendLine(sync.user.removals().all().size)
+            appendLine(
+                sync.user
+                    .removals()
+                    .all()
+                    .size,
+            )
         }
 
     suspend fun phoneStateNow() = phoneState.state.first()

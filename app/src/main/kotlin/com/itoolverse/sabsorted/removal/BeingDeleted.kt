@@ -19,6 +19,7 @@ class BeingDeleted(
      * By the message and not the id alone: an item stays open for a while after its row is gone, and a new
      * message can be given that id. A database that is not to be had counts as no.
      */
+    @Suppress("ReturnCount") // Each early answer is plain.
     suspend fun at(
         kind: MessageKind,
         providerId: Long,

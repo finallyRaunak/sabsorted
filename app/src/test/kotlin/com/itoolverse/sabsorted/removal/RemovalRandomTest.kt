@@ -98,6 +98,7 @@ class RemovalRandomTest {
         return messages.associateBy { it.body }
     }
 
+    @Suppress("CyclomaticComplexMethod") // One branch for each kind of step.
     private suspend fun step(): String {
         val messages = stored().values.toList()
         val choice = random.nextInt(100)

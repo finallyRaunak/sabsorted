@@ -16,6 +16,7 @@ private const val DUE =
 
 /** What is asked of user.db for removals. */
 @Dao
+@Suppress("TooManyFunctions") // One query per step of a removal.
 abstract class RemovalDao {
     @Query("SELECT * FROM delete_item")
     abstract suspend fun all(): List<DeleteItemRow>

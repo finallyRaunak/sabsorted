@@ -12,6 +12,7 @@ import com.itoolverse.sabsorted.data.store.HighestIds
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.io.File
+import kotlin.math.abs
 
 /** A change of the clock smaller than this is an ordinary correction. */
 private const val TOLERANCE_MS = 60_000L
@@ -75,11 +76,12 @@ private fun PhoneState.noted(
     val seen = lastSeenMs
     val drift = drift(nowMs, elapsedMs, boot)
     val after = copy(lastSeenMs = nowMs, lastSeenElapsedMs = elapsedMs, lastSeenBoot = boot)
-    if (seen == null || (drift != null && drift <= TOLERANCE_MS && drift >= -TOLERANCE_MS)) return after
+    val isSteady = drift != null && abs(drift) <= TOLERANCE_MS
+    if (seen == null || isSteady) return after
     val passed = nowMs - seen
     val here = ClockJump(nowMs, elapsedMs, boot)
     val isSuspending = passed > SUSPENDING_MS
-    val isBack = passed < -TOLERANCE_MS || (drift != null && drift < -TOLERANCE_MS)
+    val isBack = minOf(passed, drift ?: passed) < -TOLERANCE_MS
     // Any further jump starts a hold again, or two jumps could pass for a day.
     val isHolding = jump != null && (drift != null || isSuspending)
     val starts = !isSuspending && (passed > DAY_MS || passed < -TOLERANCE_MS)

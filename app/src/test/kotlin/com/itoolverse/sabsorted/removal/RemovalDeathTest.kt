@@ -1,11 +1,11 @@
 package com.itoolverse.sabsorted.removal
 
+import com.itoolverse.sabsorted.data.model.MessageKind
+import com.itoolverse.sabsorted.data.model.MessageRef
 import com.itoolverse.sabsorted.data.sync.SyncWorld
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
-import com.itoolverse.sabsorted.data.model.MessageKind
-import com.itoolverse.sabsorted.data.model.MessageRef
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder

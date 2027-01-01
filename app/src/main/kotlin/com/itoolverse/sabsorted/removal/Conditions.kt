@@ -48,9 +48,12 @@ internal class Conditions(
         val phone = phone() ?: return RemovalWait.UNAVAILABLE
         return when {
             phone.purgeSuspended -> RemovalWait.SUSPENDED
+
             // No confirmed limit is never the default.
             phone.confirmedBinLimit != settings.binLimit -> RemovalWait.LIMIT_NOT_CONFIRMED
+
             isHeld(phone) -> RemovalWait.CLOCK
+
             else -> null
         }
     }
