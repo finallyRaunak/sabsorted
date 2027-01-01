@@ -252,22 +252,58 @@ class MissedSoundTest {
         assertEquals(listOf(SUMMARY_TAG), summarySounds)
     }
 
+    // The quick check never sees the text of a picture message: only its row says that it is a code.
+    private fun sortedAsCode(ref: MessageRef) {
+        world.marks[ref to world.stored.single { it.ref == ref }.dateMs] = SortedAs(isCode = true)
+    }
+
+    private val ownAlerts get() = rig.android.posts.filterIsInstance<Posting.Message>()
+
     @Test
-    fun aPictureThatIsACodeGetsItsOwnAlert() {
-        muteTheGroup()
-        val code = pictures(7).last()
-        val date = world.stored.last().dateMs
-        world.marks[code to date] = SortedAs(isCode = true)
+    fun aPictureThatIsACodeGetsItsOwnAlertAndSounds() =
+        listOf(1, 7).forEach { count ->
+            val test = MissedSoundTest()
+            test.muteTheGroup()
+            val code = test.pictures(count).last()
+            test.sortedAsCode(code)
+
+            test.missed()
+
+            val tag =
+                test.rowKeyOf(
+                    code,
+                    test.world.stored
+                        .last()
+                        .dateMs,
+                )
+            val alert = test.ownAlerts.single { it.tag == tag }
+            assertEquals("$count", AlertWay.SOUND to AlertChannel.CODES, alert.alert.way to alert.alert.channel)
+            assertEquals("$count", listOf(alert.tag), test.rig.android.sounds)
+            assertEquals("$count", if (count == 7) 6 else null, test.rig.android.summaryCount)
+        }
+
+    @Test
+    fun aCodeOfABlockedSenderStaysHeldBack() {
+        val code = pictures(1, from = BLOCKED).single()
+        sortedAsCode(code)
+        val key = AlertState().senderKeyOf(BLOCKED, null, world.numberFormatter())!!
+        world.state.state = AlertState(blocked = setOf(key))
+
+        missed()
+
+        assertEquals(emptyList<Posting.Message>(), ownAlerts)
+    }
+
+    @Test
+    fun aSenderBlockedDuringTheReadIsNotCounted() {
+        pictures(6)
+        pictures(1, from = BLOCKED)
+        val key = AlertState().senderKeyOf(BLOCKED, null, world.numberFormatter())!!
+        world.whileReading = { world.state.state = AlertState(blocked = setOf(key)) }
 
         missed()
 
         assertEquals(6, rig.android.summaryCount)
-        assertEquals(
-            listOf(rowKeyOf(code, date)),
-            rig.android.posts
-                .filterIsInstance<Posting.Message>()
-                .map { it.tag },
-        )
     }
 
     @Test
@@ -329,8 +365,18 @@ class MissedSoundTest {
 
     @Test
     fun aCheckCancelledAtTheReadLetsAllGo() {
-        val all = pictures(6)
+        val all = pictures(6) + messages(1)
         world.whileReading = { throw CancellationException("made-up end") }
+
+        assertThrows(CancellationException::class.java) { missed() }
+
+        assertEquals(emptyList<MessageRef>(), all.filter(world.inHand::holds))
+    }
+
+    @Test
+    fun aCheckCancelledAtTheLookUpOfRowsLetsAllGo() {
+        val all = messages(2) + pictures(2)
+        world.whileSorting = { throw CancellationException("made-up end") }
 
         assertThrows(CancellationException::class.java) { missed() }
 
