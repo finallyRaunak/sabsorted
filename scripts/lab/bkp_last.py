@@ -139,7 +139,8 @@ def posted(bench):
 class Memory:
     """The app's largest total memory seen while the block runs, in megabytes, and the seconds it took."""
 
-    def __init__(self, bench):
+    def __init__(self, bench, every=0.5):
+        self.every = every
         self.bench, self.peak, self.over = bench, 0, threading.Event()
 
     def _watch(self):
@@ -148,7 +149,7 @@ class Memory:
                 self.peak = max(self.peak, bkp_files.pss(self.bench.ask("dumpsys meminfo %s" % PKG)))
             except Exception:  # noqa: BLE001 - a missed sample.
                 pass
-            self.over.wait(0.5)
+            self.over.wait(self.every)
 
     def __enter__(self):
         self.began = time.monotonic()

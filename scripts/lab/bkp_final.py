@@ -227,7 +227,7 @@ def steps(bench, out):
             state = ask(bench, "bkp-state")
             on_disk = len(last.files(bench))
             good = (met and older and len(whole) == len(read) and following.get("end") == "DONE"
-                    and on_disk == len(state["records"]))
+                    and on_disk <= len(state["records"]))  # No file without a record.
             passed += bool(good)
             say("%s %s %d: met %s, answer %s, older read whole %d of %d, next %s, files %d records %d: %s" % (
                 when, call, nth, met, answer and answer.get("end"), len(older), len(read), following.get("end"),
@@ -567,6 +567,54 @@ def _count(bench):
     return bench.ask("su 0 sqlite3 -cmd '.timeout 8000' %s 'select count(*) from sms'" % bench.store_path).strip()
 
 
+# With no message added for this long, the threads are written down every 10 s.
+STILL_SECONDS = 120
+
+
+def _dump(bench, out, at):
+    pid = bench.pid()
+    if pid:
+        (out / ("threads-%05d.txt" % at)).write_text(bench.ask("su 0 debuggerd -j %s 2>&1 || true" % pid, 120))
+
+
+def _import(bench, out, count, label, seconds=2700):
+    """One import of the file in the Lab's folder, told minute by minute."""
+    bench.as_app("rm -f %s/bkp-restore.json" % last.LAB)
+    began = time.monotonic()
+    seen, next_line, answer = None, 60, {}
+    restarted = None  # (when, count) of a new start that has added nothing yet.
+    rows, moved = int(_count(bench) or 0), began
+    with last.Memory(bench, every=2) as memory:
+        bkp_device.send(bench, "bkp-restore", xml=True, messagesOnly=False, wait=3600)
+        while time.monotonic() - began < seconds:
+            time.sleep(5)
+            at = time.monotonic() - began
+            worker, now = _worker(bench), int(_count(bench) or 0)
+            if now != rows:
+                if restarted:
+                    say("%s %5.0f s: adding again %.0f s after that start" % (label, at, at - restarted[0]))
+                    restarted = None
+                rows, moved = now, time.monotonic()
+            if worker != seen:
+                say("%s %5.0f s: worker (state, attempts) %s, %d in the store" % (label, at, worker, now))
+                if seen is not None and worker.startswith("1|"):
+                    restarted = (at, now)
+                seen = worker
+            if at >= next_line:
+                say("%s %5.0f s: %d in the store" % (label, at, now))
+                next_line += 60
+            if time.monotonic() - moved > STILL_SECONDS and worker.startswith("1|") and label == "first":
+                _dump(bench, out, int(at))
+                time.sleep(5)
+            text = bench.app_file("%s/bkp-restore.json" % last.LAB).strip()
+            if text:
+                answer = json.loads(text)
+                break
+    say("%s: %s %s, added %s, already here %s, refused %s, skipped %s, %d in the store, %.0f s, peak %d MB" % (
+        label, answer.get("end"), answer.get("problem"), answer.get("added"), answer.get("alreadyHere"),
+        answer.get("refused"), answer.get("skipped"), int(_count(bench) or 0), time.monotonic() - began, memory.mb))
+
+
 def huge(bench, out):
     count = bench.count or 50_000
     last.empty_store(bench)
@@ -579,28 +627,13 @@ def huge(bench, out):
                        'locked="0" date_sent="0" />\n' % (index % 40, now - index * 60_000, index, MARK))
         file.write("</smses>\n")
     last.push(bench, out / "export.xml", "export.xml")
-    began = time.monotonic()
-    answer, seen = None, None
-    with last.Memory(bench) as memory:
-        bkp_device.send(bench, "bkp-restore", xml=True, messagesOnly=False, wait=3600)
-        next_line = 60
-        while time.monotonic() - began < 2700:
-            time.sleep(10)
-            worker = _worker(bench)
-            if worker != seen:
-                say("%5.0f s: worker (state attempts) %s, %s in the store" % (
-                    time.monotonic() - began, worker, _count(bench)))
-                seen = worker
-            if time.monotonic() - began >= next_line:
-                say("%5.0f s: %s in the store" % (time.monotonic() - began, _count(bench)))
-                next_line += 60
-            if int(_count(bench) or 0) >= count and worker.startswith("2"):
-                break
-        text = bench.app_file("%s/bkp-restore.json" % last.LAB).strip()
-        answer = json.loads(text) if text else {}
-    say("%d SMS from XML: %s added %s, %s in the store, %.0f s, peak %d MB, crashes %d" % (
-        count, answer.get("end"), answer.get("added"), _count(bench), time.monotonic() - began, memory.mb,
-        bench.crashes()))
+    say("%d SMS in a %d-byte file" % (count, (out / "export.xml").stat().st_size))
+    _import(bench, out, count, "first")
+    settle(bench)
+    say("rows with one text twice: %s" % bench.ask(
+        "su 0 sqlite3 %s 'select count(*) - count(distinct body) from sms'" % bench.store_path).strip())
+    _import(bench, out, count, "again")
+    say("crashes %d" % bench.crashes())
 
 
 last.PARTS_OF.update({"source": source, "target": target, "steps": steps, "folder": folder, "full": full,
