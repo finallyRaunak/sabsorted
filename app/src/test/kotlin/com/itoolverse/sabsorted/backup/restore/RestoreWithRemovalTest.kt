@@ -4,13 +4,10 @@ package com.itoolverse.sabsorted.backup.restore
 
 import com.itoolverse.sabsorted.backup.file.BackupRecord
 import com.itoolverse.sabsorted.data.settings.BinLimit
+import com.itoolverse.sabsorted.data.user.OperationState
 import com.itoolverse.sabsorted.removal.RemovalWorld
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -134,23 +131,34 @@ class RestoreWithRemovalTest {
             assertEquals(true, limits().last())
         }
 
+    // A backup asks whether a restore is running: the answer must be yes by the time one may start again.
     @Test
-    fun aRunningBackupIsStoppedWhenAWaitingRestoreGoesOn() =
+    fun aBackupIsHeldOffUntilTheRestoreSaysItRuns() =
         world.run {
+            val seen = mutableListOf<Pair<Boolean, Int>>()
+            onBackupFree = { seen += sync.user.backups().isRestoreRunning() to messages().size }
             file(sms(1))
+
+            sync.phone.ready = true
             check(engine.begin(look(), false))
-            check(backupsStopped == 1)
-            locks.restore.lock()
+            assertEquals("as it begins", listOf(true to 0), seen)
 
-            coroutineScope {
-                val going = async { engine.goOn() }
-                withTimeoutOrNull(5_000) { while (backupsStopped < 2) delay(5) }
-                assertEquals("before the restore lock is had", 2, backupsStopped)
-                locks.restore.unlock()
-                going.await()
-            }
-
+            sync.phone.ready = false
             engine.goOn()
-            assertEquals("none unfinished, none stopped", 2, backupsStopped)
+            check(state() == OperationState.PAUSED)
+            seen.clear()
+            sync.phone.ready = true
+            engine.goOn()
+
+            assertEquals("as a waiting one is resumed", listOf(true to 0), seen)
+            assertEquals(1, messages().size)
+        }
+
+    @Test
+    fun noBackupIsStoppedWhereNoRestoreIsUnfinished() =
+        world.run {
+            engine.goOn()
+
+            assertEquals(0, backupsStopped)
         }
 }

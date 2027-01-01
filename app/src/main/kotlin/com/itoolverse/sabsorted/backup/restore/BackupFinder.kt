@@ -12,6 +12,7 @@ import com.itoolverse.sabsorted.backup.file.FileProblem
 import com.itoolverse.sabsorted.backup.run.BackupPlaces
 import com.itoolverse.sabsorted.backup.run.FoundFile
 import com.itoolverse.sabsorted.backup.run.isBackupName
+import com.itoolverse.sabsorted.data.user.BackupFileRow
 import com.itoolverse.sabsorted.data.user.RestoreSource
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.currentCoroutineContext
@@ -57,6 +58,8 @@ private val NEWEST_FIRST =
 class BackupFinder(
     private val places: BackupPlaces,
     private val dispatcher: CoroutineDispatcher,
+    /** This install's records of the files it made. Empty where they cannot be read: every file is then listed. */
+    private val records: suspend () -> List<BackupFileRow>,
     /** The names hold local time. */
     private val zone: () -> ZoneId = ZoneId::systemDefault,
     private val reader: BackupReader = BackupReader(),
@@ -64,9 +67,11 @@ class BackupFinder(
     suspend fun find(): FoundBackups =
         withContext(dispatcher) {
             val found = places.find()
+            // Read after the folder, so that a file listed has its record by now.
+            val unfinished = records().filter { it.verifiedAt == null }
             val newest =
                 found.files
-                    .filter { isBackupName(it.name) && !it.isPending }
+                    .filter { isBackupName(it.name) && !it.isPending && !it.isOneOf(unfinished) }
                     .sortedWith(compareByDescending<FoundFile> { timeIn(it.name) }.thenByDescending { it.name })
                     .take(MOST_FILES)
             val looked =
@@ -76,6 +81,11 @@ class BackupFinder(
                 }
             FoundBackups(looked.sortedWith(NEWEST_FIRST).map { it.backup }, found.needsFolder)
         }
+
+    // Only MediaStore hides a file being written. Elsewhere, and after an end between showing it and saying that it
+    // is good, our own record tells. A record has no address for a moment after the file is made: its name then.
+    private fun FoundFile.isOneOf(records: List<BackupFileRow>) =
+        records.any { if (it.uri == null) it.name == name else it.uri == uri }
 
     /** The one to offer when [file] was refused, or null when there is none older. */
     suspend fun olderThan(file: FileToRestore): FoundBackup? {
@@ -101,12 +111,23 @@ class BackupFinder(
             if (madeAt == null) listed(null, isOpened = false) else listed(madeAt)
         } catch (refused: BackupFileException) {
             when (refused.problem) {
-                FileProblem.NOT_A_BACKUP -> if (isEmpty(found.uri)) null else listed(timeIn(found.name))
+                FileProblem.NOT_A_BACKUP -> {
+                    // Opened once more, and it may be gone by now.
+                    when (runCatching { isEmpty(found.uri) }.getOrNull()) {
+                        true -> null
+                        false -> listed(timeIn(found.name))
+                        null -> listed(null, isOpened = false)
+                    }
+                }
 
-                FileProblem.UNREADABLE -> listed(null, isOpened = false)
+                FileProblem.UNREADABLE -> {
+                    listed(null, isOpened = false)
+                }
 
                 // Damaged, or of a newer version.
-                else -> listed(timeIn(found.name))
+                else -> {
+                    listed(timeIn(found.name))
+                }
             }
         } catch (failed: Exception) {
             listed(null, isOpened = false)

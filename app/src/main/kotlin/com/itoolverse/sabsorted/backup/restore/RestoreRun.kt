@@ -167,12 +167,12 @@ internal class RestoreRun(
     private val host: RestoreHost,
     private val report: RunReport,
 ) {
-    /** Returns the bin limit to remove by once this restore is marked done, where the file's was saved. */
+    /** Returns what became of the file's settings, and the bin limit to remove by once this is marked done. */
     suspend fun run(
         state: RestoreStateRow,
         source: RecordSource,
         scratch: Scratch,
-    ): BinLimit? {
+    ): SettingsApplied {
         // So that no note stays on an id whose message is gone, and may be given to one that is added.
         val passed = data.lightPass()
         if (passed == PassEnd.FAILED && phone.store.highestIds() is StoreAnswer.Rows) {
@@ -192,7 +192,7 @@ internal class RestoreRun(
         report.counted(pairing.toAdd(), merged, blocked)
         go()
         unchanged { add(state, source, pairing, own, gone) }
-        var limit: BinLimit? = null
+        var settings = SettingsApplied(isSaved = true, limit = null)
         if (takesChoices) {
             go()
             writeMissingRows(phone, data)
@@ -201,12 +201,12 @@ internal class RestoreRun(
             unchanged { applyChoices(source, pairing, scratch, own, gone) }
             ensure(data.unmatched())
             go()
-            if (state.withSettings) limit = applySettings(gone.choices.settings)
+            if (state.withSettings) settings = applySettings(data, gone.choices.settings)
         }
         go()
         ensure(data.rebuild())
         host.refreshAlerts()
-        return limit
+        return settings
     }
 
     private fun go() {
@@ -286,37 +286,47 @@ internal class RestoreRun(
         apply()
         report.unknownChoices(choices.unknown + gone.choices.dropped)
     }
+}
 
-    // The file's limit counts only where it was there and saved. Removal from the bin is suspended until then.
-    private suspend fun applySettings(values: Map<String, String>): BinLimit? {
-        val isLimitTheirs = hasPersonChosen()
-        val allowed =
-            values.filterKeys { it in SETTINGS_FROM_A_FILE && !(isLimitTheirs && it == "bin_limit") }
-        if (allowed.isEmpty()) return null
-        // Each value is offered as every type the settings are kept as; a field takes the one it is.
-        val typed =
-            listOf<(String) -> Any?>(
-                { it },
-                { it.toIntOrNull() },
-                { it.toBooleanStrictOrNull() },
-                { text -> text.split(',').filter(String::isNotEmpty).toSet() },
-            )
-        val isSaved =
-            data.settings.update { current ->
-                // A file with no picture limit follows the network, as the phone it came from did.
-                val from = current.copy(pictureSizeLimitKb = null)
-                typed.fold(from) { settings, type ->
-                    val stored = allowed.mapNotNull { (name, text) -> type(text)?.let { name to it } }.toMap()
-                    SETTINGS_FIELDS.fold(settings) { state, field -> field.read(state, stored) }
-                }
+/** Whether the settings asked for are saved, and the file's bin limit where it was among them. */
+internal class SettingsApplied(
+    val isSaved: Boolean,
+    val limit: BinLimit?,
+)
+
+// The file's limit counts only where it was there and saved. Removal from the bin is suspended until then.
+internal suspend fun applySettings(
+    data: RestoreData,
+    values: Map<String, String>,
+): SettingsApplied {
+    val isLimitTheirs = hasPersonChosen(data)
+    val allowed =
+        values.filterKeys { it in SETTINGS_FROM_A_FILE && !(isLimitTheirs && it == "bin_limit") }
+    if (allowed.isEmpty()) return SettingsApplied(isSaved = true, limit = null)
+    // Each value is offered as every type the settings are kept as; a field takes the one it is.
+    val typed =
+        listOf<(String) -> Any?>(
+            { it },
+            { it.toIntOrNull() },
+            { it.toBooleanStrictOrNull() },
+            { text -> text.split(',').filter(String::isNotEmpty).toSet() },
+        )
+    val isSaved =
+        data.settings.update { current ->
+            // A file with no picture limit follows the network, as the phone it came from did.
+            val from = current.copy(pictureSizeLimitKb = null)
+            typed.fold(from) { settings, type ->
+                val stored = allowed.mapNotNull { (name, text) -> type(text)?.let { name to it } }.toMap()
+                SETTINGS_FIELDS.fold(settings) { state, field -> field.read(state, stored) }
             }
-        return allowed["bin_limit"]?.let { named<BinLimit>(it) }.takeIf { isSaved }
-    }
+        }
+    val limit = allowed["bin_limit"]?.let { named<BinLimit>(it) }
+    return SettingsApplied(isSaved, limit.takeIf { isSaved })
+}
 
-    // The restore emptied the confirmed limit as it began: one there now was confirmed by the person since. Where that
-    // cannot be told, it is taken to be so.
-    private suspend fun hasPersonChosen(): Boolean {
-        val phone = data.phoneState.readOrNull() ?: return true
-        return phone.confirmedBinLimit != null
-    }
+// The restore emptied the confirmed limit as it began: one there now was confirmed by the person since. Where that
+// cannot be told, it is taken to be so.
+private suspend fun hasPersonChosen(data: RestoreData): Boolean {
+    val phone = data.phoneState.readOrNull() ?: return true
+    return phone.confirmedBinLimit != null
 }

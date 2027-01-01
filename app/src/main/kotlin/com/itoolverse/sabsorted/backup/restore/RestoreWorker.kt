@@ -3,13 +3,21 @@
 package com.itoolverse.sabsorted.backup.restore
 
 import android.content.Context
+import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequest
+import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import com.itoolverse.sabsorted.data.sync.ManagedWork
 import com.itoolverse.sabsorted.data.sync.UniqueWork
+import java.util.concurrent.TimeUnit
 
 internal const val RESTORE_WORK = "restore"
+internal const val RESTORE_ROOM_WORK = "restore_room"
+
+private const val FIRST_WAIT_MINUTES = 15L
+private const val LONGEST_WAIT_MINUTES = 6 * 60L
 
 /** Implemented by the application, as workers are made by WorkManager. */
 interface RestoreSourceProvider {
@@ -38,6 +46,34 @@ fun scheduleRestore(work: UniqueWork) =
         ExistingWorkPolicy.APPEND_OR_REPLACE,
         OneTimeWorkRequest.Builder(RestoreWorker::class.java).build(),
     )
+
+/**
+ * Waits for storage and then only has the restore run, so that Android never ends a run for storage getting low
+ * again. Takes no input.
+ */
+class RestoreRoomWorker(
+    context: Context,
+    params: WorkerParameters,
+) : CoroutineWorker(context, params) {
+    override suspend fun doWork(): Result {
+        scheduleRestore(ManagedWork { WorkManager.getInstance(applicationContext) })
+        return Result.success()
+    }
+}
+
+/** One waits at a time. [waitsBefore] of them for this restore were not enough, and this one waits longer. */
+fun scheduleRestoreWhenRoom(
+    work: UniqueWork,
+    waitsBefore: Int,
+) = work.enqueue(
+    RESTORE_ROOM_WORK,
+    ExistingWorkPolicy.REPLACE,
+    OneTimeWorkRequest
+        .Builder(RestoreRoomWorker::class.java)
+        .setConstraints(Constraints.Builder().setRequiresStorageNotLow(true).build())
+        .setInitialDelay(minOf(FIRST_WAIT_MINUTES shl waitsBefore, LONGEST_WAIT_MINUTES), TimeUnit.MINUTES)
+        .build(),
+)
 
 /** The start step of a restore: it only clears what was left and schedules, and reads nothing of a file. */
 suspend fun startRestore(

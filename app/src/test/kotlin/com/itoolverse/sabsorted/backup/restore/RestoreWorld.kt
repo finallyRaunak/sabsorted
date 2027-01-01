@@ -142,6 +142,12 @@ internal class RestoreWorld : ExternalResource() {
     var scheduled = 0
     var backupsStopped = 0
 
+    /** Runs as backups are let go on again. */
+    var onBackupFree: suspend () -> Unit = {}
+
+    /** The waits for storage asked for, by the number of those before each. */
+    val roomWaits = mutableListOf<Int>()
+
     val scratchFolder get() = folder.root
 
     // The databases and the store are there before this starts, and gone after it ends.
@@ -201,7 +207,12 @@ internal class RestoreWorld : ExternalResource() {
                 BundledSQLiteDriver(),
                 xmlKeeps = ::keptByXml,
                 schedule = { scheduled++ },
-                stopBackup = { backupsStopped++ },
+                withBackupStopped = { work ->
+                    backupsStopped++
+                    work()
+                    onBackupFree()
+                },
+                waitForRoom = { roomWaits += it },
                 refreshAlerts = {},
             )
         engine = RestoreEngine(phone, data, host, Dispatchers.Unconfined)

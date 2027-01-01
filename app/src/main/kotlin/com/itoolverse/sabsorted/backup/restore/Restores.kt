@@ -34,6 +34,9 @@ enum class RestoreProblem {
 
     /** The person stopped it, or chose another file. */
     ENDED,
+
+    /** Only beside a finished restore: the file's settings were asked for and could not be saved. */
+    SETTINGS_NOT_SAVED,
 }
 
 class RestoreCounts(
@@ -102,6 +105,12 @@ interface Restores {
 
     /** Ends an unfinished restore, between two messages. What was added stays. */
     suspend fun stop()
+
+    /**
+     * Saves the settings of a finished restore whose write failed. False when they are still not saved, or none
+     * are waiting. After a new start, [unlock] first where the phone kept no key.
+     */
+    suspend fun retrySettings(): Boolean
 
     /** Takes the passphrase of an unfinished restore again. False when it does not open that file. */
     suspend fun unlock(unlock: Unlock): Boolean

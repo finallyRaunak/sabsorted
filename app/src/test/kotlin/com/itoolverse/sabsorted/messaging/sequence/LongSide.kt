@@ -15,6 +15,7 @@ import com.itoolverse.sabsorted.backup.restore.RestoreHost
 import com.itoolverse.sabsorted.backup.restore.RestorePhone
 import com.itoolverse.sabsorted.backup.restore.StoredRestoreFiles
 import com.itoolverse.sabsorted.backup.restore.scheduleRestore
+import com.itoolverse.sabsorted.backup.restore.scheduleRestoreWhenRoom
 import com.itoolverse.sabsorted.backup.run.BackupAlerts
 import com.itoolverse.sabsorted.backup.run.RunnerParts
 import com.itoolverse.sabsorted.backup.run.StepBackupRunner
@@ -192,7 +193,8 @@ internal class LongSide(
                     phone.gate("schedule")
                     scheduleRestore(phone.work)
                 },
-                stopBackup = { runner.stopFor { } },
+                withBackupStopped = { work -> runner.stopFor(work) },
+                waitForRoom = { scheduleRestoreWhenRoom(phone.work, it) },
                 refreshAlerts = keeper,
             ),
             dispatcher,
@@ -207,7 +209,7 @@ internal class LongSide(
         LongWork(
             app,
             { removal },
-            { RestoreStart(engine, phone.work, work) },
+            { RestoreStart(engine, phone.work) },
             { backups },
         )
 }
