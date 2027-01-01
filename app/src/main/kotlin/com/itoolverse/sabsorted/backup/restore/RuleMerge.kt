@@ -127,20 +127,25 @@ internal class RuleMerge(
         ensure(catchUp.runLocked())
     }
 
-    private suspend fun showingRows(work: suspend (MessageRow) -> Unit) {
+    private suspend fun showingPages(work: suspend (List<MessageRow>) -> Unit) {
         var after = 0L
         do {
             val rows = databases.requireDerived { it.dao().allRows(after, PAGE) }
-            rows.filter { it.placement.isShowing }.forEach { work(it) }
+            work(rows.filter { it.placement.isShowing })
             after = rows.lastOrNull()?.rowId ?: after
         } while (rows.size == PAGE)
     }
 
-    private suspend fun showingSenders(): Set<String> = buildSet { showingRows { row -> row.senderKey?.let(::add) } }
+    private suspend fun showingSenders(): Set<String> =
+        buildSet { showingPages { rows -> rows.forEach { row -> row.senderKey?.let(::add) } } }
 
-    // held_seq keeps a sender rule from moving the row, rules_seq a word rule.
+    // held_seq keeps a sender rule from moving a row, rules_seq a word rule. A page in one transaction.
     private suspend fun holdShowing(number: Long) =
-        showingRows { row -> databases.requireDerived { it.dao().updateRow(row.heldAt(number)) } }
+        showingPages { rows ->
+            databases.requireDerived { derived ->
+                derived.withWriteTransaction { rows.forEach { derived.dao().updateRow(it.heldAt(number)) } }
+            }
+        }
 
     private suspend fun planned(
         user: UserDatabase,

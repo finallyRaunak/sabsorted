@@ -14,6 +14,7 @@ private val TABLES =
         // One row for each message of the file. [pair_id] is its message on the phone, null while it is to be added.
         "CREATE TABLE file (n INTEGER PRIMARY KEY, kind TEXT, fp TEXT, print TEXT, send_state TEXT, pair_id INTEGER, " +
             "is_compatible INTEGER NOT NULL DEFAULT 0)",
+        "CREATE INDEX file_print ON file (print)",
         "CREATE TABLE phone (kind TEXT, id INTEGER, print TEXT, xml_print TEXT, fp TEXT, date_ms INTEGER, " +
             "paired INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (kind, id))",
         "CREATE INDEX phone_print ON phone (kind, print)",
@@ -95,6 +96,7 @@ internal class Scratch private constructor(
             val scratch = Scratch(driver.open(file.path), file)
             // Nothing in it is worth a flush to disk.
             scratch.run("PRAGMA synchronous = OFF")
+            scratch.run("PRAGMA journal_mode = MEMORY")
             TABLES.forEach { scratch.run(it) }
             return scratch
         }
