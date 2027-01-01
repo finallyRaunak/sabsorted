@@ -145,6 +145,8 @@ python3 -m unittest discover -s scripts/lab/tests
 
 `scripts/lab/messaging.py` proves receiving, sending and alerts on such an emulator, with made-up messages: each is counted from Android's store, the held files and the event log. It works in runs of about a minute and goes on where it stopped; `python3 scripts/lab/messaging.py --help` lists the proofs.
 
+`scripts/lab/backupflow.py` proves backup, restore, XML import and export and removal the same way, and ends the app at chosen calls in each; `python3 scripts/lab/backupflow.py --help` lists the flows.
+
 An "OK" from the emulator console does not prove that a message arrived. Some virtual devices drop raw messages silently, so check the event log or the message rows.
 
 ## Lint and code style

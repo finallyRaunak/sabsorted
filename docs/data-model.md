@@ -859,8 +859,8 @@ Encryption and key derivation come from established libraries. No cipher of our 
 
 | Library | Version | Licence | Role and reason |
 |---------|---------|---------|-----------------|
-| [Tink](https://developers.google.com/tink/streaming-aead) `com.google.crypto.tink:tink-android` | 1.24.0 | [Apache-2.0](https://repo1.maven.org/maven2/com/google/crypto/tink/tink-android/1.24.0/tink-android-1.24.0.pom) | **Proposed** for encryption: authenticated encryption of a stream in pieces, with a marked last piece. No passphrase derivation of its own |
-| [Bouncy Castle](https://www.bouncycastle.org/) `org.bouncycastle:bcprov-jdk18on` | 1.87 | [MIT style](https://www.bouncycastle.org/about/license/) | **Proposed** for Argon2id: pure Java, so one build for every phone and no native code |
+| [Tink](https://developers.google.com/tink/streaming-aead) `com.google.crypto.tink:tink-android` | 1.24.0 | [Apache-2.0](https://repo1.maven.org/maven2/com/google/crypto/tink/tink-android/1.24.0/tink-android-1.24.0.pom) | Used for encryption: authenticated encryption of a stream in pieces, with a marked last piece. No passphrase derivation of its own |
+| [Bouncy Castle](https://www.bouncycastle.org/) `org.bouncycastle:bcprov-jdk18on` | 1.87 | [MIT style](https://www.bouncycastle.org/about/license/) | Used for Argon2id: pure Java, so one build for every phone and no native code |
 | argon2kt `com.lambdapioneer.argon2kt:argon2kt` | 1.6.0 | [MIT](https://repo1.maven.org/maven2/com/lambdapioneer/argon2kt/argon2kt/1.6.0/argon2kt-1.6.0.pom) | Alternative for Argon2id: faster native code, but native binaries and a last release in 2024 |
 | lazysodium `com.goterl:lazysodium-android` | 5.2.0 | [MPL-2.0](https://repo1.maven.org/maven2/com/goterl/lazysodium-android/5.2.0/lazysodium-android-5.2.0.pom) | Alternative for both, through libsodium. Native code and a wrapper to keep current |
 
