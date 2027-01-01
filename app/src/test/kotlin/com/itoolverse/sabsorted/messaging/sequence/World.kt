@@ -98,7 +98,16 @@ internal class World(
 
     fun look() {
         val state = StoredSummaryFile(File(folder, "alert_summary")).read()
-        state.counted.forEach { model.counted += it.tag }
+        // ALERT-7, DATA-16: a fifth of the places stays free, and the summary's: with fewer taken the tray is not full.
+        val isFull = phone.android.taken >= phone.android.limit - phone.android.limit / 5 - 1
+        state.counted.forEach {
+            model.counted += it.tag
+            if (isFull) model.countedFull += it.tag
+        }
+        heldFiles().forEach { file ->
+            val body = (file.message as? HeldMessage.Sms)?.sms?.body
+            model.sms.filter { it.body == body }.forEach { it.heldTags += "HELD:${file.id}" }
+        }
         model.notices.forEach { noticed ->
             noticeRows(noticed.transactionId).forEach {
                 noticed.tags += "MMS:${it.number("_id")}:${it.number("date")!! * 1_000}"

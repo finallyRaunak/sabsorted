@@ -4,7 +4,7 @@ package com.itoolverse.sabsorted.messaging.sequence
 
 import com.itoolverse.sabsorted.messaging.receive.StartReason
 
-private fun World.play(steps: List<Step>): Fault? =
+internal fun World.play(steps: List<Step>): Fault? =
     try {
         entry { launch { start.run(StartReason.PROCESS) } }
         steps.forEach {

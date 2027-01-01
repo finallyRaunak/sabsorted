@@ -9,6 +9,7 @@ import msgparse
 from msgdevice import PKG, SENDER, code_of
 
 PIN = "1234"
+LOOKS = 6
 
 
 def _arrived(bench, code=False):
@@ -23,19 +24,26 @@ def _title(number):
     return "%s%06d" % (SENDER, number)
 
 
+def _title_on(nodes, number):
+    return next((n for n in nodes if _title(number) in n.text), None)
+
+
 def _expanded(bench, number, *labels):
-    """The shade open with the alert of `number` wide enough to show its buttons."""
+    """The shade open with the alert of `number` wide enough to show its buttons. A busy emulator draws late, and
+    a drag made too soon does nothing, so it looks again; a button that is not there stays not there."""
+    wanted = {label.lower() for label in labels}
     bench.shade()
-    for _ in range(2):
+    for _ in range(LOOKS):
         nodes = bench.screen()
-        if any(n.text.lower() in {l.lower() for l in labels} for n in nodes):
+        if any(n.text.lower() in wanted for n in nodes):
             return True
-        title = next((n for n in nodes if _title(number) in n.text), None)
+        title = _title_on(nodes, number)
         if title is None:
-            return False
+            bench.shade()
+            continue
         bench.shell("input swipe %d %d %d %d 300" % (title.x, title.y, title.x, title.y + 500))
         bench.sleep(1.5)
-    return True
+    return False
 
 
 def _copy(bench):
@@ -98,11 +106,17 @@ def _mark_read(bench):
 def _swipe(bench):
     bench.reset()
     number = _arrived(bench)
-    bench.shade()
-    title = next((n for n in bench.screen() if _title(number) in n.text), None)
-    if title:
-        bench.shell("input swipe %d %d %d %d 120" % (100, title.y, 1070, title.y))
-        bench.sleep(3)
+    title, was_away = None, False
+    for _ in range(LOOKS):
+        bench.shade()
+        title = _title_on(bench.screen(), number) or title
+        if title:
+            bench.shell("input swipe %d %d %d %d 120" % (100, title.y, 1070, title.y))
+            # Once it was away it is not swiped again: one that comes back is a fault.
+            was_away = any(not bench.alert_of(number) for _ in range(3))
+            if was_away:
+                break
+    bench.sleep(3)
     bench.shade(False)
     gone = not bench.alert_of(number)
     bench.kill()

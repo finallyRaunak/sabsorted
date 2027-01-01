@@ -11,6 +11,7 @@ private const val ROUND_MS = 16 * 60_000L
 
 internal fun World.heal() {
     note("-- everything works again")
+    if (phone.tables.refuses) storeWorksAgain()
     phone.tables.refuses = false
     phone.user.isUnreadable = false
     phone.derived.isUnreadable = false
@@ -26,15 +27,15 @@ internal fun World.heal() {
     }
     var round = 0
     while (round++ < ROUNDS && (round <= 2 || isStillWaiting())) {
-        entry { heldRetries.fromWorker() }
+        heldJob()
         var calls = 0
         while (phone.mms.fetches.size > model.answeredFetches.size && calls++ < 10) {
             answerFetch(Step(Kind.FETCH_ANSWER, 0, 0, 0), mustGive = true)
         }
-        background { send.downloader.due() }
+        downloadJob()
         answerFetch(Step(Kind.FETCH_ANSWER, 0, 0, 0), mustGive = true)
         time(ROUND_MS)
-        background { send.results.settle() }
+        waitJob()
         storeChanged()
         open()
         look()
