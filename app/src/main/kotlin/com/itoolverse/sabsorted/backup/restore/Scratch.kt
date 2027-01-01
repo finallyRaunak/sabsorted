@@ -33,7 +33,7 @@ private val TABLES =
         "CREATE TABLE fit (n INTEGER, id INTEGER)",
         "CREATE INDEX fit_n ON fit (n)",
         // Which choices of the file hide the message of record n.
-        "CREATE TABLE note (n INTEGER, binned INTEGER, archived INTEGER, spam INTEGER)",
+        "CREATE TABLE note (n INTEGER, decided INTEGER, binned INTEGER, archived INTEGER, spam INTEGER)",
         "CREATE INDEX note_n ON note (n)",
         // The prints of the choices that name no message of the file, as they come.
         "CREATE TABLE orphan (print TEXT, decided INTEGER, binned INTEGER, archived INTEGER, spam INTEGER)",

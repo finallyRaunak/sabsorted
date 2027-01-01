@@ -180,4 +180,34 @@ class RestoreNoteFaultsTest {
             restore()
             assertNull(sync.allNotes().singleOrNull { it.providerId != null && it.binAt != null })
         }
+
+    // The file binned one of two; the phone's own waiting bin note took that one's place in the first run.
+    @Test
+    fun theOtherTwinIsNotBinnedOnceThePersonTookOneOut() =
+        world.run {
+            sync.user.dao().insertNote(
+                MessageDecisionRow(
+                    kind = mine.ref.kind,
+                    providerId = null,
+                    fingerprint = prints.fingerprint,
+                    exactPrint = prints.exact,
+                    recipe = 1,
+                    dateMs = mine.dateMs,
+                    binAt = 5,
+                    identicalCount = 1,
+                    decidedAt = 5,
+                    unmatchedSince = 5,
+                    changeSeq = 0,
+                ),
+            )
+            file(
+                sms(1),
+                sms(2, body = "Made-up message 1", date = mine.dateMs),
+                BackupRecord.MessageNote(n = 2, binAt = TIME),
+            )
+            restore()
+            takeOut()
+            restore()
+            assertEquals(0, sync.allNotes().count { it.binAt != null })
+        }
 }

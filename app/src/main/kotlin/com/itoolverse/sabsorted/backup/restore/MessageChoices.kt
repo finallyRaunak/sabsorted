@@ -66,8 +66,9 @@ internal fun noteChoice(
         )
     } else {
         scratch.run(
-            "INSERT INTO note (n, binned, archived, spam) VALUES (?, ?, ?, ?)",
+            "INSERT INTO note (n, decided, binned, archived, spam) VALUES (?, ?, ?, ?, ?)",
             n,
+            note.isDecision || note.decidedAt != null,
             note.binAt != null,
             note.archivedAt != null,
             note.markedSpamAt != null,
@@ -232,6 +233,7 @@ internal class MessageChoices(
             )
         }
 
+        @Suppress("ReturnCount") // Nothing to hide, enough hidden, then the copies acted on.
         private suspend fun may(
             hidden: Hidden,
             n: Int,
@@ -239,18 +241,24 @@ internal class MessageChoices(
             note: BackupRecord.MessageNote,
         ): Boolean {
             if (hidden.of(note) == null || hidden.isOn(base)) return false
-            val now =
+            val held =
                 user
                     .dao()
                     .notesByFingerprint(listOf(base.fingerprint))
-                    .count { it.exactPrint == base.exactPrint && hidden.isOn(it) }
-            val inFile =
+                    .filter { it.exactPrint == base.exactPrint }
+            val ofPrint =
+                "SELECT COUNT(*) FROM note t JOIN file f ON f.n = t.n " +
+                    "WHERE f.print = (SELECT print FROM file WHERE n = ?)"
+            val hiding = scratch.number("$ofPrint AND t.${hidden.column} = 1", n) ?: 0
+            if (held.count(hidden::isOn) >= hiding) return false
+            // A copy the person acted on may be one they showed again, and counts against the file's.
+            val waiting =
                 scratch.number(
-                    "SELECT COUNT(*) FROM note t JOIN file f ON f.n = t.n " +
-                        "WHERE f.print = (SELECT print FROM file WHERE n = ?) AND t.${hidden.column} = 1",
+                    "SELECT COUNT(*) FROM orphan WHERE print = (SELECT print FROM file WHERE n = ?) AND decided = 1",
                     n,
                 ) ?: 0
-            return now < inFile
+            return held.count { it.decidedAt != null } <
+                (scratch.number("$ofPrint AND t.decided = 1", n) ?: 0) + waiting
         }
 
         private fun identical(message: StoredMessage): Int {
