@@ -99,7 +99,13 @@ class RestoreEngine(
         return Scratch.open(host.driver, File(host.folder, LOOK_FILE)).use { scratch ->
             val (pairing, gone) = goThrough(source, phone, scratch, phone.ownNumbers(), keeps)
             val counts =
-                RestoreCounts(pairing.inFile(), pairing.onPhone(), pairing.toAdd(), gone.skipped, gone.leftOutParts)
+                RestoreCounts(
+                    pairing.inFile(),
+                    pairing.inFile() - pairing.toAdd(),
+                    pairing.toAdd(),
+                    gone.skipped,
+                    gone.leftOutParts,
+                )
             Looked.Ready(file, counts, gone.isDamaged, source.id, host.files.keyOf(file, unlock))
         }
     }
@@ -311,7 +317,7 @@ class RestoreEngine(
             val source = sourceOf(state)
             val limit =
                 Scratch.open(host.driver, File(host.folder, RUN_FILE)).use { scratch ->
-                    RestoreRun(phone, data, host, report(state, seen)).run(state, source, scratch)
+                    RestoreRun(phone, data, host, report(seen)).run(state, source, scratch)
                 }
             // Marked done first: after an end between the two, removal stays suspended.
             if (leave(operation.id, OperationState.DONE, null)) liftHold(limit)
@@ -384,45 +390,45 @@ class RestoreEngine(
         return left == 1
     }
 
-    private fun report(
-        state: RestoreStateRow,
-        seen: Int,
-    ) = object : RunReport {
-        override fun isStopped() = stops.get() != seen
+    private fun report(seen: Int) =
+        object : RunReport {
+            override fun isStopped() = stops.get() != seen
 
-        override fun counted(
-            toAdd: Int,
-            merged: Merged,
-            blockedSenders: Int,
-        ) {
-            told.update {
-                RestoreProgress(
-                    OperationState.RUNNING,
-                    added = state.added,
-                    toAdd = state.added + toAdd,
-                    blockedSenders = blockedSenders,
-                    choicesSkipped = merged.unknown,
-                )
+            override fun counted(
+                counted: Counted,
+                merged: Merged,
+                blockedSenders: Int,
+            ) {
+                told.update {
+                    RestoreProgress(
+                        OperationState.RUNNING,
+                        added = counted.added,
+                        toAdd = counted.toAdd,
+                        alreadyHere = counted.alreadyHere,
+                        skipped = counted.skipped,
+                        blockedSenders = blockedSenders,
+                        choicesSkipped = merged.unknown,
+                    )
+                }
+            }
+
+            override fun unknownChoices(count: Int) {
+                told.update { it.with(choicesSkipped = it.choicesSkipped + count) }
+            }
+
+            override fun added(
+                added: Int,
+                refused: Int,
+            ) {
+                told.update { it.with(added = added, refused = refused) }
             }
         }
-
-        override fun unknownChoices(count: Int) {
-            told.update { it.with(choicesSkipped = it.choicesSkipped + count) }
-        }
-
-        override fun added(
-            added: Int,
-            skipped: Int,
-        ) {
-            told.update { it.with(added = state.added + added, skipped = skipped) }
-        }
-    }
 }
 
 private fun RestoreProgress.with(
     state: OperationState? = this.state,
     problem: RestoreProblem? = this.problem,
     added: Int = this.added,
-    skipped: Int = this.skipped,
+    refused: Int = this.refused,
     choicesSkipped: Int = this.choicesSkipped,
-) = RestoreProgress(state, problem, added, skipped, toAdd, blockedSenders, choicesSkipped)
+) = RestoreProgress(state, problem, added, skipped, toAdd, blockedSenders, choicesSkipped, alreadyHere, refused)

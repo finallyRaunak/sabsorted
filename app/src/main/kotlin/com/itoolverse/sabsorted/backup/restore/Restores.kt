@@ -38,6 +38,7 @@ enum class RestoreProblem {
 
 class RestoreCounts(
     val inFile: Int,
+    /** How many of the file's messages are on the phone, not how many the phone has. */
     val onPhone: Int,
     val toAdd: Int,
     val skippedInFile: Map<SkipReason, Int>,
@@ -66,18 +67,26 @@ sealed interface Looked {
     ) : Looked
 }
 
-/** [state] is null while there was no restore in this process. */
+/**
+ * [state] is null while there was no restore in this process. [toAdd] is how many of the file's messages were
+ * not on the phone when this restore first counted, and [added] how many of those are on it now.
+ */
 @Suppress("LongParameterList") // One for each thing a screen shows.
 class RestoreProgress(
     val state: OperationState? = null,
     val problem: RestoreProblem? = null,
     val added: Int = 0,
+    /** Records of the file passed over, as too long or not to be read. */
     val skipped: Int = 0,
     val toAdd: Int = 0,
     /** Senders the file's blocks newly block, whose messages are now under Blocked. */
     val blockedSenders: Int = 0,
     /** Decisions of the file left out, as they name something this version does not know. */
     val choicesSkipped: Int = 0,
+    /** Messages of the file the phone had before this restore added the first. */
+    val alreadyHere: Int = 0,
+    /** Messages the store would not take. */
+    val refused: Int = 0,
 )
 
 interface Restores {

@@ -143,12 +143,21 @@ internal suspend fun goThrough(
         }
 }
 
+/** Of the file's messages: [toAdd] were not on the phone at first, and [added] of those are on it now. */
+internal class Counted(
+    val toAdd: Int,
+    val added: Int,
+    val alreadyHere: Int,
+    /** Records passed over. */
+    val skipped: Int,
+)
+
 /** What one run reports as it goes. */
 internal interface RunReport {
     fun isStopped(): Boolean
 
     fun counted(
-        toAdd: Int,
+        counted: Counted,
         merged: Merged,
         blockedSenders: Int,
     )
@@ -157,7 +166,7 @@ internal interface RunReport {
 
     fun added(
         added: Int,
-        skipped: Int,
+        refused: Int,
     )
 }
 
@@ -189,9 +198,19 @@ internal class RestoreRun(
         val merged =
             if (takesChoices) RuleMerge(phone, data).merge(gone.choices, state.operationId) else Merged()
         val blocked = data.databases.requireUser { it.restores().state(state.operationId)?.blockedSenders } ?: 0
-        report.counted(pairing.toAdd(), merged, blocked)
+        val counted = countedBefore(state, pairing, gone)
+        report.counted(counted, merged, blocked)
         go()
-        unchanged { add(state, source, pairing, own, gone) }
+        val adding =
+            AddingRun(
+                state.operationId,
+                pairing,
+                isStopped = report::isStopped,
+                onAdded = report::added,
+                tooLong = gone.tooLong,
+                addedBefore = counted.added,
+            )
+        unchanged { settle(counted, adding, add(source, own, gone, adding)) }
         var limit: BinLimit? = null
         if (takesChoices) {
             go()
@@ -207,6 +226,23 @@ internal class RestoreRun(
         ensure(data.rebuild())
         host.refreshAlerts()
         return limit
+    }
+
+    // Written before the first message is added, and then kept. What was added before is taken from the phone as
+    // it is now, as a run may have ended before it saved its count.
+    private suspend fun countedBefore(
+        state: RestoreStateRow,
+        pairing: Pairing,
+        gone: Gone,
+    ): Counted {
+        val here = pairing.inFile() - pairing.toAdd()
+        val alreadyHere = state.alreadyHere ?: here
+        val added = (here - alreadyHere).coerceAtLeast(0)
+        data.databases.requireUser {
+            it.restores().setAlreadyHere(state.operationId, here)
+            it.restores().setAdded(state.operationId, added)
+        }
+        return Counted(pairing.inFile() - alreadyHere, added, alreadyHere, gone.skipped.values.sum())
     }
 
     private fun go() {
@@ -229,25 +265,12 @@ internal class RestoreRun(
     }
 
     private suspend fun add(
-        state: RestoreStateRow,
         source: RecordSource,
-        pairing: Pairing,
         own: OwnNumbers,
         gone: Gone,
-    ) {
-        val adding =
-            Adding(
-                phone,
-                data,
-                own,
-                AddingRun(
-                    state.operationId,
-                    pairing,
-                    isStopped = report::isStopped,
-                    onAdded = report::added,
-                    tooLong = gone.tooLong,
-                ),
-            )
+        run: AddingRun,
+    ): Adding {
+        val adding = Adding(phone, data, own, run)
         do {
             val assembler = Assembler(adding)
             val end =
@@ -258,7 +281,21 @@ internal class RestoreRun(
             adding.end()
             if ((end is ReadEnd.Damaged) != gone.isDamaged) throw Halt(RestoreProblem.FILE_UNREADABLE)
         } while (adding.tryRefusedAgain())
-        data.databases.requireUser { it.restores().setSkipped(state.operationId, adding.skipped) }
+        return adding
+    }
+
+    // All that were meant are there now but those refused, whatever was counted on the way.
+    private suspend fun settle(
+        counted: Counted,
+        run: AddingRun,
+        adding: Adding,
+    ) {
+        val added = (counted.toAdd - adding.refused).coerceAtLeast(0)
+        data.databases.requireUser {
+            it.restores().setSkipped(run.operationId, adding.skipped)
+            it.restores().setAdded(run.operationId, added)
+        }
+        report.added(added, adding.refused)
     }
 
     private suspend fun applyChoices(
