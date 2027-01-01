@@ -25,8 +25,14 @@ class PhoneExportContent(
 ) : ExportContent {
     private val phone = PhoneContent(store, content, unsent, ownNumbers, spool)
 
-    /** Messages the last export is without, as the store never gave them. */
-    var unreadable = 0
+    /** The messages an export is without: those the store never gave, and pictures not downloaded yet. */
+    class Without(
+        val unreadable: Int,
+        val notDownloaded: Int,
+    )
+
+    /** Of the last export. */
+    var without = Without(0, 0)
         private set
 
     /** Drafts and notices are not given. Zero when the store does not say. */
@@ -49,7 +55,8 @@ class PhoneExportContent(
             phone.messages { message ->
                 each(message.record) { index -> message.parts.firstOrNull { it.index == index }?.open() }
             }
-        unreadable = (end as? ContentEnd.Done)?.unreadable ?: 0
+        val done = end as? ContentEnd.Done
+        without = Without(done?.unreadable ?: 0, done?.notDownloaded ?: 0)
         return end is ContentEnd.Done
     }
 }
