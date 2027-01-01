@@ -336,4 +336,99 @@ class SwitchedBackupsTest {
 
         assertFalse(status().isOn)
     }
+
+    // A weekly or overdue run held at its first read, then stopped for [work], which is done before it goes on.
+    private fun CoroutineScope.stoppedFor(
+        reason: RunReason,
+        work: suspend () -> Unit,
+    ): Deferred<RunEnd> {
+        val go = CompletableDeferred<Unit>()
+        val reached = CompletableDeferred<Unit>()
+        world.store.afterRead = { if (reached.complete(Unit)) go.await() }
+        val run = async { world.runner.run(reason) }
+        return async {
+            reached.await()
+            val stop = async { world.runner.stopFor(work) }
+            yield()
+            go.complete(Unit)
+            stop.await()
+            run.await()
+        }
+    }
+
+    @Test
+    fun `turned off while it is stopped, an automatic run does not start again`() =
+        runBlocking {
+            world.messages(3)
+            for (reason in listOf(RunReason.WEEKLY, RunReason.OVERDUE)) {
+                world.settings.update { it.copy(weeklyBackup = true) }
+
+                val run = stoppedFor(reason) { backups.turnOff() }
+
+                assertEquals(RunEnd.NotWanted, run.await())
+                assertEquals(0, files())
+            }
+        }
+
+    @Test
+    fun `turned off and on again while it is stopped, the run ends and the new one is made`() =
+        runBlocking {
+            world.messages(3)
+
+            val run =
+                stoppedFor(RunReason.WEEKLY) {
+                    backups.turnOff()
+                    backups.turnOn()
+                }
+
+            assertEquals(RunEnd.NotWanted, run.await())
+            settle()
+            assertEquals(1, files())
+        }
+
+    @Test
+    fun `a tap is carried out whatever the switch says while it is stopped`() =
+        runBlocking {
+            world.messages(3)
+
+            val run = stoppedFor(RunReason.ASKED) { backups.turnOff() }
+
+            assertEquals(RunEnd.Done, run.await())
+            assertEquals(1, files())
+        }
+
+    @Test
+    fun `a switch that settings turned off ends a run before its file is shown`() =
+        runBlocking {
+            world.messages(3)
+            var isShown = false
+            world.folder.step = { if (it == "before publish") isShown = true }
+            // As a restore of settings does: nobody tells the runner.
+            world.store.afterRead = { world.settings.update { it.copy(weeklyBackup = false) } }
+
+            assertEquals(RunEnd.NotWanted, world.runner.run(RunReason.WEEKLY))
+
+            assertFalse(isShown)
+            assertEquals(0, files())
+        }
+
+    @Test
+    fun `turned off while the backup asked for by turning on waits, none is made`() =
+        runBlocking {
+            world.messages(3)
+            world.settings.update { it.copy(weeklyBackup = false) }
+            val go = CompletableDeferred<Unit>()
+            val reached = CompletableDeferred<Unit>()
+            world.store.afterRead = { if (reached.complete(Unit)) go.await() }
+            backups.backUpNow()
+            withTimeout(5_000) { reached.await() }
+
+            backups.turnOn()
+            backups.turnOff()
+            go.complete(Unit)
+            settle()
+
+            // The tap's own file only.
+            assertEquals(1, files())
+        }
 }

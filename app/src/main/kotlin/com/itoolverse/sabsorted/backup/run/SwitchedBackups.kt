@@ -81,7 +81,12 @@ class SwitchedBackups(
         val good = records.orEmpty().lastOrNull { it.verifiedAt != null }
         val now = parts.clock.nowMs()
         // One that waits beside a restore says why too.
-        val stuck = operation?.takeIf { it.state != OperationState.DONE && it.state != OperationState.RUNNING }
+        // A done one has a word too when it found nothing to back up.
+        val stuck =
+            operation?.takeIf {
+                it.state != OperationState.RUNNING && (it.state != OperationState.DONE || it.errorCode != null)
+            }
+        val problem = stuck?.errorCode?.let { code -> BackupProblem.entries.firstOrNull { it.name == code } }
         val state =
             when {
                 isRunning -> BackupState.RUNNING
@@ -97,15 +102,17 @@ class SwitchedBackups(
             key = key,
             lastGoodAt = good?.verifiedAt,
             lastGoodProtected = good?.isProtected,
-            problem = stuck?.errorCode?.let { code -> BackupProblem.entries.firstOrNull { it.name == code } },
+            problem = problem,
             bytesNeeded = counts.bytesNeeded,
             bytesFree = counts.bytesFree,
-            leftOutParts = counts.leftOutParts,
-            notDownloaded = counts.notDownloaded,
-            notSaved = counts.notSaved,
+            leftOutParts = good?.leftOutParts,
+            notDownloaded = good?.notDownloaded,
+            notSaved = good?.notSaved,
             needsAnswer = records.orEmpty().any { it.needsAnswer },
-            overdueSince = since?.takeIf { isOn && isOverdue(it, now) },
-            unreadable = counts.unreadable,
+            overdueSince =
+                since?.takeIf { isOn && problem != BackupProblem.NOTHING_TO_BACK_UP && isOverdue(it, now) },
+            unreadable = good?.unreadable,
+            isFileUnconfirmed = counts.isFileUnconfirmed,
         )
     }
 

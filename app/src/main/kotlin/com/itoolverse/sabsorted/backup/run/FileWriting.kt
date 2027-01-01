@@ -113,26 +113,28 @@ class FileWriting(
     private fun problemOf(end: ContentEnd) =
         when (end) {
             ContentEnd.NoAccess -> BackupProblem.NO_ROLE
-            ContentEnd.NoSpace -> BackupProblem.LOW_STORAGE
+            ContentEnd.NoSpace -> BackupProblem.LOW_WORKING_STORAGE
             ContentEnd.StoreFailed, is ContentEnd.Done -> BackupProblem.STORE_UNREADABLE
         }
 
-    /** Reads the whole of [file] and finds in it what was written, or ends the run. */
+    /** Reads the whole of [file] and finds in it what was written, or ends the run. Gives the digest of it. */
     internal suspend fun verify(
         file: PlacedFile,
         stamp: FileStamp,
         written: Written,
         check: suspend () -> Unit,
-    ) {
+    ): String {
         val unlock = (stamp.protection as? Protection.Passphrase)?.let { Unlock.Key(it.key) } ?: Unlock.None
         var records = 0
 
         fun open() = places.open(file.uri) ?: throw IOException("gone")
+        var whole: DigestingStream? = null
         val isSame =
             try {
                 val header = open().use(reader::header)
+                val all = { DigestingStream(open()).also { whole = it } }
                 val end =
-                    reader.read(::open, unlock) {
+                    reader.read(all, unlock) {
                         check()
                         records++
                     }
@@ -143,6 +145,8 @@ class FileWriting(
             } catch (ignored: BackupFileException) {
                 false
             }
-        if (!isSame) throw RunFailed(BackupProblem.CHECK_FAILED)
+        // A whole backup is read to its last byte, or the reader could not have told its last segment. Without that
+        // there is no digest.
+        return whole?.digest?.takeIf { isSame } ?: throw RunFailed(BackupProblem.CHECK_FAILED)
     }
 }

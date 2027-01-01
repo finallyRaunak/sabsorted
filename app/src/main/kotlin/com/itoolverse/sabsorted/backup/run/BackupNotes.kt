@@ -1,4 +1,4 @@
-// The counts the Backup page shows of the last run. Counts and sizes only.
+// What is noted of the last run, beside the record of each file. Counts and sizes only.
 
 package com.itoolverse.sabsorted.backup.run
 
@@ -8,19 +8,16 @@ import kotlinx.coroutines.flow.StateFlow
 import java.io.File
 
 data class RunCounts(
-    val leftOutParts: Int = 0,
-    val notDownloaded: Int = 0,
-    val notSaved: Int = 0,
     /** The size of the last good file. */
     val lastBytes: Long = 0,
     /** Set while there was not enough room. */
     val bytesNeeded: Long? = null,
     val bytesFree: Long? = null,
-    /** Messages left out as the store never gave them. */
-    val unreadable: Int = 0,
     /** Why an automatic backup was last tried, and on which day of the phone's calendar. */
     val triedFor: DueFor? = null,
     val triedDay: Long? = null,
+    /** A backup file could not be confirmed to be what was made. */
+    val isFileUnconfirmed: Boolean = false,
 )
 
 interface BackupNotes {
@@ -44,8 +41,7 @@ class FileBackupNotes(
         held.value = counts
         val values =
             with(counts) {
-                listOf(leftOutParts, notDownloaded, notSaved, lastBytes) +
-                    listOf(bytesNeeded, bytesFree, unreadable, triedFor, triedDay)
+                listOf(lastBytes, bytesNeeded, bytesFree, triedFor, triedDay, isFileUnconfirmed)
             }
         runCatching {
             files.folderOf(file).mkdirs()
@@ -58,15 +54,12 @@ class FileBackupNotes(
         runCatching {
             val values = file.readText().split(SEPARATOR)
             RunCounts(
-                values[0].toInt(),
-                values[1].toInt(),
-                values[2].toInt(),
-                values[3].toLong(),
+                values[0].toLong(),
+                values[1].toLongOrNull(),
+                values[2].toLongOrNull(),
+                DueFor.entries.firstOrNull { it.name == values[3] },
                 values[4].toLongOrNull(),
-                values[5].toLongOrNull(),
-                values.getOrNull(6)?.toInt() ?: 0,
-                DueFor.entries.firstOrNull { it.name == values.getOrNull(7) },
-                values.getOrNull(8)?.toLongOrNull(),
+                values[5].toBoolean(),
             )
         }.getOrDefault(RunCounts())
 }

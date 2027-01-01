@@ -11,7 +11,12 @@ enum class BackupProblem {
     NO_ROLE,
     NO_KEY,
     NO_FOLDER,
+
+    /** No room where the backup is to go. */
     LOW_STORAGE,
+
+    /** No room on the phone to set a picture aside while it is copied. */
+    LOW_WORKING_STORAGE,
     STORE_UNREADABLE,
     WRITE_FAILED,
     CHECK_FAILED,
@@ -19,6 +24,9 @@ enum class BackupProblem {
     OUT_OF_TIME,
     RESTORE_RUNNING,
     DATA_UNAVAILABLE,
+
+    /** The phone holds no message, so no file is kept. Not a failure, and nothing is told of it. */
+    NOTHING_TO_BACK_UP,
 }
 
 /**
@@ -73,14 +81,17 @@ data class BackupStatus(
     val problem: BackupProblem?,
     val bytesNeeded: Long?,
     val bytesFree: Long?,
-    val leftOutParts: Int,
-    val notDownloaded: Int,
-    val notSaved: Int,
+    /** What the last good backup is without. Null where that is not known. */
+    val leftOutParts: Int?,
+    val notDownloaded: Int?,
+    val notSaved: Int?,
     val needsAnswer: Boolean,
     /** Since when there has been no good backup, once that is too long. */
     val overdueSince: Long?,
     /** Messages the last backup is without, as the store never gave them. */
-    val unreadable: Int = 0,
+    val unreadable: Int? = null,
+    /** A backup file could not be confirmed to be what was made, so it, or an older one, was left alone. */
+    val isFileUnconfirmed: Boolean = false,
 )
 
 interface Backups {
