@@ -1,0 +1,233 @@
+package com.itoolverse.sabsorted.backup.run
+
+import androidx.room3.withWriteTransaction
+import com.itoolverse.sabsorted.backup.FakeContent
+import com.itoolverse.sabsorted.backup.Locks
+import com.itoolverse.sabsorted.backup.PhoneContent
+import com.itoolverse.sabsorted.backup.StoredUnsentStates
+import com.itoolverse.sabsorted.backup.file.Argon2Settings
+import com.itoolverse.sabsorted.backup.file.BackupKey
+import com.itoolverse.sabsorted.backup.file.BackupReader
+import com.itoolverse.sabsorted.backup.file.BackupRecord
+import com.itoolverse.sabsorted.backup.file.KeyFile
+import com.itoolverse.sabsorted.backup.file.KeyMaker
+import com.itoolverse.sabsorted.backup.file.KeyState
+import com.itoolverse.sabsorted.backup.file.Protection
+import com.itoolverse.sabsorted.backup.file.ReadEnd
+import com.itoolverse.sabsorted.backup.file.Unlock
+import com.itoolverse.sabsorted.data.db.openUser
+import com.itoolverse.sabsorted.data.db.requireUser
+import com.itoolverse.sabsorted.data.fake.CrashingDriver
+import com.itoolverse.sabsorted.data.fake.Died
+import com.itoolverse.sabsorted.data.fake.FakeMessageStore
+import com.itoolverse.sabsorted.data.fake.OpenDatabases
+import com.itoolverse.sabsorted.data.fake.storedSms
+import com.itoolverse.sabsorted.data.identity.OwnNumbers
+import com.itoolverse.sabsorted.data.model.MessageKind
+import com.itoolverse.sabsorted.data.model.MessageRef
+import com.itoolverse.sabsorted.data.settings.AppSettings
+import com.itoolverse.sabsorted.data.settings.SettingsRepository
+import com.itoolverse.sabsorted.data.store.PhoneClock
+import com.itoolverse.sabsorted.data.store.SmsAccess
+import com.itoolverse.sabsorted.data.sync.FakePhoneState
+import com.itoolverse.sabsorted.data.user.UserDatabase
+import com.itoolverse.sabsorted.messaging.fake.FakeMessageAlerts
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.rules.ExternalResource
+import org.junit.rules.TemporaryFolder
+import java.io.ByteArrayInputStream
+import java.time.ZoneId
+import java.time.ZoneOffset
+
+internal const val DAY = 24L * 60 * 60 * 1_000
+internal const val START = 1_800_000_000_000L
+
+class FakeSettings : SettingsRepository {
+    private val values = MutableStateFlow(AppSettings())
+    override val settings: Flow<AppSettings> = values
+
+    override suspend fun update(change: (AppSettings) -> AppSettings): Boolean {
+        values.value = change(values.value)
+        return true
+    }
+}
+
+class FakeScheduler : BackupScheduler {
+    var scheduled = 0
+    val asked = mutableListOf<Boolean>()
+
+    override fun schedule() {
+        scheduled++
+    }
+
+    override fun now(afterRunning: Boolean) {
+        asked += afterRunning
+    }
+}
+
+class MemoryNotes : BackupNotes {
+    override val counts = MutableStateFlow(RunCounts())
+
+    override fun write(counts: RunCounts) {
+        this.counts.value = counts
+    }
+}
+
+/** A key that takes no time, from the passphrase's length alone. */
+class QuickKeys : KeyMaker {
+    override var canDerive = true
+
+    override fun derive(
+        passphrase: CharArray,
+        salt: ByteArray,
+        settings: Argon2Settings,
+    ): BackupKey {
+        val bytes = ByteArray(32) { passphrase.size.toByte() }
+        passphrase.fill('\u0000')
+        return BackupKey(salt, settings, bytes)
+    }
+}
+
+/** The key file in memory: [isNeverOn] and [isLost] are the two states that hold no set. */
+class FakeKeyFile : KeyFile {
+    var protection: Protection = Protection.None
+    var isNeverOn = false
+    var isLost = false
+
+    override fun state() =
+        when {
+            isNeverOn -> KeyState.NEVER_ON
+            isLost -> KeyState.LOST
+            protection is Protection.Passphrase -> KeyState.PROTECTED
+            else -> KeyState.OPEN
+        }
+
+    override fun read() = protection.takeUnless { isNeverOn || isLost }
+
+    override fun write(protection: Protection): Boolean {
+        this.protection = protection
+        isNeverOn = false
+        isLost = false
+        return true
+    }
+}
+
+/**
+ * A phone: its store, folder, key file and user.db on disk. [start] is a new process, which has only what was
+ * saved.
+ */
+class BackupWorld : ExternalResource() {
+    private val temporary = TemporaryFolder()
+    val store = FakeMessageStore()
+    val content = FakeContent()
+    val folder = FakeFolder()
+    val settings = FakeSettings()
+    val phone = FakePhoneState()
+    val alerts = FakeMessageAlerts()
+    val notes = MemoryNotes()
+    var now = START
+    var hasRole = true
+
+    var driver = CrashingDriver()
+        private set
+    private var opened: UserDatabase? = null
+    lateinit var databases: OpenDatabases
+        private set
+    lateinit var parts: RunnerParts
+        private set
+    lateinit var runner: StepBackupRunner
+        private set
+    val keyFile = FakeKeyFile()
+
+    override fun before() {
+        temporary.create()
+        start()
+    }
+
+    override fun after() {
+        opened?.close()
+        temporary.delete()
+    }
+
+    fun start() {
+        opened?.close()
+        driver = CrashingDriver()
+        val user = openUser(temporary.root.resolve("user.db").path, driver)
+        opened = user
+        folder.step = { if (driver.died) throw Died() }
+        databases = OpenDatabases({ user }, { error("not used") })
+        val phoneContent =
+            PhoneContent(
+                store,
+                content,
+                StoredUnsentStates(databases),
+                { OwnNumbers() },
+                temporary.root.resolve("spool"),
+            )
+        parts =
+            RunnerParts(
+                databases,
+                phoneContent,
+                folder,
+                keyFile,
+                object : SmsAccess {
+                    override fun isReady() = hasRole
+                },
+                settings,
+                notes,
+                BackupAlerts({ alerts }, phone),
+                Locks(),
+                object : PhoneClock {
+                    override fun nowMs() = now
+
+                    override fun zone(): ZoneId = ZoneOffset.UTC
+                },
+                "1.0.0",
+                { 2 },
+            )
+        runner = StepBackupRunner(parts, Dispatchers.Unconfined)
+    }
+
+    fun messages(count: Int) {
+        store.clear()
+        repeat(count) { store.add(storedSms(id = it + 1L, body = "Made-up message ${it + 1}")) }
+    }
+
+    fun remove(id: Long) = store.remove(MessageRef(MessageKind.SMS, id))
+
+    fun run(reason: RunReason = RunReason.ASKED): RunEnd = runBlocking { runner.run(reason) }
+
+    /** A backup made a day after the one before. */
+    fun nextDay(reason: RunReason = RunReason.ASKED): RunEnd {
+        now += DAY
+        return run(reason)
+    }
+
+    fun <T> db(work: suspend (UserDatabase) -> T): T = runBlocking { databases.requireUser(work) }
+
+    fun write(work: suspend (UserDatabase) -> Unit) = db { db -> db.withWriteTransaction { work(db) } }
+
+    fun records() = db { it.backups().all() }
+
+    fun operation() = db { it.backups().operation() }
+
+    fun told() = runBlocking { phone.state.first().backupTold }
+
+    /** Each record of the file at [uri], which has to be whole. */
+    fun read(
+        uri: String,
+        unlock: Unlock = Unlock.None,
+    ): List<BackupRecord> {
+        val found = mutableListOf<BackupRecord>()
+        val bytes = checkNotNull(folder.files[uri]).bytes
+        val end = runBlocking { BackupReader().read({ ByteArrayInputStream(bytes) }, unlock) { found += it } }
+        check(end is ReadEnd.Complete)
+        return found
+    }
+
+    fun newest() = checkNotNull(records().last { it.verifiedAt != null }.uri)
+}

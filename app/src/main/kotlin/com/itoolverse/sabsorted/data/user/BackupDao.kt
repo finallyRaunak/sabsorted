@@ -35,15 +35,15 @@ abstract class BackupDao {
         seq: Long,
     )
 
-    /** The one backup that is not over yet. */
-    @Query("SELECT * FROM operation WHERE type = 'BACKUP' AND state IN ('WAITING', 'RUNNING', 'PAUSED') LIMIT 1")
-    abstract suspend fun openOperation(): OperationRow?
+    /** There is only ever one backup operation: a new one takes the place of the one that is over. */
+    @Query("SELECT * FROM operation WHERE type = 'BACKUP' LIMIT 1")
+    abstract suspend fun operation(): OperationRow?
 
-    @Query("SELECT * FROM operation WHERE type = 'BACKUP' ORDER BY updated_at DESC LIMIT 1")
-    abstract fun observeLatestOperation(): Flow<OperationRow?>
+    @Query("SELECT * FROM operation WHERE type = 'BACKUP' LIMIT 1")
+    abstract fun observeOperation(): Flow<OperationRow?>
 
-    @Query("SELECT MIN(created_at) FROM operation WHERE type = 'BACKUP'")
-    abstract suspend fun firstAskedAt(): Long?
+    @Query("DELETE FROM operation WHERE type = 'BACKUP'")
+    abstract suspend fun deleteOperations()
 
     @Insert
     abstract suspend fun insertOperation(row: OperationRow)
