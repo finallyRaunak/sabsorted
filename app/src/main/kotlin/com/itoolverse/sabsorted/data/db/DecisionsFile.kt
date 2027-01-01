@@ -117,7 +117,11 @@ internal class DecisionsFile(
         }
     }
 
-    private suspend fun tell() = phoneState.update { it.copy(userDataSetAsideAt = clock()) }
+    // The limit of the bin was confirmed for entries that are gone: nothing is removed until it is confirmed again.
+    private suspend fun tell() =
+        phoneState.update {
+            it.copy(userDataSetAsideAt = clock(), purgeSuspended = true, confirmedBinLimit = null)
+        }
 
     /**
      * Asked of the file itself before Room sees it: Room would make its tables in an empty one, which would
