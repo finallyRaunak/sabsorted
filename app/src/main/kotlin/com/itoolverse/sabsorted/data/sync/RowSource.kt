@@ -35,6 +35,8 @@ internal class RowSource(
     /** Every part that could be read for [old] can be read now: the message is a print of it. */
     val isAllStillRead: Boolean = false,
     val mayRing: Boolean = false,
+    /** Put in the store by a restore or an import, so that it never rings. */
+    val isAdded: Boolean = false,
 ) {
     /**
      * What [old] holds against hiding goes on: a protected code, what holds it back from sender and word rules,
@@ -49,7 +51,8 @@ internal class RowSource(
     val isAlerted
         get() =
             // Only a code that may not have sounded yet is left to ring. A row that is there keeps what it had.
-            (!mayRing && old?.exactPrint != facts.exactPrint) ||
+            isAdded ||
+                (!mayRing && old?.exactPrint != facts.exactPrint) ||
                 (old?.codeAlerted == true && (old.exactPrint == facts.exactPrint || isAllStillRead))
 }
 
