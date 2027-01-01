@@ -48,7 +48,7 @@ private fun World.carryOut(step: Step) {
         Kind.ALERT_TAP -> alertTap(step)
         Kind.CALL_REPLY -> callReply(step)
         Kind.ROLE -> roleToggle()
-        Kind.RULE -> rule(step)
+        Kind.RULE -> ruleWhileHeld(step)
         Kind.CLOCK_SET -> clockSet(step)
         Kind.OPEN -> open()
         Kind.DATABASE -> database(step)
@@ -61,11 +61,19 @@ private fun World.carryOut(step: Step) {
 }
 
 // Accepted case (SilentFirst, "in doubt, true"): a code held while the store refused, whose sender is muted or
-// marked as spam when it works again, may ring once more: nothing then tells that the first alert had its sound.
-internal fun World.storeWorksAgain() {
+// marked as spam when it gets its row, may ring once more: nothing then tells that the first alert had its sound.
+internal fun World.storeWorksAgain() = quietedWhileHeld { it.heldTags.isNotEmpty() }
+
+// The rule may also come between the store working again and the held code's own turn.
+private fun World.ruleWhileHeld(step: Step) {
+    rule(step)
+    quietedWhileHeld { Seen(this).heldOf(it.body) > 0 }
+}
+
+private fun World.quietedWhileHeld(isHeld: (Arrived) -> Boolean) {
     val quiet = listOf(Mark.MUTED, Mark.SPAM).flatMap { model.saved.getValue(it) + model.maybe.getValue(it) }.toSet()
     model.sms
-        .filter { it.isCode && it.sender in quiet && it.heldTags.isNotEmpty() }
+        .filter { it.isCode && it.sender in quiet && isHeld(it) }
         .forEach { it.isQuietedWhileHeld = true }
 }
 

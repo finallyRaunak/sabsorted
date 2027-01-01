@@ -104,7 +104,15 @@ class WholeAppTest {
                 Step(Kind.ROLE, 605, 386, 0),
                 Step(Kind.RESTART, 905, 545, 7),
             )
-        listOf(5280 to after, 5501 to before).forEach { (seed, steps) ->
+        val between =
+            listOf(
+                Step(Kind.STORAGE, 324, 663, 0),
+                Step(Kind.SMS, 30, 687, 0),
+                Step(Kind.STORAGE, 284, 370, 0),
+                Step(Kind.ALERT_TAP, 808, 537, 0),
+                Step(Kind.RULE, 273, 554, 0),
+            )
+        listOf(5280 to after, 5501 to before, 700563 to between).forEach { (seed, steps) ->
             World(seed).use { world ->
                 world.play(steps)?.let { fail(story(seed, steps)) }
                 val code = world.model.sms.last()
