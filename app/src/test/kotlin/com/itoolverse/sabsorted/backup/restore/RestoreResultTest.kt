@@ -92,6 +92,24 @@ class RestoreResultTest {
             assertEquals(listOf(1, 0, 0, 0), told())
         }
 
+    @Test
+    fun aRunThatEndsAgainStillSaysWhatTheOneBeforeItAdded() =
+        world.run {
+            file(sms(1), mms(2, listOf(text(0, "Made-up words"))))
+            check(engine.begin(look(), withSettings = false))
+            repeat(2) { run ->
+                // The first ends once the SMS is written, the second before the picture is.
+                adding.dieAt = adding.steps + 2 - run
+                runCatching { engine.goOn() }
+                adding.dieAt = Int.MAX_VALUE
+                if (run == 0) restart()
+            }
+
+            assertEquals(1, messages().size)
+            assertEquals(listOf(1, 0), listOf(lastState().added, lastState().alreadyHere))
+            assertEquals(1, engine.progress.first().added)
+        }
+
     private suspend fun RestoreWorld.mixed() {
         sync.reset()
         sync.store.clear()

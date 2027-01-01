@@ -92,7 +92,13 @@ class RestoreWrittenRowTest {
 
             restore()
 
-            assertEquals(0, sync.user.sends().sendsNaming(MessageKind.SMS, FIRST_ADDED, "").size)
+            assertEquals(
+                0,
+                sync.user
+                    .sends()
+                    .sendsNaming(MessageKind.SMS, FIRST_ADDED, "")
+                    .size,
+            )
             assertEquals(1, from(phoneSender(1), MessageBox.FAILED).size)
         }
 
@@ -157,6 +163,18 @@ class RestoreWrittenRowTest {
             restore()
 
             assertEquals(2, messages().size)
+            assertEquals(0, engine.progress.first().refused)
+        }
+
+    @Test
+    fun anEmptyAddressTheStoreDoesNotKeepIsStillTheAddedOne() =
+        world.run {
+            file(sms(1, address = ""))
+            replaceFirst(storedSms(FIRST_ADDED, null, WORDS, SENT_AT))
+
+            restore()
+
+            assertEquals(1, messages().size)
             assertEquals(0, engine.progress.first().refused)
         }
 
@@ -234,6 +252,43 @@ class RestoreWrittenRowTest {
 
             assertEquals(3, ofFile().size)
         }
+
+    // The store is silent once, at [call] of the look that follows the insert.
+    private fun silentInTheLook(call: String) =
+        world.run {
+            file(sms(1))
+            adding.loseNext = 1
+            adding.after = { write -> if (write == "insertSms") fail(call) }
+            check(engine.begin(look(), withSettings = false))
+
+            engine.goOn()
+
+            assertEquals(OperationState.PAUSED, state())
+            sync.store.onCall = {}
+            adding.after = {}
+            engine.goOn()
+            assertEquals(1, ofFile().size)
+            assertEquals(listOf(1, 0), listOf(lastState().added, lastState().alreadyHere))
+        }
+
+    @Test
+    fun aStoreSilentOnItsHighestIdLeavesNothingDouble() = silentInTheLook("highestIds")
+
+    @Test
+    fun aStoreSilentOnTheNewRowsLeavesNothingDouble() = silentInTheLook("stubs")
+
+    @Test
+    fun aStoreSilentOnReadingThemLeavesNothingDouble() = silentInTheLook("read")
+
+    // The next answer of the store is none.
+    private fun RestoreWorld.fail(call: String) {
+        sync.store.onCall = {
+            if (it == call) {
+                sync.store.onCall = {}
+                sync.store.failNext = 1
+            }
+        }
+    }
 
     @Test
     fun rowsThatKeepArrivingDoNotKeepTheLookGoing() =
