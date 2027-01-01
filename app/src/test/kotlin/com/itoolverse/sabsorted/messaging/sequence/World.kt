@@ -8,6 +8,7 @@ import com.itoolverse.sabsorted.messaging.receive.HeldFile
 import com.itoolverse.sabsorted.messaging.receive.HeldMessage
 import com.itoolverse.sabsorted.messaging.receive.ReserveFile
 import com.itoolverse.sabsorted.messaging.receive.SecondChance
+import com.itoolverse.sabsorted.messaging.receive.StartReason
 import com.itoolverse.sabsorted.messaging.receive.StoredHeldFiles
 import com.itoolverse.sabsorted.messaging.send.Killed
 import java.io.Closeable
@@ -22,10 +23,12 @@ internal class Fault(
 
 internal class World(
     val seed: Int,
+    isLong: Boolean = false,
 ) : Closeable {
     private val folder: File = Files.createTempDirectory("whole").toFile()
     val phone = Phone(folder)
     val model = Model()
+    val long: LongModel?
     var process = Process(phone)
         private set
 
@@ -35,7 +38,9 @@ internal class World(
     init {
         // One tray in three is small enough to fill up.
         phone.android.limit = if (seed % 3 == 0) 10 else 50
+        if (isLong) phone.long = LongPhone(phone)
         process = newProcess(first = true)
+        long = phone.long?.let { LongModel(this, it) }
     }
 
     private fun newProcess(first: Boolean = false): Process {
@@ -48,6 +53,8 @@ internal class World(
 
     fun restart() {
         process = newProcess()
+        // Android starts the app's process with this, and the long work goes on from there.
+        if (long != null) entry { launch { start.run(StartReason.PROCESS) } }
     }
 
     fun note(text: String) {

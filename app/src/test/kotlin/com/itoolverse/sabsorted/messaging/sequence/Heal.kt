@@ -26,7 +26,7 @@ internal fun World.heal() {
         secondAnnouncement(it)
     }
     var round = 0
-    while (round++ < ROUNDS && (round <= 2 || isStillWaiting())) {
+    while (round++ < ROUNDS && (round <= 2 || isStillWaiting() || (long != null && isLongWaiting()))) {
         heldJob()
         var calls = 0
         while (phone.mms.fetches.size > model.answeredFetches.size && calls++ < 10) {
@@ -38,6 +38,7 @@ internal fun World.heal() {
         waitJob()
         storeChanged()
         open()
+        long?.let { longJobs() }
         look()
     }
 }

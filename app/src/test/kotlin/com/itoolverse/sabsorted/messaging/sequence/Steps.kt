@@ -33,6 +33,27 @@ internal enum class Kind(
     STORE_CHANGED(3),
     WAIT_JOB(2),
     LEAVE(1),
+
+    // The long work, which only the runs of LongWorkTest hold: no weight here, so that the others stay as they were.
+    BACKUP(0),
+    EXPORT(0),
+    RESTORE(0),
+    IMPORT(0),
+    RESTORE_TWICE(0),
+    STOP_RESTORE(0),
+    BIN(0),
+    UNBIN(0),
+    STAR(0),
+    ARCHIVE(0),
+    PIN(0),
+    FOREVER(0),
+    DAYS(0),
+    CLOCK_JUMP(0),
+    CONFIRM(0),
+    DAMAGE(0),
+    OTHER_APP(0),
+    SWITCH(0),
+    JOBS(0),
 }
 
 internal data class Step(

@@ -57,6 +57,7 @@ private fun World.carryOut(step: Step) {
         Kind.STORE_CHANGED -> storeChanged()
         Kind.WAIT_JOB -> waitJob()
         Kind.LEAVE -> leave(step)
+        else -> longWork(step)
     }
 }
 

@@ -74,6 +74,11 @@ internal class StoreMessages(
 
     fun all(): List<StoredMessage> = sms() + pictures.whole("m_type IN (128,130,132)")
 
+    // A place in the long work where something can happen between two of its reads.
+    private fun page() {
+        if (phone.long != null) phone.gate("page")
+    }
+
     private fun now(): FakeMessageStore =
         FakeMessageStore().also {
             it.ready = phone.role
@@ -110,11 +115,11 @@ internal class StoreMessages(
         kind: MessageKind,
         afterId: Long,
         limit: Int,
-    ) = now().stubs(kind, afterId, limit)
+    ) = now().stubs(kind, afterId, limit).also { page() }
 
     override suspend fun stubsAt(refs: Collection<MessageRef>) = now().stubsAt(refs)
 
-    override suspend fun read(refs: Collection<MessageRef>) = now().read(refs)
+    override suspend fun read(refs: Collection<MessageRef>) = now().read(refs).also { page() }
 
     override suspend fun readParties(refs: Collection<MessageRef>) = now().readParties(refs)
 

@@ -19,13 +19,14 @@ private const val NO_SERVICE = 4
 private const val ANNOUNCED_WITHIN_MS = 9 * 60_000L
 
 // The next message: now and then the last one over again, its words and its sender the same.
-private fun World.nextSms(step: Step): Arrived {
+internal fun World.nextSms(step: Step): Arrived {
     val last = model.sms.lastOrNull()?.takeIf { step.a % 9 == 0 && phone.role }
     val n = ++model.made
     val isCode = last?.isCode ?: (step.b % 3 == 0)
+    val mark = if (long != null) "$MARKER " else ""
     val body =
         last?.body
-            ?: if (isCode) "${100_000 + n} is your OTP for login. Do not share it. m$n." else "made-up line m$n."
+            ?: if (isCode) "${100_000 + n} is your OTP for login. Do not share it. ${mark}m$n." else "made-up line ${mark}m$n."
     val parts = if (step.a % 4 == 0) body.chunked(body.length / 2 + 1) else listOf(body)
     return Arrived(n, last?.sender ?: SENDERS[step.a % SENDERS.size], body, phone.now - 500, parts, isCode)
 }
@@ -84,7 +85,7 @@ internal fun World.noteRules(
 }
 
 internal fun World.firstDelivery(sms: Arrived) {
-    if (!sms.toDeliver) return
+    if (!sms.toDeliver || sms.isGone) return
     sms.toDeliver = false
     // Android hands it to whichever app has the role by then.
     if (!phone.role) return
@@ -100,7 +101,7 @@ internal fun World.firstDelivery(sms: Arrived) {
 }
 
 internal fun World.secondAnnouncement(sms: Arrived) {
-    if (!sms.toAnnounce) return
+    if (!sms.toAnnounce || sms.isGone) return
     sms.toAnnounce = false
     // Android announces to every app as soon as the SMS app has had it, far within the time that is looked back.
     val isLongAfter = !sms.toDeliver && phone.now - sms.deliveredAt > ANNOUNCED_WITHIN_MS
