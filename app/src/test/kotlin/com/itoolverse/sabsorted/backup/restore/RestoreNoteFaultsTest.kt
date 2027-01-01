@@ -14,7 +14,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
-class ReviewDecisionsTest {
+class RestoreNoteFaultsTest {
     @get:Rule
     internal val world = RestoreWorld()
 

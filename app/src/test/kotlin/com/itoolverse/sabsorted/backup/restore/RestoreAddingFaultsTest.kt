@@ -20,6 +20,7 @@ import com.itoolverse.sabsorted.data.model.MessageBox
 import com.itoolverse.sabsorted.data.model.MessageKind
 import com.itoolverse.sabsorted.data.model.Party
 import com.itoolverse.sabsorted.data.model.PartyRole
+import com.itoolverse.sabsorted.data.model.StoredMessage
 import com.itoolverse.sabsorted.data.model.StoredPart
 import com.itoolverse.sabsorted.data.store.StoreAnswer
 import com.itoolverse.sabsorted.data.user.RestoreSource
@@ -30,6 +31,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import java.io.ByteArrayOutputStream
@@ -37,7 +39,7 @@ import java.time.ZoneOffset
 
 private val PHOTO = byteArrayOf(5, 6, 7, 8)
 
-class ReviewAddingTest {
+class RestoreAddingFaultsTest {
     @get:Rule
     internal val world = RestoreWorld()
 
@@ -156,6 +158,7 @@ class ReviewAddingTest {
             files.onRead = { if (++reads == 2) sync.store.add(twin(2)) }
             engine.goOn()
             val afterArrival = messages().size
+            assertTrue("$afterArrival", afterArrival in 3..4)
             restore()
             val again = messages().size
             file(sms(1, body = "Made-up twin", date = TIME))
@@ -205,94 +208,115 @@ class ReviewAddingTest {
             sync.store.clear()
             (own + pictures).forEach { sync.store.add(it) }
             val all = messages()
-            val records =
-                all.mapIndexed { at, m ->
-                    val n = at + 1
-                    val box =
-                        when (m.box) {
-                            MessageBox.SENT -> FileBox.SENT
-                            MessageBox.FAILED -> FileBox.FAILED
-                            else -> FileBox.INBOX
-                        }
-                    if (m.ref.kind == MessageKind.SMS) {
-                        BackupRecord.Sms(n, m.parties.firstOrNull()?.address, m.body, m.dateMs, null, box, m.isRead)
-                    } else {
-                        BackupRecord.Mms(
-                            n,
-                            m.parties.map { FileParty(it.role.name.lowercase(), it.address) },
-                            m.dateMs,
-                            null,
-                            box,
-                            m.isRead,
-                            m.subject,
-                            m.parts.map {
-                                if (it.text != null &&
-                                    it.text!!.length < 1000
-                                ) {
-                                    FilePart(it.index, it.contentType, null, it.text)
-                                } else {
-                                    FilePart(it.index, it.contentType, null, null, it.byteLength)
-                                }
-                            },
-                        )
-                    }
-                }
-
-            fun bytesOf(
-                n: Int,
-                index: Int,
-            ): ByteArray {
-                val part = all[n - 1].parts.single { it.index == index }
-                return part.text?.toByteArray() ?: PHOTO
+            val records = all.mapIndexed { at, message -> recordOf(at + 1, message) }
+            val bytesOf: (Int, Int) -> ByteArray = { n, index ->
+                all[n - 1]
+                    .parts
+                    .single { it.index == index }
+                    .text
+                    ?.toByteArray() ?: PHOTO
             }
-            val backup = ByteArrayOutputStream()
-            BackupWriter(backup, Protection.None, TIME, "made-up").use { writer ->
-                writer.write(manifest())
-                records.forEach { record ->
-                    writer.write(record)
-                    (record as? BackupRecord.Mms)?.parts?.filter { it.size != null }?.forEach {
-                        val bytes = bytesOf(record.n, it.index)
-                        writer.part(record.n, it.index, bytes.size.toLong(), bytes.inputStream())
-                    }
-                }
-                writer.finish()
-            }
-            val xml = ByteArrayOutputStream()
-            val content =
-                object : ExportContent {
-                    override suspend fun count() = records.size
 
-                    override suspend fun messages(each: suspend (BackupRecord.OfMessage, PartBytes) -> Unit): Boolean {
-                        records.forEach { r -> each(r) { index -> bytesOf(r.n, index).inputStream() } }
-                        return true
-                    }
-                }
-            check(XmlExporter(content, { TIME }, ZoneOffset.UTC).write(xml) is ExportEnd.Done)
-
-            val b = backup.toByteArray()
-            val x = xml.toByteArray()
+            val backup = asBackup(records, bytesOf)
+            val xml = asXml(records, bytesOf)
             val before = phoneContent().size
             files.real = { f ->
                 if (f.source == RestoreSource.BACKUP) {
-                    BackupReader().source({ b.inputStream() }, Unlock.None)
+                    BackupReader().source({ backup.inputStream() }, Unlock.None)
                 } else {
-                    XmlSource({ x.inputStream() }, scratchFolder)
+                    XmlSource({ xml.inputStream() }, scratchFolder)
                 }
             }
-            for (order in listOf(
+            bothOrders(before)
+        }
+
+    private suspend fun RestoreWorld.bothOrders(before: Int) {
+        val orders =
+            listOf(
                 listOf(RestoreSource.BACKUP, RestoreSource.XML),
                 listOf(RestoreSource.XML, RestoreSource.BACKUP),
-            )) {
-                sync.store.clear()
-                val sizes =
-                    order.map {
-                        restore(it)
-                        messages().size
-                    }
-                // After our own XML, the two messages XML cannot hold as they are come a second time.
-                val more = if (order.first() == RestoreSource.XML) 2 else 0
-                assertEquals(order.toString(), before, sizes[0])
-                assertEquals(order.toString(), before + more, sizes[1])
-            }
+            )
+        orders.forEach { order ->
+            sync.store.clear()
+            val sizes =
+                order.map {
+                    restore(it)
+                    messages().size
+                }
+            // After our own XML, the two messages XML cannot hold as they are come a second time.
+            val more = if (order.first() == RestoreSource.XML) 2 else 0
+            assertEquals(order.toString(), before, sizes[0])
+            assertEquals(order.toString(), before + more, sizes[1])
         }
+    }
+
+    private fun recordOf(
+        n: Int,
+        message: StoredMessage,
+    ): BackupRecord.OfMessage {
+        val box =
+            when (message.box) {
+                MessageBox.SENT -> FileBox.SENT
+                MessageBox.FAILED -> FileBox.FAILED
+                else -> FileBox.INBOX
+            }
+        return if (message.ref.kind == MessageKind.SMS) {
+            val address = message.parties.firstOrNull()?.address
+            BackupRecord.Sms(n, address, message.body, message.dateMs, null, box, message.isRead)
+        } else {
+            BackupRecord.Mms(
+                n,
+                message.parties.map { FileParty(it.role.name.lowercase(), it.address) },
+                message.dateMs,
+                null,
+                box,
+                message.isRead,
+                message.subject,
+                message.parts.map(::filePart),
+            )
+        }
+    }
+
+    // A long text goes as a part of its own, like a picture.
+    private fun filePart(part: StoredPart): FilePart {
+        val inline = part.text?.takeIf { it.length < 1000 }
+        return FilePart(part.index, part.contentType, null, inline, part.byteLength.takeIf { inline == null })
+    }
+
+    private suspend fun asBackup(
+        records: List<BackupRecord.OfMessage>,
+        bytesOf: (Int, Int) -> ByteArray,
+    ): ByteArray {
+        val out = ByteArrayOutputStream()
+        BackupWriter(out, Protection.None, TIME, "made-up").use { writer ->
+            writer.write(manifest())
+            records.forEach { record ->
+                writer.write(record)
+                (record as? BackupRecord.Mms)?.parts?.filter { it.size != null }?.forEach {
+                    val bytes = bytesOf(record.n, it.index)
+                    writer.part(record.n, it.index, bytes.size.toLong(), bytes.inputStream())
+                }
+            }
+            writer.finish()
+        }
+        return out.toByteArray()
+    }
+
+    private suspend fun asXml(
+        records: List<BackupRecord.OfMessage>,
+        bytesOf: (Int, Int) -> ByteArray,
+    ): ByteArray {
+        val out = ByteArrayOutputStream()
+        val content =
+            object : ExportContent {
+                override suspend fun count() = records.size
+
+                override suspend fun messages(each: suspend (BackupRecord.OfMessage, PartBytes) -> Unit): Boolean {
+                    records.forEach { record -> each(record) { index -> bytesOf(record.n, index).inputStream() } }
+                    return true
+                }
+            }
+        check(XmlExporter(content, { TIME }, ZoneOffset.UTC).write(out) is ExportEnd.Done)
+        return out.toByteArray()
+    }
 }

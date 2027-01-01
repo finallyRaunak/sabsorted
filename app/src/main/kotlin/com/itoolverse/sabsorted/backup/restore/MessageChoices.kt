@@ -199,7 +199,6 @@ internal class MessageChoices(
             if (mine == null) user.dao().insertNote(row) else user.dao().updateNote(row)
         }
 
-        // A message that is only compatible may be another: it gets nothing that hides it (DATA-42).
         // An id can be given to another message: a note of that one is let go, to wait for its own.
         private suspend fun noteAt(message: StoredMessage): MessageDecisionRow? {
             val found = user.dao().notesAt(message.ref.kind, listOf(message.ref.id)).singleOrNull()
@@ -209,6 +208,7 @@ internal class MessageChoices(
             return null
         }
 
+        // A message that is only compatible may be another: it gets nothing that hides it (DATA-42).
         @Suppress("CyclomaticComplexMethod") // One line for each field of a note.
         private suspend fun joined(
             n: Int,
@@ -282,6 +282,7 @@ internal class MessageChoices(
         }
 
         // For a message the file does not hold: it waits for one, as any note whose message is away.
+        @Suppress("ReturnCount", "CyclomaticComplexMethod") // Each return is a note with nothing to keep.
         suspend fun waiting(note: BackupRecord.MessageNote) {
             val kind = named<MessageKind>(note.kind) ?: return Unit.also { unknown++ }
             val print = note.exactPrint

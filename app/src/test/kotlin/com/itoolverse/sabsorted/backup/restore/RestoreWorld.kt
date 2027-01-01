@@ -190,8 +190,10 @@ internal class RestoreWorld : ExternalResource() {
         files.file = FakeFile(listOf(manifest()) + records)
     }
 
-    suspend fun look(source: RestoreSource = RestoreSource.BACKUP) =
-        engine.look(FileToRestore(source, FILE_URI), Unlock.None)
+    suspend fun look(source: RestoreSource = RestoreSource.BACKUP): Looked {
+        sync.phone.now++
+        return engine.look(FileToRestore(source, FILE_URI), Unlock.None)
+    }
 
     suspend fun counts(source: RestoreSource = RestoreSource.BACKUP) = (look(source) as Looked.Ready).counts
 
@@ -209,12 +211,20 @@ internal class RestoreWorld : ExternalResource() {
 
     suspend fun problem(): String? = lastOperation()?.errorCode
 
+    // By the time it was begun, as ids are random: [look] moves the clock on.
     private suspend fun lastOperation() =
         sync.user
             .restores()
             .all()
-            .lastOrNull()
-            ?.let { sync.user.sends().operation(it.operationId) }
+            .mapNotNull { sync.user.sends().operation(it.operationId) }
+            .maxByOrNull { it.createdAt }
+
+    suspend fun lastState() =
+        checkNotNull(
+            sync.user
+                .restores()
+                .state(checkNotNull(lastOperation()).id),
+        )
 
     suspend fun messages(): List<StoredMessage> {
         val refs =

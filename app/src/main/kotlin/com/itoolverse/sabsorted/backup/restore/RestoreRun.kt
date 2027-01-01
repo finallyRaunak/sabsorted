@@ -72,6 +72,7 @@ internal class Gone(
  * Reads [source] once: pairs every message of it with the phone's, and notes its choices. The phone has been
  * read already. [xmlKeeps] for an XML file.
  */
+@Suppress("LongParameterList") // Each is one thing the reading goes by.
 internal suspend fun goThrough(
     source: RecordSource,
     phone: RestorePhone,

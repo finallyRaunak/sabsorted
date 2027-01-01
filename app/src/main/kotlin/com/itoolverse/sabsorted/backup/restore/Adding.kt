@@ -317,7 +317,9 @@ internal class Adding(
             val found = (answer as? StoreAnswer.Rows)?.value.orEmpty().associateBy { it.ref.id }
             ids.forEach { (id, message) ->
                 // Silent: noted as inserted, so that no code of it rings and no chat leaves the archive.
-                val read = found[id] ?: message.message.at(id).takeIf { isSilent }
+                // Read under its id, unless the person deleted it at once and another message has the id now.
+                val read =
+                    found[id]?.takeIf { isSame(it, message.message) } ?: message.message.at(id).takeIf { isSilent }
                 if (read != null) inStore[message.n] = Added(read, message.sendState)
             }
             unsent.write(inStore.values.toList())
@@ -331,6 +333,11 @@ internal class Adding(
         if (asked < batch.size) check(0)
         return refused
     }
+
+    private fun isSame(
+        read: StoredMessage,
+        inserted: StoredMessage,
+    ) = read.body == inserted.body && read.dateMs == inserted.dateMs
 
     private suspend fun hold(insert: suspend () -> List<StoredMessage>) {
         var hasRun = false
