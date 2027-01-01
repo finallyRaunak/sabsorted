@@ -1,11 +1,17 @@
 package com.itoolverse.sabsorted.backup.run
 
+import com.itoolverse.sabsorted.messaging.alert.AlertKey
+import com.itoolverse.sabsorted.messaging.alert.ProblemKind
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
@@ -14,7 +20,7 @@ class BackupGoneTest {
     @get:Rule
     val world = BackupWorld()
 
-    private fun status() =
+    private fun status(until: (BackupStatus) -> Boolean = { true }) =
         runBlocking {
             SwitchedBackups(
                 world.runner,
@@ -25,8 +31,11 @@ class BackupGoneTest {
                 CoroutineScope(Dispatchers.Unconfined),
                 Dispatchers.Unconfined,
                 Dispatchers.Unconfined,
-            ).status.first()
+            ).status.first(until)
         }
+
+    // The look goes on beside the status, which shows what it knew first.
+    private fun looked() = runBlocking { world.runner.lookForGone() }
 
     private fun seqs() = world.records().map { it.seq }
 
@@ -42,7 +51,7 @@ class BackupGoneTest {
         val older = world.records().first().verifiedAt
         delete(2)
 
-        assertEquals(older, status().lastGoodAt)
+        assertEquals(older, status { it.lastGoodAt == older }.lastGoodAt)
         assertEquals(listOf(1L), seqs())
     }
 
@@ -51,7 +60,7 @@ class BackupGoneTest {
         twoBackups()
         world.folder.files.clear()
 
-        assertNull(status().lastGoodAt)
+        assertNull(status { it.lastGoodAt == null }.lastGoodAt)
         assertEquals(emptyList<Long>(), seqs())
     }
 
@@ -132,5 +141,97 @@ class BackupGoneTest {
 
         assertEquals(listOf(1L, 2L), seqs())
         assertEquals(RunEnd.Done, world.run(RunReason.OVERDUE))
+    }
+
+    private fun uri(seq: Long) = checkNotNull(world.records().first { it.seq == seq }.uri)
+
+    @Test
+    fun `a listing without a file that opens forgets nothing`() {
+        twoBackups()
+        world.folder.unlisted =
+            world.folder.files.keys
+                .toSet()
+
+        looked()
+
+        assertEquals(listOf(1L, 2L), seqs())
+    }
+
+    @Test
+    fun `a file that is not listed and says nothing when opened is not known to be gone`() {
+        twoBackups()
+        world.folder.unlisted = setOf(uri(2))
+        world.folder.silent = setOf(uri(2))
+
+        looked()
+
+        assertEquals(listOf(1L, 2L), seqs())
+    }
+
+    @Test
+    fun `not found alone forgets nothing, at a look or before old files go`() {
+        twoBackups()
+        world.folder.notFound = setOf(uri(2))
+        looked()
+        assertEquals(listOf(1L, 2L), seqs())
+
+        assertEquals(RunEnd.Done, world.nextDay())
+
+        assertEquals(listOf(1L, 2L, 3L), seqs())
+    }
+
+    @Test
+    fun `with the folder away no kept record goes`() {
+        twoBackups()
+        world.folder.step = {
+            if (it == "after publish") world.folder.isThere = false
+        }
+
+        world.nextDay()
+
+        assertEquals(listOf(1L, 2L, 3L), seqs())
+    }
+
+    @Test
+    fun `the status is there while the folder has not answered`() {
+        twoBackups()
+        val last = world.records().last().verifiedAt
+        delete(2)
+        var asked = 0
+        world.folder.step = { if (it == "before gone") asked++ }
+
+        runBlocking {
+            val hung = CoroutineScope(StandardTestDispatcher())
+            val backups =
+                SwitchedBackups(
+                    world.runner,
+                    world.parts,
+                    QuickKeys(),
+                    world.phone,
+                    FakeScheduler(),
+                    hung,
+                    Dispatchers.Unconfined,
+                    Dispatchers.Unconfined,
+                )
+            // Nothing runs what is launched in that scope.
+            assertEquals(last, withTimeout(5_000) { backups.status.first() }.lastGoodAt)
+        }
+        assertEquals(0, asked)
+    }
+
+    @Test
+    fun `the file that carries the question takes it and its alert with it`() {
+        world.messages(10)
+        twoBackups()
+        world.messages(2)
+        world.nextDay()
+        assertTrue(world.records().last().needsAnswer)
+        delete(3)
+
+        looked()
+
+        assertFalse(status().needsAnswer)
+        assertTrue(world.told().isEmpty())
+        assertTrue(ProblemKind.BACKUP_SMALLER in world.alerts.removed.map { (it as AlertKey.Problem).kind })
     }
 }

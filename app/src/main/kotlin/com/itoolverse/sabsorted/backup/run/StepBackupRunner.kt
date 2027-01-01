@@ -58,8 +58,11 @@ private fun isOutOfRoom(failed: Throwable) =
         .take(CAUSES)
         .any { cause -> NO_ROOM_WORDS.any { cause.message?.contains(it) == true } }
 
+// Android stops a job after ten minutes. Old files are read no longer than this from the start of a run.
+private const val TIDY_WITHIN_MS = 8 * 60 * 1000L
+
 /** The ones that the switch starts. */
-private val BY_SWITCH = setOf(RunReason.WEEKLY, RunReason.OVERDUE)
+private val BY_SWITCH = setOf(RunReason.WEEKLY, RunReason.OVERDUE, RunReason.AGAIN)
 
 /** Whether a backup is late. One dated well after now was made while the clock was wrong, and says nothing. */
 internal fun isOverdue(
@@ -113,6 +116,11 @@ class StepBackupRunner(
      * switch-off or another folder is counted before the decision or after the mark, never between them.
      */
     private val gate = Mutex()
+
+    // The record of the run in hand, once it is about to be marked good.
+    private var marking: Long? = null
+
+    internal val isStopWanted get() = stoppers.value > 0
     private val changes = AtomicLong()
 
     /** The [changes] that a good backup has taken into account. */
@@ -130,7 +138,8 @@ class StepBackupRunner(
     private val operations = BackupOperation(parts.databases, parts.clock::nowMs)
     private val writing = FileWriting(parts.content, parts.databases, parts.places)
     private val due = Due(parts)
-    val rotation = Rotation(parts.databases, parts.places, parts.keyFile, parts.notes)
+    val rotation =
+        Rotation(parts.databases, parts.places, parts.keyFile, parts.notes, onUnasked = { parts.alerts.answered() })
 
     override suspend fun run(
         reason: RunReason,
@@ -223,11 +232,14 @@ class StepBackupRunner(
                             guarded {
                                 rotation.dropUnfinished()
                                 if (reason in BY_SWITCH) rotation.dropGone()
-                                rotation.rotate { stoppers.value > 0 }
                                 isTaken = isTaken || isWanted(reason)
                                 if (isTaken && isStillWanted(reason, offAt)) {
+                                    // Old files are large to read: they wait until the backup is made, unless
+                                    // what they take up may be what it lacks.
+                                    if (isShortOfRoom()) rotation.rotate { stoppers.value > 0 }
                                     carryOut(reason, outOfTime, offAt)
                                 } else {
+                                    rotation.rotate { stoppers.value > 0 }
                                     RunEnd.NotWanted
                                 }
                             }
@@ -264,7 +276,8 @@ class StepBackupRunner(
                 val isLeft = operations.endLeft()
                 parts.content.clear()
                 rotation.dropUnfinished()
-                rotation.rotate { stoppers.value > 0 }
+                // A backup that was left, or one that waits for this, comes before old files.
+                if (!isLeft) rotation.rotate { stoppers.value > 0 || runs.isLocked }
                 isLeft
             } catch (ignored: DatabaseUnavailable) {
                 // The next run does it.
@@ -288,7 +301,7 @@ class StepBackupRunner(
         if (parts.keyFile.state() == KeyState.NEVER_ON) return false
         return when (reason) {
             RunReason.ASKED, RunReason.CHANGE -> true
-            RunReason.AGAIN -> operations.takeSecondTry()
+            RunReason.AGAIN -> operations.takeSecondTry() && isSwitchedOn()
             RunReason.WEEKLY -> isSwitchedOn()
             RunReason.OVERDUE -> isSwitchedOn() && due.take()
         }
@@ -317,12 +330,15 @@ class StepBackupRunner(
         running.value = true
         val operation = operations.start()
         var isMade = false
+        marking = null
+        // Not the operation's time: one that was left is taken up again with the time it had.
+        val startedAt = parts.clock.nowMs()
         return try {
             val written = backUp(reason, offAt)
             operations.end(operation, OperationState.DONE, null)
             isMade = true
             parts.alerts.good(isAsked = parts.databases.requireUser { db -> db.backups().all().any { it.needsAnswer } })
-            tidy(written)
+            tidy(written, startedAt + TIDY_WITHIN_MS)
             RunEnd.Done
         } catch (stopped: Stopped) {
             operations.end(operation, OperationState.WAITING, null)
@@ -332,15 +348,7 @@ class StepBackupRunner(
             RunEnd.NotWanted
         } catch (cancelled: CancellationException) {
             // A backup that was found good stays done, whatever ends the tidying after it.
-            withContext(NonCancellable) {
-                if (isMade) {
-                    return@withContext
-                } else if (outOfTime()) {
-                    failed(operation, reason, BackupProblem.OUT_OF_TIME)
-                } else {
-                    operations.end(operation, OperationState.WAITING, null)
-                }
-            }
+            if (!isMade) withContext(NonCancellable) { cut(operation, reason, outOfTime) }
             throw cancelled
         } catch (failed: RunFailed) {
             failed(operation, reason, failed.problem)
@@ -355,6 +363,22 @@ class StepBackupRunner(
             // A disk that filled up in the middle fails like any write, and is told apart by what is free now.
             val isFull = isOutOfRoom(failed) || !hasRoom()
             failed(operation, reason, if (isFull) BackupProblem.LOW_STORAGE else BackupProblem.WRITE_FAILED)
+        }
+    }
+
+    // A run that was cancelled before it heard that it was done.
+    private suspend fun cut(
+        operation: OperationRow,
+        reason: RunReason,
+        outOfTime: () -> Boolean,
+    ) {
+        if (isMarkedGood()) {
+            // The end came after the mark was saved and before that was heard of.
+            operations.end(operation, OperationState.DONE, null)
+        } else if (outOfTime()) {
+            failed(operation, reason, BackupProblem.OUT_OF_TIME)
+        } else {
+            operations.end(operation, OperationState.WAITING, null)
         }
     }
 
@@ -472,18 +496,26 @@ class StepBackupRunner(
             ensureNoRestore()
             val shown = publish(file)
             ensure(parts.access.isReady(), BackupProblem.NO_ROLE)
+            marking = record.seq
             gate.withLock {
                 // The last look: what came while the file was shown leaves it unmarked, and it is removed.
                 check()
                 ensure(markGood(made.copy(name = shown.name, uri = file.uri)), BackupProblem.RESTORE_RUNNING)
             }
             isGood = true
+            rotation.made(record.seq)
             covered = taken
             return written
         } finally {
             if (!isGood) withContext(NonCancellable) { rotation.dropUnfinished() }
         }
     }
+
+    private suspend fun isMarkedGood() =
+        parts.databases.requireUser { db -> db.backups().all().any { it.seq == marking && it.verifiedAt != null } }
+
+    // Out of room now, or the last time, which is all that is known where the room is not told.
+    private fun isShortOfRoom() = !hasRoom() || parts.notes.counts.value.bytesNeeded != null
 
     private fun publish(file: PlacedFile) = parts.places.publish(file) ?: throw RunFailed(BackupProblem.WRITE_FAILED)
 
@@ -499,10 +531,14 @@ class StepBackupRunner(
 
     // The backup is good by now: what fails here is done again by the next run, and undoes nothing.
     @Suppress("TooGenericExceptionCaught", "SwallowedException") // Their messages could quote a message.
-    private suspend fun tidy(written: WrittenFile) {
+    private suspend fun tidy(
+        written: WrittenFile,
+        until: Long,
+    ) {
         try {
             note(written)
-            rotation.rotate { stoppers.value > 0 }
+            // It ends by itself in time: a job that Android stops is run again, which makes one more file.
+            rotation.rotate { stoppers.value > 0 || parts.clock.nowMs() > until }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (later: Exception) {
@@ -591,6 +627,7 @@ class StepBackupRunner(
                 triedFor = held.triedFor,
                 triedDay = held.triedDay,
                 isFileUnconfirmed = held.isFileUnconfirmed,
+                confirmed = held.confirmed,
             ),
         )
     }

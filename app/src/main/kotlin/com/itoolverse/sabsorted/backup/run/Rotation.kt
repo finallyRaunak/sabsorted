@@ -19,6 +19,7 @@ import com.itoolverse.sabsorted.data.user.RestoreStateRow
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import java.io.FileNotFoundException
+import java.io.IOException
 import java.util.Base64
 import java.util.Locale
 import kotlin.coroutines.cancellation.CancellationException
@@ -37,10 +38,20 @@ class Rotation(
     private val keyFile: KeyFile,
     private val notes: BackupNotes,
     private val reader: BackupReader = BackupReader(),
+    /** Told when the file a question was about is gone, and no other takes the question over. */
+    private val onUnasked: suspend () -> Unit = {},
 ) {
     /** Removes what a run that did not end well left: its file and its record. */
     suspend fun dropUnfinished() {
         records().filter { it.verifiedAt == null }.forEach { drop(it) }
+    }
+
+    // Read whole in this process, and not yet saved as such: that is done only when time runs out.
+    private val read = mutableSetOf<Long>()
+
+    /** The file of [seq] was just written and read back whole. */
+    fun made(seq: Long) {
+        read += seq
     }
 
     /**
@@ -49,9 +60,25 @@ class Rotation(
      */
     suspend fun dropGone() {
         while (true) {
-            val last = records().lastOrNull { it.verifiedAt != null }?.takeIf(places::isGone) ?: return
+            val last = records().lastOrNull { it.verifiedAt != null } ?: return
+            // A listing may be of a folder that is still being filled: the file itself is asked too.
+            if (!places.isGone(last) || !isNotFound(last)) return
             noteGone()
             forget(last.seq)
+        }
+    }
+
+    private fun isNotFound(record: BackupFileRow): Boolean {
+        val uri = record.uri ?: return false
+        return try {
+            places.open(uri)?.close()
+            false
+        } catch (ignored: FileNotFoundException) {
+            true
+        } catch (ignored: IOException) {
+            false
+        } catch (ignored: SecurityException) {
+            false
         }
     }
 
@@ -64,12 +91,18 @@ class Rotation(
      * Nothing is removed on the word of a record. The files to be kept are read whole first, and one that is to
      * go is removed only when it is certainly the file recorded. In doubt it stays, which the status tells.
      * [isStopped] is asked while files are read: they are large, and nothing is to wait for that.
+     *
+     * One that is cut short saves which kept files it had read, and the next one only sees that they are still
+     * there. Each one then gets further, until one comes to its end.
      */
     suspend fun rotate(isStopped: () -> Boolean = { false }) {
         try {
             prune(isStopped)
         } catch (ignored: GiveWay) {
-            // The next rotation does it.
+            saveRead() // The next rotation goes on from there.
+        } catch (cancelled: CancellationException) {
+            saveRead()
+            throw cancelled
         }
     }
 
@@ -78,7 +111,7 @@ class Rotation(
         val from = good.firstOrNull { it.needsAnswer }?.seq ?: 0
         val newer = good.filter { it.seq >= from }
         val older = newer.dropLast(KEPT)
-        if (older.isEmpty()) return
+        if (older.isEmpty()) return forgetRead()
         val seen = newer.takeLast(KEPT).associateWith { look(it, isKept = true, isStopped) }
         var isDoubted = false
         if (seen.values.all { it == Look.SAME }) {
@@ -93,6 +126,18 @@ class Rotation(
         }
         val counts = notes.counts.value
         if (counts.isFileUnconfirmed != isDoubted) notes.write(counts.copy(isFileUnconfirmed = isDoubted))
+        forgetRead()
+    }
+
+    private fun saveRead() {
+        val counts = notes.counts.value
+        notes.write(counts.copy(confirmed = counts.confirmed + read))
+    }
+
+    private fun forgetRead() {
+        read.clear()
+        val counts = notes.counts.value
+        if (counts.confirmed.isNotEmpty()) notes.write(counts.copy(confirmed = emptySet()))
     }
 
     /** [OTHER]: a file is there and is not the one recorded. [UNTOLD]: it could not be asked. */
@@ -106,16 +151,12 @@ class Rotation(
     ): Look {
         val uri = record.uri ?: return Look.GONE
         return try {
-            if (record.digest == null) {
-                lookByHeader(record, uri, isKept, isStopped)
-            } else if (contentOf(uri, isStopped).digest == record.digest) {
-                Look.SAME
-            } else {
-                Look.OTHER
-            }
+            val found = compare(record, uri, isKept, isStopped)
+            if (isKept && found == Look.SAME) read += record.seq
+            found
         } catch (missing: FileNotFoundException) {
             // Android says this too of a file it will not open. One that the folder still lists is there.
-            if (places.find().files.any { it.uri == uri }) Look.UNTOLD else Look.GONE
+            if (places.isGone(record)) Look.GONE else Look.UNTOLD
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (stopped: GiveWay) {
@@ -127,6 +168,37 @@ class Rotation(
         }
     }
 
+    private fun isReadBefore(seq: Long): Boolean {
+        val cut = notes.counts.value.confirmed
+        return cut.isNotEmpty() && (seq in cut || seq in read)
+    }
+
+    private suspend fun compare(
+        record: BackupFileRow,
+        uri: String,
+        isKept: Boolean,
+        isStopped: () -> Boolean,
+    ): Look =
+        when {
+            // After a clearing that ran out of time, the header of a file to be kept that was read tells that it
+            // is still there.
+            isKept && isReadBefore(record.seq) -> {
+                if (headerAt(uri).createdAt == record.createdAt) Look.SAME else Look.OTHER
+            }
+
+            record.digest == null -> {
+                lookByHeader(record, uri, isKept, isStopped)
+            }
+
+            contentOf(uri, isStopped).digest == record.digest -> {
+                Look.SAME
+            }
+
+            else -> {
+                Look.OTHER
+            }
+        }
+
     // For a record without a digest: the time in its header, and its size.
     private suspend fun lookByHeader(
         record: BackupFileRow,
@@ -134,7 +206,7 @@ class Rotation(
         isKept: Boolean,
         isStopped: () -> Boolean,
     ): Look {
-        val header = (places.open(uri) ?: throw FileNotFoundException()).use(reader::header)
+        val header = headerAt(uri)
         return when {
             header.createdAt != record.createdAt -> Look.OTHER
             record.bytes == null -> if (isKept) readThrough(uri, header) else Look.SAME
@@ -143,11 +215,16 @@ class Rotation(
         }
     }
 
+    // No answer is not "not found": it throws what is taken as "could not be asked".
+    private fun opened(uri: String) = places.open(uri) ?: throw IOException()
+
+    private fun headerAt(uri: String) = opened(uri).use(reader::header)
+
     private suspend fun contentOf(
         uri: String,
         isStopped: () -> Boolean,
     ): DigestingStream {
-        val stream = DigestingStream(places.open(uri) ?: throw FileNotFoundException())
+        val stream = DigestingStream(opened(uri))
         stream.use {
             val buffer = ByteArray(BUFFER_BYTES)
             while (it.read(buffer) >= 0) {
@@ -170,7 +247,7 @@ class Rotation(
                 key != null && key.salt.contentEquals(header.salt) -> Unlock.Key(key)
                 else -> return Look.UNTOLD
             }
-        val end = reader.read({ places.open(uri) ?: throw FileNotFoundException() }, unlock) {}
+        val end = reader.read({ opened(uri) }, unlock) {}
         return if (end is ReadEnd.Complete) Look.SAME else Look.OTHER
     }
 
@@ -227,19 +304,19 @@ class Rotation(
 
     // The mark goes to the next newer record in the same write, so it is never lost with the file.
     private suspend fun forget(seq: Long) {
-        databases.requireUser { db ->
-            db.withWriteTransaction {
-                val dao = db.backups()
-                val all = dao.all()
-                val isMarked = all.any { it.seq == seq && it.needsAnswer }
-                dao.delete(seq)
-                if (isMarked) {
-                    all.firstOrNull { it.seq > seq && it.verifiedAt != null }?.let {
-                        dao.update(it.copy(needsAnswer = true))
-                    }
+        val isUnasked =
+            databases.requireUser { db ->
+                db.withWriteTransaction {
+                    val dao = db.backups()
+                    val all = dao.all()
+                    val isMarked = all.any { it.seq == seq && it.needsAnswer }
+                    val next = all.firstOrNull { it.seq > seq && it.verifiedAt != null }
+                    dao.delete(seq)
+                    if (isMarked && next != null) dao.update(next.copy(needsAnswer = true))
+                    isMarked && next == null
                 }
             }
-        }
+        if (isUnasked) onUnasked()
     }
 
     // A file that cannot be read says nothing of itself.

@@ -76,6 +76,8 @@ class BackupTellsTest {
             world.folder.files.keys
                 .toList(),
         )
+        assertEquals(world.records().last().verifiedAt, status().lastGoodAt)
+        assertEquals(BackupProblem.NOTHING_TO_BACK_UP, status().problem)
         assertTrue(world.records().none { it.needsAnswer })
         assertNull(status().overdueSince)
         assertTrue(world.alerts.problems.isEmpty())
@@ -92,6 +94,27 @@ class BackupTellsTest {
                 .needsAnswer
                 .not(),
         )
+    }
+
+    @Test
+    fun `an empty run holds the change it was made for`() {
+        world.messages(0)
+        var made = 0
+        world.folder.step = { if (it == "before create") made++ }
+        world.runner.changed()
+
+        repeat(2) { runBlocking { world.runner.runForChange() } }
+
+        assertEquals(1, made)
+    }
+
+    @Test
+    fun `a good run leaves the word that a file was not confirmed, until the files are looked at again`() {
+        world.notes.write(RunCounts(isFileUnconfirmed = true))
+
+        world.run()
+
+        assertTrue(status().isFileUnconfirmed)
     }
 
     @Test
