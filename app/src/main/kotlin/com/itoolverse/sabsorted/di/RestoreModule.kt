@@ -8,6 +8,7 @@ import androidx.work.WorkManager
 import com.itoolverse.sabsorted.backup.Locks
 import com.itoolverse.sabsorted.backup.file.BackupReader
 import com.itoolverse.sabsorted.backup.file.KeystoreKeyWrapper
+import com.itoolverse.sabsorted.backup.restore.BackupFinder
 import com.itoolverse.sabsorted.backup.restore.RestoreData
 import com.itoolverse.sabsorted.backup.restore.RestoreEngine
 import com.itoolverse.sabsorted.backup.restore.RestoreFiles
@@ -17,6 +18,7 @@ import com.itoolverse.sabsorted.backup.restore.Restores
 import com.itoolverse.sabsorted.backup.restore.StoredRestoreFiles
 import com.itoolverse.sabsorted.backup.restore.scheduleRestore
 import com.itoolverse.sabsorted.backup.restore.startRestore
+import com.itoolverse.sabsorted.backup.run.BackupPlaces
 import com.itoolverse.sabsorted.backup.run.BackupRunner
 import com.itoolverse.sabsorted.backup.xml.XmlSource
 import com.itoolverse.sabsorted.backup.xml.asXmlKeeps
@@ -42,6 +44,7 @@ import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
+import kotlinx.coroutines.Dispatchers
 import java.io.File
 import java.io.FileNotFoundException
 import java.util.Optional
@@ -163,6 +166,9 @@ object RestoreModule {
             )
         return RestoreEngine(phone, data, host)
     }
+
+    @Provides
+    fun backupFinder(places: BackupPlaces) = BackupFinder(places, Dispatchers.IO)
 
     @Provides
     fun restores(engine: RestoreEngine): Restores = engine

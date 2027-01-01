@@ -18,9 +18,11 @@ class PlacedFile(
     override fun toString() = "PlacedFile(hidden)"
 }
 
+/** [isPending]: Android still hides it from other apps, as its backup was not finished. */
 class FoundFile(
     val uri: String,
     val name: String,
+    val isPending: Boolean = false,
 ) {
     override fun toString() = "FoundFile(hidden)"
 }

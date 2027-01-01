@@ -66,7 +66,7 @@ class BackupFinder(
             val found = places.find()
             val newest =
                 found.files
-                    .filter { isBackupName(it.name) }
+                    .filter { isBackupName(it.name) && !it.isPending }
                     .sortedWith(compareByDescending<FoundFile> { timeIn(it.name) }.thenByDescending { it.name })
                     .take(MOST_FILES)
             val looked =
@@ -87,7 +87,8 @@ class BackupFinder(
         return madeAt?.let { time -> all.firstOrNull { it.madeAtMs != null && it.madeAtMs < time } }
     }
 
-    // Null for what holds nothing of ours: an empty file or another kind.
+    // Null for an empty file. Any other with our name is listed, also where not even its first bytes are right, so
+    // that the person is told of a damaged one.
     @Suppress("TooGenericExceptionCaught", "SwallowedException") // What Android throws would name the file.
     private fun look(found: FoundFile): Candidate? {
         fun listed(
@@ -100,11 +101,11 @@ class BackupFinder(
             if (madeAt == null) listed(null, isOpened = false) else listed(madeAt)
         } catch (refused: BackupFileException) {
             when (refused.problem) {
-                FileProblem.NOT_A_BACKUP -> null
+                FileProblem.NOT_A_BACKUP -> if (isEmpty(found.uri)) null else listed(timeIn(found.name))
 
                 FileProblem.UNREADABLE -> listed(null, isOpened = false)
 
-                // Damaged, or of a newer version: still offered, so that the person is told.
+                // Damaged, or of a newer version.
                 else -> listed(timeIn(found.name))
             }
         } catch (failed: Exception) {
@@ -114,6 +115,8 @@ class BackupFinder(
 
     // Null when there is nothing to open.
     private fun headerTime(uri: String): Long? = places.open(uri)?.use { reader.header(it).createdAt }
+
+    private fun isEmpty(uri: String) = places.open(uri)?.use { it.read() < 0 } ?: true
 
     private fun timeIn(name: String): Long? {
         val text = NAME_TIME.find(name)?.value ?: return null

@@ -1012,6 +1012,7 @@ Restore adds messages that are not already on the phone. It never sends, schedul
 - **Blocked senders come back too**, also where this phone already shows their messages: blocking is the person's own act. Those messages go to Blocked, where they are kept, and the result names how many senders are blocked now **(Proposed)**. Spam rules of a file never move a message that already shows here.
 - Sender lists and rules are merged before the messages are added, so an added message has its place from its first moment; notes on messages are merged after.
 - A `send` record of the file goes only to a message this restore added, never to one that was already here.
+- **The newest backup is found by itself** in the folder, by the time in the open header of each file, else by the time in its name, never by the date Android gives it, which a copy changes. At most 50 files are looked at. Left out are an empty file and one whose backup was not finished.
 - A damaged newest file is reported and the older one offered, also when it shows as "Wrong passphrase, or the file is damaged". Only on the person's say-so is anything taken from a damaged file, and then **only messages that are complete**: no decisions, lists or settings, so nothing can be hidden or deleted by half a file.
 
 ### Limits against a hostile file (`DATA-32`)

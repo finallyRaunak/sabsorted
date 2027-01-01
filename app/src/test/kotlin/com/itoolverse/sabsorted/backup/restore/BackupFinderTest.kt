@@ -81,11 +81,29 @@ class BackupFinderTest {
     }
 
     @Test
-    fun onlyOurNamesAndOnlyOurFilesAreListed() {
+    fun aFileWhoseFirstBytesAreWrongIsStillOffered() {
+        put(named("2027-01-01-0000"), backup(NEW_YEAR))
+        val newest = put(named("2027-01-02-0000"), backup(NEW_YEAR + DAY).also { it[0] = 0 })
+
+        assertEquals(listOf("2027-01-02-0000", "2027-01-01-0000").map(::named), names())
+        val older = runBlocking { finder().olderThan(file(newest)) }
+        assertEquals(named("2027-01-01-0000"), older?.name)
+    }
+
+    @Test
+    fun aFileWhoseBackupWasNotFinishedIsNotOffered() {
+        put(named("2027-01-01-0000"), backup(NEW_YEAR))
+        folder.files["made-up:pending"] =
+            FakeFile(named("2027-01-02-0000"), backup(NEW_YEAR + DAY), isPublished = false)
+
+        assertEquals(listOf(named("2027-01-01-0000")), names())
+    }
+
+    @Test
+    fun onlyOurNamesAndNoEmptyFilesAreListed() {
         put(named("2027-01-01-0000"), backup(NEW_YEAR))
         put("sabsorted-backup-2027-01-02-0000 (1).ssbak", backup(NEW_YEAR + DAY))
         put(named("2027-02-01-0000"), ByteArray(0))
-        put(named("2027-02-02-0000"), "made-up words, not a backup".toByteArray())
         put(".pending-1-" + named("2027-02-03-0000"), backup(NEW_YEAR + 40 * DAY))
         put("made-up.ssbak", backup(NEW_YEAR + 40 * DAY))
         put("sabsorted-backup-2027-02-04-0000.txt", backup(NEW_YEAR + 40 * DAY))
