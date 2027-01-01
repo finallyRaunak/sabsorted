@@ -184,8 +184,8 @@ class MessageRemoval(
         val now = time.nowMs()
         if (step == null || !step.isToCorrect) return true
         // Under the decision lock, so that an Undo sees either the times before or that they were corrected.
-        parts.databases.requireUser { user ->
-            parts.decisionLock.withLock {
+        parts.decisionLock.withLock {
+            parts.databases.requireUser { user ->
                 val change =
                     user.withWriteTransaction {
                         val info = checkNotNull(user.dao().info()) { "user.db has no information row" }
