@@ -3,12 +3,15 @@
 
 package com.itoolverse.sabsorted.lab.backupflow
 
+import com.itoolverse.sabsorted.backup.restore.Looked
+import com.itoolverse.sabsorted.backup.restore.RestoreProgress
 import com.itoolverse.sabsorted.backup.run.BackupProblem
 import com.itoolverse.sabsorted.backup.run.RunEnd
 import com.itoolverse.sabsorted.data.user.BackupFileRow
 import com.itoolverse.sabsorted.data.user.OperationRow
 import com.itoolverse.sabsorted.data.user.OperationState
 import com.itoolverse.sabsorted.lab.data.Filled
+import com.itoolverse.sabsorted.removal.RemovalWait
 import java.io.File
 
 /** Also written in `scripts/lab/bkp_marker.py`, which searches for it. Made up, and never sent over adb. */
@@ -26,7 +29,7 @@ private val PAUSING =
     setOf(BackupProblem.NO_ROLE, BackupProblem.NO_KEY, BackupProblem.NO_FOLDER, BackupProblem.LOW_STORAGE)
 
 /** Which lanes have commands here. */
-internal fun aboutAnswer(): Map<String, Any?> = mapOf("backup" to 1, "restore" to 0, "removal" to 0, "xml" to 1)
+internal fun aboutAnswer(): Map<String, Any?> = mapOf("backup" to 1, "restore" to 1, "removal" to 1, "xml" to 1)
 
 /** [end] is null when backup could not be turned on, or the passphrase was not taken. */
 internal fun backupAnswer(
@@ -55,13 +58,14 @@ internal fun stateAnswer(
     operation: OperationRow?,
     isRestoreRunning: Boolean,
     files: List<Pair<String, Long?>>,
+    isRemoving: Boolean = false,
 ): Map<String, Any?> {
     val state = operation?.state?.takeIf { it != OperationState.DONE }?.name ?: "NONE"
     val answer =
         mapOf(
             "backup" to state,
             "restore" to if (isRestoreRunning) "RUNNING" else "NONE",
-            "removal" to "NONE",
+            "removal" to if (isRemoving) "RUNNING" else "NONE",
             "files" to
                 files.map { (uri, bytes) ->
                     mapOf("bytes" to bytes, "record" to records?.firstOrNull { it.uri == uri }?.seq)
@@ -84,6 +88,42 @@ internal fun stateAnswer(
                     )
                 },
         )
+}
+
+/** [looked] is null when there was no file to look at; [progress] null when the restore was not begun. */
+internal fun restoreAnswer(
+    looked: Looked?,
+    progress: RestoreProgress?,
+): Map<String, Any?> {
+    val (end, problem) =
+        when {
+            looked == null -> "NO_FILE" to null
+            looked is Looked.Refused -> "REFUSED" to looked.problem.name
+            looked is Looked.Unable -> "UNABLE" to looked.problem.name
+            progress == null -> "NOT_BEGUN" to null
+            else -> (progress.state?.name ?: "NOT_ENDED") to progress.problem?.name
+        }
+    val counts = (looked as? Looked.Ready)?.counts
+    return mapOf(
+        "end" to end,
+        "state" to end,
+        "problem" to (problem ?: "NONE"),
+        "added" to progress?.added,
+        "skipped" to progress?.skipped,
+        "inFile" to counts?.inFile,
+        "onPhone" to counts?.onPhone,
+        "toAdd" to counts?.toAdd,
+    )
+}
+
+/** [left]: how many of the messages asked for are still in the store. */
+internal fun removeAnswer(
+    left: Int,
+    removed: Int,
+    stopped: RemovalWait?,
+): Map<String, Any?> {
+    val end = if (left == 0) "DONE" else "FAILED"
+    return mapOf("end" to end, "left" to left, "removed" to removed, "stopped" to (stopped?.name ?: "NONE"))
 }
 
 /** How many calls of parts the record holds now. */

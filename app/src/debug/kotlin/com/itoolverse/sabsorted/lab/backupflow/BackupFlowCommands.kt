@@ -8,6 +8,7 @@ import android.content.Context
 import android.os.Bundle
 import android.provider.Telephony
 import com.itoolverse.sabsorted.backup.PhoneExportContent
+import com.itoolverse.sabsorted.backup.restore.Restores
 import com.itoolverse.sabsorted.backup.run.AndroidBackupPlaces
 import com.itoolverse.sabsorted.backup.run.BackupRunner
 import com.itoolverse.sabsorted.backup.run.Backups
@@ -18,6 +19,7 @@ import com.itoolverse.sabsorted.data.db.DatabaseAccess
 import com.itoolverse.sabsorted.data.settings.PhoneStateRepository
 import com.itoolverse.sabsorted.lab.LabCommand
 import com.itoolverse.sabsorted.lab.LabLog
+import com.itoolverse.sabsorted.lab.data.DataEntryPoint
 import com.itoolverse.sabsorted.lab.data.Filled
 import com.itoolverse.sabsorted.lab.data.PictureInserter
 import com.itoolverse.sabsorted.lab.data.json
@@ -25,6 +27,7 @@ import com.itoolverse.sabsorted.lab.data.writeAtOnce
 import com.itoolverse.sabsorted.lab.insertRow
 import com.itoolverse.sabsorted.lab.labDirectory
 import com.itoolverse.sabsorted.lab.parts.partsDirectory
+import com.itoolverse.sabsorted.removal.Removal
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
@@ -50,15 +53,20 @@ internal interface BackupFlowEntryPoint {
     fun exportContent(): PhoneExportContent
 
     fun phoneState(): PhoneStateRepository
+
+    fun restores(): Restores
+
+    fun removal(): Removal
 }
 
-private fun folderOf(context: Context) = File(labDirectory(context), "backupflow").apply { mkdirs() }
+internal fun folderOf(context: Context) = File(labDirectory(context), "backupflow").apply { mkdirs() }
 
-private class Call(
+internal class Call(
     val context: Context,
     val args: Bundle,
 ) {
     val entry = EntryPointAccessors.fromApplication(context.applicationContext, BackupFlowEntryPoint::class.java)
+    val data = EntryPointAccessors.fromApplication(context.applicationContext, DataEntryPoint::class.java)
 }
 
 private fun command(
@@ -85,7 +93,7 @@ private fun command(
     }
 }
 
-private suspend fun Call.records() = entry.databases().user { it.backups().all() }
+internal suspend fun Call.records() = entry.databases().user { it.backups().all() }
 
 private suspend fun Call.backUp(): Map<String, Any?> {
     val backups = entry.backups()
@@ -150,6 +158,7 @@ private suspend fun Call.state(): Map<String, Any?> {
             operation = databases.user { it.backups().operation() },
             isRestoreRunning = databases.user { it.backups().isRestoreRunning() } == true,
             files = files,
+            isRemoving = databases.user { it.removals().unfinished().isNotEmpty() } == true,
         )
 }
 
@@ -186,9 +195,6 @@ private fun Call.seed(): Map<String, Any?> {
     return mapOf("sms" to sms.count { insert(it) }, "mms" to mms.count { pictures.insert(it) != null })
 }
 
-// Said plainly, so that a script never takes a lane that is not there for one that failed.
-private val NOT_BUILT = mapOf("notBuilt" to 1, "end" to "NOT_BUILT", "state" to "NOT_BUILT")
-
 internal val backupFlowCommands: List<LabCommand> =
     listOf(
         command("bkp-about") { aboutAnswer() },
@@ -196,6 +202,7 @@ internal val backupFlowCommands: List<LabCommand> =
         command("bkp-xml-export") { export() },
         command("bkp-state") { state() },
         command("bkp-seed") { seed() },
-        command("bkp-restore") { NOT_BUILT },
-        command("bkp-remove") { NOT_BUILT },
+        command("bkp-restore") { restore() },
+        command("bkp-remove") { remove() },
+        command("bkp-ids") { ids() },
     )

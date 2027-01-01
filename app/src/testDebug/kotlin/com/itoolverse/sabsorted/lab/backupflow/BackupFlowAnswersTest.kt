@@ -1,11 +1,19 @@
 package com.itoolverse.sabsorted.lab.backupflow
 
+import com.itoolverse.sabsorted.backup.file.FileProblem
+import com.itoolverse.sabsorted.backup.restore.FileToRestore
+import com.itoolverse.sabsorted.backup.restore.Looked
+import com.itoolverse.sabsorted.backup.restore.RestoreCounts
+import com.itoolverse.sabsorted.backup.restore.RestoreProblem
+import com.itoolverse.sabsorted.backup.restore.RestoreProgress
 import com.itoolverse.sabsorted.backup.run.BackupProblem
 import com.itoolverse.sabsorted.backup.run.RunEnd
 import com.itoolverse.sabsorted.data.user.BackupFileRow
 import com.itoolverse.sabsorted.data.user.OperationRow
 import com.itoolverse.sabsorted.data.user.OperationState
 import com.itoolverse.sabsorted.data.user.OperationType
+import com.itoolverse.sabsorted.data.user.RestoreSource
+import com.itoolverse.sabsorted.removal.RemovalWait
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -38,7 +46,7 @@ class BackupFlowAnswersTest {
 
     @Test
     fun `about says which lanes are joined`() {
-        assertEquals(mapOf("backup" to 1, "restore" to 0, "removal" to 0, "xml" to 1), aboutAnswer())
+        assertEquals(mapOf("backup" to 1, "restore" to 1, "removal" to 1, "xml" to 1), aboutAnswer())
     }
 
     @Test
@@ -115,5 +123,46 @@ class BackupFlowAnswersTest {
         // The store shows another app only the inbox and what was sent, and that is all that is written.
         assertTrue(plan.any { it.incoming } && plan.any { !it.incoming })
         assertTrue(plan.filter { !it.incoming }.all { it.address.startsWith("+") })
+    }
+
+    private val counts = RestoreCounts(9, 3, 6, emptyMap(), 0)
+
+    private fun ready() =
+        Looked.Ready(FileToRestore(RestoreSource.XML, "file:///made-up"), counts, false, ByteArray(0), null)
+
+    @Test
+    fun `a restore says how it ended and how much it added`() {
+        val progress = RestoreProgress(OperationState.DONE, added = 6, skipped = 1, toAdd = 6)
+
+        val answer = restoreAnswer(ready(), progress)
+
+        assertEquals("DONE", answer["end"])
+        assertEquals("DONE", answer["state"])
+        assertEquals("NONE", answer["problem"])
+        assertEquals(6, answer["added"])
+        assertEquals(1, answer["skipped"])
+        assertEquals(3, answer["onPhone"])
+        assertFalse("made-up" in answer.toString())
+    }
+
+    @Test
+    fun `a restore that never began or did not end is never done`() {
+        assertEquals("REFUSED", restoreAnswer(Looked.Refused(FileProblem.DAMAGED), null)["end"])
+        assertEquals("DAMAGED", restoreAnswer(Looked.Refused(FileProblem.DAMAGED), null)["problem"])
+        assertEquals("UNABLE", restoreAnswer(Looked.Unable(RestoreProblem.NO_ROLE), null)["end"])
+        assertEquals("NOT_BEGUN", restoreAnswer(ready(), null)["end"])
+        assertEquals("NO_FILE", restoreAnswer(null, null)["end"])
+        val paused = RestoreProgress(OperationState.PAUSED, RestoreProblem.STORAGE_FULL)
+        assertEquals("PAUSED", restoreAnswer(ready(), paused)["end"])
+        assertEquals("STORAGE_FULL", restoreAnswer(ready(), paused)["problem"])
+    }
+
+    @Test
+    fun `a removal is done only when none of the messages is left`() {
+        assertEquals("DONE", removeAnswer(left = 0, removed = 3, stopped = null)["end"])
+        val kept = removeAnswer(left = 1, removed = 2, stopped = RemovalWait.CLOCK)
+        assertEquals("FAILED", kept["end"])
+        assertEquals("CLOCK", kept["stopped"])
+        assertEquals(1, kept["left"])
     }
 }
