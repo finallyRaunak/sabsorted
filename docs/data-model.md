@@ -912,7 +912,7 @@ All integers are unsigned and big-endian. Fields follow each other with no paddi
 - The gzip data is exactly one member, with no optional header fields.
 - Data is compressed before it is encrypted. Both are streamed; the whole backup is never held in memory.
 - **Limits on reading (`DATA-29`):** a reader refuses, before deriving anything, a memory setting above 128 MiB, more than 10 passes, more than 8 lanes, a salt outside 16 to 32 bytes, a `kdf` of 0 with anything but the values above, a hint over 400 bytes or not valid UTF-8, a `header_length` that does not match the fields, or an unknown `kdf`, `cipher` or `compression`.
-- **A newer `format_version`** is refused with "update the app", and nothing is changed. Within one version, unknown record types and unknown fields are skipped and counted, so only an incompatible change raises the version.
+- **A newer `format_version`** is refused with "update the app", and nothing is changed. Within one version, unknown record types are skipped and counted and unknown fields are passed over, so only an incompatible change raises the version.
 
 ### Records
 
@@ -932,6 +932,7 @@ Each record is a 4-byte payload length, a 1-byte type and the payload. Payloads 
 Payload rules, the same for every record:
 
 - Keys are the lower-case names used on this page. An unknown value is left out, never `null`, `0` or an empty text. A missing `body` means the text is empty. Times are UTC milliseconds, also for picture messages; the writer multiplies Android's seconds by 1000 and the reader divides.
+- `n` starts at 1 or more and only rises. A repeated or falling `n` is damage, as a decision could otherwise reach another message.
 - Messages come first, then decisions, lists, settings and `END`. A reader works out `fingerprint` and `exact_print` itself, from the fields of the record and the `recipe` in the manifest; an `SMS` record therefore carries neither. A decision with an unknown recipe and no `n` is skipped and counted.
 - `ATTACHMENT_CHUNK` starts with the 4-byte `n`, the 2-byte part index and the 4-byte chunk index, then the raw bytes. Chunks follow their `MMS` directly, with no other record between, in part order and then chunk order, numbered from 0.
 - A part whose content is in chunks states `size`, and its chunks add up to exactly that many bytes. A part left out states `size` and `"left_out":true`, and has no chunks. A part with its `text` in the record states no `size`, and a chunk for a part with no `size` is damage.
