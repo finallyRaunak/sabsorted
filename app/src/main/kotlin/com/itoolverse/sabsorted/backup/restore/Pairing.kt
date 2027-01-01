@@ -1,0 +1,351 @@
+// Which message of a file the phone already has (DATA-31, DATA-42). What is left unpaired is added. Every rule
+// here errs towards adding: a message twice can be seen and deleted, one taken for another is gone.
+
+package com.itoolverse.sabsorted.backup.restore
+
+import com.itoolverse.sabsorted.backup.file.BackupFileException
+import com.itoolverse.sabsorted.backup.file.BackupRecord
+import com.itoolverse.sabsorted.backup.file.FileProblem
+import com.itoolverse.sabsorted.backup.file.FileSendState
+import com.itoolverse.sabsorted.data.identity.OwnNumbers
+import com.itoolverse.sabsorted.data.identity.PRINT_RECIPE
+import com.itoolverse.sabsorted.data.identity.exactParties
+import com.itoolverse.sabsorted.data.identity.printsOf
+import com.itoolverse.sabsorted.data.model.MessageBox
+import com.itoolverse.sabsorted.data.model.MessageKind
+import com.itoolverse.sabsorted.data.model.MessageRef
+import com.itoolverse.sabsorted.data.model.StoredMessage
+import com.itoolverse.sabsorted.data.model.StoredPart
+import com.itoolverse.sabsorted.data.model.isIncoming
+import com.itoolverse.sabsorted.data.store.MessageStore
+import com.itoolverse.sabsorted.data.store.NumberFormatter
+import com.itoolverse.sabsorted.data.store.StoreAnswer
+import com.itoolverse.sabsorted.data.sync.isCompatible
+import com.itoolverse.sabsorted.data.user.MessageDecisionRow
+
+private const val PAGE = 500
+private const val SECOND = 1_000L
+
+// More messages than this that could be one record are beyond telling apart.
+private const val MOST_CANDIDATES = 32
+
+internal class StoreSilent : Exception()
+
+internal fun <T> StoreAnswer<T>.orSilent(): T = (this as? StoreAnswer.Rows)?.value ?: throw StoreSilent()
+
+/** How a record's message is found on the phone. */
+internal class Partner(
+    val ref: MessageRef,
+    val isCompatibleOnly: Boolean,
+)
+
+internal class Unsent(
+    val n: Int,
+    val ref: MessageRef,
+    val state: FileSendState,
+)
+
+/** What a pairing asks of the phone. [xmlKeeps] is set only for an XML file. */
+internal class PairingRules(
+    val own: OwnNumbers,
+    val formatter: NumberFormatter,
+    val xmlKeeps: ((String) -> String)?,
+    val recipe: Int?,
+)
+
+/**
+ * [readPhone] first, then [take] for each message of the file in its order, then [finish]. Holds nothing of the
+ * messages in memory beyond the page at hand.
+ */
+@Suppress("TooManyFunctions") // One for each rule of pairing.
+internal class Pairing(
+    private val store: MessageStore,
+    private val scratch: Scratch,
+    private val rules: PairingRules,
+) {
+    suspend fun readPhone() {
+        MessageKind.entries.forEach { kind ->
+            var after = Long.MIN_VALUE
+            while (true) {
+                val stubs = store.stubs(kind, after, PAGE).orSilent()
+                if (stubs.isEmpty()) break
+                after = stubs.last().ref.id
+                // A draft is not the message of the file, whatever it says.
+                read(stubs.map { it.ref }).filter { it.box != MessageBox.DRAFT }.forEach(::note)
+            }
+        }
+    }
+
+    private suspend fun read(refs: List<MessageRef>) = if (refs.isEmpty()) emptyList() else store.read(refs).orSilent()
+
+    private fun note(message: StoredMessage) {
+        val prints = printsOf(message, rules.own)
+        val asXml = rules.xmlKeeps?.let { printsOf(asFromXml(message, it), rules.own).exact }
+        scratch.run(
+            "INSERT OR REPLACE INTO phone (kind, id, print, xml_print, fp, date_ms) VALUES (?, ?, ?, ?, ?, ?)",
+            message.ref.kind.name,
+            message.ref.id,
+            prints.exact,
+            asXml,
+            prints.fingerprint,
+            message.dateMs,
+        )
+    }
+
+    /** The prints of the content the file holds of [message]: what an added copy of it has. */
+    suspend fun take(message: FileMessage) {
+        if (scratch.number("SELECT 1 FROM file WHERE n = ?", message.n) != null) {
+            throw BackupFileException(FileProblem.DAMAGED)
+        }
+        val stored = message.message
+        val kind = stored.ref.kind.name
+        val prints = printsOf(stored, rules.own)
+        scratch.run(
+            "INSERT INTO file (n, kind, fp, print, send_state) VALUES (?, ?, ?, ?, ?)",
+            message.n,
+            kind,
+            prints.fingerprint,
+            prints.exact,
+            message.sendState?.name,
+        )
+        val record = message.record as? BackupRecord.Mms
+        val whole = record?.exactPrint?.takeIf { rules.recipe == PRINT_RECIPE }
+        val isPaired =
+            (whole != null && pairByPrint(message.n, kind, "print", whole)) ||
+                pairByPrint(message.n, kind, "print", prints.exact) ||
+                (rules.xmlKeeps != null && pairByPrint(message.n, kind, "xml_print", prints.exact))
+        if (!isPaired && (message.leftOut.isNotEmpty() || message.moreLeftOut > 0)) noteFits(message)
+        noteCompatible(message, prints.fingerprint, prints.exact)
+    }
+
+    // The n-th of identical messages in the file takes the n-th by id on the phone.
+    private fun pairByPrint(
+        n: Int,
+        kind: String,
+        column: String,
+        print: String,
+    ): Boolean {
+        val id =
+            scratch.number("SELECT MIN(id) FROM phone WHERE kind = ? AND $column = ? AND paired = 0", kind, print)
+                ?: return false
+        pair(n, kind, id, isCompatibleOnly = false)
+        return true
+    }
+
+    private fun pair(
+        n: Int,
+        kind: String,
+        id: Long,
+        isCompatibleOnly: Boolean,
+    ) {
+        scratch.run("UPDATE file SET pair_id = ?, is_compatible = ? WHERE n = ?", id, isCompatibleOnly, n)
+        scratch.run("UPDATE phone SET paired = 1 WHERE kind = ? AND id = ?", kind, id)
+    }
+
+    private suspend fun noteCompatible(
+        message: FileMessage,
+        fingerprint: String,
+        print: String,
+    ) {
+        val kind = message.message.ref.kind
+        val ids =
+            scratch.rows(
+                "SELECT id FROM phone WHERE kind = ? AND fp = ? AND paired = 0 LIMIT ${MOST_CANDIDATES + 1}",
+                kind.name,
+                fingerprint,
+            ) { it.getLong(0) }
+        if (ids.size > MOST_CANDIDATES) {
+            scratch.run("INSERT INTO crowded (kind, fp) VALUES (?, ?)", kind.name, fingerprint)
+            return
+        }
+        val note =
+            MessageDecisionRow(
+                kind = kind,
+                providerId = null,
+                fingerprint = fingerprint,
+                exactPrint = print,
+                recipe = PRINT_RECIPE,
+                dateMs = message.message.dateMs,
+                changeSeq = 0,
+            )
+        read(ids.map { MessageRef(kind, it) })
+            .filter { isCompatible(it, note, rules.own, rules.formatter) }
+            .forEach {
+                scratch.run(
+                    "INSERT INTO compatible (n, kind, id) VALUES (?, ?, ?)",
+                    message.n,
+                    kind.name,
+                    it.ref.id,
+                )
+            }
+    }
+
+    // A message of which the file lacks parts has another print on the phone. It is told by all it does hold.
+    private suspend fun noteFits(message: FileMessage) {
+        val wanted = message.message
+        val second = Math.floorDiv(wanted.dateMs, SECOND) * SECOND
+        var after = Long.MIN_VALUE
+        while (true) {
+            val ids =
+                scratch.rows(
+                    "SELECT id FROM phone WHERE kind = 'MMS' AND date_ms >= ? AND date_ms < ? AND paired = 0 " +
+                        "AND id > ? ORDER BY id LIMIT $PAGE",
+                    second,
+                    second + SECOND,
+                    after,
+                ) { it.getLong(0) }
+            if (ids.isEmpty()) return
+            after = ids.last()
+            read(ids.map { MessageRef(MessageKind.MMS, it) })
+                .filter { fits(it, message) }
+                .forEach { scratch.run("INSERT INTO fit (n, id) VALUES (?, ?)", message.n, it.ref.id) }
+        }
+    }
+
+    private fun fits(
+        phone: StoredMessage,
+        message: FileMessage,
+    ): Boolean {
+        val forms = listOfNotNull(phone, rules.xmlKeeps?.let { asFromXml(phone, it) })
+        return forms.any { sameOutside(it, message) && holds(it.parts, message) }
+    }
+
+    private fun sameOutside(
+        phone: StoredMessage,
+        message: FileMessage,
+    ): Boolean {
+        val wanted = message.message
+        return phone.box.isIncoming == wanted.box.isIncoming &&
+            phone.subject.orEmpty() == wanted.subject.orEmpty() &&
+            partiesOf(phone) == partiesOf(wanted)
+    }
+
+    private fun partiesOf(message: StoredMessage) = exactParties(message, rules.own).map { it.role to it.address }
+
+    // Every part the file holds is there, the others are of the types it names, and there are no more.
+    private fun holds(
+        parts: List<StoredPart>,
+        message: FileMessage,
+    ): Boolean {
+        if (parts.size != message.message.parts.size + message.leftOut.size + message.moreLeftOut) return false
+        val rest = parts.toMutableList()
+        val hasContent =
+            message.message.parts.all { wanted ->
+                val found = rest.indexOfFirst { it.isSameAs(wanted) }
+                if (found >= 0) rest.removeAt(found)
+                found >= 0
+            }
+        return hasContent &&
+            message.leftOut.all { wanted ->
+                val found = rest.indexOfFirst { it.contentType == wanted.type }
+                if (found >= 0) rest.removeAt(found)
+                found >= 0
+            }
+    }
+
+    private fun StoredPart.isSameAs(other: StoredPart) =
+        contentType == other.contentType && text == other.text && sha256 == other.sha256
+
+    fun finish() {
+        eachUnpaired("fit", ::pairFit)
+        eachUnpaired("compatible", ::pairCompatible)
+    }
+
+    private fun eachUnpaired(
+        table: String,
+        work: (Int) -> Unit,
+    ) {
+        var after = 0L
+        while (true) {
+            val n =
+                scratch.number(
+                    "SELECT MIN(t.n) FROM $table t JOIN file f ON f.n = t.n WHERE t.n > ? AND f.pair_id IS NULL",
+                    after,
+                ) ?: return
+            after = n
+            work(n.toInt())
+        }
+    }
+
+    // Only when it cannot be another: one message fits, or all that fit are identical.
+    private fun pairFit(n: Int) {
+        val found =
+            scratch.rows(
+                "SELECT p.id, p.print FROM fit t JOIN phone p ON p.kind = 'MMS' AND p.id = t.id " +
+                    "WHERE t.n = ? AND p.paired = 0 ORDER BY p.id LIMIT $PAGE",
+                n,
+            ) { it.getLong(0) to it.getText(1) }
+        if (found.isNotEmpty() && found.all { it.second == found.first().second }) {
+            pair(n, MessageKind.MMS.name, found.first().first, isCompatibleOnly = false)
+        }
+    }
+
+    // Only when each is the other's single candidate.
+    private fun pairCompatible(n: Int) {
+        val (kind, fingerprint) =
+            scratch.rows("SELECT kind, fp FROM file WHERE n = ?", n) { it.getText(0) to it.getText(1) }.single()
+        if (scratch.number("SELECT 1 FROM crowded WHERE kind = ? AND fp = ?", kind, fingerprint) != null) return
+        val id =
+            scratch
+                .rows(
+                    "SELECT p.id FROM compatible t JOIN phone p ON p.kind = t.kind AND p.id = t.id " +
+                        "WHERE t.n = ? AND p.paired = 0 LIMIT 2",
+                    n,
+                ) { it.getLong(0) }
+                .singleOrNull() ?: return
+        val claims = scratch.number("SELECT COUNT(*) FROM compatible WHERE kind = ? AND id = ?", kind, id)
+        if (claims == 1L) pair(n, kind, id, isCompatibleOnly = true)
+    }
+
+    /** The last messages of a damaged file may be cut, and do not count. */
+    fun keepFirst(messages: Int) {
+        val last =
+            scratch.number("SELECT n FROM file ORDER BY n LIMIT 1 OFFSET ?", messages) ?: return
+        listOf("file", "compatible", "fit").forEach { scratch.run("DELETE FROM $it WHERE n >= ?", last) }
+    }
+
+    /** Record [n] has been added as [message]. */
+    fun added(
+        n: Int,
+        message: StoredMessage,
+    ) {
+        note(message)
+        pair(n, message.ref.kind.name, message.ref.id, isCompatibleOnly = false)
+    }
+
+    /** The exact print the phone's message [ref] had when it was paired or added. */
+    fun phonePrintOf(ref: MessageRef): String? =
+        scratch
+            .rows("SELECT print FROM phone WHERE kind = ? AND id = ?", ref.kind.name, ref.id) { it.getText(0) }
+            .firstOrNull()
+
+    /** The next record after [n] that the file says was not sent, and that is on the phone. */
+    @Suppress("MagicNumber") // The places of the four columns asked for.
+    fun unsentAfter(n: Int): Unsent? =
+        scratch
+            .rows(
+                "SELECT n, kind, pair_id, send_state FROM file WHERE n > ? AND send_state IS NOT NULL " +
+                    "AND pair_id IS NOT NULL ORDER BY n LIMIT 1",
+                n,
+            ) {
+                val ref = MessageRef(MessageKind.valueOf(it.getText(1)), it.getLong(2))
+                Unsent(it.getLong(0).toInt(), ref, FileSendState.valueOf(it.getText(3)))
+            }.firstOrNull()
+
+    fun partnerOf(n: Int): Partner? =
+        scratch
+            .rows("SELECT kind, pair_id, is_compatible FROM file WHERE n = ? AND pair_id IS NOT NULL", n) {
+                Partner(MessageRef(MessageKind.valueOf(it.getText(0)), it.getLong(1)), it.getLong(2) != 0L)
+            }.firstOrNull()
+
+    /** The print of the content the file holds of record [n], null when there is no such message. */
+    fun printOf(n: Int): String? = scratch.rows("SELECT print FROM file WHERE n = ?", n) { it.getText(0) }.firstOrNull()
+
+    fun inFile(): Int = count("SELECT COUNT(*) FROM file")
+
+    fun onPhone(): Int = count("SELECT COUNT(*) FROM phone")
+
+    fun toAdd(): Int = count("SELECT COUNT(*) FROM file WHERE pair_id IS NULL")
+
+    private fun count(sql: String) = scratch.number(sql)?.toInt() ?: 0
+}
