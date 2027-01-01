@@ -11,6 +11,7 @@ import com.itoolverse.sabsorted.messaging.send.Replied
 import com.itoolverse.sabsorted.messaging.send.ReplyJournal
 import com.itoolverse.sabsorted.messaging.send.ReplyNotices
 import com.itoolverse.sabsorted.messaging.send.ReplySends
+import com.itoolverse.sabsorted.messaging.send.ReplyStamp
 import com.itoolverse.sabsorted.messaging.send.Sim
 import com.itoolverse.sabsorted.messaging.send.SimAnswer
 import kotlinx.coroutines.sync.Mutex
@@ -72,7 +73,8 @@ class ReplyAction(
     }
 
     // The same intent given again to a new process is the same answer, under the stamp it was first given. Not
-    // where a send is saved under that stamp and the answer was let go: then this may be another try.
+    // where the answer was let go and its send surely did not go: then this may be another try. What went, or may
+    // have, is the same answer however old its note is by the clock.
     private suspend fun leftOf(
         want: AlertWant,
         text: String,
@@ -81,10 +83,13 @@ class ReplyAction(
             open.all().firstOrNull {
                 it.stamp.id !in given && it.tag == want.tag && it.heard == want.heard && it.text == text
             } ?: return null
-        val isSame = taken.stampOf(whatOf(left)) != null || replies.look(left.stamp) == Looked.Nothing
+        val isSame = taken.stampOf(whatOf(left)) != null || !isNotSent(replies.look(left.stamp))
         // Claimed last: [recover] may have come to it during the look.
         return left.takeIf { isSame && begun.add(it.stamp.id) }
     }
+
+    private fun isNotSent(saved: Looked) =
+        saved is Looked.Found && saved.outcome.end == Replied.KEPT && saved.outcome.isSure
 
     /** At the start of a process: keeps and tells each answer that an ended one did not finish. Sends nothing. */
     suspend fun recover() =
@@ -105,15 +110,16 @@ class ReplyAction(
             return show(want.tag)
         }
         val noted = taken.stampOf(what)
-        if (noted == null) taken.begin(what, reply.stamp) else begun += noted.id
-        // Without the note the same intent could send twice: then it is only kept.
-        val isFirst = noted == null && taken.stampOf(what) == reply.stamp
+        val isFirst = claim(what, reply.stamp, noted)
+        // What an ended process left may be saved, also where its note has grown too old.
+        val earlier = noted ?: reply.stamp.takeIf { isLeft }
         val found = answers.find(row)
         val message = found.answerable()
-        val (chatKey, answered) = answers.typed(reply, NamedSim(want.subId, want.isSimShown), found, noted, isFirst)
+        val sim = NamedSim(want.subId, want.isSimShown)
+        val (chatKey, answered) = answers.typed(reply, sim, found, earlier, isFirst)
         // An answer that an ended process left, with nothing to say of it here, may still have to be kept.
         val isOpen = answered == Answered.Unknown || (isLeft && answered == Answered.Nothing)
-        val isDealtWith = !isOpen && conclude(what, chatKey, answered)
+        val isDealtWith = !isOpen && conclude(what, chatKey, answered, (noted ?: reply.stamp).hasId)
         // Where it is not known, or the person could not be told, the next start sees to it.
         if (isDealtWith) open.remove(reply.stamp.id) else begun -= reply.stamp.id
         show(want.tag)
@@ -122,13 +128,24 @@ class ReplyAction(
         if (message != null && isKeptOrGone && read.mark(row)) settling.settle(want)
     }
 
+    // Whether this try may hand over. Without the note the same intent could send twice: then it is only kept.
+    // So is one whose sends are not known by an id.
+    private fun claim(
+        what: String,
+        stamp: ReplyStamp,
+        noted: ReplyStamp?,
+    ): Boolean {
+        if (noted == null) taken.begin(what, stamp) else begun += noted.id
+        return noted == null && stamp.hasId && taken.stampOf(what) == stamp
+    }
+
     private suspend fun restore(reply: OpenReply) {
         val what = whatOf(reply)
         val stamp = taken.stampOf(what) ?: reply.stamp
         val (chatKey, found) = answers.left(reply, stamp)
         // Given up only once the person has been told: they can type it again.
         val answered = if (found == Answered.Unknown && open.isOld(reply)) Answered.LOST else found
-        val isDealtWith = answered != Answered.Unknown && conclude(what, chatKey, answered)
+        val isDealtWith = answered != Answered.Unknown && conclude(what, chatKey, answered, stamp.hasId)
         if (isDealtWith) open.remove(reply.stamp.id) else begun -= reply.stamp.id
     }
 
@@ -137,6 +154,7 @@ class ReplyAction(
         what: String,
         chatKey: String?,
         answered: Answered,
+        isKnown: Boolean,
     ): Boolean {
         if (answered !is Answered.Ended) return true
         val end = answered.end
@@ -148,7 +166,7 @@ class ReplyAction(
                     end.end == Replied.LOST -> notices.lost(chatKey)
                     end.end == Replied.HANDED_ON -> Unit
                     answered.isToChoose && chatKey != null -> notices.chooseSim(chatKey, end.sendId)
-                    else -> notices.unsent(chatKey, end.sendId, end.isSure)
+                    else -> notices.unsent(chatKey, end.sendId, end.isSure && isKnown)
                 }
             }
         // Kept or refused, the same text typed again is a new answer.

@@ -104,6 +104,19 @@ class OpenRepliesTest {
         assertEquals(listOf("made-up second"), texts(world.openReplies()))
     }
 
+    @Test
+    fun anEntryWhoseIdIsDamagedKeepsItsText() {
+        val ids = listOf("x", "", "99999999999999999999")
+        file.writeText(
+            ids.joinToString("") { "${world.now} 7 ${coded("SMS:1:1000")} - ${coded("made-up $it")} $it\n" },
+        )
+
+        val read = world.openReplies().all()
+
+        assertEquals(ids.map { "made-up $it" }, read.map { it.text })
+        assertTrue(read.all { it.stamp.id < 0 })
+    }
+
     private fun coded(text: String) = Base64.getEncoder().encodeToString(text.toByteArray())
 
     // It is not dropped here: the person is told of it first.

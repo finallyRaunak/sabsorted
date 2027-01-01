@@ -196,7 +196,7 @@ class QuickReply(
         val outcome = attempt(asked.reply, stamp, call.isAgain)
         // Handed over to any of them: the same again at once would reach that one twice.
         if (outcome.end == Replied.HANDED_ON || outcome.end == Replied.PARTLY) sent[what] = call.cameMs
-        tell(asked, outcome, call.isAgain)
+        tell(asked, outcome, call.isAgain, isKnown = stamp.hasId)
         return what
     }
 
@@ -212,7 +212,8 @@ class QuickReply(
     ): ReplyStamp {
         // An older note of the same is of another request, and must not stand for this one.
         if (!isAgain) journal.done(what)
-        val noted = if (isAgain) journal.stampOf(what) else null
+        // The note of a request given again counts however old the clock makes it: what it saved may have gone.
+        val noted = if (isAgain) journal.stampOf(what, isOld = true) else null
         return noted ?: replies.stamp().also { journal.begin(what, it) }
     }
 
@@ -263,6 +264,7 @@ class QuickReply(
         asked: Asked,
         outcome: ReplyOutcome,
         isAgain: Boolean,
+        isKnown: Boolean,
     ) {
         val chatKey = asked.reply.chatKey
         tell {
@@ -279,7 +281,7 @@ class QuickReply(
                     notices.unsent(
                         chatKey,
                         outcome.sendId,
-                        outcome.isSure,
+                        outcome.isSure && isKnown,
                     )
                 }
             }

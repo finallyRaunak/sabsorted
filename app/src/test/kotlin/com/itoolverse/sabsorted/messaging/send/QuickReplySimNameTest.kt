@@ -60,7 +60,7 @@ class QuickReplySimNameTest {
     @Test
     fun aNameThatIsNoSimIdAsks() {
         oneSim()
-        val names = listOf<Any>("2", 2.0, true, Int.MAX_VALUE + 1L, Long.MIN_VALUE)
+        val names = listOf<Any>("2", 2.0, true, Int.MAX_VALUE + 1L, 4_294_967_297L, Long.MIN_VALUE)
 
         names.forEach {
             deliver(named(it))
