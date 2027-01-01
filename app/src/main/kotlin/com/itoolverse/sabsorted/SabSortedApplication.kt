@@ -5,6 +5,8 @@ import android.app.Application
 import android.content.Context
 import android.content.Intent
 import androidx.work.Configuration
+import com.itoolverse.sabsorted.backup.run.BackupRunner
+import com.itoolverse.sabsorted.backup.run.BackupSource
 import com.itoolverse.sabsorted.data.sync.FirstImport
 import com.itoolverse.sabsorted.data.sync.ImportSource
 import com.itoolverse.sabsorted.data.sync.MessageSync
@@ -18,6 +20,7 @@ import com.itoolverse.sabsorted.messaging.hand.ProcessEnd
 import com.itoolverse.sabsorted.messaging.mms.DownloadSource
 import com.itoolverse.sabsorted.messaging.mms.Downloader
 import com.itoolverse.sabsorted.messaging.mms.PictureSender
+import com.itoolverse.sabsorted.messaging.receive.ClockWatch
 import com.itoolverse.sabsorted.messaging.receive.HeldRetries
 import com.itoolverse.sabsorted.messaging.receive.HeldSource
 import com.itoolverse.sabsorted.messaging.receive.SystemEvents
@@ -55,7 +58,8 @@ class SabSortedApplication :
     ResultsSource,
     DownloadSource,
     QuickReplySource,
-    AlertActionSource {
+    AlertActionSource,
+    BackupSource {
     override lateinit var processEnd: ProcessEnd
         private set
 
@@ -83,6 +87,10 @@ class SabSortedApplication :
     @Inject lateinit var alertSet: Lazy<AlertSet>
 
     @Inject lateinit var actions: Lazy<AlertActions>
+
+    @Inject lateinit var backups: Lazy<BackupRunner>
+
+    @Inject lateinit var clock: Lazy<ClockWatch>
 
     @Inject lateinit var sorter: Lazy<MessageSorter>
 
@@ -138,6 +146,12 @@ class SabSortedApplication :
     override fun quickReply(): QuickReply = answers.get()
 
     override fun alertActions(): AlertActions = actions.get()
+
+    override fun backupRunner(): BackupRunner = backups.get()
+
+    override suspend fun beforeWeeklyBackup() {
+        clock.get().note()
+    }
 
     override fun openScreen(
         from: Context,

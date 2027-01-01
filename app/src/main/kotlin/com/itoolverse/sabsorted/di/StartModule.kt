@@ -300,6 +300,7 @@ object StartModule {
         pictures: Lazy<Pictures>,
         codes: Lazy<LateCodes>,
         storage: Lazy<StorageWatch>,
+        long: Lazy<LongWork>,
     ) = AppStartWork(
         calls =
             StartCalls(
@@ -313,6 +314,7 @@ object StartModule {
                     // A SIM may have been put in since the process began.
                     keeper.get().refresh()
                 },
+                longWork = { long.get().begin(it) },
             ),
         clock = clock::get,
         floor = floor::get,
