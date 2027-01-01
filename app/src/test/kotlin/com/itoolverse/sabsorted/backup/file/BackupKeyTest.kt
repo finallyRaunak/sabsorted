@@ -155,4 +155,29 @@ class BackupKeyTest {
         assertEquals(FileProblem.TOO_LITTLE_MEMORY, refused.problem)
         assertNotNull(Argon2KeyMaker { 48L * 1024 * 1024 }.derive(PASSPHRASE.toCharArray(), salt, QUICK))
     }
+
+    @Test
+    fun `a clear during the derivation leaves no key behind`() {
+        val unlock = Unlock.Passphrase(PASSPHRASE.toCharArray())
+        val made = ByteArray(32) { 1 }
+        val keys =
+            object : KeyMaker {
+                override val canDerive = true
+
+                override fun derive(
+                    passphrase: CharArray,
+                    salt: ByteArray,
+                    settings: Argon2Settings,
+                ): BackupKey {
+                    unlock.clear()
+                    return BackupKey(salt, settings, made)
+                }
+            }
+
+        val end = runCatching { unlock.keyFor(ByteArray(32), Argon2Settings(1, 1, 1), keys) }
+
+        assertTrue(end.exceptionOrNull() is IllegalStateException)
+        assertTrue(unlock.isEmpty())
+        assertTrue(made.all { it == 0.toByte() })
+    }
 }

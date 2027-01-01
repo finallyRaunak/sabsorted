@@ -65,19 +65,31 @@ sealed interface Unlock {
             keys: KeyMaker,
         ): BackupKey {
             // Using a cleared one is a mistake in the code, and must not look like a wrong passphrase.
-            check(!cleared)
-            val key =
-                derived.find { it.settings == settings && it.salt.contentEquals(salt) }
-                    ?: keys.derive(typed.copyOf(), salt, settings).also(derived::add)
-            return BackupKey(key.salt.copyOf(), key.settings, key.bytes.copyOf())
+            val chars =
+                synchronized(derived) {
+                    check(!cleared)
+                    derived.find { it.settings == settings && it.salt.contentEquals(salt) }?.let { return it.copy() }
+                    typed.copyOf()
+                }
+            // Takes seconds, so [clear] does not wait for it, and may have come meanwhile.
+            val key = keys.derive(chars, salt, settings)
+            return synchronized(derived) {
+                if (cleared) key.bytes.fill(0)
+                check(!cleared)
+                derived.add(key)
+                key.copy()
+            }
         }
 
-        fun clear() {
-            cleared = true
-            typed.fill('\u0000')
-            derived.forEach { it.bytes.fill(0) }
-            derived.clear()
-        }
+        private fun BackupKey.copy() = BackupKey(salt.copyOf(), settings, bytes.copyOf())
+
+        fun clear() =
+            synchronized(derived) {
+                cleared = true
+                typed.fill('\u0000')
+                derived.forEach { it.bytes.fill(0) }
+                derived.clear()
+            }
 
         /** For tests: nothing of the passphrase or of a key is held. */
         internal fun isEmpty() = derived.isEmpty() && typed.all { it == '\u0000' }
