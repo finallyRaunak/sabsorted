@@ -113,6 +113,30 @@ internal class NoteMatcher(
             Planned.Unread
         }
 
+    /**
+     * For a write that may not ask the store and cannot plan without it: only takes the notes of other messages
+     * off the ids of [page]. Those, and those that wait, are matched by a later pass.
+     */
+    suspend fun unlinkOnly(
+        databases: DatabaseAccess,
+        page: List<Told>,
+    ): NotePlan {
+        val own = ownNumbers()
+        val atPage = page.associateBy { it.message.ref }
+        val unlink =
+            page.groupBy { it.message.ref.kind }.flatMap { (kind, ofKind) ->
+                databases
+                    .question { notesAt(kind, ofKind.map { it.message.ref.id }) }
+                    .filter { note ->
+                        val there = atPage.getValue(MessageRef(kind, checkNotNull(note.providerId))).message
+                        note.recipe == PRINT_RECIPE &&
+                            !isPrintOf(note.exactPrint, there, own) &&
+                            !there.mayBeUnread(note.dateMs)
+                    }
+            }
+        return NotePlan(unlink, emptyList(), emptyList(), emptyList())
+    }
+
     private inner class Planning(
         private val databases: DatabaseAccess,
         private val page: List<Told>,

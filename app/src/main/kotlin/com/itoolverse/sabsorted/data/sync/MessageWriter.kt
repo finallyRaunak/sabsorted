@@ -31,7 +31,13 @@ import com.itoolverse.sabsorted.data.store.NumberFormatter
 import com.itoolverse.sabsorted.data.store.PhoneClock
 import com.itoolverse.sabsorted.data.store.SmsAccess
 import com.itoolverse.sabsorted.data.user.UserDatabase
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.coroutines.cancellation.CancellationException
+
+/** Messages added in one hold of the lock, so that a new message never waits long. */
+internal const val MOST_ADDED = 50
 
 enum class Origin { IMPORT, NEW, REBUILD }
 
@@ -59,7 +65,7 @@ enum class WriteResult {
  * against the rows and notes, notes are matched to it, and the rows are written with the person's decisions
  * applied. No message is read whole inside it.
  */
-@Suppress("LongParameterList") // What it reads, writes and asks.
+@Suppress("LongParameterList", "TooManyFunctions") // What it reads, writes and asks, and the steps of it.
 class MessageWriter(
     private val databases: DatabaseAccess,
     private val store: MessageStore,
@@ -76,6 +82,7 @@ class MessageWriter(
     private val codeRing: CodeRing = CodeRing(),
 ) {
     private val matcher = NoteMatcher(store, ownNumbers, formatter)
+    private val added = AddedMessages()
 
     /**
      * [messages]: at most 500, as just read from the store. [state] is saved with their rows, in one
@@ -168,6 +175,86 @@ class MessageWriter(
         return complete
     }
 
+    /**
+     * For a restore or an import. Under the lock, [insert] puts at most [MOST_ADDED] messages into Android's
+     * store and gives them as the store holds them now; they get their rows before the lock is let go, unsorted,
+     * with the person's decisions applied and their code taken as alerted. No chat leaves the archive for them.
+     *
+     * With [WriteResult.NO_ACCESS], or [WriteResult.FAILED] before [insert] was called, nothing was added.
+     * FAILED after it means that the messages are in the store without rows, which the next pass gives them.
+     * Sorting is the caller's to ask for, with a rebuild.
+     *
+     * [insert] must not throw once it has put a message in: it catches that itself and gives what got in, or
+     * nothing is noted and those count as new arrivals. It is not cancelled with its caller, so that what got
+     * in is always noted. It calls nothing that takes the writer lock, as that would wait for itself. More than
+     * [MOST_ADDED] messages are noted and then thrown on, with no rows.
+     */
+    suspend fun addLocked(insert: suspend () -> List<StoredMessage>): WriteResult =
+        lock.withLock {
+            if (!access.isReady()) return@withLock WriteResult.NO_ACCESS
+            if (!isWritable()) return@withLock WriteResult.FAILED
+            val own = ownNumbers()
+            added.isBeingAdded = true
+            try {
+                insertAndWrite(insert, own)
+            } finally {
+                added.isBeingAdded = false
+            }
+        }
+
+    // A caller that is cancelled meanwhile must not leave messages in the store that are not noted.
+    private suspend fun insertAndWrite(
+        insert: suspend () -> List<StoredMessage>,
+        own: OwnNumbers,
+    ): WriteResult =
+        withContext(NonCancellable) {
+            // Noted first, so that whatever happens to the rows no sync of this process takes them for new.
+            val messages = insert().also { added.note(it, own) }
+            check(messages.size <= MOST_ADDED) { "At most $MOST_ADDED messages in one hold" }
+            if (messages.isEmpty()) WriteResult.WRITTEN else addRows(messages, own)
+        }
+
+    // Asked before anything is inserted: that both databases can be written as things stand.
+    private suspend fun isWritable(): Boolean =
+        catchUp.runLocked() &&
+            databases.user { user ->
+                user.dao().info() != null &&
+                    databases.derived { it.dao().state(SyncKey.ANY_ABROAD)?.toBooleanStrictOrNull() != null } == true
+            } == true
+
+    @Suppress("TooGenericExceptionCaught", "SwallowedException") // What was thrown may quote a message.
+    private suspend fun addRows(
+        messages: List<StoredMessage>,
+        own: OwnNumbers,
+    ): WriteResult =
+        try {
+            databases.requireUser { user -> addedRows(user, messages, own) }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failed: Exception) {
+            WriteResult.FAILED
+        }
+
+    private suspend fun addedRows(
+        user: UserDatabase,
+        messages: List<StoredMessage>,
+        own: OwnNumbers,
+    ): WriteResult {
+        val index = databases.requireDerived { IndexAtStart.of(it, messages) }
+        val sorted = messages.map { unsorted(it, own) }
+        val seen = user.snapshot(anyAbroad = false)
+        val taken = Taken(messages, sorted, index, seen, countries.remembering(), Rereads())
+        // A note that waits for its message may need the store asked, which is not done under the lock.
+        val planned = matcher.plan(databases, taken.told, taken.memory, mayAsk = false)
+        val plan = (planned as? Planned.Ready)?.plan ?: matcher.unlinkOnly(databases, taken.told)
+        if (writeNotes(user, plan, taken, emptyMap()) && !catchUp.runLocked()) return WriteResult.FAILED
+        databases.requireDerived { derived ->
+            val anyAbroad = derived.dao().state(SyncKey.ANY_ABROAD).toBoolean()
+            save(user, derived, taken, Saved(emptyMap(), emptyMap()), user.snapshot(anyAbroad))
+        }
+        return WriteResult.WRITTEN
+    }
+
     /** The next import reads contacts and written-to numbers anew. */
     suspend fun importEnded() = sorting.forgetSenders()
 
@@ -249,12 +336,16 @@ class MessageWriter(
             databases.requireUser {
                 if (it.dao().archivedNotes(0, 1).isEmpty()) null else it.notesAt(taken.page.map { one -> one.ref })
             } ?: return emptyMap()
+        // One of these may be in the hands of [addLocked] now: its hold is let end, so that it is known. Only
+        // then, as an arrival is not to queue for the lock once more for nothing.
+        if (added.isBeingAdded) lock.withLock {}
         val keys = KeyMaker(formatter, own)
 
         fun noteOf(one: Told) = notes[one.message.ref]?.takeIf { isPrintOf(it.exactPrint, one.message, own) }
         val newest = mutableMapOf<String, Long>()
         taken.told
             .filter { it.message.box != MessageBox.DRAFT && noteOf(it)?.archivedAt == null }
+            .filterNot { added.has(it.message, own) }
             .forEach { one ->
                 val country = noteOf(one)?.country ?: taken.sims.ofSim(one.message.subId)
                 newest.merge(keys.chatKey(one.message, country), one.message.dateMs, ::maxOf)
@@ -316,6 +407,7 @@ class MessageWriter(
                         likeness,
                         isAllStillRead,
                         ref in saved.mayRing,
+                        added.has(message, own),
                     )
                 derived.dao().save(rowFor(message, source, keys, decisions), old[ref], one)
             }
