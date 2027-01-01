@@ -219,8 +219,10 @@ class SwitchedBackupsTest {
     fun `the status tells the last good backup, whether it was protected, and what went wrong`() =
         runBlocking {
             world.run()
-            backups.setPassphrase(passphrase(), null)
             world.hasRole = false
+            // The backup it asks for waits for the role, so that the last good one is still without a passphrase.
+            backups.setPassphrase(passphrase(), null)
+            settle()
             world.now += 11 * DAY
             world.run(RunReason.WEEKLY)
 

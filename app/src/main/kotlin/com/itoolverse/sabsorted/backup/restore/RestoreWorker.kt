@@ -14,6 +14,9 @@ internal const val RESTORE_WORK = "restore"
 /** Implemented by the application, as workers are made by WorkManager. */
 interface RestoreSourceProvider {
     suspend fun restores(): Restores
+
+    /** False while the app keeps to receiving, as it ended itself by an error twice: a later job does the work. */
+    fun mayDoLongWork(): Boolean
 }
 
 class RestoreWorker(
@@ -23,7 +26,7 @@ class RestoreWorker(
     override suspend fun doWork(): Result {
         val source = applicationContext as? RestoreSourceProvider ?: return Result.failure()
         // One that waits is taken up again at the next start, or by the person.
-        source.restores().goOn()
+        if (source.mayDoLongWork()) source.restores().goOn()
         return Result.success()
     }
 }

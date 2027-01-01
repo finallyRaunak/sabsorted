@@ -13,6 +13,9 @@ import androidx.work.WorkerParameters
 interface BackupSource {
     fun backupRunner(): BackupRunner
 
+    /** False while the app keeps to receiving, as it ended itself by an error twice: a later job does the work. */
+    fun mayDoLongWork(): Boolean
+
     /** What the weekly job does first, whether backup is on or not: the clock, old codes and due removals. */
     suspend fun beforeWeeklyBackup()
 }
@@ -34,13 +37,17 @@ abstract class BackupWorker(
 ) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val source = applicationContext as? BackupSource ?: return Result.failure()
+        if (source.mayDoLongWork()) run(source)
+        return Result.success()
+    }
+
+    private suspend fun run(source: BackupSource) {
         val began = SystemClock.elapsedRealtime()
         if (reason == RunReason.WEEKLY) source.beforeWeeklyBackup()
         source.backupRunner().run(reason) {
             val told = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) stopReason else null
             isStopped && isOutOfTime(told, SystemClock.elapsedRealtime() - began)
         }
-        return Result.success()
     }
 }
 

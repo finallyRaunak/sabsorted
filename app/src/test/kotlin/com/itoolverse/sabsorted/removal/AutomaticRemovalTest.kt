@@ -116,6 +116,23 @@ class AutomaticRemovalTest {
         }
 
     @Test
+    fun `a limit confirmed while a restore runs does not lift the hold of that restore`() =
+        runBlocking<Unit> {
+            binnedAndWaited()
+            sync.phoneState.update { it.copy(restoreSuspendsPurge = true) }
+            world.isRestoring = true
+            assertTrue(world.removal.confirmLimit(BinLimit.DAYS_30))
+
+            world.isRestoring = false
+            run()
+            assertTrue(isThere())
+
+            assertTrue(world.removal.confirmLimit(BinLimit.DAYS_30))
+            run()
+            assertFalse(isThere())
+        }
+
+    @Test
     fun `the first start confirms the default and nothing else`() =
         runBlocking<Unit> {
             world.appStarts()
@@ -298,6 +315,30 @@ class AutomaticRemovalTest {
             }
             assertEquals(6, world.bodies().size)
             assertTrue(world.deleted.isEmpty())
+        }
+
+    // Its stars and take-outs may not be on the messages yet.
+    @Test
+    fun `no code moves while a restore is unfinished, or when that cannot be told`() =
+        runBlocking<Unit> {
+            world.confirmed()
+            world.settings.values.value =
+                world.settings.values.value
+                    .copy(deleteOldCodes = true)
+            val message = world.arrive(1, code(1), world.phone.now - 2 * DAY, isRead = true)
+
+            world.isRestoring = true
+            world.removal.binOldCodes()
+            assertNull(sync.noteAt(message.ref)?.binAt)
+
+            world.isRestoring = false
+            world.isRestoreUnknown = true
+            world.removal.binOldCodes()
+            assertNull(sync.noteAt(message.ref)?.binAt)
+
+            world.isRestoreUnknown = false
+            world.removal.binOldCodes()
+            assertNotNull(sync.noteAt(message.ref)?.binAt)
         }
 
     @Test

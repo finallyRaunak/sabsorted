@@ -23,10 +23,14 @@ internal class OldCodes(
     private val parts: RemovalParts,
     private val conditions: Conditions,
 ) {
-    /** Nothing where the clock may be wrong: a code of a minute ago could pass for a day old. */
+    /**
+     * Nothing where the clock may be wrong: a code of a minute ago could pass for a day old. Nothing while a
+     * restore is unfinished: the stars and take-outs it brings may not be on their messages yet.
+     */
     @Suppress("ReturnCount") // Each early answer moves nothing.
     suspend fun bin() {
         if (conditions.settings()?.deleteOldCodes != true || !parts.access.isReady()) return
+        if (conditions.isRestoring()) return
         val phone = conditions.phone() ?: return
         if (conditions.isHeld(phone) || !parts.catchUp.run()) return
         var after = 0L

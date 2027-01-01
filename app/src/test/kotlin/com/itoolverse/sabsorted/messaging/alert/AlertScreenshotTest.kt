@@ -98,9 +98,15 @@ class AlertScreenshotTest {
             "picture" to build(picture, sim = ReplySim.Direct(1, 2)),
             "last-copy" to build(lastCopy),
             "not-sent" to builder(activity, sendSure = true).build(notSent),
+            "backup-failed" to builder(activity).build(problem(ProblemKind.BACKUP_FAILED)),
+            "backup-paused" to builder(activity).build(problem(ProblemKind.BACKUP_PAUSED)),
+            "backup-old" to builder(activity).build(problem(ProblemKind.BACKUP_OLD)),
+            "backup-smaller" to builder(activity).build(problem(ProblemKind.BACKUP_SMALLER)),
             "summary" to builder(activity).build(Posting.Summary(4, NOW, sound = false, stamp = 9)),
         )
     }
+
+    private fun problem(kind: ProblemKind) = Posting.Problem(AlertKey.Problem(kind), null, NOW, 9)
 
     private fun builder(
         activity: Activity,

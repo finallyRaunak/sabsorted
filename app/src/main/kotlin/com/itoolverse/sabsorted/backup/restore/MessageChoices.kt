@@ -246,19 +246,11 @@ internal class MessageChoices(
                     .dao()
                     .notesByFingerprint(listOf(base.fingerprint))
                     .filter { it.exactPrint == base.exactPrint }
-            val ofPrint =
-                "SELECT COUNT(*) FROM note t JOIN file f ON f.n = t.n " +
-                    "WHERE f.print = (SELECT print FROM file WHERE n = ?)"
-            val hiding = scratch.number("$ofPrint AND t.${hidden.column} = 1", n) ?: 0
-            if (held.count(hidden::isOn) >= hiding) return false
+            val print =
+                scratch.rows("SELECT print FROM file WHERE n = ?", n) { it.getText(0) }.single()
+            if (held.count(hidden::isOn) >= inFile(print, hidden.column)) return false
             // A copy the person acted on may be one they showed again, and counts against the file's.
-            val waiting =
-                scratch.number(
-                    "SELECT COUNT(*) FROM orphan WHERE print = (SELECT print FROM file WHERE n = ?) AND decided = 1",
-                    n,
-                ) ?: 0
-            return held.count { it.decidedAt != null } <
-                (scratch.number("$ofPrint AND t.decided = 1", n) ?: 0) + waiting
+            return held.count { it.decidedAt != null } < inFile(print, "decided")
         }
 
         private fun identical(message: StoredMessage): Int {
@@ -316,9 +308,7 @@ internal class MessageChoices(
             if (!note.isDecision && note.decidedAt == null) {
                 return held.none { it.country == note.country && it.keptAt == note.keptAt }
             }
-            val inFile =
-                scratch.number("SELECT COUNT(*) FROM orphan WHERE print = ? AND decided = 1", note.exactPrint) ?: 0
-            return held.count { it.decidedAt != null } < inFile
+            return held.count { it.decidedAt != null } < inFile(note.exactPrint.orEmpty(), "decided")
         }
 
         // No more of identical messages are hidden than the file hid.
@@ -326,12 +316,16 @@ internal class MessageChoices(
             hidden: Hidden,
             print: String,
             held: List<MessageDecisionRow>,
-        ): Boolean {
-            val alone = "SELECT COUNT(*) FROM orphan WHERE print = ? AND ${hidden.column} = 1"
-            val named =
-                "SELECT COUNT(*) FROM note t JOIN file f ON f.n = t.n WHERE f.print = ? AND t.${hidden.column} = 1"
-            val inFile = (scratch.number(alone, print) ?: 0) + (scratch.number(named, print) ?: 0)
-            return held.count(hidden::isOn) < inFile
+        ): Boolean = held.count(hidden::isOn) < inFile(print, hidden.column)
+
+        // How many notes of the file of messages with [print], waiting or named, have [column] set.
+        private fun inFile(
+            print: String,
+            column: String,
+        ): Long {
+            val alone = "SELECT COUNT(*) FROM orphan WHERE print = ? AND $column = 1"
+            val named = "SELECT COUNT(*) FROM note t JOIN file f ON f.n = t.n WHERE f.print = ? AND t.$column = 1"
+            return (scratch.number(alone, print) ?: 0) + (scratch.number(named, print) ?: 0)
         }
     }
 }

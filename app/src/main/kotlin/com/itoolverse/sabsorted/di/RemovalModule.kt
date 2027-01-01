@@ -38,7 +38,6 @@ import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
-import kotlinx.coroutines.CoroutineScope
 import java.util.Optional
 import javax.inject.Singleton
 
@@ -96,7 +95,6 @@ object RemovalModule {
         clock: ClockWatch,
         end: ProcessEnd,
         cleaner: IndexCleaner,
-        app: CoroutineScope,
     ) = MessageRemoval(
         RemovalParts(
             databases = databases,
@@ -123,7 +121,6 @@ object RemovalModule {
                 catchUp.run()
             },
             tidyIndex = { writerLock.withLock { cleaner.run() } },
-            scope = app,
         ),
     )
 
