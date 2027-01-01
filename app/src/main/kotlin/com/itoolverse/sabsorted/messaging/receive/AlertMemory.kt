@@ -7,6 +7,7 @@ import com.itoolverse.sabsorted.messaging.alert.AlertKey
 import com.itoolverse.sabsorted.messaging.alert.AlertWay
 import com.itoolverse.sabsorted.messaging.alert.MessageAlerts
 import com.itoolverse.sabsorted.messaging.alert.NewAlert
+import com.itoolverse.sabsorted.messaging.alert.isQuiet
 import com.itoolverse.sabsorted.parser.AlertChannel
 
 /**
@@ -75,14 +76,13 @@ class RecordedAlerts(
     private fun heardOf(
         alert: NewAlert,
         end: AlertEnd,
-    ): Heard? {
-        val isQuietChannel = alert.channel == AlertChannel.OFFERS || alert.channel == AlertChannel.SPAM
-        return when {
+    ): Heard? =
+        when {
             end == AlertEnd.HELD_BACK -> Heard.HELD_BACK
 
             end != AlertEnd.SHOWING -> null
 
-            alert.way != AlertWay.SOUND || isQuietChannel -> Heard.SILENT
+            alert.way != AlertWay.SOUND || alert.channel.isQuiet -> Heard.SILENT
 
             // Once on that channel a code is done, also where the person has taken its sound away.
             alert.channel == AlertChannel.CODES -> Heard.ON_CODES
@@ -92,5 +92,4 @@ class RecordedAlerts(
 
             else -> Heard.SILENT
         }
-    }
 }

@@ -42,7 +42,9 @@ internal class CheckWorld(
     val floor = FakeAlertFloor { now }
     val state = FakeAlertStateFile()
     val alerts = FakeMessageAlerts(StoredSeenMarks(store, held) { ref, date, seen -> store.setSeen(ref, date, seen) })
-    val inHand = InHand()
+
+    /** A new process has a new one. */
+    var inHand = InHand()
     val phoneState = FakePhoneState()
     val notices = FakeHeldNotices()
     val spam = mutableSetOf<MessageRef>()
@@ -87,6 +89,9 @@ internal class CheckWorld(
     /** The look-up of what is in Spam fails. */
     var isSpamUnknown = false
 
+    /** How long a full read is waited for. */
+    var readWaitMs = 2_000L
+
     /** What happens to the store while the rows are looked up. */
     var whileSorting: () -> Unit = {}
 
@@ -108,6 +113,7 @@ internal class CheckWorld(
                 },
                 memory = memory,
                 unsavedWaitMs = 0,
+                readWaitMs = readWaitMs,
                 read = { asked ->
                     whileReading()
                     stored.filter { it.ref in asked }
@@ -140,8 +146,11 @@ internal class CheckWorld(
         return MessageRef(MessageKind.SMS, id)
     }
 
-    fun mms(at: Long): MessageRef =
-        MessageRef(MessageKind.MMS, store.android.addMms("date" to at / 1_000, "creator" to OWN_PACKAGE, from = SENDER))
+    fun mms(
+        at: Long,
+        from: String = SENDER,
+    ): MessageRef =
+        MessageRef(MessageKind.MMS, store.android.addMms("date" to at / 1_000, "creator" to OWN_PACKAGE, from = from))
 
     fun heldSms(
         body: String = "held",
