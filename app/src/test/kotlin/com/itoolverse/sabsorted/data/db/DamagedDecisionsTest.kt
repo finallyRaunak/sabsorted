@@ -3,6 +3,7 @@ package com.itoolverse.sabsorted.data.db
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
 import com.itoolverse.sabsorted.data.derived.SyncKey
+import com.itoolverse.sabsorted.data.settings.BinLimit
 import com.itoolverse.sabsorted.data.user.UserDatabase
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
@@ -75,6 +76,21 @@ class DamagedDecisionsTest {
             assertEquals(name, NOW, app.phone.state.value.userDataSetAsideAt)
         }
     }
+
+    /** What is binned from then on is not removed by a limit that was confirmed for what is gone. */
+    @Test
+    fun theBinIsNotEmptiedByItselfAfterTheDecisionsWereSetAside() =
+        runBlocking {
+            app.fill()
+            app.phone.update { it.copy(confirmedBinLimit = BinLimit.entries.first()) }
+            app.userFile.writeText("made up damage ".repeat(500))
+
+            app.start().info()
+
+            assertEquals(1, app.setAside().size)
+            assertTrue(app.phone.state.value.purgeSuspended)
+            assertNull(app.phone.state.value.confirmedBinLimit)
+        }
 
     @Test
     fun twoDamagesInARowGiveTwoFolders() {

@@ -35,7 +35,8 @@ private val TABLES =
         CREATE TABLE IF NOT EXISTS `backup_file` (
             `seq` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `uri` TEXT,
             `created_at` INTEGER NOT NULL, `message_count` INTEGER, `verified_at` INTEGER,
-            `needs_answer` INTEGER NOT NULL, `protected` INTEGER NOT NULL
+            `needs_answer` INTEGER NOT NULL, `protected` INTEGER NOT NULL,
+            `bytes` INTEGER
         )
         """.trimIndent(),
         """

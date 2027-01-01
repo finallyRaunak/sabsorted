@@ -145,6 +145,7 @@ class JoinedPartsTest {
                     pictures = never(),
                     codes = never(),
                     storage = never(),
+                    long = never(),
                 )
 
             runBlocking { work.run(StartStepName.SENDS) }
