@@ -1,5 +1,6 @@
 package com.itoolverse.sabsorted.messaging.receive
 
+import com.itoolverse.sabsorted.data.db.SafeFiles
 import com.itoolverse.sabsorted.data.settings.BinStep
 import com.itoolverse.sabsorted.data.settings.ClockJump
 import com.itoolverse.sabsorted.data.store.HighestIds
@@ -14,6 +15,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import java.io.IOException
 
 private const val MINUTE = 60_000L
 private const val HOUR = 60 * MINUTE
@@ -29,11 +31,22 @@ class ClockJumpTest {
     private var elapsed = 10 * DAY
     private var boot = 3
 
-    private fun note(): Boolean =
+    private fun note(files: SafeFiles = SafeFiles()): Boolean =
         runBlocking {
             val noted = File(folder.root, "clock_note")
-            ClockWatch(phone, noted, { HighestIds(1, 1) }, { now }, { elapsed }, { boot }).note()
+            ClockWatch(phone, noted, { HighestIds(1, 1) }, { now }, { elapsed }, { boot }, files).note()
         }
+
+    private fun clearHold() = runBlocking { phone.update { it.copy(jump = null) } }
+
+    // A phone on which no step was noted yet.
+    private fun clearForward() {
+        clearHold()
+        folder.root
+            .listFiles()
+            .orEmpty()
+            .forEach { it.delete() }
+    }
 
     private fun state() = runBlocking { phone.state.first() }
 
@@ -107,6 +120,135 @@ class ClockJumpTest {
         later(HOUR, jumpedBy = 20 * HOUR)
 
         assertTrue(isUntouched())
+    }
+
+    @Test
+    fun `exactly a day later starts a hold, and a millisecond less does not`() {
+        note()
+        later(0, jumpedBy = DAY - 1)
+        assertNull(state().jump)
+
+        clearForward()
+        later(0, jumpedBy = DAY)
+
+        assertEquals(ClockJump(now, elapsed, boot), state().jump)
+    }
+
+    @Test
+    fun `exactly a day after a restart starts a hold`() {
+        note()
+
+        restarted(DAY)
+
+        assertEquals(ClockJump(now, elapsed, boot), state().jump)
+    }
+
+    @Test
+    fun `exactly seven days later holds, and a millisecond more suspends`() {
+        note()
+        later(0, jumpedBy = 7 * DAY)
+        assertFalse(state().purgeSuspended)
+        assertEquals(ClockJump(now, elapsed, boot), state().jump)
+
+        clearForward()
+        later(0, jumpedBy = 7 * DAY + 1)
+
+        assertTrue(state().purgeSuspended)
+    }
+
+    @Test
+    fun `small steps forward add up to a day and then start a hold`() {
+        note()
+
+        later(HOUR, jumpedBy = 12 * HOUR)
+        later(40 * DAY)
+        assertNull(state().jump)
+        later(HOUR, jumpedBy = 12 * HOUR)
+
+        assertEquals(ClockJump(now, elapsed, boot), state().jump)
+        assertFalse(state().purgeSuspended)
+    }
+
+    @Test
+    fun `steps within the tolerance are not added up`() {
+        note()
+        later(0, jumpedBy = DAY - MINUTE)
+
+        repeat(5) { later(HOUR, jumpedBy = MINUTE) }
+
+        assertNull(state().jump)
+    }
+
+    @Test
+    fun `small steps add up across a restart between them`() {
+        note()
+        later(HOUR, jumpedBy = 12 * HOUR)
+        restarted(HOUR)
+
+        later(HOUR, jumpedBy = 12 * HOUR)
+
+        assertEquals(ClockJump(now, elapsed, boot), state().jump)
+    }
+
+    @Test
+    fun `once a hold is cleared the adding starts again`() {
+        note()
+        later(HOUR, jumpedBy = DAY)
+        clearHold()
+
+        later(HOUR, jumpedBy = 12 * HOUR)
+        assertNull(state().jump)
+        later(HOUR, jumpedBy = 12 * HOUR)
+
+        assertEquals(ClockJump(now, elapsed, boot), state().jump)
+    }
+
+    @Test
+    fun `small steps that add up to more than seven days suspend, once`() {
+        note()
+        repeat(7) { later(0, jumpedBy = DAY - HOUR) }
+        assertFalse(state().purgeSuspended)
+        later(0, jumpedBy = DAY - HOUR)
+        assertTrue(state().purgeSuspended)
+
+        // The person confirms, and one more small step comes while the hold still runs.
+        runBlocking { phone.update { it.copy(purgeSuspended = false) } }
+        later(HOUR, jumpedBy = HOUR)
+
+        assertFalse(state().purgeSuspended)
+    }
+
+    @Test
+    fun `a step whose note did not get into the phone state is counted once`() {
+        note()
+        later(HOUR, jumpedBy = 6 * HOUR)
+        phone.writable = false
+        later(HOUR, jumpedBy = 10 * HOUR)
+        phone.writable = true
+
+        assertTrue(note())
+        assertNull(state().jump)
+        later(HOUR, jumpedBy = 8 * HOUR)
+
+        assertEquals(ClockJump(now, elapsed, boot), state().jump)
+    }
+
+    @Test
+    fun `when the sum of the steps cannot be saved a hold starts`() {
+        note()
+        val failing =
+            object : SafeFiles() {
+                override fun write(
+                    file: File,
+                    text: String,
+                ): Unit = throw IOException("made up")
+            }
+        elapsed += HOUR
+        now += HOUR + 2 * MINUTE
+
+        note(failing)
+
+        assertEquals(ClockJump(now, elapsed, boot), state().jump)
     }
 
     @Test
