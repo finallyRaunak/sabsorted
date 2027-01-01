@@ -108,8 +108,14 @@ internal class WrittenRows(
             val (id, message) = each.next()
             val row = rows[id]
             when {
-                row != null && match.isSame(row, message.message) -> Unit
-                row != null && match.isChanged(row, message.message) -> changed += message.n
+                row != null && match.isSame(row, message.message) -> {
+                    Unit
+                }
+
+                row != null && match.isChanged(row, message.message) -> {
+                    changed += message.n
+                }
+
                 else -> {
                     each.remove()
                     displace(message)

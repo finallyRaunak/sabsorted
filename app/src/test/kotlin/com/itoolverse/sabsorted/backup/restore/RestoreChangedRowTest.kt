@@ -118,7 +118,13 @@ class RestoreChangedRowTest {
             restore()
 
             assertEquals(1, messages().size)
-            assertEquals(0, sync.user.sends().sendsNaming(MessageKind.SMS, FIRST_ADDED, "").size)
+            assertEquals(
+                0,
+                sync.user
+                    .sends()
+                    .sendsNaming(MessageKind.SMS, FIRST_ADDED, "")
+                    .size,
+            )
         }
 
     // Our row moves to [rows], and another message takes the returned id.

@@ -327,6 +327,7 @@ internal class Adding(
     }
 
     // One hold. Returns those the store refused; those not asked for stay to be added at a later run.
+    @Suppress("CyclomaticComplexMethod") // Each is one way a single hold can end.
     private suspend fun insert(batch: List<FileMessage>): List<FileMessage> {
         val written = WrittenRows(phone.store, own, phone.formatter)
         val inStore = LinkedHashMap<Int, Added>()
@@ -418,19 +419,6 @@ internal class Adding(
 
 private fun StoredMessage.at(id: Long) =
     StoredMessage(MessageRef(ref.kind, id), box, parties, body, dateMs, dateSentMs, isRead, subId, threadId)
-
-private fun StoredMessage.bare() =
-    StoredMessage(
-        ref,
-        box,
-        parties.filter { it.address.isNotEmpty() },
-        body,
-        dateMs,
-        dateSentMs,
-        isRead,
-        subId,
-        threadId,
-    )
 
 private fun StoredMessage.movedTo(wanted: StoredMessage) =
     StoredMessage(

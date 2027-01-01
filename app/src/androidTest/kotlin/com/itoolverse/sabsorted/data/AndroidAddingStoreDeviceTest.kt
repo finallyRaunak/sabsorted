@@ -36,6 +36,8 @@ private const val SMS_FAILED = 5
 private const val NO_SIM = -1
 private const val SETTLE_MS = 3_000L
 private const val TWIN_ROUNDS = 20
+private const val NUMBER_DIGITS = 10
+private const val LONG_TEXT = 500_000
 
 /**
  * What a restore writes, against Android's own provider. Every row made here is removed by its id and date, and no
@@ -169,6 +171,45 @@ class AndroidAddingStoreDeviceTest {
             // Android 17 gives a message with no address no thread. The message itself is there all the same.
             if (cases[index].first != null) assertTrue("thread $index", (found.last()?.toLong() ?: 0) > 0)
         }
+    }
+
+    // A restore knows its rows by sender, time and text: a store that keeps them in another form shows here.
+    @Test
+    fun oddValuesComeBackAsTheyWereGiven() {
+        val number = phoneSender(1).takeLast(NUMBER_DIGITS)
+        val cases =
+            listOf(
+                number to "  $LINE  ",
+                number to "\n\n$LINE\n",
+                number to "$LINE\r\n$LINE\r$LINE\n",
+                number to "$LINE \uD83D\uDE00 \uD83C\uDDEE\uD83C\uDDF3",
+                number to "",
+                number to "x".repeat(LONG_TEXT),
+                number to LINE,
+                "+91$number" to LINE,
+                "0$number" to LINE,
+                "5550" to LINE,
+                "AD-MADEUP-S" to LINE,
+                "" to LINE,
+            )
+        val changed = mutableListOf<String>()
+        cases.forEachIndexed { index, (address, body) ->
+            // Not a whole second, so that a time cut to seconds shows.
+            val date = BASE_MS + 800_000 + index * 10_000 + 123
+            val id = store.insertSms(AddedSms(address, body, date, null, MessageBox.INBOX, true))
+            if (id <= 0) {
+                changed += "case $index refused"
+            } else {
+                madeSms += id to date
+                val found = row(smsUri(id), "address", "body", "date")
+                // No text in what is reported: the number of the case and the column.
+                if (found[0].orEmpty() != address) changed += "case $index address"
+                if (found[1] != body) changed += "case $index body"
+                if (found[2] != date.toString()) changed += "case $index date"
+            }
+        }
+
+        assertEquals(emptyList<String>(), changed)
     }
 
     @Test
