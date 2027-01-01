@@ -170,12 +170,16 @@ class RestoreEngine(
 
     override suspend fun stop() = endAll()
 
-    /** Deletes the working files that a process that ended left behind, unless they are in use. */
+    /**
+     * Deletes what a process that ended left behind, unless it is in use: the working files, and a half written
+     * draft that Android's store would not delete when its restore was ended.
+     */
     suspend fun clearLeftovers() {
         Scratch.delete(File(host.folder, LOOK_FILE))
         if (host.locks.restore.tryLock()) {
             try {
                 Scratch.delete(File(host.folder, RUN_FILE))
+                data.databases.user { deleteDrafts(it.restores().all()) }
                 dropKeys()
             } finally {
                 host.locks.restore.unlock()

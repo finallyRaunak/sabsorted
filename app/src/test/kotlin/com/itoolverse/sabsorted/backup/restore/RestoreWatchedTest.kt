@@ -120,6 +120,27 @@ class RestoreWatchedTest {
         }
 
     @Test
+    fun aDraftOfARestoreThatIsOverIsRemovedAtTheNextStart() =
+        world.run {
+            onePicture()
+            check(engine.begin(look(), withSettings = false))
+            adding.dieAt = adding.steps + 3
+            runCatching { engine.goOn() }
+            adding.dieAt = Int.MAX_VALUE
+            restart()
+            adding.refuseDelete = true
+            engine.stop()
+            assertEquals("FAILED" to 1, state().toString() to drafts())
+            adding.refuseDelete = false
+            restart()
+
+            engine.clearLeftovers()
+
+            assertEquals(0, drafts())
+            assertEquals(null, lastState().writingTrId)
+        }
+
+    @Test
     fun aSendRecordIsMadeWhileTheRowIsHeld() =
         world.run {
             file(unsent(1))
