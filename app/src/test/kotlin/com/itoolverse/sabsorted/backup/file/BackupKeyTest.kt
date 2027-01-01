@@ -1,5 +1,6 @@
 package com.itoolverse.sabsorted.backup.file
 
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -56,15 +57,79 @@ class BackupKeyTest {
         assertTrue(chars.all { it == '\u0000' })
     }
 
-    @Test
-    fun `an unlock derives once and can be used again`() {
-        val bytes = file(protections()[1])
-        val chars = PASSPHRASE.toCharArray()
-        val unlock = Unlock.Passphrase(chars)
+    /** Counts the derivations. */
+    private class Counting : KeyMaker {
+        private val real = Argon2KeyMaker()
+        var derived = 0
+        var noRoom = false
+        override val canDerive = true
 
-        assertTrue(read(bytes, unlock).end is ReadEnd.Complete)
-        assertTrue(chars.all { it == '\u0000' })
-        assertTrue(read(bytes, unlock).end is ReadEnd.Complete)
+        override fun derive(
+            passphrase: CharArray,
+            salt: ByteArray,
+            settings: Argon2Settings,
+        ): BackupKey {
+            if (noRoom) {
+                passphrase.fill('\u0000')
+                throw BackupFileException(FileProblem.TOO_LITTLE_MEMORY)
+            }
+            derived++
+            return real.derive(passphrase, salt, settings)
+        }
+    }
+
+    private fun fileWithSalt(salt: Byte): ByteArray {
+        val key = Argon2KeyMaker().derive(PASSPHRASE.toCharArray(), ByteArray(16) { salt }, QUICK)
+        return file(Protection.Passphrase(key, null))
+    }
+
+    private fun BackupReader.isComplete(
+        bytes: ByteArray,
+        unlock: Unlock,
+    ) = runBlocking { read({ bytes.inputStream() }, unlock) {} } is ReadEnd.Complete
+
+    @Test
+    fun `one unlock opens files with other salts, deriving once for each`() {
+        val keys = Counting()
+        val reader = BackupReader(keys)
+        val newest = fileWithSalt(1)
+        val older = fileWithSalt(2)
+        val typed = PASSPHRASE.toCharArray()
+        Unlock.Passphrase(typed).use { unlock ->
+            for (bytes in listOf(newest, older, newest, older)) assertTrue(reader.isComplete(bytes, unlock))
+        }
+        assertEquals(2, keys.derived)
+        // The caller's array is its own to clear.
+        assertEquals(PASSPHRASE, String(typed))
+    }
+
+    @Test
+    fun `an unlock still works after a phone had too little memory`() {
+        val keys = Counting().apply { noRoom = true }
+        val reader = BackupReader(keys)
+        val bytes = fileWithSalt(1)
+        val unlock = Unlock.Passphrase(PASSPHRASE.toCharArray())
+
+        assertThrows(BackupFileException::class.java) { reader.isComplete(bytes, unlock) }
+        keys.noRoom = false
+        assertTrue(reader.isComplete(bytes, unlock))
+    }
+
+    @Test
+    fun `a cleared unlock is a mistake of the caller, never a wrong passphrase`() {
+        val reader = BackupReader()
+        val bytes = fileWithSalt(1)
+        val unlock = Unlock.Passphrase(PASSPHRASE.toCharArray())
+        val key = checkNotNull(reader.keyOf(reader.header(bytes.inputStream()), unlock))
+        val copy = key.bytes.copyOf()
+
+        unlock.clear()
+
+        assertThrows(IllegalStateException::class.java) { reader.isComplete(bytes, unlock) }
+        assertThrows(IllegalStateException::class.java) { reader.isComplete(fileWithSalt(2), unlock) }
+        // A key handed out stays whole: it may still be on its way into a wrapped file.
+        assertArrayEquals(copy, key.bytes)
+        assertTrue(unlock.isEmpty())
     }
 
     @Test

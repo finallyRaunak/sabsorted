@@ -1,5 +1,6 @@
 package com.itoolverse.sabsorted.backup.file
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import java.io.ByteArrayInputStream
@@ -8,6 +9,7 @@ import java.io.FilterInputStream
 import java.io.InputStream
 import java.io.SequenceInputStream
 import java.security.MessageDigest
+import kotlin.coroutines.CoroutineContext
 
 /**
  * Reads a backup. A file is a stranger's: it is held to every limit, at most one record is held at a time, and it
@@ -36,7 +38,7 @@ class BackupReader internal constructor(
             when (unlock) {
                 Unlock.None -> refuse(FileProblem.WRONG_PASSPHRASE_OR_DAMAGED)
                 is Unlock.Key -> unlock.key
-                is Unlock.Passphrase -> derived(header, settings, unlock)
+                is Unlock.Passphrase -> unlock.keyFor(header.salt, settings, keys)
             }
         if (!opens(key.bytes, header)) refuse(FileProblem.WRONG_PASSPHRASE_OR_DAMAGED)
         return key
@@ -84,13 +86,16 @@ class BackupReader internal constructor(
         each: suspend (BackupRecord) -> Unit,
     ): ReadEnd {
         while (true) {
-            currentCoroutineContext().ensureActive()
+            val context = currentCoroutineContext()
+            context.ensureActive()
             // Only the reading is inside: what [each] throws is not damage.
             val record =
                 try {
-                    records.next()
+                    records.next(context)
                 } catch (refused: BackupFileException) {
                     throw refused
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
                 } catch (
                     // Tink, the inflater and the JSON reader each fail in their own way, all of which mean one thing.
                     @Suppress("TooGenericExceptionCaught", "SwallowedException") failed: Exception,
@@ -102,14 +107,6 @@ class BackupReader internal constructor(
             if (record is BackupRecord.End) return ReadEnd.Complete(record.messages, records.skipped())
         }
     }
-
-    private fun derived(
-        header: BackupHeader,
-        settings: Argon2Settings,
-        unlock: Unlock.Passphrase,
-    ): BackupKey =
-        unlock.derived?.takeIf { it.settings == settings && it.salt.contentEquals(header.salt) }
-            ?: keys.derive(unlock.chars, header.salt, settings).also { unlock.derived = it }
 
     private fun opens(
         key: ByteArray,
@@ -179,8 +176,10 @@ private class Records(
     fun skipped(): Map<SkipReason, Int> = if (unknown == 0) emptyMap() else mapOf(SkipReason.UNKNOWN_RECORD to unknown)
 
     /** The next record of a known type. END only when all of the file is as it says. */
-    fun next(): BackupRecord {
+    fun next(context: CoroutineContext): BackupRecord {
         while (true) {
+            // A long run of records that are passed over can be stopped too.
+            context.ensureActive()
             val length = data.readInt()
             val type = data.readUnsignedByte()
             if (++seen > limits.maxRecords) refuse(FileProblem.OVER_LIMIT)
@@ -206,14 +205,13 @@ private class Records(
                 if (!due.isDue) messages++
             }
 
-            is BackupRecord.Mms -> {
+            is BackupRecord.OfMessage -> {
                 due.start(record)
                 if (!due.isDue) messages++
             }
 
             else -> {
                 due.end()
-                if (record is BackupRecord.Sms) messages++
                 if (record == null) unknown++
             }
         }
