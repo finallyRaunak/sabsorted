@@ -57,6 +57,10 @@ class World:
             return all(self.call(name) for name in START_CALLS)
         return True
 
+    def state(self):
+        self.process()
+        return {} if "says nothing" in self.faults else {"unverified": 0}
+
     def kill(self):
         self.alive = False
 
@@ -234,7 +238,7 @@ class World:
                                        delete=delete, thread_of=lambda *a: 1),
                    mock.patch.multiple(bkp_device, send=self.send,
                                        wait_for=lambda bench, name, seconds=0: self.answers.get(name),
-                                       ask=lambda bench, name, **a: self.process() and {}),
+                                       ask=lambda bench, name, **a: self.state()),
                    mock.patch.multiple(bkp_marker, start=lambda bench: (set(), {}), look=lambda *a: {},
                                        judged=lambda found: marked))
         with contextlib.ExitStack() as entered:
@@ -395,6 +399,9 @@ class DeathTest(unittest.TestCase):
 
         self.assertIs(False, found["pass"])
         self.assertFalse(found["finished"])
+
+    def test_a_state_that_does_not_say_how_many_are_unverified_is_not_finished(self):
+        self.assertIs(False, death("backup", "says nothing")["finished"])
 
     def test_alerts_are_judged(self):
         found = death("restore", "rings")

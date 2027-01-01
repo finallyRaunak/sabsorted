@@ -102,7 +102,7 @@ def death(flow, when, call, nth):
     final = bkp_judge.judge(flow.expected, after)
     alerts = flow.alerts(after)
     # A restore that was already done may answer that it added nothing: the store is what counts.
-    finished = rested and state is not None and flow.done(again) and state.get("unverified", 0) == 0
+    finished = rested and state is not None and flow.done(again) and state.get("unverified") == 0
     failed = bool(answer and answer.get("failed"))
     crashes = bench.crashes()
     bad = failed or not finished or crashes or any(
