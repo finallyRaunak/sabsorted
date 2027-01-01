@@ -3,11 +3,13 @@ package com.itoolverse.sabsorted.backup.restore
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import com.itoolverse.sabsorted.backup.Locks
 import com.itoolverse.sabsorted.backup.file.Argon2Settings
+import com.itoolverse.sabsorted.backup.file.BackupFileException
 import com.itoolverse.sabsorted.backup.file.BackupKey
 import com.itoolverse.sabsorted.backup.file.BackupRecord
 import com.itoolverse.sabsorted.backup.file.FileBox
 import com.itoolverse.sabsorted.backup.file.FilePart
 import com.itoolverse.sabsorted.backup.file.FileParty
+import com.itoolverse.sabsorted.backup.file.FileProblem
 import com.itoolverse.sabsorted.backup.file.FileSendState
 import com.itoolverse.sabsorted.backup.file.ReadEnd
 import com.itoolverse.sabsorted.backup.file.RecordSource
@@ -63,6 +65,7 @@ internal class FakeFiles : RestoreFiles {
         unlock: Unlock,
     ): RecordSource {
         real?.let { return it(file) }
+        if (needsKey && unlock == Unlock.None) throw BackupFileException(FileProblem.WRONG_PASSPHRASE_OR_DAMAGED)
         val opened = this.file
         return object : RecordSource {
             override val id = opened.id
@@ -84,6 +87,9 @@ internal class FakeFiles : RestoreFiles {
 
     /** Whether the phone can keep a key at all. */
     var canWrap = true
+
+    /** As a real protected file: it then opens only with something that unlocks it. */
+    var needsKey = false
 
     /** The wrapped keys there are on the phone. */
     val keys = mutableSetOf<Byte>()
