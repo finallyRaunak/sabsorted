@@ -22,6 +22,10 @@ android.permission.RECEIVE_MMS
 android.permission.RECEIVE_WAP_PUSH
 android.permission.POST_NOTIFICATIONS
 
+# Backups in the Documents folder, only up to Android 9.
+android.permission.WRITE_EXTERNAL_STORAGE
+android.permission.READ_EXTERNAL_STORAGE
+
 # Added by WorkManager, which goes on with the first import. A restart of the phone is also heard by the app itself.
 android.permission.RECEIVE_BOOT_COMPLETED
 android.permission.FOREGROUND_SERVICE

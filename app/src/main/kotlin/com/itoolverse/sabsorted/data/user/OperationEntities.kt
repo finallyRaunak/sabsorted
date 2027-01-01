@@ -1,5 +1,5 @@
-// Work that must not be half done: sends, drafts and downloads (DATA-20, DATA-21). In user.db, so that a rebuild
-// of what can be made again never touches it.
+// Work that must not be half done: sends, drafts, downloads, backups, restores and removals (DATA-20 to DATA-31).
+// In user.db, so that a rebuild of what can be made again never touches it.
 
 package com.itoolverse.sabsorted.data.user
 
@@ -9,7 +9,7 @@ import androidx.room3.Index
 import androidx.room3.PrimaryKey
 import com.itoolverse.sabsorted.data.model.MessageKind
 
-enum class OperationType { SEND, MMS_DOWNLOAD }
+enum class OperationType { SEND, MMS_DOWNLOAD, DELETE_FOREVER, RESTORE, BACKUP }
 
 enum class OperationState { WAITING, RUNNING, PAUSED, DONE, FAILED }
 
@@ -142,4 +142,62 @@ data class ChatSimRow(
     @ColumnInfo(name = "sim_sub_id") val simSubId: Int,
 ) {
     override fun toString() = "ChatSimRow($simSubId)"
+}
+
+/**
+ * One message to remove for good. [binAt] is what its note said when the removal was asked for. [isStarted] is saved
+ * before Android's store is asked to delete it, so that what is then missing is known to be this message.
+ */
+@Entity(tableName = "delete_item", primaryKeys = ["operation_id", "decision_id"])
+@Suppress("LongParameterList") // One value for each column.
+data class DeleteItemRow(
+    @ColumnInfo(name = "operation_id") val operationId: Long,
+    @ColumnInfo(name = "decision_id") val decisionId: Long,
+    val kind: MessageKind,
+    @ColumnInfo(name = "provider_id") val providerId: Long,
+    @ColumnInfo(name = "exact_print") val exactPrint: String,
+    @ColumnInfo(name = "automatic") val isAutomatic: Boolean,
+    @ColumnInfo(name = "bin_at") val binAt: Long?,
+    @ColumnInfo(name = "started") val isStarted: Boolean = false,
+    @ColumnInfo(name = "done") val isDone: Boolean = false,
+) {
+    override fun toString() = "DeleteItemRow($operationId, $decisionId)"
+}
+
+enum class RestoreSource { BACKUP, XML }
+
+/** [headerHash] tells the file again. [writingTrId] is on the one picture message that may be half written. */
+@Entity(tableName = "restore_state")
+@Suppress("LongParameterList") // One value for each column.
+class RestoreStateRow(
+    @PrimaryKey @ColumnInfo(name = "operation_id") val operationId: Long,
+    val source: RestoreSource,
+    @ColumnInfo(name = "file_uri") val fileUri: String,
+    @ColumnInfo(name = "header_hash") val headerHash: String,
+    @ColumnInfo(name = "wrapped_key") val wrappedKey: ByteArray?,
+    @ColumnInfo(name = "with_settings") val withSettings: Boolean,
+    @ColumnInfo(name = "messages_only") val messagesOnly: Boolean,
+    @ColumnInfo(name = "writing_record") val writingRecord: Int? = null,
+    @ColumnInfo(name = "writing_tr_id") val writingTrId: String? = null,
+    val added: Int = 0,
+    val skipped: Int = 0,
+) {
+    override fun toString() = "RestoreStateRow($operationId)"
+}
+
+/** A backup this install made, or began to make: [verifiedAt] is null until it was read back and found whole. */
+@Entity(tableName = "backup_file", indices = [Index("name", unique = true)])
+@Suppress("LongParameterList") // One value for each column.
+data class BackupFileRow(
+    @PrimaryKey(autoGenerate = true) val seq: Long = 0,
+    val name: String,
+    val uri: String? = null,
+    @ColumnInfo(name = "created_at") val createdAt: Long,
+    @ColumnInfo(name = "message_count") val messageCount: Int? = null,
+    @ColumnInfo(name = "verified_at") val verifiedAt: Long? = null,
+    @ColumnInfo(name = "needs_answer") val needsAnswer: Boolean = false,
+    /** Whether it was made with a passphrase. */
+    @ColumnInfo(name = "protected") val isProtected: Boolean,
+) {
+    override fun toString() = "BackupFileRow($seq)"
 }

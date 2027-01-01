@@ -57,6 +57,14 @@
     <string name="alert_storage_low">Storage is almost full</string>
     <string name="alert_storage_low_text">Free up space so that new messages can be saved.</string>
     <string name="alert_role_lost">SabSorted is no longer your SMS app. Its alerts are off.</string>
+    <string name="alert_backup_failed">Backup did not work</string>
+    <string name="alert_backup_failed_text">Open SabSorted to see why and to try again.</string>
+    <string name="alert_backup_paused">Backup is paused</string>
+    <string name="alert_backup_paused_text">Your phone is low on storage. Delete some files so that backups can go on.</string>
+    <string name="alert_backup_old">No backup for two weeks</string>
+    <string name="alert_backup_old_text">Open SabSorted to back up now.</string>
+    <string name="alert_backup_smaller">The new backup is much smaller</string>
+    <string name="alert_backup_smaller_text">Your older backups are kept. Open SabSorted to choose what happens next.</string>
     <string name="alert_code_copied">Code copied</string>
     <string name="alert_copy_unlock">Unlock your phone, then tap Copy again</string>
     <string name="alert_copy_in_app">Open SabSorted to copy the code</string>

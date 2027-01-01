@@ -13,6 +13,24 @@ data class ClockStep(
     val highestMms: Long,
 )
 
+/** The clock went back from [fromMs] to [toMs], [elapsedMs] after boot number [bootCount]. */
+data class BinStep(
+    val toMs: Long,
+    val fromMs: Long,
+    val elapsedMs: Long,
+    val bootCount: Int,
+)
+
+/** When a jump of the clock was last seen: by the clock, and by time since boot number [bootCount]. */
+data class ClockJump(
+    val seenAtMs: Long,
+    val elapsedMs: Long,
+    val bootCount: Int,
+)
+
+/** What the person was told of backups. */
+enum class BackupAlert { FAILED, OLD, SMALLER }
+
 /** What holds for this phone alone and is never in a backup. Some of it is personal. */
 @Suppress("LongParameterList") // One for each thing kept.
 class PhoneState(
@@ -51,6 +69,17 @@ class PhoneState(
     val isMmsCreatorTrusted: Boolean? = null,
     /** The last time the clock went back by more than an hour. */
     val clockStep: ClockStep? = null,
+    /** Time since boot at [lastSeenMs], within [lastSeenBoot]: tells a clock that only went on from one that jumped. */
+    val lastSeenElapsedMs: Long? = null,
+    val lastSeenBoot: Int? = null,
+    /** Automatic removal waits because the clock jumped; null when it does not. */
+    val jump: ClockJump? = null,
+    /** A step back that what was binned since is still to be corrected for. */
+    val binStep: BinStep? = null,
+    /** The address of the folder the person picked for backups; null for the Documents folder. */
+    val backupFolder: String? = null,
+    /** The alerts on backups made since the last good one. */
+    val backupTold: Set<BackupAlert> = emptySet(),
 ) {
     fun copy(
         simCountries: Map<Int, String> = this.simCountries,
@@ -71,6 +100,12 @@ class PhoneState(
         isSmsCreatorTrusted: Boolean? = this.isSmsCreatorTrusted,
         isMmsCreatorTrusted: Boolean? = this.isMmsCreatorTrusted,
         clockStep: ClockStep? = this.clockStep,
+        lastSeenElapsedMs: Long? = this.lastSeenElapsedMs,
+        lastSeenBoot: Int? = this.lastSeenBoot,
+        jump: ClockJump? = this.jump,
+        binStep: BinStep? = this.binStep,
+        backupFolder: String? = this.backupFolder,
+        backupTold: Set<BackupAlert> = this.backupTold,
     ) = PhoneState(
         simCountries,
         ownNumbers,
@@ -90,6 +125,12 @@ class PhoneState(
         isSmsCreatorTrusted,
         isMmsCreatorTrusted,
         clockStep,
+        lastSeenElapsedMs,
+        lastSeenBoot,
+        jump,
+        binStep,
+        backupFolder,
+        backupTold,
     )
 
     override fun toString() = "PhoneState(content hidden)"

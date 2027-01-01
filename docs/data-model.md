@@ -43,7 +43,7 @@ In short: Android keeps the messages, SabSorted keeps notes about them, and when
 | Now, against "last seen" | What happens to automatic bin removal |
 |------|------|
 | More than 7 days later | Suspended (`purge_suspended`) until the person opens the recycle bin or confirms the limit. Removal then waits for the next run |
-| Earlier, or 1 to 7 days later | A hold starts: `jump_seen_at` is set to now, and nothing is removed until a day after it. A further step backwards starts it again; a further step forwards of 1 to 7 days does not. The first removal run at least a day after it goes ahead and clears it |
+| Earlier, or 1 to 7 days later | A hold starts: `jump_seen_at` is set to now, with time since boot, and nothing is removed until a day after it. Any further jump starts it again, or two jumps could pass for a day. While the phone was not restarted the day is measured by time since boot. The first removal run at least a day after it goes ahead and clears it |
 | Otherwise | Nothing changes |
 
 **No jump** is when the phone was not restarted in between and time since boot went on by as much as the clock, give or take a minute; then nothing changes, however long the app did not run. Without this a phone that gets few messages would never empty its bin. A step back of less than a minute is an ordinary correction and changes nothing **(Proposed)**.
@@ -285,7 +285,7 @@ The database holds `message_decision`, `chat_decision`, `sender_rule`, `sender_c
 | `mms_download` | `operation_id`, `provider_id`, `transaction_id`, `content_location`, `sim_sub_id`, `write_id`, `state`, `expires_at`, `pdu_file` (of the current attempt), `is_reported` (Android said it is whole), `asked_elapsed`, `boot_count`, `new_provider_id`, `code_alerted`, `ack_state` | key `operation_id`; unique (`provider_id`) |
 | `delete_item` | `operation_id`, `decision_id`, `kind`, `provider_id`, `exact_print`, `automatic`, `bin_at`, `started`, `done` | key (`operation_id`, `decision_id`) |
 | `restore_state` | `operation_id`, `source` (`BACKUP`, `XML`), `file_uri`, `header_hash`, `wrapped_key` (empty without a passphrase), `with_settings`, `messages_only`, `writing_record`, `writing_tr_id`, `added`, `skipped` | key `operation_id` |
-| `backup_file` | `seq` (running number), `name`, `uri`, `created_at`, `message_count`, `verified_at`, `needs_answer` | key `seq`; unique `name` |
+| `backup_file` | `seq` (running number), `name`, `uri`, `created_at`, `message_count`, `verified_at`, `needs_answer`, `protected` (made with a passphrase) | key `seq`; unique `name` |
 | `chat_sim` | `chat_key`, `sim_slot`, `sim_sub_id` | key `chat_key` |
 
 `send.body` and `attachment_files` are kept while the state is anything but `SENT` or `DELIVERED`, also for `FAILED` and `UNKNOWN`: without the SMS role Android hides those rows, and the text must still show. They are cleared when the message is sent, goes back to a draft, or is deleted for good. With the role, the message is shown once, from Android's store.
@@ -872,7 +872,7 @@ All three licences are [compatible with GPL-3.0](https://www.gnu.org/licenses/li
 | Derivation | [Argon2id](https://www.rfc-editor.org/rfc/rfc9106.html), 64 MiB memory, 3 passes, 4 lanes, 16-byte random salt, 32-byte key **(Proposed)**. This is the RFC's second recommended setting |
 | No passphrase | `kdf` 0: a new random 32-byte key for every file, kept in the header as its `salt`. Nothing is derived, so it works on a phone with little memory |
 | Hint | Optional, at most 100 characters and 400 bytes of UTF-8. Kept on the phone and readable in the header of each file. Refused when it contains the passphrase, upper and lower case taken as equal. Never logged |
-| On the phone | One private file, `backup_key`, says which it is: no file, backup was never turned on; "no passphrase"; or the key set. It is replaced in one write (`DATA-38`). A file that is there but cannot be read counts as "passphrase lost", never as "no passphrase". The passphrase is not stored. The derived key, salt and settings are stored together, the key wrapped by an [Android Keystore](https://developer.android.com/privacy-and-security/keystore) key that needs no unlock prompt, so weekly backups run alone |
+| On the phone | One private file, `backup_key`, says which it is: no file, backup was never turned on; "no passphrase"; or the key set. Turning backup off keeps it, so turning it on again never loses the passphrase in silence; only the person's own "remove the passphrase" does. It is replaced in one write (`DATA-38`). A file that is there but cannot be read counts as "passphrase lost", never as "no passphrase". The passphrase is not stored. The derived key, salt and settings are stored together, the key wrapped by an [Android Keystore](https://developer.android.com/privacy-and-security/keystore) key that needs no unlock prompt, so weekly backups run alone |
 | Wrapped key unreadable | Ask for the passphrase again |
 | New phone | The file, and the passphrase if it has one, are enough. Nothing from the old phone is needed |
 | Lost passphrase | The files cannot be opened by anyone |

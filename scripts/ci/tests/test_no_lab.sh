@@ -39,7 +39,7 @@ apk assets/a.txt "nothing of interest" utf-8
 check "clean APK" pass "No Lab code"
 
 for text in Lcom/itoolverse/sabsorted/lab/LabLog\; com.itoolverse.sabsorted.lab.LabActivity lab_home_title \
-    com/itoolverse/sabsorted/parser/fixtures/MadeUpSms com/google/crypto/tink/Aead org/bouncycastle/crypto/Digest \
+    com/itoolverse/sabsorted/parser/fixtures/MadeUpSms \
     androidx/navigation3/runtime/NavKey androidx.navigation3.runtime.NavEntry; do
     for entry in classes.dex AndroidManifest.xml resources.arsc; do
         for encoding in utf-8 utf-16-le; do
@@ -58,7 +58,7 @@ check "library version file" fail "META-INF"
 # R8 renames classes, so the APK says nothing; the mapping file still holds the original names.
 apk assets/a.txt "nothing of interest" utf-8
 for name in com.itoolverse.sabsorted.lab.LabLog com.itoolverse.sabsorted.parser.fixtures.MadeUpSms \
-    com.google.crypto.tink.Aead org.bouncycastle.util.encoders.Hex \
+    androidx.navigation3.ui.NavDisplay \
     androidx.navigation3.runtime.NavKey; do
     { cat "$tmp/clean.txt"; echo "$name -> a.c:"; } > "$tmp/mapping.txt"
     check "renamed $name" fail "$name"

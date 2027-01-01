@@ -63,6 +63,24 @@ private val PHONE_STATE_FIELDS: List<PreferenceField<PhoneState, *>> =
         optionalBooleanField("is_sms_creator_trusted", { isSmsCreatorTrusted }, { copy(isSmsCreatorTrusted = it) }),
         optionalBooleanField("is_mms_creator_trusted", { isMmsCreatorTrusted }, { copy(isMmsCreatorTrusted = it) }),
         stringField("clock_step", { clockStep }, { copy(clockStep = it) }, ::clockStepOf, ::storedStep),
+        optionalLongField("last_seen_elapsed", { lastSeenElapsedMs }, { copy(lastSeenElapsedMs = it) }),
+        optionalIntField("last_seen_boot", { lastSeenBoot }, { copy(lastSeenBoot = it) }),
+        stringField("jump_seen_at", { jump }, { copy(jump = it) }, ::jumpOf, ::storedJump),
+        stringField("bin_step", { binStep }, { copy(binStep = it) }, ::binStepOf, ::storedBinStep),
+        stringField(
+            "backup_folder",
+            { backupFolder },
+            { copy(backupFolder = it) },
+            { stored -> stored.ifEmpty { null } },
+            { it.orEmpty() },
+        ),
+        stringSetField(
+            "backup_told",
+            { backupTold },
+            { copy(backupTold = it) },
+            { stored -> stored.mapNotNull { enumNamed<BackupAlert>(it) }.toSet() },
+            { told, _ -> told.map { it.name }.toSet() },
+        ),
     )
 
 private fun storedStep(step: ClockStep?): String =
@@ -82,6 +100,24 @@ private fun storedStep(step: ClockStep?): String =
 private fun clockStepOf(stored: String): ClockStep? =
     stored.split(STEP_SEPARATOR).mapNotNull(String::toLongOrNull).takeIf { it.size == 6 }?.let {
         ClockStep(it[0], it[1], it[2], it[3].toInt(), it[4], it[5])
+    }
+
+private fun storedBinStep(step: BinStep?): String =
+    step?.run { listOf(toMs, fromMs, elapsedMs, bootCount).joinToString(STEP_SEPARATOR) }.orEmpty()
+
+@Suppress("MagicNumber") // The places of storedBinStep.
+private fun binStepOf(stored: String): BinStep? =
+    stored.split(STEP_SEPARATOR).mapNotNull(String::toLongOrNull).takeIf { it.size == 4 }?.let {
+        BinStep(it[0], it[1], it[2], it[3].toInt())
+    }
+
+private fun storedJump(jump: ClockJump?): String =
+    jump?.run { listOf(seenAtMs, elapsedMs, bootCount).joinToString(STEP_SEPARATOR) }.orEmpty()
+
+@Suppress("MagicNumber") // The places of storedJump.
+private fun jumpOf(stored: String): ClockJump? =
+    stored.split(STEP_SEPARATOR).mapNotNull(String::toLongOrNull).takeIf { it.size == 3 }?.let {
+        ClockJump(it[0], it[1], it[2].toInt())
     }
 
 private fun afterDamage() =
