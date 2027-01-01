@@ -85,7 +85,12 @@ class FileKeyFile(
     private fun keySet(protection: Protection.Passphrase): ByteArray {
         val key = protection.key
         // A longer one would make a file that no longer reads back.
-        check(protection.hint.orEmpty().toByteArray().size <= MAX_HINT_BYTES)
+        check(
+            protection.hint
+                .orEmpty()
+                .toByteArray()
+                .size <= MAX_HINT_BYTES,
+        )
         val out = ByteArrayOutputStream()
         DataOutputStream(out).apply {
             writeInt(key.settings.memoryKib)
