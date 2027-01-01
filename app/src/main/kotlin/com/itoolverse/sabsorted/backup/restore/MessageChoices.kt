@@ -1,0 +1,267 @@
+// The choices a file holds of single messages, joined to the phone's notes (DATA-31). What the person chose on
+// this phone wins, and no message ends up hidden more often than the file or the phone had it.
+
+package com.itoolverse.sabsorted.backup.restore
+
+import androidx.room3.withWriteTransaction
+import com.itoolverse.sabsorted.backup.file.BackupRecord
+import com.itoolverse.sabsorted.data.db.DatabaseAccess
+import com.itoolverse.sabsorted.data.db.requireUser
+import com.itoolverse.sabsorted.data.decisions.CatchUp
+import com.itoolverse.sabsorted.data.decisions.PAGE
+import com.itoolverse.sabsorted.data.decisions.WriterLock
+import com.itoolverse.sabsorted.data.identity.OwnNumbers
+import com.itoolverse.sabsorted.data.identity.PRINT_RECIPE
+import com.itoolverse.sabsorted.data.identity.printsOf
+import com.itoolverse.sabsorted.data.model.MessageKind
+import com.itoolverse.sabsorted.data.model.MessageRef
+import com.itoolverse.sabsorted.data.model.StoredMessage
+import com.itoolverse.sabsorted.data.store.MessageStore
+import com.itoolverse.sabsorted.data.store.PhoneClock
+import com.itoolverse.sabsorted.data.user.MessageDecisionRow
+import com.itoolverse.sabsorted.data.user.UserDatabase
+import com.itoolverse.sabsorted.parser.Category
+
+private enum class Hidden(
+    val column: String,
+) {
+    BINNED("binned"),
+    ARCHIVED("archived"),
+    SPAM("spam"),
+    ;
+
+    fun of(note: BackupRecord.MessageNote): Long? =
+        when (this) {
+            BINNED -> note.binAt
+            ARCHIVED -> note.archivedAt
+            SPAM -> note.markedSpamAt
+        }
+
+    fun isOn(note: MessageDecisionRow): Boolean =
+        when (this) {
+            BINNED -> note.binAt
+            ARCHIVED -> note.archivedAt
+            SPAM -> note.markedSpamAt
+        } != null
+}
+
+/** Noted while the file is gone through once, before any of them is applied. */
+internal fun noteChoice(
+    scratch: Scratch,
+    note: BackupRecord.MessageNote,
+) {
+    val n = note.n
+    if (n == null) {
+        note.exactPrint?.let { scratch.run("INSERT INTO orphan (print) VALUES (?)", it) }
+    } else {
+        scratch.run(
+            "INSERT INTO note (n, binned, archived, spam) VALUES (?, ?, ?, ?)",
+            n,
+            note.binAt != null,
+            note.archivedAt != null,
+            note.markedSpamAt != null,
+        )
+    }
+}
+
+@Suppress("LongParameterList") // What it reads and writes.
+internal class MessageChoices(
+    private val store: MessageStore,
+    private val databases: DatabaseAccess,
+    private val lock: WriterLock,
+    private val catchUp: CatchUp,
+    private val clock: PhoneClock,
+    private val own: OwnNumbers,
+) {
+    /** Decisions left out for a name this version does not know. */
+    var unknown = 0
+        private set
+
+    /** Applies [notes], at most [PAGE]. [recipe] is that of the file's prints. */
+    suspend fun apply(
+        notes: List<BackupRecord.MessageNote>,
+        pairing: Pairing,
+        scratch: Scratch,
+        recipe: Int?,
+    ) {
+        val refs = notes.mapNotNull { note -> note.n?.let(pairing::partnerOf)?.ref }
+        val found = if (refs.isEmpty()) emptyList() else store.read(refs).orSilent()
+        val messages = found.associateBy { it.ref }
+        lock.withLock {
+            ensure(catchUp.runLocked())
+            databases.requireUser { user ->
+                user.withWriteTransaction {
+                    val info = checkNotNull(user.dao().info())
+                    val turn = Turn(user, scratch, info.lastChange)
+                    notes.forEach { note ->
+                        val n = note.n
+                        if (n == null) {
+                            if (recipe == PRINT_RECIPE) turn.waiting(note)
+                            return@forEach
+                        }
+                        val partner = pairing.partnerOf(n) ?: return@forEach
+                        val message = messages[partner.ref] ?: return@forEach
+                        // The id may hold another message by now: nothing is put on that one.
+                        if (printsOf(message, own).exact != pairing.phonePrintOf(partner.ref)) return@forEach
+                        turn.put(n, note, message, partner.isCompatibleOnly)
+                    }
+                    if (turn.last > info.lastChange) user.dao().putInfo(info.copy(lastChange = turn.last))
+                }
+            }
+            ensure(catchUp.runLocked())
+        }
+    }
+
+    private fun ensure(isThere: Boolean) {
+        if (!isThere) throw Halt(RestoreProblem.DATA_UNAVAILABLE)
+    }
+
+    // One transaction on user.db. Each note takes its own change number, in the order of the file, which is the
+    // order the person made the decisions in.
+    private inner class Turn(
+        private val user: UserDatabase,
+        private val scratch: Scratch,
+        before: Long,
+    ) {
+        /** The change number last taken. */
+        var last = before
+            private set
+
+        suspend fun put(
+            n: Int,
+            note: BackupRecord.MessageNote,
+            message: StoredMessage,
+            isCompatibleOnly: Boolean,
+        ) {
+            val mine = user.dao().notesAt(message.ref.kind, listOf(message.ref.id)).singleOrNull()
+            val prints = printsOf(message, own)
+            val base =
+                mine ?: MessageDecisionRow(
+                    kind = message.ref.kind,
+                    providerId = message.ref.id,
+                    fingerprint = prints.fingerprint,
+                    exactPrint = prints.exact,
+                    recipe = PRINT_RECIPE,
+                    dateMs = message.dateMs,
+                    changeSeq = 0,
+                )
+            val merged =
+                when {
+                    // What the person has acted on stays as it is, also where it is empty.
+                    base.decidedAt != null -> base.copy(country = base.country ?: note.country)
+
+                    else -> joined(n, base, note, isCompatibleOnly, message)
+                }
+            val isNothing = mine == null && !merged.holdsDecision && merged.country == null
+            if (merged == mine || isNothing) return
+            val number = ++last
+            val isNewlyDecided = merged.decidedAt != null && base.decidedAt == null
+            val row =
+                merged.copy(changeSeq = number, decidedSeq = if (isNewlyDecided) number else merged.decidedSeq)
+            if (mine == null) user.dao().insertNote(row) else user.dao().updateNote(row)
+        }
+
+        // A message that is only compatible may be another: it gets nothing that hides it (DATA-42).
+        @Suppress("CyclomaticComplexMethod") // One line for each field of a note.
+        private suspend fun joined(
+            n: Int,
+            base: MessageDecisionRow,
+            note: BackupRecord.MessageNote,
+            isCompatibleOnly: Boolean,
+            message: StoredMessage,
+        ): MessageDecisionRow {
+            val hide =
+                if (isCompatibleOnly) {
+                    emptySet()
+                } else {
+                    Hidden.entries.filterTo(
+                        HashSet(),
+                    ) { may(it, n, base, note) }
+                }
+            val correction = named<Category>(note.correctedCategory)
+            if (correction == null && note.correctedCategory != null) unknown++
+            val merged =
+                base.copy(
+                    starredAt = base.starredAt ?: note.starredAt,
+                    correctedCategory = base.correctedCategory ?: correction,
+                    notSpamAt = base.notSpamAt ?: note.notSpamAt,
+                    keptAt = base.keptAt ?: note.keptAt,
+                    country = base.country ?: note.country,
+                    archivedAt = base.archivedAt ?: note.archivedAt.takeIf { Hidden.ARCHIVED in hide },
+                    markedSpamAt = base.markedSpamAt ?: note.markedSpamAt.takeIf { Hidden.SPAM in hide },
+                    // The days in the bin count from now.
+                    binAt = base.binAt ?: clock.nowMs().takeIf { Hidden.BINNED in hide },
+                )
+            val isBinnedNow = merged.binAt != null && base.binAt == null
+            val isDecided = merged.holdsDecision && merged.copy(country = base.country) != base
+            return merged.copy(
+                identicalCount = if (isBinnedNow) identical(message) else merged.identicalCount,
+                decidedAt = if (isDecided) note.decidedAt ?: clock.nowMs() else note.decidedAt,
+            )
+        }
+
+        private suspend fun may(
+            hidden: Hidden,
+            n: Int,
+            base: MessageDecisionRow,
+            note: BackupRecord.MessageNote,
+        ): Boolean {
+            if (hidden.of(note) == null || hidden.isOn(base)) return false
+            val now =
+                user
+                    .dao()
+                    .notesByFingerprint(listOf(base.fingerprint))
+                    .count { it.exactPrint == base.exactPrint && hidden.isOn(it) }
+            val inFile =
+                scratch.number(
+                    "SELECT COUNT(*) FROM note t JOIN file f ON f.n = t.n " +
+                        "WHERE f.print = (SELECT print FROM file WHERE n = ?) AND t.${hidden.column} = 1",
+                    n,
+                ) ?: 0
+            return now < inFile
+        }
+
+        private fun identical(message: StoredMessage): Int {
+            val print = printsOf(message, own).exact
+            return scratch
+                .number("SELECT COUNT(*) FROM phone WHERE kind = ? AND print = ?", message.ref.kind.name, print)
+                ?.toInt() ?: 1
+        }
+
+        // For a message the file does not hold: it waits for one, as any note whose message is away.
+        @Suppress("ReturnCount") // Each early answer is a note too incomplete to wait.
+        suspend fun waiting(note: BackupRecord.MessageNote) {
+            val kind = named<MessageKind>(note.kind) ?: return Unit.also { unknown++ }
+            val fingerprint = note.fingerprint ?: return
+            val print = note.exactPrint ?: return
+            val date = note.date ?: return
+            val held = user.dao().notesByFingerprint(listOf(fingerprint)).count { it.exactPrint == print }
+            val wanted = scratch.number("SELECT COUNT(*) FROM orphan WHERE print = ?", print) ?: 0
+            if (held >= wanted) return
+            val number = ++last
+            user.dao().insertNote(
+                MessageDecisionRow(
+                    kind = kind,
+                    providerId = null,
+                    fingerprint = fingerprint,
+                    exactPrint = print,
+                    recipe = PRINT_RECIPE,
+                    dateMs = date,
+                    starredAt = note.starredAt,
+                    archivedAt = note.archivedAt,
+                    binAt = note.binAt?.let { clock.nowMs() },
+                    identicalCount = note.identicalCount,
+                    correctedCategory = named<Category>(note.correctedCategory),
+                    country = note.country,
+                    notSpamAt = note.notSpamAt,
+                    markedSpamAt = note.markedSpamAt,
+                    decidedAt = note.decidedAt ?: clock.nowMs(),
+                    keptAt = note.keptAt,
+                    unmatchedSince = clock.nowMs(),
+                    decidedSeq = number,
+                    changeSeq = number,
+                ),
+            )
+        }
+    }
+}
