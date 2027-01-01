@@ -215,6 +215,7 @@ class RestoreSettingsTest {
             files.canWrap = false
             owed(isProtected = true)
             engine.goOn()
+            files.needsKey = true
 
             assertEquals(true, engine.retrySettings())
         }
