@@ -4,18 +4,24 @@ package com.itoolverse.sabsorted.backup.run
 
 import androidx.work.Constraints
 import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequest
 import androidx.work.PeriodicWorkRequest
 import androidx.work.WorkManager
 import java.util.concurrent.TimeUnit
 
 internal const val WEEKLY_WORK = "weekly"
 internal const val OVERDUE_WORK = "overdue"
+internal const val AGAIN_WORK = "backup-again"
 
 private const val WEEK_DAYS = 7L
 
 interface BackupScheduler {
     /** The weekly job and the daily look for a late one. Safe at every start. */
     fun schedule()
+
+    /** One more try, soon, of a backup that a process left. */
+    fun again()
 }
 
 // No retry rule: Android refuses one on a job that waits for the phone to be idle.
@@ -45,5 +51,11 @@ class WorkBackupScheduler(
         val policy = ExistingPeriodicWorkPolicy.UPDATE
         manager().enqueueUniquePeriodicWork(WEEKLY_WORK, policy, weeklyRequest())
         manager().enqueueUniquePeriodicWork(OVERDUE_WORK, policy, overdueRequest())
+    }
+
+    override fun again() {
+        val constraints = Constraints.Builder().setRequiresBatteryNotLow(true).build()
+        val request = OneTimeWorkRequest.Builder(AgainBackupWorker::class.java).setConstraints(constraints).build()
+        manager().enqueueUniqueWork(AGAIN_WORK, ExistingWorkPolicy.KEEP, request)
     }
 }

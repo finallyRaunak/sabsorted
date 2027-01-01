@@ -55,8 +55,18 @@ internal fun isOverdue(
     now: Long,
 ) = lastGoodAt == null || now - lastGoodAt > OVERDUE_MS || lastGoodAt - now > DAY_MS
 
-/** Somebody asked the run to end for a moment. */
+/** The run is to end for a moment, or to start again. */
 private class Stopped : RuntimeException()
+
+/** Backup was turned off under a run that it had started. */
+private class SwitchedOff : RuntimeException()
+
+/** The [number]th run that came to an end of its own: what it held, and how it ended. */
+private class Answer(
+    val number: Long,
+    val holds: Long,
+    val end: RunEnd,
+)
 
 /** What a run reads and writes. */
 @Suppress("LongParameterList") // One for each thing asked of the app.
@@ -90,36 +100,74 @@ class StepBackupRunner(
     /** The [changes] that a good backup has taken into account. */
     @Volatile
     private var covered = 0L
+    private val moves = AtomicLong()
+    private val offs = AtomicLong()
+
+    /** Read and written only while [runs] is held, but for the number, which a tap looks at. */
+    @Volatile
+    private var answer: Answer? = null
     private val running = MutableStateFlow(false)
     val isRunning: StateFlow<Boolean> = running.asStateFlow()
 
     private val operations = BackupOperation(parts.databases, parts.clock::nowMs)
     private val writing = FileWriting(parts.content, parts.databases, parts.places)
-    val rotation = Rotation(parts.databases, parts.places)
+    private val due = Due(parts)
+    val rotation = Rotation(parts.databases, parts.places, parts.keyFile)
 
     override suspend fun run(
         reason: RunReason,
         outOfTime: () -> Boolean,
     ): RunEnd =
         withContext(dispatcher) {
-            if (!runs.tryLock()) return@withContext RunEnd.Busy
-            try {
-                turns(reason, outOfTime)
-            } finally {
-                runs.unlock()
+            when {
+                reason == RunReason.ASKED -> {
+                    asked(outOfTime)
+                }
+
+                !runs.tryLock() -> {
+                    RunEnd.Busy
+                }
+
+                else -> {
+                    try {
+                        turns(reason, outOfTime)
+                    } finally {
+                        runs.unlock()
+                    }
+                }
             }
         }
+
+    // A tap during a run waits for it. Its end answers the tap when it held what there was to hold then.
+    private suspend fun asked(outOfTime: () -> Boolean): RunEnd {
+        val wanted = changes.get()
+        val before = answer?.number ?: 0
+        return runs.withLock {
+            val last = answer?.takeIf { it.number > before && it.holds >= wanted }
+            last?.end ?: turns(RunReason.ASKED, outOfTime)
+        }
+    }
 
     /** Something a backup holds was changed. Told inside [stopFor], before a stopped run goes on. */
     fun changed() {
         changes.incrementAndGet()
     }
 
+    /** The picked folder changed: the run in hand is not to go on into the one before. */
+    fun folderMoved() {
+        changes.incrementAndGet()
+        moves.incrementAndGet()
+    }
+
+    fun switchedOff() {
+        offs.incrementAndGet()
+    }
+
     /** A backup that holds what [changed] told of: waits for a running one, and is done when that one did. */
     suspend fun runForChange() {
         val wanted = changes.get()
         withContext(dispatcher) {
-            runs.withLock { if (covered < wanted) turns(RunReason.ASKED) { false } }
+            runs.withLock { if (covered < wanted) turns(RunReason.CHANGE) { false } }
         }
     }
 
@@ -128,17 +176,31 @@ class StepBackupRunner(
         outOfTime: () -> Boolean,
     ): RunEnd {
         var end: RunEnd? = null
+        var holds = 0L
+        // Asked once: a run that was stopped and starts again is still the one that was wanted.
+        var isTaken = false
         while (end == null) {
             stoppers.first { it == 0 }
             parts.locks.backup.withLock {
                 try {
-                    if (stoppers.value == 0) end = locked(reason, outOfTime)
+                    if (stoppers.value == 0) {
+                        holds = changes.get()
+                        end =
+                            guarded {
+                                rotation.dropUnfinished()
+                                rotation.rotate()
+                                isTaken = isTaken || isWanted(reason)
+                                if (isTaken) carryOut(reason, outOfTime) else RunEnd.NotWanted
+                            }
+                    }
                 } finally {
                     running.value = false
                 }
             }
         }
-        return checkNotNull(end)
+        val ended = checkNotNull(end)
+        if (ended != RunEnd.NotWanted) answer = Answer((answer?.number ?: 0) + 1, holds, ended)
+        return ended
     }
 
     override suspend fun <T> stopFor(work: suspend () -> T): T {
@@ -152,31 +214,31 @@ class StepBackupRunner(
         }
     }
 
-    /** At a start of the app: removes what a run that died left. Does nothing beside a running one. */
-    suspend fun cleanUp() {
+    /**
+     * At a start of the app: removes what a run that died left. True when it ended a backup that a process had
+     * left, which is then to be made again. Does nothing beside a running one.
+     */
+    suspend fun cleanUp(): Boolean =
         withContext(dispatcher) {
-            if (!parts.locks.backup.tryLock()) return@withContext
+            if (!parts.locks.backup.tryLock()) return@withContext false
             try {
+                val isLeft = operations.endLeft()
                 parts.content.clear()
                 rotation.dropUnfinished()
                 rotation.rotate()
+                isLeft
             } catch (ignored: DatabaseUnavailable) {
                 // The next run does it.
+                false
             } finally {
                 parts.locks.backup.unlock()
             }
         }
-    }
 
     // Null when the run was stopped, and is to start again.
-    private suspend fun locked(
-        reason: RunReason,
-        outOfTime: () -> Boolean,
-    ): RunEnd? =
+    private suspend fun guarded(run: suspend () -> RunEnd?): RunEnd? =
         try {
-            rotation.dropUnfinished()
-            rotation.rotate()
-            if (isWanted(reason)) carryOut(reason, outOfTime) else RunEnd.NotWanted
+            run()
         } catch (ignored: DatabaseUnavailable) {
             RunEnd.Failed(BackupProblem.DATA_UNAVAILABLE)
         } catch (ignored: SettingsUnavailable) {
@@ -186,9 +248,10 @@ class StepBackupRunner(
     private suspend fun isWanted(reason: RunReason): Boolean {
         if (parts.keyFile.state() == KeyState.NEVER_ON) return false
         return when (reason) {
-            RunReason.ASKED -> true
+            RunReason.ASKED, RunReason.CHANGE -> true
+            RunReason.AGAIN -> operations.takeSecondTry()
             RunReason.WEEKLY -> isSwitchedOn()
-            RunReason.OVERDUE -> isSwitchedOn() && isOverdue(lastGood()?.verifiedAt, parts.clock.nowMs())
+            RunReason.OVERDUE -> isSwitchedOn() && due.take()
         }
     }
 
@@ -208,13 +271,16 @@ class StepBackupRunner(
         running.value = true
         val operation = operations.start()
         return try {
-            backUp()
+            backUp(reason)
             operations.end(operation, OperationState.DONE, null)
             parts.alerts.good(isAsked = parts.databases.requireUser { db -> db.backups().all().any { it.needsAnswer } })
             RunEnd.Done
         } catch (stopped: Stopped) {
             operations.end(operation, OperationState.WAITING, null)
             null
+        } catch (off: SwitchedOff) {
+            operations.end(operation, OperationState.WAITING, null)
+            RunEnd.NotWanted
         } catch (cancelled: CancellationException) {
             withContext(NonCancellable) {
                 if (outOfTime()) {
@@ -261,7 +327,8 @@ class StepBackupRunner(
             parts.notes.write(counts.copy(bytesNeeded = bytesNeeded(), bytesFree = parts.places.freeBytes()))
         }
         operations.end(operation, state, problem)
-        if (reason != RunReason.ASKED) {
+        // Nothing is told of an automatic run once backup is off.
+        if (reason.isAutomatic && isSwitchedOn()) {
             parts.alerts.failed(problem, lastGood()?.verifiedAt ?: operation.createdAt, parts.clock.nowMs())
         }
         return RunEnd.Failed(problem)
@@ -291,14 +358,21 @@ class StepBackupRunner(
         if (!condition) throw RunFailed(problem)
     }
 
-    // Between two records: a stop asked for, or the job cancelled, ends the run here.
-    private suspend fun check() {
-        currentCoroutineContext().ensureActive()
-        if (stoppers.value > 0) throw Stopped()
+    // Between two steps and two records: what ends a run here.
+    private fun checkFor(reason: RunReason): suspend () -> Unit {
+        val moved = moves.get()
+        val off = offs.get()
+        return {
+            currentCoroutineContext().ensureActive()
+            if (stoppers.value > 0 || moves.get() != moved) throw Stopped()
+            // A run that started with the switch on ends with it. A tap is carried out whatever the switch says.
+            if (reason != RunReason.ASKED && offs.get() != off) throw SwitchedOff()
+        }
     }
 
-    private suspend fun backUp() {
+    private suspend fun backUp(reason: RunReason) {
         val taken = changes.get()
+        val check = checkFor(reason)
         val protection = checkReady()
         val stamp =
             FileStamp(parts.clock.nowMs(), parts.appVersion, protection) {
@@ -309,12 +383,12 @@ class StepBackupRunner(
         try {
             val record = reserve(stamp)
             val file = create(record)
-            val written = writing.write(file, stamp, ::check)
-            writing.verify(file, stamp, written.written, ::check)
+            val written = writing.write(file, stamp, check)
+            writing.verify(file, stamp, written.written, check)
             check()
             val shown = parts.places.publish(file) ?: throw RunFailed(BackupProblem.WRITE_FAILED)
             if (!parts.access.isReady()) throw RunFailed(BackupProblem.NO_ROLE)
-            markGood(record.seq, shown.name, written.written.messages)
+            markGood(record.seq, shown.name, written)
             isGood = true
             covered = taken
             tidy(written)
@@ -368,8 +442,9 @@ class StepBackupRunner(
     private suspend fun markGood(
         seq: Long,
         name: String,
-        messages: Int,
+        file: WrittenFile,
     ) {
+        val messages = file.written.messages
         parts.databases.requireUser { db ->
             db.withWriteTransaction {
                 val all = db.backups().all()
@@ -377,7 +452,13 @@ class StepBackupRunner(
                 // One question at a time: a second mark would keep more files than the four.
                 val isDrop = before != null && messages * 2L < before && all.none { it.needsAnswer }
                 val row = all.first { it.seq == seq }
-                val good = row.copy(messageCount = messages, verifiedAt = parts.clock.nowMs(), needsAnswer = isDrop)
+                val good =
+                    row.copy(
+                        messageCount = messages,
+                        verifiedAt = parts.clock.nowMs(),
+                        needsAnswer = isDrop,
+                        bytes = file.bytes,
+                    )
                 db.backups().deleteOtherOfName(name, seq)
                 db.backups().update(good.copy(name = name))
             }
@@ -386,7 +467,10 @@ class StepBackupRunner(
 
     private suspend fun note(file: WrittenFile) {
         val notSaved = parts.notSaved()
+        val held = parts.notes.counts.value
         val counts = RunCounts(file.leftOutParts, file.notDownloaded, notSaved, file.bytes)
-        parts.notes.write(counts.copy(unreadable = file.unreadable))
+        parts.notes.write(
+            counts.copy(unreadable = file.unreadable, triedFor = held.triedFor, triedDay = held.triedDay),
+        )
     }
 }

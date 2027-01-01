@@ -7,6 +7,7 @@ import com.itoolverse.sabsorted.data.model.MessageRef
 import com.itoolverse.sabsorted.data.settings.BackupAlert
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -15,6 +16,7 @@ import kotlinx.coroutines.job
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.yield
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
@@ -261,4 +263,75 @@ class SwitchedBackupsTest {
             )
             assertEquals(1, files())
         }
+
+    // A weekly run held at its first read.
+    private fun CoroutineScope.held(go: CompletableDeferred<Unit>): Pair<Deferred<RunEnd>, CompletableDeferred<Unit>> {
+        val reached = CompletableDeferred<Unit>()
+        world.store.afterRead = { if (reached.complete(Unit)) go.await() }
+        return async { world.runner.run(RunReason.WEEKLY) } to reached
+    }
+
+    @Test
+    fun `turning off does not wait for the run in hand, which then ends`() =
+        runBlocking {
+            world.messages(3)
+            val go = CompletableDeferred<Unit>()
+            val (run, reached) = held(go)
+            withTimeout(5_000) { reached.await() }
+
+            assertTrue(withTimeoutOrNull(2_000) { backups.turnOff() } == true)
+            go.complete(Unit)
+
+            assertEquals(RunEnd.NotWanted, run.await())
+            assertEquals(0, files())
+        }
+
+    @Test
+    fun `choosing a folder does not wait for the run in hand, which starts again`() =
+        runBlocking {
+            world.messages(3)
+            val go = CompletableDeferred<Unit>()
+            val (run, reached) = held(go)
+            withTimeout(5_000) { reached.await() }
+
+            assertTrue(withTimeoutOrNull(2_000) { backups.useFolder("made-up-tree") } == true)
+            go.complete(Unit)
+            run.await()
+            settle()
+
+            assertEquals(1, files())
+        }
+
+    @Test
+    fun `a run that fails after backup was turned off tells nothing`() =
+        runBlocking {
+            world.messages(3)
+            var isOff = false
+            world.folder.step = {
+                if (it == "before publish" && !isOff) {
+                    isOff = true
+                    runBlocking { backups.turnOff() }
+                    world.folder.files.clear()
+                }
+            }
+
+            assertTrue(world.run(RunReason.WEEKLY) is RunEnd.Failed)
+
+            assertTrue(world.alerts.problems.isEmpty())
+        }
+
+    @Test
+    fun `turned off while it is being turned on stays off`() {
+        neverOn()
+        var other: Thread? = null
+        world.keyFile.afterState = {
+            other = thread { runBlocking { backups.turnOff() } }.also { it.join(300) }
+        }
+
+        runBlocking { backups.turnOn() }
+        other?.join()
+        runBlocking { settle() }
+
+        assertFalse(status().isOn)
+    }
 }

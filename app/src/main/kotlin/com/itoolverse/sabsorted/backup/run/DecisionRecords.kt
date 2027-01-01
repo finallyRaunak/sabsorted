@@ -7,6 +7,7 @@ import com.itoolverse.sabsorted.backup.ContentMessage
 import com.itoolverse.sabsorted.backup.file.BackupRecord
 import com.itoolverse.sabsorted.data.db.DatabaseAccess
 import com.itoolverse.sabsorted.data.db.requireUser
+import com.itoolverse.sabsorted.data.model.MessageRef
 import com.itoolverse.sabsorted.data.user.MessageDecisionRow
 import com.itoolverse.sabsorted.data.user.UserDatabase
 import java.util.Locale
@@ -16,26 +17,46 @@ private class Noted(
     val exactPrint: String,
 )
 
+private class Wanted(
+    val id: Long,
+    val exactPrint: String,
+)
+
+private fun MessageDecisionRow.ref() = providerId?.let { MessageRef(kind, it) }
+
 /**
  * The number that the message of each note has in the file, so that the note names it and identical ones keep
- * their own. [notes] are those there were before the reading: each message is matched as it is handed over, as
- * the rest of the app matches a note to a message.
+ * their own. A note of [notes], those there were before the reading, is matched as its message is handed over,
+ * as the rest of the app matches one. A note made during the reading is given to its message by ref.
  */
 internal class NoteNumbers(
     notes: List<MessageDecisionRow>,
 ) {
-    private val wanted = notes.filter { it.providerId != null }.groupBy { it.kind to it.providerId }
+    private val wanted =
+        HashMap<MessageRef, MutableList<Wanted>>().apply {
+            notes.forEach { note ->
+                note.ref()?.let { getOrPut(it) { mutableListOf() } += Wanted(note.id, note.exactPrint) }
+            }
+        }
     private val found = HashMap<Long, Noted>()
+    private val others = HashMap<MessageRef, Noted>()
 
     fun add(message: ContentMessage) {
-        wanted[message.ref.kind to message.ref.id]
-            .orEmpty()
-            .filter { message.matches(it.exactPrint) }
-            .forEach { found[it.id] = Noted(message.record.n, it.exactPrint) }
+        val notes = wanted[message.ref]
+        if (notes == null) {
+            others[message.ref] = Noted(message.record.n, message.exactPrint)
+        } else {
+            notes
+                .filter { message.matches(it.exactPrint) }
+                .forEach { found[it.id] = Noted(message.record.n, it.exactPrint) }
+        }
     }
 
     /** Null unless the note's message was handed over, and the note is still of it. */
-    fun of(note: MessageDecisionRow): Int? = found[note.id]?.takeIf { it.exactPrint == note.exactPrint }?.n
+    fun of(note: MessageDecisionRow): Int? {
+        val noted = found[note.id] ?: note.ref()?.let(others::get)
+        return noted?.takeIf { it.exactPrint == note.exactPrint }?.n
+    }
 }
 
 private fun String.lower() = lowercase(Locale.ROOT)

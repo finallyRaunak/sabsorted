@@ -55,8 +55,40 @@ internal class BackupOperation(
         state: OperationState,
         problem: BackupProblem?,
     ) {
-        databases.requireUser {
-            it.backups().move(operation.id, OperationState.RUNNING, state, owner, now(), problem?.name)
+        databases.requireUser { db ->
+            db.withWriteTransaction {
+                val dao = db.backups()
+                val moved = dao.move(operation.id, OperationState.RUNNING, state, owner, now(), problem?.name)
+                if (moved > 0) dao.setAttempts(operation.id, 0)
+            }
         }
     }
+
+    /**
+     * Ends the one that a process left while it ran. True the first time in a row: it is then to be made again.
+     * Only for a caller that knows no run is going on.
+     */
+    suspend fun endLeft(): Boolean =
+        databases.requireUser { db ->
+            db.withWriteTransaction {
+                val dao = db.backups()
+                val left = dao.operation()?.takeIf { it.state == OperationState.RUNNING }
+                if (left != null) {
+                    dao.move(left.id, left.state, OperationState.WAITING, owner, now(), null)
+                    dao.setAttempts(left.id, left.attempts + 1)
+                }
+                left?.attempts == 0
+            }
+        }
+
+    /** Takes the one further try of a backup that was left. False when it was taken, or nothing is left. */
+    suspend fun takeSecondTry(): Boolean =
+        databases.requireUser { db ->
+            db.withWriteTransaction {
+                val dao = db.backups()
+                val left = dao.operation()?.takeIf { it.state in UNFINISHED && it.attempts == 1 }
+                if (left != null) dao.setAttempts(left.id, 2)
+                left != null
+            }
+        }
 }

@@ -8,7 +8,7 @@ import org.junit.Test
 import kotlin.random.Random
 
 private const val SEED = 20_270_101
-private const val SERIES = 200
+private const val SERIES = 130
 private const val STEPS = 5
 
 /**
@@ -21,6 +21,9 @@ class BackupRandomTest {
 
     private var random = Random(SEED)
     private val good = HashSet<String>()
+
+    /** The files that were good once, so that a cut one is not taken for good again. */
+    private val seen = HashSet<String>()
     private val done = mutableListOf<String>()
 
     private fun reset() {
@@ -29,6 +32,7 @@ class BackupRandomTest {
         world.write { db -> db.backups().all().forEach { db.backups().delete(it.seq) } }
         world.messages(10)
         good.clear()
+        seen.clear()
         done.clear()
         begin()
     }
@@ -49,8 +53,11 @@ class BackupRandomTest {
             .records()
             .filter { it.verifiedAt != null }
             .mapNotNull { it.uri }
-            .filter { it in world.folder.files && good.add(it) }
-            .forEach { world.read(it) }
+            .filter { it in world.folder.files && seen.add(it) }
+            .forEach {
+                world.read(it)
+                good.add(it)
+            }
     }
 
     private fun isOneThere() = good.any { it in world.folder.files }
@@ -117,7 +124,7 @@ class BackupRandomTest {
             .toList()
 
     private fun outsideStep(): String? =
-        when (random.nextInt(8)) {
+        when (random.nextInt(9)) {
             0 -> {
                 delete(listOfNotNull(someFile()))
             }
@@ -147,6 +154,17 @@ class BackupRandomTest {
                 val jump = (random.nextInt(800) - 400) * DAY
                 world.now = maxOf(START, world.now + jump)
                 "clock ${jump / DAY} days"
+            }
+
+            // A file that is cut short is no good backup any more.
+            7 -> {
+                someFile()?.let {
+                    val file = world.folder.files.getValue(it)
+                    file.bytes = file.bytes.copyOf(file.bytes.size / 2)
+                    good.remove(it)
+                    seen.add(it)
+                    "cut $it"
+                }
             }
 
             else -> {

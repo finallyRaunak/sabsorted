@@ -21,7 +21,19 @@ enum class BackupProblem {
     DATA_UNAVAILABLE,
 }
 
-enum class RunReason { WEEKLY, OVERDUE, ASKED }
+/**
+ * [ASKED] is a tap of "Back up now", [CHANGE] follows a change of the switch, the passphrase or the folder, and
+ * [AGAIN] is the further try of a backup that a process left. The others are the jobs.
+ */
+enum class RunReason(
+    internal val isAutomatic: Boolean,
+) {
+    WEEKLY(true),
+    OVERDUE(true),
+    ASKED(false),
+    CHANGE(false),
+    AGAIN(true),
+}
 
 sealed interface RunEnd {
     data object Done : RunEnd
@@ -74,6 +86,12 @@ data class BackupStatus(
 interface Backups {
     val status: Flow<BackupStatus>
 
+    /**
+     * For the start step of the app: removes what a run that died left, schedules the jobs, and asks once for a
+     * backup that a process left unfinished.
+     */
+    suspend fun atStart()
+
     suspend fun turnOn(): Boolean
 
     /** Clears [typed]. False when it was refused or could not be kept. */
@@ -84,8 +102,16 @@ interface Backups {
 
     suspend fun removePassphrase(): Boolean
 
+    /** Waits for no run: an automatic one in hand ends between two steps. */
     suspend fun turnOff(): Boolean
 
+    /**
+     * Waits for no run: the one in hand sees the change between two steps and starts again.
+     *
+     * A call into the store or the folder that never returns cannot be ended. The run that made it then keeps
+     * its turn: no new backup starts, and [setPassphrase], [removePassphrase], [answerDrop] and whatever stops
+     * a run first (removals, a restore) wait for it, until the process ends.
+     */
     suspend fun useFolder(tree: Uri): Boolean
 
     fun backUpNow()

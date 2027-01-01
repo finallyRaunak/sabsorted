@@ -63,6 +63,13 @@ abstract class BackupDao {
         error: String?,
     ): Int
 
+    /** How often in a row a process left the operation while it ran. */
+    @Query("UPDATE operation SET attempts = :attempts WHERE id = :id")
+    abstract suspend fun setAttempts(
+        id: Long,
+        attempts: Int,
+    )
+
     /** A restore that is going on now; one that waits holds no lock and stops no backup. */
     @Query("SELECT EXISTS (SELECT 1 FROM operation WHERE type = 'RESTORE' AND state = 'RUNNING')")
     abstract suspend fun isRestoreRunning(): Boolean

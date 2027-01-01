@@ -19,6 +19,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -400,5 +401,23 @@ class PhoneContentTest {
         assertNull(mms.parts.single().text)
         assertEquals(300_000L, mms.parts.single().size)
         assertEquals(long, bytes[1 to 0]?.decodeToString())
+    }
+
+    @Test
+    fun `a picture message deleted while it could not be read is not counted`() {
+        pictures(1)
+        store.broken += MessageRef(MessageKind.MMS, 1)
+        real.onCall = { if (it == "stubsAt") real.remove(MessageRef(MessageKind.MMS, 1)) }
+
+        assertEquals(0, done().unreadable)
+    }
+
+    @Test
+    fun `nothing set aside stays when the reading is broken off`() {
+        real.add(storedMms(parts = listOf(content.filePart(1, 0, PICTURE))))
+
+        assertThrows(IllegalStateException::class.java) { read { error("made-up") } }
+
+        assertTrue(!folder.root.resolve("spool").exists())
     }
 }

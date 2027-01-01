@@ -59,9 +59,14 @@ class FakeSettings : SettingsRepository {
 
 class FakeScheduler : BackupScheduler {
     var scheduled = 0
+    var again = 0
 
     override fun schedule() {
         scheduled++
+    }
+
+    override fun again() {
+        again++
     }
 }
 
@@ -139,6 +144,7 @@ class BackupWorld : ExternalResource() {
 
     /** Null makes the count of the messages that were not saved fail. */
     var notSaved: Int? = 2
+    var notSavedFails: (() -> Exception)? = null
 
     var driver = CrashingDriver()
         private set
@@ -195,7 +201,10 @@ class BackupWorld : ExternalResource() {
                     override fun zone(): ZoneId = ZoneOffset.UTC
                 },
                 "1.0.0",
-                { checkNotNull(notSaved) { "made-up failure" } },
+                {
+                    notSavedFails?.let { throw it() }
+                    checkNotNull(notSaved) { "made-up failure" }
+                },
             )
         runner = StepBackupRunner(parts, Dispatchers.Unconfined)
     }

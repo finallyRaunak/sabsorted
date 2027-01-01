@@ -74,7 +74,7 @@ class FakeFolder : BackupPlaces {
     override fun open(uri: String): InputStream? =
         at("open") {
             denied?.let { throw it() }
-            files[uri]?.let { ByteArrayInputStream(it.bytes) }
+            files[uri]?.takeIf { isThere }?.let { ByteArrayInputStream(it.bytes) }
         }
 
     override fun publish(file: PlacedFile) =

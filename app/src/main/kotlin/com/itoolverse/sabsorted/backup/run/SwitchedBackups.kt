@@ -109,6 +109,12 @@ class SwitchedBackups(
         )
     }
 
+    override suspend fun atStart() {
+        val isLeft = runner.cleanUp()
+        jobs.schedule()
+        if (isLeft) jobs.again()
+    }
+
     override suspend fun turnOn(): Boolean =
         switching.withLock {
             // Only a phone that never had backup gets a key file here: a lost or set passphrase stays.
@@ -128,7 +134,10 @@ class SwitchedBackups(
     override suspend fun turnOff(): Boolean =
         switching.withLock {
             val isSaved = settings.update { it.copy(weeklyBackup = false) }
-            if (isSaved) parts.alerts.off()
+            if (isSaved) {
+                runner.switchedOff()
+                parts.alerts.off()
+            }
             isSaved
         }
 
@@ -145,7 +154,7 @@ class SwitchedBackups(
             // Checked before anything is derived.
             val isFine = checkPassphrase(typed, typed, kept) == null && keys.canDerive
             val key = if (isFine) derived(typed) else null
-            key != null && switching.withLock { write(Protection.Passphrase(key, kept)) }
+            key != null && write(Protection.Passphrase(key, kept))
         } finally {
             typed.fill('\u0000')
         }
@@ -161,19 +170,22 @@ class SwitchedBackups(
         }
 
     override suspend fun removePassphrase(): Boolean =
-        switching.withLock {
-            when (withContext(dispatcher) { keyFile.state() }) {
+        withContext(dispatcher) {
+            when (keyFile.state()) {
                 KeyState.NEVER_ON -> false
                 KeyState.OPEN -> true
-                KeyState.PROTECTED, KeyState.LOST -> write(Protection.None)
+                KeyState.PROTECTED, KeyState.LOST -> null
             }
-        }
+        } ?: write(Protection.None)
 
-    // A running backup ends with the set it began with, so it is stopped and a new one made.
+    // A running backup ends with the set it began with, so it is stopped and a new one made. The switch is held
+    // only once the run has ended, so that turning off never waits for a run.
     private suspend fun write(protection: Protection): Boolean {
         val isWritten =
             runner.stopFor {
-                withContext(dispatcher) { keyFile.write(protection) }.also { if (it) runner.changed() }
+                switching.withLock {
+                    withContext(dispatcher) { keyFile.write(protection) }.also { if (it) runner.changed() }
+                }
             }
         if (isWritten) {
             keyChanges.update { it + 1 }
@@ -187,14 +199,12 @@ class SwitchedBackups(
 
     internal suspend fun useFolder(tree: String): Boolean {
         val isUsed =
-            runner.stopFor {
-                val isTaken =
-                    withContext(dispatcher) { parts.places.useFolder(tree) } &&
-                        phone.update { it.copy(backupFolder = tree) }
-                if (isTaken) runner.changed()
-                isTaken
-            }
-        if (isUsed && withContext(dispatcher) { keyFile.state() } != KeyState.NEVER_ON) backUpForChange()
+            withContext(dispatcher) { parts.places.useFolder(tree) } &&
+                phone.update { it.copy(backupFolder = tree) }
+        if (isUsed) {
+            runner.folderMoved()
+            if (withContext(dispatcher) { keyFile.state() } != KeyState.NEVER_ON) backUpForChange()
+        }
         return isUsed
     }
 

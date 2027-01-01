@@ -18,6 +18,9 @@ data class RunCounts(
     val bytesFree: Long? = null,
     /** Messages left out as the store never gave them. */
     val unreadable: Int = 0,
+    /** Why an automatic backup was last tried, and on which day of the phone's calendar. */
+    val triedFor: DueFor? = null,
+    val triedDay: Long? = null,
 )
 
 interface BackupNotes {
@@ -41,7 +44,8 @@ class FileBackupNotes(
         held.value = counts
         val values =
             with(counts) {
-                listOf(leftOutParts, notDownloaded, notSaved, lastBytes, bytesNeeded, bytesFree, unreadable)
+                listOf(leftOutParts, notDownloaded, notSaved, lastBytes) +
+                    listOf(bytesNeeded, bytesFree, unreadable, triedFor, triedDay)
             }
         runCatching {
             files.folderOf(file).mkdirs()
@@ -61,6 +65,8 @@ class FileBackupNotes(
                 values[4].toLongOrNull(),
                 values[5].toLongOrNull(),
                 values.getOrNull(6)?.toInt() ?: 0,
+                DueFor.entries.firstOrNull { it.name == values.getOrNull(7) },
+                values.getOrNull(8)?.toLongOrNull(),
             )
         }.getOrDefault(RunCounts())
 }
