@@ -162,7 +162,9 @@ internal class Pairing(
         )
         // A whole record that is a message of the phone to the letter: nothing comes before that.
         if (!isCut) pairByPrint(message.n, kind, "print", prints.exact, isCompatibleOnly = false)
-        if (isPartial) noteFits(message)
+        // One whose claim is borne out has its message. Looking for fits as well would read every picture of its
+        // second again for each record of that second.
+        if (isPartial && claim == null) noteFits(message)
         noteCompatible(message, prints.fingerprint, prints.exact)
     }
 
@@ -186,7 +188,7 @@ internal class Pairing(
         claim: String,
         message: FileMessage,
     ): Boolean {
-        val id = scratch.number("SELECT MIN(id) FROM phone WHERE kind = 'MMS' AND print = ?", claim)
+        val id = scratch.number("SELECT id FROM phone WHERE kind = 'MMS' AND print = ? LIMIT 1", claim)
         val found = id?.let { read(listOf(MessageRef(MessageKind.MMS, it))).singleOrNull() }
         return found != null && agrees(found, message)
     }
@@ -262,7 +264,7 @@ internal class Pairing(
             val ids =
                 scratch.rows(
                     "SELECT id FROM phone WHERE kind = 'MMS' AND date_ms >= ? AND date_ms < ? AND paired = 0 " +
-                        "AND id > ? ORDER BY id LIMIT $PAGE",
+                        "AND +id > ? ORDER BY +id LIMIT $PAGE",
                     second,
                     second + SECOND,
                     after,
@@ -350,9 +352,11 @@ internal class Pairing(
     ) {
         var after = 0L
         while (true) {
+            // CROSS JOIN keeps the first table outside, so that the search stops at the first one found.
             val n =
                 scratch.number(
-                    "SELECT MIN(t.n) FROM $table t JOIN file f ON f.n = t.n WHERE t.n > ? AND f.pair_id IS NULL",
+                    "SELECT t.n FROM $table t CROSS JOIN file f ON f.n = t.n " +
+                        "WHERE t.n > ? AND f.pair_id IS NULL ORDER BY t.n LIMIT 1",
                     after,
                 ) ?: return
             after = n
@@ -363,7 +367,7 @@ internal class Pairing(
     // Only when it cannot be another: one message fits, or all that fit are identical. What was left out cannot
     // be compared, so the one it pairs with is not certainly it.
     private fun pairFit(n: Int) {
-        val unpaired = "FROM fit t JOIN phone p ON p.kind = 'MMS' AND p.id = t.id WHERE t.n = ? AND p.paired = 0"
+        val unpaired = "FROM fit t CROSS JOIN phone p ON p.kind = 'MMS' AND p.id = t.id WHERE t.n = ? AND p.paired = 0"
         if (scratch.number("SELECT COUNT(DISTINCT p.print) $unpaired", n) != 1L) return
         val id = checkNotNull(scratch.number("SELECT MIN(p.id) $unpaired", n))
         pair(n, MessageKind.MMS.name, id, isCompatibleOnly = true)
@@ -377,7 +381,7 @@ internal class Pairing(
         val id =
             scratch
                 .rows(
-                    "SELECT p.id FROM compatible t JOIN phone p ON p.kind = t.kind AND p.id = t.id " +
+                    "SELECT p.id FROM compatible t CROSS JOIN phone p ON p.kind = t.kind AND p.id = t.id " +
                         "WHERE t.n = ? AND p.paired = 0 LIMIT 2",
                     n,
                 ) { it.getLong(0) }
@@ -385,7 +389,7 @@ internal class Pairing(
         // Records that are paired already want no other.
         val claims =
             scratch.number(
-                "SELECT COUNT(*) FROM compatible t JOIN file f ON f.n = t.n " +
+                "SELECT COUNT(*) FROM compatible t CROSS JOIN file f ON f.n = t.n " +
                     "WHERE t.kind = ? AND t.id = ? AND f.pair_id IS NULL",
                 kind,
                 id,

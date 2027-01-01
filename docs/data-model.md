@@ -43,10 +43,12 @@ In short: Android keeps the messages, SabSorted keeps notes about them, and when
 | Now, against "last seen" | What happens to automatic bin removal |
 |------|------|
 | More than 7 days later | Suspended (`purge_suspended`) until the person opens the recycle bin or confirms the limit. Removal then waits for the next run. A hold starts too, as in the next row, so that no code is taken for a day old by the wrong time |
-| Earlier, or 1 to 7 days later | A hold starts: `jump_seen_at` is set to now, with time since boot, and nothing is removed until a day after it. Any further jump starts it again, or two jumps could pass for a day. While the phone was not restarted the day is measured by time since boot. The first removal run at least a day after it goes ahead and clears it |
+| Earlier, or 1 to 7 days later (exactly a day included) | A hold starts: `jump_seen_at` is set to now, with time since boot, and nothing is removed until a day after it. Any further jump starts it again, or two jumps could pass for a day. While the phone was not restarted the day is measured by time since boot. The first removal run at least a day after it goes ahead and clears it |
 | Otherwise | Nothing changes |
 
 **No jump** is when the phone was not restarted in between and time since boot went on by as much as the clock, give or take a minute; then nothing changes, however long the app did not run. Without this a phone that gets few messages would never empty its bin. A step back of less than a minute is an ordinary correction and changes nothing **(Proposed)**.
+
+**Small steps are added up.** While the phone is not restarted, steps of more than a minute against time since boot are summed in `phone_state`, forward ones added and back ones taken off, never below nothing, in the same write as "last seen". When the sum reaches a day a hold starts, and when it passes 7 days removal is suspended, as for one jump of that size. Once such a hold is over the sum starts again **(Proposed)**.
 
 So the first start after a jump never removes anything.
 
@@ -62,7 +64,7 @@ There are five kinds. They differ in who may delete them and what a repair may d
 | Derived data | Category, reason, tags, warnings, extracted values, sender match, search index | `derived.db` | The app, at any time | Delete it all and rebuild | Migrate, or delete and rebuild |
 | User decisions | Star, archive, pin, mute, correction, bin entry, "Not spam", blocked and trusted senders, spam rules, category order, settings | `user.db`, and DataStore for settings and category order | Only the person | Never delete. A damaged file is set aside and kept | Migrate only |
 | Operations | Work in progress, drafts, held incoming messages | `user.db`, and small files | The app, when the work is finished | Never delete unfinished work | Migrate only |
-| Phone-only state | Consent, app lock switch, backup folder grant, wrapped backup key, import position, SIM choice per chat, confirmed bin limit, last seen time, whether the app has been the default before, `jump_seen_at`, `purge_suspended`, `restore_suspends_purge` (the same by a restore, which lifts only its own), `sim_country`, `own_number` with the sets of numbers there were before, `recent_searches`, a copy of the alert floor | DataStore file `phone_state`, `user.db` (SIM choice), `derived.db` (import position) | The app, or the person | Fall back to the safe value: consent not given, ask again | Migrate |
+| Phone-only state | Consent, app lock switch, backup folder grant, wrapped backup key, import position, SIM choice per chat, confirmed bin limit, last seen time, the clock steps added up, whether the app has been the default before, `jump_seen_at`, `purge_suspended`, `restore_suspends_purge` (the same by a restore, which lifts only its own), `sim_country`, `own_number` with the sets of numbers there were before, `recent_searches`, a copy of the alert floor | DataStore file `phone_state`, `user.db` (SIM choice), `derived.db` (import position) | The app, or the person | Fall back to the safe value: consent not given, ask again | Migrate |
 
 Message text also sits in the search index, in drafts and in a held incoming message. Those copies are deleted with the message.
 
@@ -970,12 +972,17 @@ It runs weekly, only while charging, idle and with enough battery, and can be st
 | 2 | Choose a name no file has. Record it in `backup_file`, unverified, **before** creating the file | the operation | A record, no file | Drop the record |
 | 3 | Create the file and save its `uri`, and the name it was given, before writing into it. From Android 10, in `Documents`, it is made [pending](https://developer.android.com/reference/android/provider/MediaStore.MediaColumns), so no other app sees it | the record | An empty file known by name | Remove it (by name only if it is empty), drop the record |
 | 4 | Stream records, compressed and encrypted | record with `uri` | A cut-off file | Remove that file; old backups untouched |
-| 5 | Flush and close, reopen, decrypt everything, check `END` and counts against what was written. Then make a pending file visible | | Not verified | Remove, write again |
-| 6 | Check the role again. Set `verified_at`, and in the same write `needs_answer` if the file holds less than half the messages of the last verified one | the checked file | Not marked | Same as step 5 |
-| 7 | Delete verified backups beyond the newest two, by `seq`. While a record has `needs_answer`, none from before it; the mark moves on as below | `verified_at` | Three files remain | Delete the extra one next run |
+| 5 | Flush and close, reopen, decrypt everything, check `END` and counts against what was written, and take the SHA-256 of the whole file | | Not verified | Remove, write again |
+| 6 | Check that no restore runs, make a pending file visible, check the role again. Then, in one step that no stop, switch-off, folder change or restore gets between, set `verified_at`, `digest`, what the file is without, and `needs_answer` if the file holds less than half the messages of the last verified one | the checked file | Not marked | Same as step 5 |
+| 7 | Delete verified backups beyond the newest two, by `seq`, each only when it is certain which file it is, as below. While a record has `needs_answer`, none from before it; the mark moves on as below | `verified_at` | Three files remain | Delete the extra one next run |
 
-- **A removal comes first.** "Delete forever" and the emptying of the bin stop a running backup, which starts again after them, so no new backup holds a message that was just removed **(Proposed)**.
+- **A removal comes first.** "Delete forever" and the emptying of the bin stop a running backup, which starts again after them, so no new backup holds a message that was just removed. Nothing is deleted unless the backup is stopped. A store that does not answer the first look counts as something to delete; what turns out to be removable only afterwards is removed by a later run **(Proposed)**.
 - The file that an unfinished restore reads is not removed by step 7.
+- **Old files are tidied after the new backup is good**, and before it only when room is short, so a slow tidy never stands in the way of a backup. The two to be kept are read whole and compared with their `digest`. An old one is removed only if it still has its recorded `digest` (a record without one: the time in the header and the size). In doubt it stays and the status says so; where another file took its place only the record goes.
+- **A phone with no message makes no backup and replaces none.** No alert is raised; the status says there was nothing to back up, and the last good backup keeps its date **(Proposed)**.
+- An automatic run asks the switch again at each attempt and before the file is shown.
+- Lack of room in the backup folder and lack of room on the phone to copy a picture are told apart.
+- **The last good file is taken as gone** only when the folder lists all it holds without it, and opening it says not found. It is then not shown, and a new backup is due. In doubt nothing is forgotten.
 - **Nothing old is deleted until the new file is verified.** Full storage or a lost folder fails the run and leaves the old files.
 - **The app only ever removes a file it has a record of.** Files with no record, such as every backup after a reinstall, are never touched.
 - A file is removed as unfinished only by recovery, for a run this process does not own.
@@ -993,14 +1000,19 @@ Restore adds messages that are not already on the phone. It never sends, schedul
 | 1 | Open the file, check header limits. With a passphrase, check memory (`DATA-28`) and derive the key | nothing | Nothing written | Start again |
 | 2 | Read the whole file once, checking it, and show counts. Messages deleted since the backup will return | nothing | Nothing written | Start again |
 | 3 | After the person agrees: create the operation with the file grant, header hash (over the header and the first 40 bytes after it, which differ in every file) and, with a passphrase, the wrapped key. Needs the role | nothing | Operation or none | Resume if the same file is still readable, else ask for it |
-| 4 | After any clean-up from step 6, pair each message in the file with one on the phone: exact matches first, then compatible ones that are the only candidate on both sides (`DATA-42`). Identical messages are paired in order: `n` in the file, id on the phone | the operation | Nothing changed | Pair again |
+| 4 | After any clean-up from step 6, pair each message in the file with one on the phone, the surest likeness first and each over the whole file: exact matches of whole records, then of the print a record with parts left out claims for its whole message, then matches by what such a record does hold, then compatible ones that are the only candidate on both sides (`DATA-42`). Identical messages are paired in order: `n` in the file, id on the phone | the operation | Nothing changed | Pair again |
 | 5 | Add every message left without a partner, with address, time and content as in the file. Written with `seen`=1; one with a `send_state` also gets a `send` record in that state. Each is inserted and given its `message` row, unsorted, with decisions applied and `code_alerted` set, in one hold of the writer lock, so sync cannot get in between | the operation | Some added | Step 4 finds the added ones as exact matches |
 | 6 | A picture message: save its record number and a new random transaction id (`writing_record`, `writing_tr_id`) **before** its first row. Write the row with that id **as a draft**, then addresses and parts, check it is complete, move it to its box with one update that sets `read` as in the file and `seen`=1, and make its `message` row as in step 5, then clear both | the operation, with that id | A hidden half-written or whole draft, or the message in its box | Look for the row with `writing_tr_id`. In its box: keep it. A whole draft: move it the same way. An incomplete draft: delete it and add it again. No other row is touched. The draft is never shown |
 | 7 | Merge decisions, under the writer lock. First match this phone's own unmatched notes to the added messages (`DATA-10`), so what the person did here comes first. Then each decision goes to the message its record number was paired with or added as, over a compatible pair only with the fields that may follow (`DATA-42`); one with no message in the file is matched by `DATA-10` | the added messages | Some merged | Merging again changes nothing |
 | 8 | Sort the added messages, rewrite the alert snapshot, `DONE` | messages and decisions | Unsorted messages show in All | The light pass sorts them |
 
 - **A kill between the insert and the `message` row** leaves the row to the light pass, which cannot know it was restored: a code not older than 24 hours may then ring once, and a chat whose archive mark is older than the message leaves the archive.
-- **Running twice adds nothing**, because an added message is an exact match the next time. A picture message whose file lacks a part matches the whole message on the phone by the stored `exact_print`, or an earlier restored copy by `content_print`, the exact print of what the file really holds.
+- **Running twice adds nothing**, because an added message is an exact match the next time. A record with parts left out matches the whole message on the phone by the `exact_print` it claims, which counts only where that message holds all the record holds; or an earlier restored copy by what the record holds. **Only the first is certain:** a pair made by what is left, or by fit, gets nothing that hides it. So where a restore ends between adding such a message and applying its choices, the message shows without its bin, archive or spam mark.
+- **An added SMS is noted under the id the store gave only if the row there has the same direction, sender, time and text.** Otherwise it is looked for among all rows written since, and added once more if it is not there.
+- **The result tells four numbers apart:** added, already on the phone, refused by the store, and passed over (too long or not readable). How many the phone had is counted once, before the first is added, and kept over a restart.
+- **Settings that could not be saved** leave the restore `DONE` with that noted on it. The result says so and offers to try again; automatic bin removal stays suspended until then, unless the person confirms a limit. Starting another restore drops the offer. A setting that was cleared is in the file as empty; a file that does not name a setting leaves it as it is here.
+- **A restore that waits for storage** is tried again when storage is not low, after 15 minutes and then less often, at most 8 times. Starting the app or resuming also goes on and does not count **(Proposed)**.
+- A backup is held off until a restore that begins or resumes is saved as running.
 - **No automatic bin removal runs while a restore or import is unfinished.**
 - Restored messages are only ever inbox, sent or failed, so no app will send them. Their SIM is written as unknown.
 - **Among identical messages, a restore never leaves more binned, spam or archived than the file or the phone had**, so a run that was cut off cannot hide the second of two.
@@ -1012,7 +1024,7 @@ Restore adds messages that are not already on the phone. It never sends, schedul
 - **Blocked senders come back too**, also where this phone already shows their messages: blocking is the person's own act. Those messages go to Blocked, where they are kept, and the result names how many senders are blocked now **(Proposed)**. Spam rules of a file never move a message that already shows here.
 - Sender lists and rules are merged before the messages are added, so an added message has its place from its first moment; notes on messages are merged after.
 - A `send` record of the file goes only to a message this restore added, never to one that was already here.
-- **The newest backup is found by itself** in the folder, by the time in the open header of each file, else by the time in its name, never by the date Android gives it, which a copy changes. At most 50 files are looked at. Left out are an empty file and one whose backup was not finished.
+- **The newest backup is found by itself** in the folder, by the time in the open header of each file, else by the time in its name, never by the date Android gives it, which a copy changes. At most 50 files are looked at. Left out are an empty file and one that this install has not read back and found good; under another address it is known by its name and the time in its header.
 - A damaged newest file is reported and the older one offered, also when it shows as "Wrong passphrase, or the file is damaged". Only on the person's say-so is anything taken from a damaged file, and then **only messages that are complete**: no decisions, lists or settings, so nothing can be hidden or deleted by half a file.
 
 ### Limits against a hostile file (`DATA-32`)
@@ -1026,7 +1038,13 @@ A file from someone else is untrusted, even when the passphrase opens it.
 | Parts with content in one message | 100 |
 | Entries marked left out in one message | 1,000 |
 | Records in a file | 5 million |
+| Chunked text of one message | 32 MiB |
+| SMS body, or picture message text, put back | 500,000 characters |
+| Rules, list entries or chats of one kind | 50,000 |
+| Their characters, with settings | 8,000,000 |
 | Space | Stop before free storage runs out; never fill the phone |
+
+**The writer keeps to these too**, so that what was backed up can be restored. Too much text in chunks is left out like an attachment. A body over 500,000 characters is written whole, but its message cannot be put back; it is counted. Rules, list entries and chats beyond their limit are not written and are counted: blocked and trusted senders are kept first, then rules in force, then chats, then removed ones.
 
 Lengths are checked before memory is taken. Attachment names in the file are never used as paths. A broken record stops the restore with a plain message and no text from the file in any log.
 
@@ -1045,6 +1063,8 @@ The fields below follow that page. Whether real files from other tools read well
 | `addr` under `addrs` | `address`, `type` (137 from, 151 to, 130 cc, 129 bcc), `charset` | yes |
 
 - `type` and `msg_box`: 1 received, 2 sent, 3 draft, 4 outbox, 5 failed, and for SMS 6 queued. On import, 4, 5 and 6 become failed and drafts are skipped. With no `send` record they show "Not sure if sent".
+- On import, parts stand in the order of `seq`; equal numbers keep the file's order, a missing one is 0, and a layout part with none stays where it is. On export, `seq` is the part's place, and -1 for a layout that is first.
+- On export, `count` is taken by a reading of its own. If it does not match what was written, the export fails and has to be made again.
 - Unknown elements and attributes are ignored. Contact names are not exported **(Proposed)**.
 - **Times are milliseconds in the file, for SMS and picture messages alike.** Android's store keeps picture message times in seconds, so export multiplies by 1000 and import divides. A time that is missing or 0 is unknown: the message is skipped and counted, never given a made-up date.
 - **Who took part** in a picture message comes from its `addr` entries, which are more reliable than `address`; `address` is used only when there are none. The value `insert-address-token` means this phone's own number and is left out of the chat's members.
