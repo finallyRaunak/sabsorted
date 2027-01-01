@@ -6,6 +6,7 @@ import com.itoolverse.sabsorted.data.identity.KeyMaker
 import com.itoolverse.sabsorted.data.identity.OWN_ADDRESS_TOKEN
 import com.itoolverse.sabsorted.data.identity.OwnNumbers
 import com.itoolverse.sabsorted.data.store.NumberFormatter
+import com.itoolverse.sabsorted.parser.SenderKind
 import com.itoolverse.sabsorted.parser.sender.senderIdentity
 
 /** Why nothing was saved or sent, so that a screen can say so or ask. */
@@ -51,15 +52,33 @@ sealed interface PictureRefusal {
 
 /**
  * One key for one person, [address] read with [country]. With no country none is assumed: only the same digits in
- * the same form are one, for one copy too many is better than a person left out.
+ * the same form are one, for one copy too many is better than a person left out. A short number with a plus and
+ * without is two, unless the country reads them as one.
  */
 internal fun personKey(
     formatter: NumberFormatter,
     address: String,
     country: String?,
 ): String {
-    val inCountry = country?.let { KeyMaker(formatter, OwnNumbers()).senderKey(address, it)?.value }
-    return inCountry ?: senderIdentity(address) ?: address
+    val identity = senderIdentity(address) ?: return address
+    return if (identity.startsWith(SHORT_PREFIX)) {
+        shortKey(formatter, address, identity, country)
+    } else {
+        country?.let { KeyMaker(formatter, OwnNumbers()).senderKey(address, it)?.value } ?: identity
+    }
+}
+
+// A sender's key drops the plus of a short number, which here would make one of two people.
+private fun shortKey(
+    formatter: NumberFormatter,
+    address: String,
+    identity: String,
+    country: String?,
+): String {
+    val digits = identity.removePrefix(SHORT_PREFIX)
+    val written = if (address.any { it in PLUS_SIGNS }) "+$digits" else digits
+    val full = country?.let { formatter.toE164(written, it) }
+    return if (full == null) SHORT_PREFIX + written else PHONE_PREFIX + full
 }
 
 internal sealed interface SendPlan {
@@ -92,6 +111,10 @@ internal class Asked(
     override fun toString() = "Asked(content hidden)"
 }
 
+private val SHORT_PREFIX = "${SenderKind.SHORT_CODE.name}:"
+private val PHONE_PREFIX = "${SenderKind.PHONE_NUMBER.name}:"
+private const val PLUS_SIGNS = "+\uFF0B"
+
 /** A number with fewer digits is not one, whatever a SIM says. */
 private const val OWN_DIGITS = 7
 
@@ -117,6 +140,15 @@ private class ThisPhone(
         numbers.any { (subId, number) ->
             val alike = people.filter(OwnNumbers(listOf(number))::isOwn)
             alike.size > 1 && !(isFull(keyOf(number, countries[subId])) && alike.all { isFull(key(it)) })
+        }
+
+    // A member looks like this phone, and a number without its country code leaves that unproven.
+    fun mayBeOwn(people: List<String>) =
+        people.filterNot(::isOwn).any { person ->
+            numbers.any { (subId, number) ->
+                OwnNumbers(listOf(number)).isOwn(person) &&
+                    !(isFull(keyOf(number, countries[subId])) && isFull(key(person)))
+            }
         }
 
     private fun isFull(key: String) = key.substringAfter(':').startsWith('+')
@@ -174,7 +206,10 @@ private fun group(
     limits: PictureLimits,
     phone: ThisPhone,
 ): SendPlan {
-    if (phone.isUnclear(people)) return SendPlan.Refused(PictureRefusal.OwnNumberUnclear)
+    // A group lists everyone, so what cannot be told is asked about.
+    if (phone.isUnclear(people) || phone.mayBeOwn(people)) {
+        return SendPlan.Refused(PictureRefusal.OwnNumberUnclear)
+    }
     val others = people.filterNot(phone::isOwn)
     return when {
         others.isEmpty() -> SendPlan.Refused(PictureRefusal.NoRecipient)

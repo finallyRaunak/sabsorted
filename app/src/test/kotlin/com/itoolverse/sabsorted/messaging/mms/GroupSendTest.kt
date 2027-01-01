@@ -20,7 +20,13 @@ private val formatter =
         override fun toE164(
             number: String,
             countryIso: String,
-        ): String? = mapOf("US" to "+1", "IN" to "+91")[countryIso]?.takeIf { number.length == 10 }?.plus(number)
+        ): String? =
+            // A made-up country whose local numbers read as the same digits with a plus.
+            if (countryIso == "XX") {
+                "+" + number.removePrefix("+")
+            } else {
+                mapOf("US" to "+1", "IN" to "+91")[countryIso]?.takeIf { number.length == 10 }?.plus(number)
+            }
     }
 
 class GroupSendTest {
@@ -141,6 +147,30 @@ class GroupSendTest {
     fun oneNumberWrittenTwoWaysIsOnePerson() {
         assertEquals(each("917-555-0100"), both(emptyMap(), "917-555-0100", "917 555 0100", US_LOCAL))
         assertEquals(each("+1 917-555-0100"), both(emptyMap(), "+1 917-555-0100", US_FULL))
+    }
+
+    @Test
+    fun aShortNumberWithAndWithoutAPlusIsTwoPeopleUnlessTheCountrySaysOne() {
+        assertEquals(each("6834002, +6834002"), both(emptyMap(), "6834002", "+6834002"))
+        assertEquals(each("6834002, +6834002"), both(US, "6834002", "+6834002"))
+        assertEquals(each("+6834002"), both(mapOf(1 to "XX"), "6834002", "+6834002"))
+        assertEquals(each("57575"), both(US, "57575", "575-75"))
+    }
+
+    // One member looks like this phone and no country proves it either way.
+    @Test
+    fun aGroupAsksAboutAMemberThatMayBeThisPhone() {
+        val none = emptyMap<Int, String>()
+        assertEquals("OwnNumberUnclear", plan(ASHA, RAVI, OWN_AS_DIALLED, countries = none))
+        assertEquals("OwnNumberUnclear", plan(ASHA, RAVI, US_FULL, own = mapOf(1 to US_LOCAL), countries = none))
+        assertEquals(
+            "picture $ASHA, $RAVI, $OWN_AS_DIALLED",
+            plan(ASHA, RAVI, OWN_AS_DIALLED, confirmed = true, countries = none),
+        )
+        // Separate SMS goes to the list.
+        assertEquals("sms $ASHA, $OWN_AS_DIALLED", plan(ASHA, OWN_AS_DIALLED, asGroup = false, countries = none))
+        // Both in full and different: another person.
+        assertEquals("picture $IN_FULL, $RAVI", plan(IN_FULL, RAVI, own = mapOf(1 to US_FULL), countries = none))
     }
 
     @Test
