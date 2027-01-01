@@ -189,22 +189,17 @@ class RestoreChangedRowTest {
             assertEquals(1, added())
         }
 
+    // The other message of the batch is written, and the look-alike arrives right then, above the mark.
     @Test
     fun aRefusedOneTakesNoArrivingLookAlike() =
         world.run {
-            file(sms(1))
+            file(sms(1), sms(2))
             adding.badWord = WORDS
-            var hasArrived = false
-            sync.store.onCall = { call ->
-                if (call == "stubs" && !hasArrived) {
-                    hasArrived = true
-                    sync.store.add(row(20_000, date = SENT_AT + 90_000))
-                }
-            }
+            afterFirstInsert { sync.store.add(row(20_000, date = SENT_AT + 90_000)) }
 
             restore()
 
-            assertEquals(0, added())
+            assertEquals(1, added())
             assertEquals(1, engine.progress.first().refused)
         }
 
