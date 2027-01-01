@@ -88,11 +88,13 @@ private fun PhoneState.noted(
             if (isBack) {
                 steppedBack(nowMs - (drift ?: passed), nowMs, elapsedMs, boot)
             } else {
-                // Any forward step counts: against time since boot or, after a restart, against "last seen".
-                binStep?.let { if ((drift ?: passed) > 0) it.copy(elapsedMs = CORRECTION_DUE) else it }
+                binStep?.movedBy(drift ?: passed)
             },
     )
 }
+
+// Any forward step counts: against time since boot or, after a restart, against "last seen".
+private fun BinStep.movedBy(byMs: Long): BinStep = if (byMs > 0) copy(elapsedMs = CORRECTION_DUE) else this
 
 // After several steps the lowest time the clock went to and the first it came from. A correction that is due
 // stays due.

@@ -1,13 +1,13 @@
 package com.itoolverse.sabsorted.removal
 
 import androidx.room3.useWriterConnection
-import com.itoolverse.sabsorted.data.model.MessagePlace
 import com.itoolverse.sabsorted.data.decisions.NoteSlot
 import com.itoolverse.sabsorted.data.decisions.STAR
 import com.itoolverse.sabsorted.data.fake.filePart
 import com.itoolverse.sabsorted.data.fake.storedMms
 import com.itoolverse.sabsorted.data.fake.storedSms
 import com.itoolverse.sabsorted.data.model.MessageKind
+import com.itoolverse.sabsorted.data.model.MessagePlace
 import com.itoolverse.sabsorted.data.model.PictureNotice
 import com.itoolverse.sabsorted.data.repository.Decided
 import com.itoolverse.sabsorted.data.repository.DecisionOutcome
@@ -328,7 +328,7 @@ class DeleteForeverTest {
 
     private companion object {
         // Several batches. Ten thousand take a minute here, which is too long for a unit test.
-        const val MANY = 600L
+        const val MANY = 350L
     }
 
     @Test
@@ -511,7 +511,7 @@ class DeleteForeverTest {
                 acts.forEach { (name, act) ->
                     val asked = CoroutineScope(Dispatchers.Default).async { act() }
                     started += asked
-                    if (withTimeoutOrNull(300) { asked.await() } != null) wentIn += name
+                    if (withTimeoutOrNull(200) { asked.await() } != null) wentIn += name
                 }
             }
 

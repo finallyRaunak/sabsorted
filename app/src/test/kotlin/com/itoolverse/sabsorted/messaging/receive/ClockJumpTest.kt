@@ -207,6 +207,17 @@ class ClockJumpTest {
         assertTrue(checkNotNull(state().binStep).isToCorrect)
     }
 
+    // Too little to count as a step back, and it is no step forward.
+    @Test
+    fun `after a restart a clock a few seconds earlier is no correction`() {
+        note()
+        later(0, jumpedBy = -3 * DAY)
+
+        restarted(0, jumpedBy = -MINUTE / 2)
+
+        assertFalse(checkNotNull(state().binStep).isToCorrect)
+    }
+
     @Test
     fun `a hold is over after a day by time since boot and by the clock after a restart`() {
         val jump = ClockJump(NOW, 10 * HOUR, 3)

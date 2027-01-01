@@ -1,10 +1,5 @@
 package com.itoolverse.sabsorted.removal
 
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.async
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Deferred
-import kotlinx.coroutines.CoroutineScope
 import androidx.room3.useWriterConnection
 import com.itoolverse.sabsorted.data.fake.copy
 import com.itoolverse.sabsorted.data.fake.filePart
@@ -16,6 +11,11 @@ import com.itoolverse.sabsorted.data.settings.BinLimit
 import com.itoolverse.sabsorted.data.sync.SyncWorld
 import com.itoolverse.sabsorted.data.user.OperationState
 import com.itoolverse.sabsorted.parser.Category
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -597,7 +597,8 @@ class AutomaticRemovalTest {
                             sync.decisionLock.withLock {
                                 delay(200)
                                 world.settings.values.value =
-                                    world.settings.values.value.copy(binLimit = BinLimit.NEVER)
+                                    world.settings.values.value
+                                        .copy(binLimit = BinLimit.NEVER)
                             }
                         }
                 }
@@ -613,7 +614,9 @@ class AutomaticRemovalTest {
     fun `a sender moved out of Codes while the run is on keeps the code`() =
         runBlocking<Unit> {
             world.confirmed()
-            world.settings.values.value = world.settings.values.value.copy(deleteOldCodes = true)
+            world.settings.values.value =
+                world.settings.values.value
+                    .copy(deleteOldCodes = true)
             val message = world.arrive(1, code(1), world.phone.now - 2 * DAY, isRead = true)
             val other = world.arrive(2, "Made-up line from the same sender.")
             world.before = {
