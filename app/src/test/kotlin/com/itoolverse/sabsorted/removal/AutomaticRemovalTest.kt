@@ -1,5 +1,10 @@
 package com.itoolverse.sabsorted.removal
 
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.async
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.CoroutineScope
 import androidx.room3.useWriterConnection
 import com.itoolverse.sabsorted.data.fake.copy
 import com.itoolverse.sabsorted.data.fake.filePart
@@ -532,4 +537,126 @@ class AutomaticRemovalTest {
         }
 
     private fun code(number: Int) = "48291$number is your OTP to sign in. Do not share it."
+
+    @Test
+    fun `what was binned while the clock was partly corrected counts from the next correction`() =
+        runBlocking<Unit> {
+            world.confirmed()
+            world.phone.now -= 100 * DAY
+            run()
+            world.phone.now += 70 * DAY
+            run()
+            val message = world.arrive(1)
+            world.binned(message)
+            world.pass(HOUR)
+            world.phone.now += 30 * DAY
+            run()
+
+            assertEquals(world.phone.now, sync.noteAt(message.ref)?.binAt)
+            assertNull(world.phoneStateNow().binStep)
+        }
+
+    @Test
+    fun `a restore's hold on the bin is waited for, and confirming the limit lifts both holds`() =
+        runBlocking<Unit> {
+            binnedAndWaited()
+            sync.phoneState.update { it.copy(restoreSuspendsPurge = true) }
+
+            run()
+            assertTrue(isThere())
+            assertEquals(RemovalWait.SUSPENDED, world.removal.waitsBecause())
+
+            sync.phoneState.update { it.copy(purgeSuspended = true) }
+            assertTrue(world.removal.confirmLimit(BinLimit.DAYS_30))
+            assertFalse(world.phoneStateNow().purgeSuspended)
+            assertFalse(world.phoneStateNow().restoreSuspendsPurge)
+            run()
+            assertFalse(isThere())
+        }
+
+    @Test
+    fun `the first start confirms nothing while a restore holds the bin`() =
+        runBlocking<Unit> {
+            sync.phoneState.update { it.copy(restoreSuspendsPurge = true) }
+
+            world.appStarts()
+
+            assertNull(world.phoneStateNow().confirmedBinLimit)
+        }
+
+    // Something holds the decision lock as removal comes to it, and changes what removal looked at before.
+    @Test
+    fun `a limit changed between the last look and the lock keeps the message`() =
+        runBlocking<Unit> {
+            binnedAndWaited()
+            var change: Deferred<Unit>? = null
+            world.before = {
+                if (it == "forget" && change == null) {
+                    change =
+                        CoroutineScope(Dispatchers.Unconfined).async {
+                            sync.decisionLock.withLock {
+                                delay(200)
+                                world.settings.values.value =
+                                    world.settings.values.value.copy(binLimit = BinLimit.NEVER)
+                            }
+                        }
+                }
+            }
+
+            world.watched { run() }
+            checkNotNull(change).await()
+
+            assertTrue(isThere())
+        }
+
+    @Test
+    fun `a sender moved out of Codes while the run is on keeps the code`() =
+        runBlocking<Unit> {
+            world.confirmed()
+            world.settings.values.value = world.settings.values.value.copy(deleteOldCodes = true)
+            val message = world.arrive(1, code(1), world.phone.now - 2 * DAY, isRead = true)
+            val other = world.arrive(2, "Made-up line from the same sender.")
+            world.before = {
+                if (it == "bin") {
+                    runBlocking { sync.decisions.moveTo(sync.handle(other), Category.PEOPLE, alsoFuture = true) }
+                }
+            }
+
+            world.watched { world.removal.binOldCodes() }
+
+            assertNull(sync.noteAt(message.ref)?.binAt)
+        }
+
+    @Test
+    fun `Undo of a take-out does not go back to before a correction of the clock`() =
+        runBlocking<Unit> {
+            world.confirmed()
+            val message = world.arrive(1)
+            world.phone.now -= 100 * DAY
+            run()
+            world.binned(message)
+            val taken = sync.decisions.takeOutOfBin(listOf(sync.handle(message)))
+            world.pass(HOUR)
+            world.phone.now += 100 * DAY
+            run()
+            val corrected = world.phone.now
+
+            sync.decisions.undo(checkNotNull(taken.undo))
+
+            assertEquals(corrected, sync.noteAt(message.ref)?.binAt)
+        }
+
+    @Test
+    fun `a step is forgotten once the clock is past where it came from`() =
+        runBlocking<Unit> {
+            world.confirmed()
+            world.phone.now -= 3 * DAY
+            run()
+            world.pass(HOUR)
+            world.phone.now += 4 * DAY
+
+            run()
+
+            assertNull(world.phoneStateNow().binStep)
+        }
 }

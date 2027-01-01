@@ -112,6 +112,7 @@ internal class Items(
         return delete(item)
     }
 
+    // A message the person takes out while this waits for the lock stays, with its sends already ended.
     // The guard, then the message: what changes after either is refused by the delete itself. The sends are ended
     // only once all else says yes. Then one last look, "started" and the delete, with no decision in between.
     @Suppress("ReturnCount") // Each early answer deletes nothing.

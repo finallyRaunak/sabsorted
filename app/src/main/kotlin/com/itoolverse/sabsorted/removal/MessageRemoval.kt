@@ -18,6 +18,7 @@ import com.itoolverse.sabsorted.data.user.OperationState
 import com.itoolverse.sabsorted.data.user.OperationType
 import com.itoolverse.sabsorted.messaging.receive.afterCorrection
 import com.itoolverse.sabsorted.messaging.receive.isOver
+import com.itoolverse.sabsorted.messaging.receive.isToCorrect
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 import java.util.UUID
@@ -102,7 +103,9 @@ class MessageRemoval(
             // First, so that a jump not yet noted is covered by this confirmation and does not undo it.
             parts.clock.note() &&
                 parts.settings.update { it.copy(binLimit = limit) } &&
-                parts.phoneState.update { it.copy(confirmedBinLimit = limit, purgeSuspended = false) }
+                parts.phoneState.update {
+                    it.copy(confirmedBinLimit = limit, purgeSuspended = false, restoreSuspendsPurge = false)
+                }
         }
 
     override suspend fun waitsBecause(): RemovalWait? =
@@ -118,7 +121,7 @@ class MessageRemoval(
         if (conditions.settings()?.binLimit != limit) return
         parts.phoneState.update { phone ->
             val isFirst =
-                phone.confirmedBinLimit == null && !phone.purgeSuspended && !phone.settingsWereReset &&
+                phone.confirmedBinLimit == null && !phone.isPurgeSuspended && !phone.settingsWereReset &&
                     !phone.phoneStateWasReset && phone.userDataSetAsideAt == null
             if (isFirst) phone.copy(confirmedBinLimit = limit) else phone
         }
@@ -179,19 +182,24 @@ class MessageRemoval(
         val step = conditions.phone()?.binStep
         val time = parts.time
         val now = time.nowMs()
-        if (step == null || !step.isOver(now, time.elapsedMs(), time.bootCount())) return true
+        if (step == null || !step.isToCorrect) return true
+        // Under the decision lock, so that an Undo sees either the times before or that they were corrected.
         parts.databases.requireUser { user ->
-            user.withWriteTransaction {
-                val info = checkNotNull(user.dao().info()) { "user.db has no information row" }
-                val change = info.lastChange + 1
-                if (user.removals().correctBinTimes(step.toMs, now, change) > 0) {
-                    user.dao().putInfo(info.copy(lastChange = change))
-                }
+            parts.decisionLock.withLock {
+                val change =
+                    user.withWriteTransaction {
+                        val info = checkNotNull(user.dao().info()) { "user.db has no information row" }
+                        val next = info.lastChange + 1
+                        val isChanged = user.removals().correctBinTimes(step.toMs, now, next) > 0
+                        if (isChanged) user.dao().putInfo(info.copy(lastChange = next))
+                        if (isChanged) next else info.lastChange
+                    }
+                parts.decisionLock.corrected(step.toMs, now, change)
             }
         }
         return parts.catchUp.run() &&
             parts.phoneState.update {
-                if (it.binStep == step) it.copy(binStep = step.afterCorrection(now, time.bootCount())) else it
+                if (it.binStep == step) it.copy(binStep = step.afterCorrection(now)) else it
             }
     }
 

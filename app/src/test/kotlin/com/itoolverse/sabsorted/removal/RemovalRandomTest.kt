@@ -131,7 +131,7 @@ class RemovalRandomTest {
         } else {
             law(binAt != null && world.phone.now - binAt >= 30 * DAY, "deleted before its limit by the clock")
             law(trueNow - one.binnedAt >= 30 * DAY - one.jumpedForward, "deleted too early")
-            law(!world.phoneStateNow().purgeSuspended, "deleted while suspended")
+            law(!world.phoneStateNow().isPurgeSuspended, "deleted while suspended")
             byItself++
         }
         // The person reaches for it at the worst moment. The act has to wait, and then say that it is gone.

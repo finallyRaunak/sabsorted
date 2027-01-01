@@ -1,5 +1,7 @@
 package com.itoolverse.sabsorted.removal
 
+import androidx.room3.useWriterConnection
+import com.itoolverse.sabsorted.data.model.MessagePlace
 import com.itoolverse.sabsorted.data.decisions.NoteSlot
 import com.itoolverse.sabsorted.data.decisions.STAR
 import com.itoolverse.sabsorted.data.fake.filePart
@@ -29,6 +31,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
+private const val MINUTE = 60_000L
 private const val TWIN = "Same made-up line."
 
 class DeleteForeverTest {
@@ -484,4 +487,143 @@ class DeleteForeverTest {
 
             assertNotNull(sync.noteAt(message.ref)?.binAt)
         }
+
+    // Each act is started while the store's delete is under way, and has to wait for it.
+    @Test
+    fun `binning again and Undo wait for a delete that is under way`() =
+        runBlocking<Unit> {
+            val message = world.arrive(1)
+            val other = world.arrive(2)
+            val starred = checkNotNull(sync.decisions.setStarred(sync.handle(other), true).undo)
+            world.binned(message)
+            val taken = checkNotNull(sync.decisions.takeOutOfBin(listOf(sync.handle(message))).undo)
+            world.binned(message)
+            val handle = sync.handle(message)
+            val acts =
+                listOf<Pair<String, suspend () -> Unit>>(
+                    "binned again" to { sync.decisions.moveToBin(listOf(handle)) },
+                    "Undo of a take-out" to { sync.decisions.undo(taken) },
+                    "Undo of a star" to { sync.decisions.undo(starred) },
+                )
+            val wentIn = mutableListOf<String>()
+            val started = mutableListOf<Deferred<Unit>>()
+            world.duringDelete = {
+                acts.forEach { (name, act) ->
+                    val asked = CoroutineScope(Dispatchers.Default).async { act() }
+                    started += asked
+                    if (withTimeoutOrNull(300) { asked.await() } != null) wentIn += name
+                }
+            }
+
+            world.delete(message)
+            started.forEach { it.await() }
+
+            assertEquals(3, started.size)
+            assertEquals(emptyList<String>(), wentIn)
+        }
+
+    @Test
+    fun `a delete that hangs does not hold up the arrival that leaves the archive`() =
+        runBlocking<Unit> {
+            val message = world.arrive(1)
+            val archived = world.arrive(2)
+            sync.decisions.setArchived(sync.rowOf(archived.ref).chatKey, true)
+            world.binned(message)
+            var isThrough = false
+            world.duringDelete = {
+                world.pass(MINUTE)
+                val arrival =
+                    CoroutineScope(Dispatchers.Default).async { world.arrive(3) }
+                isThrough = withTimeoutOrNull(5_000) { arrival.await() } != null
+            }
+
+            world.delete(message)
+
+            assertTrue(isThrough)
+            assertNull(sync.noteAt(archived.ref)?.archivedAt)
+        }
+
+    @Test
+    fun `Undo before the note of a removed message has gone says that it is gone`() =
+        runBlocking<Unit> {
+            val message = world.arrive(1)
+            val repository = repository()
+            val binned = repository.moveToBin(listOf(sync.handle(message)))
+            var said: DecisionOutcome? = null
+            world.before = {
+                if (it == "alert") said = runBlocking { repository.undo(checkNotNull(binned.undo)) }
+            }
+
+            world.watched { world.delete(message) }
+
+            assertEquals(DecisionOutcome.MESSAGE_CHANGED, said)
+        }
+
+    @Test
+    fun `taking out several, one of them gone, says so, keeps Undo and shows the others`() =
+        runBlocking<Unit> {
+            val gone = world.arrive(1)
+            val there = world.arrive(2)
+            world.binned(gone, there)
+            val handles = listOf(gone, there).map(sync::handle)
+            world.delete(gone)
+
+            val decided = repository().takeOutOfBin(handles)
+
+            assertEquals(DecisionOutcome.MESSAGE_CHANGED, decided.outcome)
+            assertNotNull(decided.undo)
+            assertEquals(MessagePlace.INBOX, sync.rowOf(there.ref).placement)
+        }
+
+    @Test
+    fun `one item that cannot be cleaned up does not keep the next from it before a backup is waited for`() =
+        runBlocking<Unit> {
+            val messages = (1L..3L).map { world.arrive(it) }
+            world.binned(*messages.toTypedArray())
+            world.sends = { Forgotten.SENDING }
+            world.delete(*messages.toTypedArray())
+            world.sends = { Forgotten.NONE }
+            sync.user.useWriterConnection { connection ->
+                connection.usePrepared("UPDATE delete_item SET started = 1 WHERE provider_id < 3") { it.step() }
+            }
+            messages.take(2).forEach { sync.store.remove(it.ref) }
+            var isFailed = false
+            world.before = {
+                if (it == "alert" && !isFailed) {
+                    isFailed = true
+                    error("made up")
+                }
+            }
+            var wasCleaned = false
+            world.onPause = { wasCleaned = sync.noteAt(messages[1].ref) == null }
+
+            world.watched { world.removal.recover() }
+
+            assertTrue(isFailed)
+            assertTrue(wasCleaned)
+        }
+
+    @Test
+    fun `a look before the backup that fails does not end the run`() =
+        runBlocking<Unit> {
+            val first = world.arrive(1)
+            val second = world.arrive(2)
+            world.binned(first, second)
+            var isFailed = false
+            world.before = {
+                if (it == "read" && !isFailed) {
+                    isFailed = true
+                    error("made up")
+                }
+            }
+
+            var end = RemovalEnd()
+            world.watched { end = world.delete(first, second) }
+
+            assertTrue(isFailed)
+            assertEquals(RemovalEnd(removed = 2), end)
+        }
+
+    private fun repository() =
+        StoredDecisionRepository(sync.databases, sync.decisions, sync.catchUp, { _, write -> write() }, {})
 }

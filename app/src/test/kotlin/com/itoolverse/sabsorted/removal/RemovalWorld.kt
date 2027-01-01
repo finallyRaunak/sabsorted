@@ -87,6 +87,9 @@ internal class RemovalWorld(
     /** Told of each message that "Delete old codes" moved to the bin, with its note as it was. */
     var onCodeBinned: suspend (MessageRef, MessageDecisionRow?) -> Unit = { _, _ -> }
 
+    /** Runs when a backup is stopped, before the work. */
+    var onPause: suspend () -> Unit = {}
+
     /** The records of sends that were ended. */
     val forgotten = mutableListOf<MessageRef>()
 
@@ -197,6 +200,7 @@ internal class RemovalWorld(
                             override suspend fun <T> stopFor(work: suspend () -> T): T {
                                 assertTrue(locks.removal.isLocked)
                                 pauses++
+                                onPause()
                                 return work()
                             }
                         },
