@@ -259,7 +259,8 @@ class BackupRunTest {
             connection.usePrepared(operation) { it.step() }
             val restore =
                 "INSERT OR REPLACE INTO restore_state (operation_id, source, file_uri, header_hash, " +
-                    "with_settings, messages_only, added, skipped) VALUES (9, 'BACKUP', '$uri', '$hash', 0, 0, 0, 0)"
+                    "with_settings, messages_only, added, skipped, blocked_senders) " +
+                    "VALUES (9, 'BACKUP', '$uri', '$hash', 0, 0, 0, 0, 0)"
             connection.usePrepared(restore) { it.step() }
         }
     }

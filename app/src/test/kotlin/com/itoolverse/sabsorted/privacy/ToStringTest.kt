@@ -44,6 +44,8 @@ private val MAY_BE_SAID: Map<String, String> =
 /** The fields that no value can be made for, each with why nothing of a message can be said through it. */
 private val NOT_FILLED: Map<String, String> =
     mapOf(
+        "backup.ContentBytes.source" to
+            "a way to open the bytes of a part; it is a function and holds no text of its own",
         "data.store.AndroidPhoneFacts.context" to "Android's own context of the app, which holds no message",
         "data.store.AndroidPhoneFacts.dispatcher" to "where work runs; it holds nothing of a message",
         "messaging.send.OutsideIntent.extra" to "a function; a function says nothing of what it reads",
