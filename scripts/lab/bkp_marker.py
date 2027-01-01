@@ -17,7 +17,7 @@ FOLDER = "files/lab/backupflow"
 EXPORT = FOLDER + "/export.xml"
 BACKUPS = "/sdcard/Documents/SabSorted"
 # The marker, and the made-up numbers the flows write.
-PATTERN = "%s|[+]1555[0-9]{7}|[+]447700900[0-9]{3}" % MARK
+PATTERN = "%s|[+]15550[0-9]{6}|[+]447700900[0-9]{3}" % MARK
 
 
 def start(bench):
@@ -43,11 +43,16 @@ def look(bench, app, lines):
     # The shared storage, and the app's own folder there. A backup that holds the marker was not encrypted.
     shared = _found(bench, root + "grep -rlE '%s' /sdcard/ 2>/dev/null || true" % PATTERN)
     shared_names = _found(bench, root + "find /sdcard/ -name '*%s*' 2>/dev/null || true" % MARK)
+    # The passphrase may be nowhere, not even where a message may be.
+    secret = "grep -rl '%s' . 2>/dev/null || true" % PASSPHRASE
+    secret = bench.ask(as_app % shlex.quote(secret), 600).split()
+    # WorkManager's database: searched with the other files, and told apart to show that it was there to search.
+    work = bench.ask(as_app % shlex.quote("find . -name 'androidx.work.workdb*' 2>/dev/null || true"), 600).split()
     return {"log": lines["marker"] + [line for line in lines["number"] if line["ours"]],
             "jobs": bench.shell("dumpsys jobscheduler", 300),
             "files": [name.removeprefix("./") for name in files],
             "names": [name.removeprefix("./") for name in names] + shared_names,
-            "shared": shared, "app_lines": lines["ours"]}
+            "shared": shared, "secret": secret, "work": work, "app_lines": lines["ours"]}
 
 
 def judged(found):
@@ -56,8 +61,9 @@ def judged(found):
     outside = [name for name in found["files"] if name != EXPORT and not name.startswith(OWN)]
     jobs = any(word in found["jobs"] for word in (MARK, SENDER, PASSPHRASE))
     log = msgjudge.log_verdict(found["log"])["leaked"]
-    return {"leaked": bool(log or jobs or outside or found["names"] or found["shared"]),
+    secret = found.get("secret", [])
+    return {"leaked": bool(log or jobs or outside or found["names"] or found["shared"] or secret),
             "seen": any(name.startswith("databases/") for name in found["files"]) and bool(found["app_lines"]),
             "log": sorted({(line["process"], line["tag"]) for line in found["log"]}),
             "jobs_hold": jobs, "files_outside": len(outside), "named": len(found["names"]),
-            "shared": len(found["shared"])}
+            "shared": len(found["shared"]), "secret": len(secret), "work_files": len(found.get("work", []))}
