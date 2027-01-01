@@ -9,10 +9,13 @@ import com.itoolverse.sabsorted.data.fake.storedMms
 import com.itoolverse.sabsorted.data.fake.textPart
 import com.itoolverse.sabsorted.data.identity.PRINT_RECIPE
 import com.itoolverse.sabsorted.data.model.MessageRef
+import com.itoolverse.sabsorted.data.model.Party
+import com.itoolverse.sabsorted.data.model.PartyRole
 import com.itoolverse.sabsorted.data.model.StoredMessage
 import com.itoolverse.sabsorted.data.model.StoredPart
 import com.itoolverse.sabsorted.data.user.OperationState
 import com.itoolverse.sabsorted.data.user.RestoreSource
+import com.itoolverse.sabsorted.parser.fixtures.phoneSender
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -23,6 +26,7 @@ private const val BIG = 40_000_000L
 private const val ROUNDS = 25
 private const val MOST = 3
 private const val PLAIN = 0
+private const val MANY = 40
 
 class PairingOrderTest {
     @get:Rule
@@ -42,8 +46,9 @@ class PairingOrderTest {
         whole: StoredMessage?,
         words: String = WORDS,
         left: List<FilePart> = listOf(FilePart(1, "video/mp4", null, null, BIG, leftOut = true)),
+        from: String = phoneSender(1),
     ): BackupRecord.Mms {
-        val record = mms(n, listOf(text(0, words)) + left, date = TIME)
+        val record = mms(n, listOf(text(0, words)) + left, from = from, date = TIME)
         return BackupRecord.Mms(
             n = n,
             addresses = record.addresses,
@@ -212,6 +217,84 @@ class PairingOrderTest {
 
             assertEquals(emptyList<MessageRef>(), binnedRefs())
             assertEquals(TIME, noteOf(mine)?.starredAt)
+        }
+
+    @Test
+    fun aPrintOfAMessageOfAnotherSenderDoesNotCount() =
+        world.run {
+            val mine = sync.store.add(picture(1, video))
+            file(cut(1, picture(1, video), from = phoneSender(2)), binned(1))
+
+            assertEquals(1, counts().toAdd)
+            restore()
+
+            assertEquals(null, noteOf(mine))
+        }
+
+    @Test
+    fun aPrintThatIsNowhereLeavesTheFitToBeFound() =
+        world.run {
+            val mine = sync.store.add(picture(1, video))
+            val other = filePart(1, shaOf(byteArrayOf(9)), "video/mp4", BIG)
+            file(cut(1, picture(9, other)), binned(1))
+
+            assertEquals(0, counts().toAdd)
+            restore()
+
+            assertEquals(emptyList<MessageRef>(), binnedRefs())
+            assertEquals(TIME, noteOf(mine)?.starredAt)
+        }
+
+    // The row that holds the whole message is taken first, though one with the very words of the record is there.
+    @Test
+    fun aBorneOutPrintComesBeforeWhatTheRecordHolds() =
+        world.run {
+            val whole = sync.store.add(picture(1, video))
+            sync.store.add(picture(2))
+            file(cut(1, picture(3, video)), binned(1))
+
+            restore()
+
+            assertEquals(listOf(whole), binnedRefs())
+        }
+
+    @Test
+    fun aCopyWithAnEmptyAddressIsThereAndNotHidden() =
+        world.run {
+            val parties = listOf(Party(PartyRole.FROM, phoneSender(1)), Party(PartyRole.TO, ""))
+            val copy = storedMms(1, parties = parties, dateMs = TIME, parts = listOf(textPart(0, WORDS)))
+            val mine = sync.store.add(copy)
+            file(cut(1, null), binned(1))
+
+            assertEquals(0, counts().toAdd)
+            restore()
+
+            assertEquals(null, noteOf(mine)?.binAt)
+            assertEquals(TIME, noteOf(mine)?.starredAt)
+        }
+
+    // Read once as the phone is read, and once to see that its print is borne out: not once for each record more.
+    @Test
+    fun manyLargePicturesOfOneSecondAreReadTwiceAndNoMore() =
+        world.run {
+            val mine = (1..MANY).map { picture(it.toLong(), video, text = "Made-up words $it") }
+            mine.forEach { sync.store.add(it) }
+            file(*mine.mapIndexed { at, message -> cut(at + 1, message, "Made-up words ${at + 1}") }.toTypedArray())
+            val before = sync.store.messagesRead
+
+            assertEquals(0, counts().toAdd)
+
+            assertEquals(2 * MANY, sync.store.messagesRead - before)
+        }
+
+    @Test
+    fun morePrintsThanOnePageAllFindTheirRows() =
+        world.run {
+            val mine = (1..501).map { picture(it.toLong(), video, text = "Made-up words $it") }
+            mine.forEach { sync.store.add(it) }
+            file(*mine.mapIndexed { at, message -> cut(at + 1, message, "Made-up words ${at + 1}") }.toTypedArray())
+
+            assertEquals(0, counts().toAdd)
         }
 
     // The file holds U+FFFD for half of a character pair in a long text; the phone still has the half.
