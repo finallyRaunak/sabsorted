@@ -57,10 +57,11 @@ class ReplyClockTest {
     private fun ReplyRig.assertSecondKept(
         chat: String,
         text: String,
+        state: SendState = SendState.FAILED,
     ) {
         repeat(2) {
             recover()
-            val kept = world.sends().filter { it.chatKey == chat && it.state == SendState.FAILED }
+            val kept = world.sends().filter { it.chatKey == chat && it.state == state }
             assertEquals(listOf(text), kept.map { it.body })
         }
         assertEquals(listOf(Said.UNSENT), said)
@@ -167,7 +168,8 @@ class ReplyClockTest {
         }
         rig.restart()
 
-        rig.assertSecondKept(OTHER, SECOND)
+        // Whether it went cannot be known of such a note.
+        rig.assertSecondKept(OTHER, SECOND, SendState.UNKNOWN)
     }
 
     @Test

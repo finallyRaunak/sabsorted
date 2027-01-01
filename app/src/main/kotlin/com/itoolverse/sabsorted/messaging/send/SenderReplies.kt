@@ -3,6 +3,7 @@ package com.itoolverse.sabsorted.messaging.send
 import com.itoolverse.sabsorted.data.store.OutgoingSms
 import com.itoolverse.sabsorted.data.store.SendStore
 import com.itoolverse.sabsorted.data.store.StoreAnswer
+import com.itoolverse.sabsorted.data.user.SendDao
 import com.itoolverse.sabsorted.data.user.SendRow
 import com.itoolverse.sabsorted.data.user.SendState
 import kotlin.random.Random
@@ -42,7 +43,13 @@ private val NOT_GONE = listOf(SendState.UNDO_WAIT, SendState.FAILED)
 data class ReplyStamp(
     val dateMs: Long,
     val id: Long,
-)
+) {
+    /**
+     * False for a reply whose note says nothing of its sends: whether it went cannot be known. It is never handed
+     * over, nor told as surely not sent.
+     */
+    val hasId get() = id > 0
+}
 
 /**
  * The stamp of a note that holds no id. [note] is the note itself, so that two stay apart. No send has such an id,
@@ -75,6 +82,21 @@ interface ReplySends {
 
     /** How the reply saved under [stamp] stands, changing nothing. */
     suspend fun look(stamp: ReplyStamp): Looked = Looked.Unknown
+}
+
+// The one to tell of: its alert must not go with the success of another. So one that surely did not go comes
+// before one in doubt, and one still being sent is not named here.
+private fun toTell(sends: List<SendRow>) =
+    sends.firstOrNull { it.state in NOT_GONE }
+        ?: sends.firstOrNull { it.state !in GONE && it.state != SendState.SENDING }
+
+private fun notGone(
+    left: SendRow,
+    sends: List<SendRow>,
+): ReplyOutcome {
+    val isPartly =
+        left.state != SendState.SENDING && sends.any { it.state in GONE || it.state == SendState.SENDING }
+    return ReplyOutcome(if (isPartly) Replied.PARTLY else Replied.KEPT, left.id, left.state in NOT_GONE)
 }
 
 /** The replies of [Sender], under its lock. */
@@ -120,7 +142,7 @@ internal class SenderReplies(
                 // What was saved cannot be told now, so no send is made beside it.
                 saved == null -> keepInStore(message, isSure = false)
 
-                saved.isEmpty() -> keep(message, stamp.id)
+                saved.isEmpty() -> keep(message, stamp)
 
                 else -> settled(saved)
             }
@@ -129,11 +151,11 @@ internal class SenderReplies(
     override suspend fun look(stamp: ReplyStamp): Looked {
         val saved = lock.locked { records.read { it.sendsOf(stamp.id) } } ?: return Looked.Unknown
         // Still being sent, it will be settled by its result, or by the wait for one.
-        val left = saved.firstOrNull { it.state !in GONE && it.state != SendState.SENDING }
+        val left = toTell(saved)
         return when {
             saved.isEmpty() -> Looked.Nothing
             left == null -> Looked.Found(ReplyOutcome(Replied.HANDED_ON))
-            else -> Looked.Found(ReplyOutcome(Replied.KEPT, left.id, left.state in NOT_GONE))
+            else -> Looked.Found(notGone(left, saved))
         }
     }
 
@@ -166,29 +188,26 @@ internal class SenderReplies(
     private suspend fun settled(sends: List<SendRow>): ReplyOutcome {
         sends.filter { it.state == SendState.UNDO_WAIT || it.state == SendState.FAILED }.forEach { rows.ensure(it) }
         sends.map { it.operationId }.distinct().forEach { records.failWaiting(it) }
-        val left = sends.firstOrNull { it.state !in GONE }
-        return if (left == null) {
-            ReplyOutcome(Replied.HANDED_ON)
-        } else {
-            ReplyOutcome(Replied.KEPT, left.id, left.state in NOT_GONE)
-        }
+        val left = toTell(sends) ?: sends.firstOrNull { it.state == SendState.SENDING }
+        return if (left == null) ReplyOutcome(Replied.HANDED_ON) else notGone(left, sends)
     }
 
     // As a send that is not handed over, so that the person can try it again. A row that is there is taken up.
+    // Where it cannot be known whether it went, the send is in doubt rather than "Not sent".
     private suspend fun keep(
         message: Outgoing,
-        operationId: Long,
+        stamp: ReplyStamp,
     ): ReplyOutcome {
         val isInDraft = isInDraft(message)
-        val sends = if (isInDraft) null else records.change { it.create(message, owner, operationId) }
+        val sends = if (isInDraft) null else records.change { it.createKept(message, owner, stamp) }
         if (sends != null) {
             sends.forEach { rows.ensure(it) }
-            records.failWaiting(sends.first().operationId)
+            if (stamp.hasId) records.failWaiting(stamp.id)
         }
         return when {
-            isInDraft -> ReplyOutcome(Replied.KEPT, isSure = true)
-            sends == null -> keepInStore(message, isSure = true)
-            else -> ReplyOutcome(Replied.KEPT, sends.first().id, isSure = true)
+            isInDraft -> ReplyOutcome(Replied.KEPT, isSure = stamp.hasId)
+            sends == null -> keepInStore(message, isSure = stamp.hasId)
+            else -> ReplyOutcome(Replied.KEPT, sends.first().id, isSure = stamp.hasId)
         }
     }
 
@@ -212,4 +231,18 @@ internal class SenderReplies(
                 }.all { it }
         return ReplyOutcome(if (isKept) Replied.KEPT else Replied.LOST, isSure = isSure)
     }
+}
+
+// Call inside one transaction: a send in doubt is never seen as one that waits.
+private suspend fun SendDao.createKept(
+    message: Outgoing,
+    owner: String,
+    stamp: ReplyStamp,
+): List<SendRow> {
+    val sends = create(message, owner, stamp.id)
+    if (!stamp.hasId) {
+        sends.forEach { move(it.id, SendState.UNDO_WAIT, SendState.UNKNOWN) }
+        follow(stamp.id)
+    }
+    return sends
 }

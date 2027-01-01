@@ -92,7 +92,8 @@ class OpenReplies(
             val field = line.split(' ')
             val chat = field[3].takeUnless { it == NONE }?.let(::decoded)
             val date = field[0].toLong()
-            val stamp = field.getOrNull(5)?.let { ReplyStamp(date, it.toLong()) } ?: stampWithoutId(date, line)
+            // With a damaged id the text is still there to keep.
+            val stamp = field.getOrNull(5)?.toLongOrNull()?.let { ReplyStamp(date, it) } ?: stampWithoutId(date, line)
             OpenReply(stamp, decoded(field[2]), field[1].toLong(), chat, decoded(field[4]))
         }
 

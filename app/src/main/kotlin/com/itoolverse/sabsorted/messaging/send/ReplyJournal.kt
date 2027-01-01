@@ -31,14 +31,21 @@ class ReplyJournal(
         stamp: ReplyStamp,
     ) {
         val print = notes.hash(what)
-        if (print == null) drop() else write(read().orEmpty().filterNot { it.first == print } + (print to stamp))
+        if (print == null) drop() else write(recent().orEmpty().filterNot { it.first == print } + (print to stamp))
     }
 
-    /** The stamp of the note of [what] that was not finished, or null. */
+    /**
+     * The stamp of the note of [what] that was not finished, or null. [isOld]: also one over the age at which
+     * notes are let go, which is still in the file.
+     */
     @Synchronized
-    internal fun stampOf(what: String): ReplyStamp? {
+    internal fun stampOf(
+        what: String,
+        isOld: Boolean = false,
+    ): ReplyStamp? {
         val print = notes.hash(what) ?: return null
-        return read()?.lastOrNull { it.first == print }?.second
+        val all = if (isOld) read() else recent()
+        return all?.lastOrNull { it.first == print }?.second
     }
 
     @Synchronized
@@ -48,20 +55,25 @@ class ReplyJournal(
         if (print == null || all == null) {
             drop()
         } else if (all.any { it.first == print }) {
-            write(all.filterNot { it.first == print })
+            // Also an old one: a request given again would find it.
+            write(recent().orEmpty().filterNot { it.first == print })
         }
+    }
+
+    // The notes that still count by their age.
+    private fun recent(): List<Pair<String, ReplyStamp>>? {
+        val oldest = clock() - keptMs
+        return read()?.filter { it.second.dateMs >= oldest }
     }
 
     // Null where the file cannot be read, or holds what is no note.
     private fun read(): List<Pair<String, ReplyStamp>>? =
         attempt {
-            val oldest = clock() - keptMs
             file
                 .takeIf { it.exists() }
                 ?.readLines()
                 .orEmpty()
                 .map(::noteOf)
-                .filter { it.second.dateMs >= oldest }
         }
 
     private fun noteOf(line: String): Pair<String, ReplyStamp> {
