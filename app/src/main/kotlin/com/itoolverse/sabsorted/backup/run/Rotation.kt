@@ -108,17 +108,8 @@ class Rotation(
         if (older.isEmpty()) return
         val seen =
             newer.takeLast(KEPT).associateWith {
-                look(
-                    it,
-                    if (it.seq ==
-                        made
-                    ) {
-                        Way.MADE
-                    } else {
-                        Way.WHOLE
-                    },
-                    isStopped,
-                )
+                val way = if (it.seq == made) Way.MADE else Way.WHOLE
+                look(it, way, isStopped)
             }
         var isDoubted = false
         if (seen.values.all { it == Look.SAME }) {
