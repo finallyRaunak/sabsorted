@@ -1,0 +1,225 @@
+package com.itoolverse.sabsorted.messaging.receive
+
+import com.itoolverse.sabsorted.data.settings.BinStep
+import com.itoolverse.sabsorted.data.settings.ClockJump
+import com.itoolverse.sabsorted.data.store.HighestIds
+import com.itoolverse.sabsorted.data.sync.FakePhoneState
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+
+private const val MINUTE = 60_000L
+private const val HOUR = 60 * MINUTE
+private const val DAY = 24 * HOUR
+
+/** Each row of the clock table of the data model (DATA-37). */
+class ClockJumpTest {
+    @get:Rule
+    val folder = TemporaryFolder()
+
+    private val phone = FakePhoneState()
+    private var now = NOW
+    private var elapsed = 10 * DAY
+    private var boot = 3
+
+    private fun note(): Boolean =
+        runBlocking {
+            val noted = File(folder.root, "clock_note")
+            ClockWatch(phone, noted, { HighestIds(1, 1) }, { now }, { elapsed }, { boot }).note()
+        }
+
+    private fun state() = runBlocking { phone.state.first() }
+
+    /** Time goes by as it should, and then the clock is set [jumpedBy] further. */
+    private fun later(
+        passed: Long,
+        jumpedBy: Long = 0,
+    ) {
+        elapsed += passed
+        now += passed + jumpedBy
+        note()
+    }
+
+    private fun restarted(
+        passed: Long,
+        jumpedBy: Long = 0,
+    ) {
+        boot++
+        elapsed = HOUR
+        now += passed + jumpedBy
+        note()
+    }
+
+    private fun isUntouched() = state().jump == null && !state().purgeSuspended && state().binStep == null
+
+    @Test
+    fun `time since boot is noted with the last time seen`() {
+        note()
+
+        assertEquals(elapsed, state().lastSeenElapsedMs)
+        assertEquals(boot, state().lastSeenBoot)
+        assertTrue(isUntouched())
+    }
+
+    @Test
+    fun `a clock that only went on is no jump however long the app did not run`() {
+        note()
+
+        later(40 * DAY)
+        later(3 * DAY, jumpedBy = MINUTE)
+        later(DAY, jumpedBy = -MINUTE)
+
+        assertTrue(isUntouched())
+    }
+
+    @Test
+    fun `more than seven days later suspends automatic removal`() {
+        note()
+
+        later(HOUR, jumpedBy = 8 * DAY)
+
+        assertTrue(state().purgeSuspended)
+        assertNull(state().jump)
+    }
+
+    @Test
+    fun `one to seven days later starts a hold`() {
+        note()
+
+        later(HOUR, jumpedBy = 2 * DAY)
+
+        assertEquals(ClockJump(now, elapsed, boot), state().jump)
+        assertFalse(state().purgeSuspended)
+        assertNull(state().binStep)
+    }
+
+    @Test
+    fun `less than a day later changes nothing`() {
+        note()
+
+        later(HOUR, jumpedBy = 20 * HOUR)
+
+        assertTrue(isUntouched())
+    }
+
+    @Test
+    fun `earlier starts a hold and stores the step back`() {
+        note()
+        val before = now
+
+        later(HOUR, jumpedBy = -3 * HOUR)
+
+        assertEquals(ClockJump(now, elapsed, boot), state().jump)
+        assertEquals(BinStep(now, before + HOUR, elapsed, boot), state().binStep)
+    }
+
+    @Test
+    fun `a step back of less than a minute is an ordinary correction`() {
+        note()
+
+        later(0, jumpedBy = -MINUTE + 1)
+
+        assertTrue(isUntouched())
+    }
+
+    @Test
+    fun `any further jump starts the hold again`() {
+        note()
+        later(HOUR, jumpedBy = 2 * DAY)
+
+        later(23 * HOUR, jumpedBy = 2 * HOUR)
+
+        assertEquals(ClockJump(now, elapsed, boot), state().jump)
+    }
+
+    @Test
+    fun `a jump of more than seven days starts a hold that runs again too`() {
+        note()
+        later(HOUR, jumpedBy = 2 * DAY)
+
+        later(23 * HOUR, jumpedBy = 30 * DAY)
+
+        assertTrue(state().purgeSuspended)
+        assertEquals(ClockJump(now, elapsed, boot), state().jump)
+    }
+
+    @Test
+    fun `a hold is left as it is while time only goes on`() {
+        note()
+        later(HOUR, jumpedBy = 2 * DAY)
+        val held = state().jump
+
+        later(5 * HOUR)
+        restarted(HOUR)
+
+        assertEquals(held, state().jump)
+    }
+
+    @Test
+    fun `after a restart the clock alone tells`() {
+        note()
+
+        restarted(2 * DAY)
+
+        assertEquals(ClockJump(now, elapsed, boot), state().jump)
+    }
+
+    @Test
+    fun `after several steps back the lowest and the first are kept`() {
+        note()
+        val first = now
+        later(0, jumpedBy = -5 * DAY)
+        val lowest = now
+
+        later(3 * HOUR, jumpedBy = -HOUR)
+
+        assertEquals(lowest, state().binStep?.toMs)
+        assertEquals(first, state().binStep?.fromMs)
+    }
+
+    @Test
+    fun `a step back is over once the clock moves forward against time since boot`() {
+        note()
+        later(0, jumpedBy = -3 * DAY)
+        val step = checkNotNull(state().binStep)
+
+        assertFalse(step.isOver(now + HOUR, elapsed + HOUR, boot))
+        assertTrue(step.isOver(now + DAY, elapsed + HOUR, boot))
+    }
+
+    @Test
+    fun `after a restart a step back is over once the clock is past where it came from`() {
+        note()
+        val from = now
+        later(0, jumpedBy = -3 * DAY)
+        val step = checkNotNull(state().binStep)
+
+        assertFalse(step.isOver(from - MINUTE, HOUR, boot + 1))
+        assertTrue(step.isOver(from + MINUTE, HOUR, boot + 1))
+    }
+
+    @Test
+    fun `a hold is over after a day by time since boot and by the clock after a restart`() {
+        val jump = ClockJump(NOW, 10 * HOUR, 3)
+
+        assertFalse(jump.isOver(NOW + 2 * DAY, 10 * HOUR + DAY - 1, 3))
+        assertTrue(jump.isOver(NOW, 10 * HOUR + DAY, 3))
+        assertFalse(jump.isOver(NOW + DAY - 1, 2 * DAY, 4))
+        assertTrue(jump.isOver(NOW + DAY, HOUR, 4))
+    }
+
+    @Test
+    fun `a note that could not be saved says so`() {
+        note()
+        phone.writable = false
+
+        assertFalse(note())
+    }
+}

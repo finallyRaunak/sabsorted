@@ -1,14 +1,106 @@
-// Notes the last time the app saw, and a clock that went back (DATA-37, a message's time).
+// Notes the last time the app saw, a clock that jumped and one that went back (DATA-37, a message's time).
 
 package com.itoolverse.sabsorted.messaging.receive
 
 import com.itoolverse.sabsorted.data.db.SafeFiles
+import com.itoolverse.sabsorted.data.settings.BinStep
+import com.itoolverse.sabsorted.data.settings.ClockJump
 import com.itoolverse.sabsorted.data.settings.ClockStep
+import com.itoolverse.sabsorted.data.settings.PhoneState
 import com.itoolverse.sabsorted.data.settings.PhoneStateRepository
 import com.itoolverse.sabsorted.data.store.HighestIds
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.io.File
+
+/** A change of the clock smaller than this is an ordinary correction. */
+private const val TOLERANCE_MS = 60_000L
+private const val DAY_MS = 24 * 60 * 60 * 1_000L
+private const val SUSPENDING_MS = 7 * DAY_MS
+
+/**
+ * How much further the clock went than time since boot did, since the last time seen. Null where that cannot be
+ * told: no time was noted yet, or the phone was restarted in between.
+ */
+private fun PhoneState.drift(
+    nowMs: Long,
+    elapsedMs: Long,
+    boot: Int,
+): Long? {
+    val seen = lastSeenMs
+    val seenElapsed = lastSeenElapsedMs?.takeIf { lastSeenBoot == boot && elapsedMs >= it }
+    return if (seen == null || seenElapsed == null) null else (nowMs - seen) - (elapsedMs - seenElapsed)
+}
+
+/** Whether the clock was moved since the last time seen, as far as time since boot tells. Nothing is written. */
+fun PhoneState.isClockMoved(
+    nowMs: Long,
+    elapsedMs: Long,
+    boot: Int,
+): Boolean = drift(nowMs, elapsedMs, boot)?.let { it > TOLERANCE_MS || it < -TOLERANCE_MS } == true
+
+/** A day has gone since the jump: by time since boot where the phone was not restarted, else by the clock. */
+fun ClockJump.isOver(
+    nowMs: Long,
+    elapsedMs: Long,
+    boot: Int,
+): Boolean =
+    if (boot == bootCount && elapsedMs >= this.elapsedMs) {
+        elapsedMs - this.elapsedMs >= DAY_MS
+    } else {
+        nowMs - seenAtMs >= DAY_MS
+    }
+
+/**
+ * The clock has moved forward again: against time since boot or, after a restart, past the time it came from.
+ * What was binned since the step back is then to be corrected.
+ */
+fun BinStep.isOver(
+    nowMs: Long,
+    elapsedMs: Long,
+    boot: Int,
+): Boolean =
+    if (boot == bootCount) {
+        (nowMs - toMs) - (elapsedMs - this.elapsedMs) > TOLERANCE_MS
+    } else {
+        nowMs > fromMs
+    }
+
+// What automatic removal from the bin has to know of the change from the last time seen to now.
+private fun PhoneState.noted(
+    nowMs: Long,
+    elapsedMs: Long,
+    boot: Int,
+): PhoneState {
+    val seen = lastSeenMs
+    val drift = drift(nowMs, elapsedMs, boot)
+    val after = copy(lastSeenMs = nowMs, lastSeenElapsedMs = elapsedMs, lastSeenBoot = boot)
+    if (seen == null || (drift != null && drift <= TOLERANCE_MS && drift >= -TOLERANCE_MS)) return after
+    val passed = nowMs - seen
+    val here = ClockJump(nowMs, elapsedMs, boot)
+    val isSuspending = passed > SUSPENDING_MS
+    val isBack = passed < -TOLERANCE_MS || (drift != null && drift < -TOLERANCE_MS)
+    // Any further jump starts a hold again, or two jumps could pass for a day.
+    val isHolding = jump != null && (drift != null || isSuspending)
+    val starts = !isSuspending && (passed > DAY_MS || passed < -TOLERANCE_MS)
+    return after.copy(
+        purgeSuspended = purgeSuspended || isSuspending,
+        jump = if (isHolding || starts) here else jump,
+        binStep = if (isBack) steppedBack(nowMs - (drift ?: passed), nowMs, elapsedMs, boot) else binStep,
+    )
+}
+
+// After several steps the lowest time the clock went to and the first it came from. The time since boot is the
+// one that fits the lowest, so that a later move forward is still told against it.
+private fun PhoneState.steppedBack(
+    fromMs: Long,
+    toMs: Long,
+    elapsedMs: Long,
+    boot: Int,
+): BinStep {
+    val lowest = minOf(toMs, binStep?.toMs ?: toMs)
+    return BinStep(lowest, binStep?.fromMs ?: fromMs, elapsedMs - (toMs - lowest), boot)
+}
 
 /**
  * Run at every start, when the time is set, and after a received message is in the store. [noted] is a file of
@@ -24,11 +116,14 @@ class ClockWatch(
     private val bootCount: () -> Int,
     private val files: SafeFiles = SafeFiles(),
 ) {
-    // One note at a time, in all of the process: of two at once one would take the other's ids for the old ones.
-    suspend fun note() = turn.withLock { noteNow() }
+    /**
+     * False when nothing could be saved, and then nothing is to be removed from the bin by the clock.
+     * One note at a time, in all of the process: of two at once one would take the other's ids for the old ones.
+     */
+    suspend fun note(): Boolean = turn.withLock { noteNow() }
 
-    private suspend fun noteNow() {
-        val phone = phoneState.readOrNull() ?: return
+    private suspend fun noteNow(): Boolean {
+        val phone = phoneState.readOrNull() ?: return false
         val nowMs = clock()
         val highest = highestIds()
         val before = readNoted()
@@ -36,10 +131,13 @@ class ClockWatch(
         val isStepBack = seen != null && seen - nowMs > STEP_MS
         val step = if (isStepBack && before != null) stepFrom(phone.clockStep, before, seen, nowMs) else null
         // The step is saved before the ids it was told by are replaced.
-        val isSaved = phoneState.update { it.copy(lastSeenMs = nowMs, clockStep = step ?: it.clockStep) }
+        val elapsedNow = elapsed()
+        val boot = bootCount()
+        val isSaved = phoneState.update { it.noted(nowMs, elapsedNow, boot).copy(clockStep = step ?: it.clockStep) }
         if (isSaved && highest != null) {
             runCatching { files.replace(noted, "${highest.sms},${highest.mms}") }
         }
+        return isSaved
     }
 
     // An earlier step that still counts keeps its lower ids: the messages since it are still to be told.
