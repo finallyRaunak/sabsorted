@@ -5,6 +5,7 @@ package com.itoolverse.sabsorted.lab.backupflow
 import android.net.Uri
 import com.itoolverse.sabsorted.backup.file.Unlock
 import com.itoolverse.sabsorted.backup.restore.FileToRestore
+import com.itoolverse.sabsorted.backup.restore.Looked
 import com.itoolverse.sabsorted.backup.restore.RestoreProblem
 import com.itoolverse.sabsorted.backup.restore.RestoreProgress
 import com.itoolverse.sabsorted.data.user.OperationState
@@ -13,15 +14,18 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 
-private const val RESTORE_WAIT_MS = 80_000L
+private const val DEFAULT_WAIT_SECONDS = 80
+private const val MILLIS_IN_SECOND = 1_000L
 
 /**
  * `bkp-restore` with `xml`, `messagesOnly` and `seq`, the backup to take (else the newest good one). Begins it as a
- * screen would, and waits while its worker runs it.
+ * screen would, and waits `wait` seconds while its worker runs it. `file` takes one put into the Lab's folder
+ * instead, `protect` says it has the passphrase, `wrong` gives another one, and `lookOnly` begins nothing.
  */
 internal suspend fun Call.restore(): Map<String, Any?> {
     val (file, isProtected) = chosenFile() ?: return restoreAnswer(null, null)
-    val unlock = if (isProtected) Unlock.Passphrase(LAB_PASSPHRASE.toCharArray()) else Unlock.None
+    val passphrase = if (args.getBoolean("wrong")) "$LAB_PASSPHRASE not" else LAB_PASSPHRASE
+    val unlock = if (isProtected) Unlock.Passphrase(passphrase.toCharArray()) else Unlock.None
     val restores = entry.restores()
     val looked =
         try {
@@ -29,18 +33,19 @@ internal suspend fun Call.restore(): Map<String, Any?> {
         } finally {
             (unlock as? Unlock.Passphrase)?.clear()
         }
+    val ended = if (args.getBoolean("lookOnly")) null else run(looked)
+    return restoreAnswer(looked, ended)
+}
+
+private suspend fun Call.run(looked: Looked): RestoreProgress? {
+    val restores = entry.restores()
     // What was told before this one, by which its own end is known apart.
     val before = restores.progress.first()
     val messagesOnly = args.getBoolean("messagesOnly")
-    val isBegun = restores.begin(looked, withSettings = !messagesOnly, messagesOnly = messagesOnly)
-    val ended =
-        if (isBegun) {
-            withTimeoutOrNull(RESTORE_WAIT_MS) { restores.progress.first { it !== before && isOver(it) } }
-                ?: restores.progress.first()
-        } else {
-            null
-        }
-    return restoreAnswer(looked, ended)
+    if (!restores.begin(looked, withSettings = !messagesOnly, messagesOnly = messagesOnly)) return null
+    val waitMs = args.getInt("wait", DEFAULT_WAIT_SECONDS) * MILLIS_IN_SECOND
+    return withTimeoutOrNull(waitMs) { restores.progress.first { it !== before && isOver(it) } }
+        ?: restores.progress.first()
 }
 
 // A restore that this one replaced is told as ended, and is not this one's end.
@@ -52,10 +57,16 @@ private fun isOver(progress: RestoreProgress) =
     }
 
 /** The file to restore and whether it is protected. Null when there is no such backup. */
+@Suppress("ReturnCount") // One for each kind of file.
 private suspend fun Call.chosenFile(): Pair<FileToRestore, Boolean>? {
     if (args.getBoolean("xml")) {
         val uri = Uri.fromFile(File(folderOf(context), "export.xml")).toString()
         return FileToRestore(RestoreSource.XML, uri) to false
+    }
+    val name = args.getString("file")
+    if (name != null) {
+        val uri = Uri.fromFile(File(folderOf(context), name)).toString()
+        return FileToRestore(RestoreSource.BACKUP, uri) to args.getBoolean("protect")
     }
     val seq = args.getInt("seq")
     val good = records().orEmpty().filter { it.verifiedAt != null }

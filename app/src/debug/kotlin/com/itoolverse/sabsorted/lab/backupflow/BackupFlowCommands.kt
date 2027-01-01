@@ -205,4 +205,7 @@ internal val backupFlowCommands: List<LabCommand> =
         command("bkp-restore") { restore() },
         command("bkp-remove") { remove() },
         command("bkp-ids") { ids() },
+        command("bkp-decide") { decide() },
+        command("bkp-decisions") { decisions() },
+        command("bkp-empty") { emptyBin() },
     )

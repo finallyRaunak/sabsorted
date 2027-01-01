@@ -113,6 +113,7 @@ internal fun restoreAnswer(
         "inFile" to counts?.inFile,
         "onPhone" to counts?.onPhone,
         "toAdd" to counts?.toAdd,
+        "damaged" to (looked as? Looked.Ready)?.isDamaged,
     )
 }
 
