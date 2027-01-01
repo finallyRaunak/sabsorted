@@ -1,0 +1,286 @@
+package com.itoolverse.sabsorted.removal
+
+import com.itoolverse.sabsorted.data.fake.filePart
+import com.itoolverse.sabsorted.data.fake.storedMms
+import com.itoolverse.sabsorted.data.fake.storedSms
+import com.itoolverse.sabsorted.data.model.MessageKind
+import com.itoolverse.sabsorted.data.model.PictureNotice
+import com.itoolverse.sabsorted.data.sync.SyncWorld
+import com.itoolverse.sabsorted.data.user.OperationState
+import com.itoolverse.sabsorted.messaging.alert.AlertKey
+import com.itoolverse.sabsorted.messaging.send.Forgotten
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+private const val TWIN = "Same made-up line."
+
+class DeleteForeverTest {
+    @get:Rule(order = 0)
+    val sync = SyncWorld()
+
+    @get:Rule(order = 1)
+    val folder = TemporaryFolder()
+
+    private val world by lazy { RemovalWorld(sync, folder.root) }
+
+    @Test
+    fun `the chosen message goes with all that is kept of it, and its twin stays`() =
+        runBlocking<Unit> {
+            val chosen = world.arrive(1, TWIN)
+            val twin = world.arrive(2, TWIN)
+            world.binned(chosen, twin)
+
+            val end = world.delete(chosen)
+
+            assertEquals(RemovalEnd(removed = 1), end)
+            assertEquals(listOf("2 $TWIN"), world.bodies())
+            assertNull(sync.noteAt(chosen.ref))
+            assertNotNull(sync.noteAt(twin.ref)?.binAt)
+            assertEquals(listOf(2L), sync.rows().map { it.providerId })
+            assertEquals(listOf(AlertKey.Row(chosen.ref, chosen.dateMs)), world.alertsRemoved)
+            assertTrue(world.work().isEmpty())
+            assertTrue(sync.user.removals().all().isEmpty())
+            assertEquals(1, world.pauses)
+            // Only the twin's words are left in the search index.
+            world.restore(twin)
+            assertEquals(1, world.found("same"))
+        }
+
+    @Test
+    fun `a message that is not in the bin is not removed`() =
+        runBlocking<Unit> {
+            val message = world.arrive(1)
+
+            val end = world.delete(message)
+
+            assertEquals(RemovalEnd(kept = 1), end)
+            assertTrue(world.deleted.isEmpty())
+        }
+
+    @Test
+    fun `another message at the id of the chosen one stays`() =
+        runBlocking<Unit> {
+            val chosen = world.arrive(1)
+            world.binned(chosen)
+            val other = storedSms(id = 1, body = "A later made-up line.", dateMs = world.phone.now + 1)
+            sync.store.replace(chosen.ref, other)
+
+            val end = world.delete(chosen)
+
+            assertEquals(1, end.kept)
+            assertEquals(listOf("1 A later made-up line."), world.bodies())
+            assertTrue(world.deleted.isEmpty())
+        }
+
+    @Test
+    fun `a message that takes the id just before the delete is not hit`() =
+        runBlocking<Unit> {
+            val chosen = world.arrive(1)
+            world.binned(chosen)
+            val other = storedSms(id = 1, body = "A later made-up line.", dateMs = world.phone.now + 1)
+            world.before = { if (it == "delete") sync.store.replace(chosen.ref, other) }
+
+            world.watched { world.delete(chosen) }
+
+            assertEquals(listOf("1 A later made-up line."), world.bodies())
+            assertNull(sync.noteAt(chosen.ref)?.takeIf { it.binAt != null && it.exactPrint == sync.exactOf(other) })
+        }
+
+    @Test
+    fun `a message taken out of the bin in between stays`() =
+        runBlocking<Unit> {
+            listOf("forget", "guard").forEachIndexed { index, at ->
+                val message = world.arrive(index + 1L)
+                world.binned(message)
+                var isDone = false
+                world.before = {
+                    if (it == at && !isDone) {
+                        isDone = true
+                        runBlocking { world.restore(message) }
+                    }
+                }
+
+                var end = RemovalEnd()
+                world.watched { end = world.delete(message) }
+
+                assertEquals(at, RemovalEnd(kept = 1), end)
+                assertNotNull(at, world.now(message.ref))
+                assertNotNull(at, sync.noteAt(message.ref)?.keptAt)
+            }
+            assertTrue(world.deleted.isEmpty())
+        }
+
+    @Test
+    fun `without the role nothing is asked for`() =
+        runBlocking<Unit> {
+            val message = world.arrive(1)
+            world.binned(message)
+            world.phone.ready = false
+
+            assertEquals(RemovalEnd(stopped = RemovalWait.NO_ROLE), world.delete(message))
+            assertTrue(world.work().isEmpty())
+        }
+
+    @Test
+    fun `a role lost on the way pauses, and it goes on when the role is back`() =
+        runBlocking<Unit> {
+            val message = world.arrive(1)
+            world.binned(message)
+            world.before = {
+                if (it == "forget") {
+                    world.phone.ready = false
+                    sync.store.ready = false
+                }
+            }
+
+            var end = RemovalEnd()
+            world.watched { end = world.delete(message) }
+
+            assertEquals(RemovalWait.NO_ROLE, end.stopped)
+            assertEquals(OperationState.PAUSED, world.work().single().state)
+            assertTrue(world.deleted.isEmpty())
+
+            world.before = {}
+            world.phone.ready = true
+            sync.store.ready = true
+            world.removal.recover()
+
+            assertNull(world.now(message.ref))
+            assertTrue(world.work().isEmpty())
+        }
+
+    @Test
+    fun `a silent store leaves the message waiting`() =
+        runBlocking<Unit> {
+            val message = world.arrive(1)
+            world.binned(message)
+            world.before = { if (it == "read") sync.store.failNext = 1 }
+
+            var end = RemovalEnd()
+            world.watched { end = world.delete(message) }
+
+            assertEquals(RemovalEnd(waiting = 1), end)
+            assertTrue(world.deleted.isEmpty())
+
+            world.before = {}
+            world.removal.recover()
+
+            assertNull(world.now(message.ref))
+        }
+
+    @Test
+    fun `a message that is being sent waits`() =
+        runBlocking<Unit> {
+            val message = world.arrive(1)
+            world.binned(message)
+            world.sends = { Forgotten.SENDING }
+
+            assertEquals(RemovalEnd(waiting = 1), world.delete(message))
+            assertTrue(world.deleted.isEmpty())
+
+            world.sends = { Forgotten.FORGOTTEN }
+            world.removal.recover()
+
+            assertNull(world.now(message.ref))
+            assertTrue(world.looks > 0)
+        }
+
+    @Test
+    fun `a picture message waits for its download to end`() =
+        runBlocking<Unit> {
+            val notice =
+                storedMms(id = 3, parts = emptyList(), notice = PictureNotice("made-up-tr", "http://mmsc.invalid/1", 9))
+            sync.arrive(notice)
+            world.binned(notice)
+            world.isDownloadBusy = true
+
+            assertEquals(RemovalEnd(waiting = 1), world.delete(notice))
+            assertTrue(world.deleted.isEmpty())
+
+            world.isDownloadBusy = false
+            world.removal.recover()
+
+            assertNull(world.now(notice.ref))
+            assertEquals(2, world.ended)
+        }
+
+    @Test
+    fun `a picture message with a part that cannot be read now is left waiting`() =
+        runBlocking<Unit> {
+            val whole = storedMms(id = 3, parts = listOf(filePart(0, "ab12")))
+            sync.arrive(whole)
+            world.binned(whole)
+            sync.store.replace(whole.ref, storedMms(id = 3, parts = listOf(filePart(0, null, byteLength = 0))))
+
+            assertEquals(RemovalEnd(waiting = 1), world.delete(whole))
+            assertTrue(world.deleted.isEmpty())
+        }
+
+    @Test
+    fun `an unfinished restore does not stop what is asked for by hand`() =
+        runBlocking<Unit> {
+            val message = world.arrive(1)
+            world.binned(message)
+            world.isRestoring = true
+
+            assertEquals(1, world.delete(message).removed)
+        }
+
+    @Test
+    fun `many go in batches and the writer lock is free between them`() =
+        runBlocking<Unit> {
+            val messages = (1L..MANY).map { storedSms(id = it, dateMs = world.phone.now + it) }
+            messages.forEach(sync.store::add)
+            messages.forEach { message -> sync.addNote(message) { it.copy(binAt = world.phone.now) } }
+            var heldAtStore = 0
+            world.before = { if (it != "database" && sync.lock.isHeld) heldAtStore++ }
+
+            var end = RemovalEnd()
+            world.watched { end = world.removal.deleteForever(messages.map(sync::handle)) }
+
+            assertEquals(MANY.toInt(), end.removed)
+            assertTrue(world.bodies().isEmpty())
+            assertEquals(0, heldAtStore)
+        }
+
+    @Test
+    fun `while the delete of a notice is open, only that notice is not fetched`() =
+        runBlocking<Unit> {
+            fun notice(transaction: String) =
+                storedMms(id = 3, parts = emptyList(), notice = PictureNotice(transaction, "http://mmsc.invalid/1", 9))
+            val old = notice("made-up-tr-1")
+            sync.arrive(old)
+            world.binned(old)
+            val deleting = BeingDeleted(sync.databases, sync.store) { com.itoolverse.sabsorted.data.identity.OwnNumbers() }
+            var during = false
+            world.before = { if (it == "forget") during = runBlocking { deleting.at(MessageKind.MMS, 3) } }
+            // The process ends right after the store deleted the row.
+            var ended = false
+            world.before = {
+                if (it == "forget") during = runBlocking { deleting.at(MessageKind.MMS, 3) }
+                if (it == "deleted") {
+                    ended = true
+                    throw com.itoolverse.sabsorted.data.fake.Died()
+                }
+            }
+            world.watched { world.delete(old) }
+
+            assertTrue(during)
+            assertTrue(ended)
+            assertFalse(world.work().isEmpty())
+            sync.store.add(notice("made-up-tr-2"))
+            assertFalse(deleting.at(MessageKind.MMS, 3))
+        }
+
+    private companion object {
+        // Several batches. Ten thousand take a minute here, which is too long for a unit test.
+        const val MANY = 600L
+    }
+}
