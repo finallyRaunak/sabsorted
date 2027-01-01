@@ -54,6 +54,15 @@ class QuickReplyTest {
         assertEquals(emptyList<Int>(), sims())
     }
 
+    // With no note of it, the first try may have gone: in doubt, and not told as surely not sent.
+    private fun assertKeptInDoubt() {
+        assertEquals(listOf(SendState.UNKNOWN), world.states())
+        assertEquals(listOf(MessageBox.FAILED), world.boxes())
+        assertEquals(emptyList<Int>(), sims())
+        assertEquals(listOf(Told.UNSENT), world.told)
+        assertEquals(listOf(false), world.sureness)
+    }
+
     @Test
     fun oneSimIsUsed() {
         oneSim()
@@ -267,8 +276,7 @@ class QuickReplyTest {
 
         again()
 
-        assertKept()
-        assertEquals(listOf(Told.UNSENT), world.told)
+        assertKeptInDoubt()
     }
 
     @Test
@@ -280,8 +288,7 @@ class QuickReplyTest {
 
         again()
 
-        assertKept()
-        assertEquals(listOf(Told.UNSENT), world.told)
+        assertKeptInDoubt()
     }
 
     @Test
