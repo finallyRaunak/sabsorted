@@ -76,9 +76,10 @@ internal class PickedFolder(
     private fun children(
         picked: Uri,
         folder: Uri,
+        isWholeOnly: Boolean = false,
     ): List<Child>? {
         val id = DocumentsContract.getDocumentId(folder)
-        return query(DocumentsContract.buildChildDocumentsUriUsingTree(picked, id)) {
+        return query(DocumentsContract.buildChildDocumentsUriUsingTree(picked, id), isWholeOnly) {
             Child(
                 DocumentsContract.buildDocumentUriUsingTree(picked, it.getString(ID)),
                 it.getString(NAME).orEmpty(),
@@ -90,15 +91,16 @@ internal class PickedFolder(
 
     private fun <T> query(
         uri: Uri,
+        isWholeOnly: Boolean = false,
         read: (Cursor) -> T,
     ): List<T>? =
         resolver.query(uri, COLUMNS, null, null, null)?.use { cursor ->
-            // A provider that is still filling its answer, or failed at it, has given none.
+            // A provider that is still filling its answer, or failed at it, has not given the whole of it.
             val extras = cursor.extras
             val isWhole =
                 !extras.getBoolean(DocumentsContract.EXTRA_LOADING) &&
                     extras.getString(DocumentsContract.EXTRA_ERROR) == null
-            if (isWhole) buildList { while (cursor.moveToNext()) add(read(cursor)) } else null
+            if (isWhole || !isWholeOnly) buildList { while (cursor.moveToNext()) add(read(cursor)) } else null
         }
 
     override fun create(name: String): PlacedFile? {
@@ -111,6 +113,9 @@ internal class PickedFolder(
     override fun write(uri: String): OutputStream? = resolver.syncedStream(uri.toUri())
 
     override fun open(uri: String): InputStream? = resolver.openInputStream(uri.toUri())
+
+    override fun sizeOf(uri: String): Long? =
+        query(uri.toUri()) { if (it.isNull(SIZE)) null else it.getLong(SIZE) }?.firstOrNull()?.takeIf { it > 0 }
 
     // A provider may rename a file as it is written, or have lost it.
     override fun publish(file: PlacedFile): PlacedFile? {
@@ -143,7 +148,7 @@ internal class PickedFolder(
         val isSameTree = DocumentsContract.getTreeDocumentId(file) == DocumentsContract.getTreeDocumentId(picked)
         if (!isSameTree || file.authority != picked.authority) return null
         val folder = folder() ?: return null
-        return children(picked, folder)?.map { it.uri.toString() }
+        return children(picked, folder, isWholeOnly = true)?.map { it.uri.toString() }
     }
 
     // Only the listing of the folder in use tells.

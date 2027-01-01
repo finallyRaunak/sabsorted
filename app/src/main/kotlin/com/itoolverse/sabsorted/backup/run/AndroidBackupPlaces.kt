@@ -70,6 +70,8 @@ class AndroidBackupPlaces(
             }
         } == true
 
+    override fun sizeOf(uri: String): Long? = quietly { of(uri).sizeOf(uri) }
+
     override fun isGone(record: BackupFileRow): Boolean =
         record.uri?.let { uri -> quietly { of(uri).isAbsent(uri) } } == true
 

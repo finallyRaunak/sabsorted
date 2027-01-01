@@ -18,6 +18,7 @@ private const val PENDING = 3
 
 /** Documents/SabSorted through the media store, which shows an app only the files it made itself. */
 @RequiresApi(Build.VERSION_CODES.Q)
+@Suppress("TooManyFunctions") // One for each thing done with a file.
 internal class MediaFolder(
     private val resolver: ContentResolver,
 ) : FolderFiles {
@@ -49,6 +50,9 @@ internal class MediaFolder(
     override fun write(uri: String): OutputStream? = resolver.syncedStream(uri.toUri())
 
     override fun open(uri: String): InputStream? = resolver.openInputStream(uri.toUri())
+
+    // A row that was not measured yet says 0, which is no size of a backup.
+    override fun sizeOf(uri: String): Long? = query(uri.toUri()) { it.getLong(2) }?.firstOrNull()?.takeIf { it > 0 }
 
     override fun publish(file: PlacedFile): PlacedFile? {
         val values = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }

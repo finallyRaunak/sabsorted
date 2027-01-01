@@ -64,6 +64,9 @@ interface BackupPlaces {
      */
     fun isGone(record: BackupFileRow): Boolean
 
+    /** The size of the file, null where it is not told without reading it. */
+    fun sizeOf(uri: String): Long?
+
     /** Null when that cannot be told. */
     fun freeBytes(): Long?
 

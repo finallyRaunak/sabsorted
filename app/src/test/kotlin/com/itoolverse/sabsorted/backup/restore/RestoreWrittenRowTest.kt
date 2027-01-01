@@ -35,7 +35,8 @@ class RestoreWrittenRowTest {
         id: Long = FIRST_ADDED,
         address: String = phoneSender(2),
         box: MessageBox = MessageBox.INBOX,
-    ) = storedSms(id, address, WORDS, SENT_AT, box)
+        words: String = "Made-up other words",
+    ) = storedSms(id, address, words, SENT_AT, box)
 
     // Right after the first insert, another message stands under its id.
     private fun RestoreWorld.replaceFirst(by: StoredMessage) {
@@ -76,7 +77,7 @@ class RestoreWrittenRowTest {
     fun oneGoingTheOtherWayUnderTheReturnedIdIsNotTheAddedOne() =
         world.run {
             file(sms(1), BackupRecord.MessageNote(n = 1, binAt = TIME))
-            replaceFirst(other(address = phoneSender(1), box = MessageBox.SENT))
+            replaceFirst(other(address = phoneSender(1), box = MessageBox.SENT, words = WORDS))
 
             restore()
 
@@ -88,7 +89,7 @@ class RestoreWrittenRowTest {
     fun aSentOneOfTheSameWordsIsNotTheFailedOne() =
         world.run {
             file(sms(1, box = FileBox.FAILED, sendState = FileSendState.FAILED))
-            replaceFirst(other(address = phoneSender(1), box = MessageBox.SENT))
+            replaceFirst(other(address = phoneSender(1), box = MessageBox.SENT, words = WORDS))
 
             restore()
 

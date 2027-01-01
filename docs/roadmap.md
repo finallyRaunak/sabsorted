@@ -35,7 +35,7 @@ SabSorted is built in small phases. Each phase ends with something that can be c
 
 **Phase 5. SMS, MMS and notifications.** Receive, save, alert, sort. Send with delivery states and retry, on either SIM. Picture messages. One-tap OTP copy from the alert.
 
-**Phase 6. Backup engine.** Encrypted backup file, weekly automatic run, restore that skips messages already present and can resume, plain XML import and export.
+**Phase 6. Backup engine.** Backup file that a passphrase can protect, weekly automatic run, restore that skips messages already present and can resume, plain XML import and export, and removing messages for good from the recycle bin.
 
 **Phase 7. Design system.** Theme for light, dark and system. Shared components. App icon.
 

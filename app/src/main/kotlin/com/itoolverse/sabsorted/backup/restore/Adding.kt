@@ -329,7 +329,7 @@ internal class Adding(
     // One hold. Returns those the store refused; those not asked for stay to be added at a later run.
     @Suppress("CyclomaticComplexMethod") // Each is one way a single hold can end.
     private suspend fun insert(batch: List<FileMessage>): List<FileMessage> {
-        val notTaken = mutableListOf<FileMessage>()
+        val written = WrittenRows(phone.store, own, phone.formatter)
         val inStore = LinkedHashMap<Int, Added>()
         var isSilent = false
         var asked = 0
@@ -337,91 +337,30 @@ internal class Adding(
             // Rows above this one are written from here on.
             val mark = (phone.store.highestIds() as? StoreAnswer.Rows)?.value?.sms
             isSilent = mark == null
-            val ids = LinkedHashMap<Long, FileMessage>()
             for (message in if (mark == null) emptyList() else batch) {
                 if (run.isStopped() || !phone.access.isReady()) break
                 asked++
-                val id = phone.adding.insertSms(smsOf(message.message))
-                if (id > 0) ids[id] = message else notTaken += message
+                written.inserted(phone.adding.insertSms(smsOf(message.message)), message)
             }
-            val rows = HashMap<Long, StoredMessage>()
-            isSilent = !readWritten(ids, notTaken, rows) || isSilent
-            if (mark != null && notTaken.isNotEmpty()) isSilent = !findWritten(mark, notTaken, ids, rows) || isSilent
-            ids.forEach { (id, message) ->
-                // Silent: noted as inserted, so that no code of it rings and no chat leaves the archive.
-                inStore[message.n] = Added(rows[id] ?: message.message.at(id), message.sendState)
+            isSilent = !written.readReturned() || isSilent
+            if (mark != null && written.notTaken.isNotEmpty()) isSilent = !written.findAbove(mark) || isSilent
+            written.ids.forEach { (id, message) ->
+                // Silent: noted as inserted, so that no code of it rings and no chat leaves the archive. One the
+                // store changed may be another message: it gets no send record.
+                val state = message.sendState.takeUnless { message.n in written.changed }
+                inStore[message.n] = Added(written.rows[id] ?: message.message.at(id), state)
             }
             unsent.write(inStore.values.toList())
             inStore.values.map { it.message }
         }
-        inStore.forEach { (n, one) -> run.pairing.added(n, one.message) }
+        inStore.forEach { (n, one) -> run.pairing.added(n, one.message, isChanged = n in written.changed) }
         unsent.followRows(inStore.values.toList())
         count(inStore.size)
         // The next run pairs them and gives them what the file says of them.
         if (isSilent) throw Halt(RestoreProblem.STORE_UNREADABLE)
         if (asked < batch.size) check(0)
-        return notTaken
+        return written.notTaken
     }
-
-    // A row under a returned id is the added one only if it holds what was meant: the id may be another message's
-    // by now. One that does not moves from [ids] to [notTaken]. False where the store does not say.
-    private suspend fun readWritten(
-        ids: MutableMap<Long, FileMessage>,
-        notTaken: MutableList<FileMessage>,
-        rows: MutableMap<Long, StoredMessage>,
-    ): Boolean {
-        val refs = ids.keys.map { MessageRef(MessageKind.SMS, it) }
-        val answer = if (refs.isEmpty()) StoreAnswer.Rows(emptyList()) else phone.store.read(refs)
-        if (answer !is StoreAnswer.Rows) return false
-        answer.value.forEach { rows[it.ref.id] = it }
-        val others = ids.filter { (id, message) -> rows[id]?.let { isMeant(it, message.message) } != true }
-        others.forEach { (id, message) ->
-            ids.remove(id)
-            notTaken += message
-        }
-        return true
-    }
-
-    // One that was written although the store said it was not, or under another id than it said: an equal row of
-    // this hold that no other has. It moves from [notTaken] to [ids]. All rows written by now are looked through, a
-    // page at a time, as others may have come in between. False where the store does not say.
-    @Suppress("ReturnCount") // No answer at either question.
-    private suspend fun findWritten(
-        mark: Long,
-        notTaken: MutableList<FileMessage>,
-        ids: MutableMap<Long, FileMessage>,
-        rows: MutableMap<Long, StoredMessage>,
-    ): Boolean {
-        // Fixed here, so that messages which go on arriving do not keep the look going.
-        val top = (phone.store.highestIds() as? StoreAnswer.Rows)?.value?.sms ?: return false
-        var after = mark
-        while (notTaken.isNotEmpty() && after < top) {
-            val stubs = phone.store.stubs(MessageKind.SMS, after, MOST_ADDED * 2) as? StoreAnswer.Rows ?: return false
-            // An empty page is the end of the table.
-            after = stubs.value
-                .lastOrNull()
-                ?.ref
-                ?.id ?: top
-            val refs = stubs.value.map { it.ref }.filter { it.id <= top && it.id !in ids }
-            val page = if (refs.isEmpty()) StoreAnswer.Rows(emptyList()) else phone.store.read(refs)
-            if (page !is StoreAnswer.Rows) return false
-            page.value.sortedBy { it.ref.id }.forEach { row ->
-                val message = notTaken.firstOrNull { isMeant(row, it.message) }
-                if (message != null) {
-                    ids[row.ref.id] = message
-                    rows[row.ref.id] = row
-                    notTaken.remove(message)
-                }
-            }
-        }
-        return true
-    }
-
-    // Sender, direction, date and text, by the exact print. An empty address is as good as none.
-    private fun isMeant(
-        found: StoredMessage,
-        meant: StoredMessage,
-    ) = found.box == meant.box && printsOf(found.bare(), own).exact == printsOf(meant.bare(), own).exact
 
     private suspend fun hold(insert: suspend () -> List<StoredMessage>) {
         var hasRun = false
@@ -480,19 +419,6 @@ internal class Adding(
 
 private fun StoredMessage.at(id: Long) =
     StoredMessage(MessageRef(ref.kind, id), box, parties, body, dateMs, dateSentMs, isRead, subId, threadId)
-
-private fun StoredMessage.bare() =
-    StoredMessage(
-        ref,
-        box,
-        parties.filter { it.address.isNotEmpty() },
-        body,
-        dateMs,
-        dateSentMs,
-        isRead,
-        subId,
-        threadId,
-    )
 
 private fun StoredMessage.movedTo(wanted: StoredMessage) =
     StoredMessage(

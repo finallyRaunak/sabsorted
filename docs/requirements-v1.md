@@ -347,7 +347,7 @@ In version 1, with their requirements still to be written before the screens the
 - **BIN-5** The bin is emptied 30 days after deleting. Choices are 7, 30, 90 days, or never.
   - If SabSorted is not the SMS app when the time comes, nothing is deleted until it is again.
   - A message deleted while the phone's clock was behind counts its days from no earlier than when the clock was put right. **(Proposed)**
-  - Automatic emptying also waits, and the Recycle bin page says so, when settings were damaged, while a restore or import is unfinished, after a restore that did not bring settings, or when the phone's clock is more than 7 days ahead of when the app last ran (also after the phone was off that long). It goes on once the person opens the recycle bin or confirms the limit. **(Proposed)**
+  - Automatic emptying also waits, and the Recycle bin page says so, when settings were damaged, while a restore or import is unfinished, after an import or a restore that did not bring the bin setting or did not finish, or when the phone's clock is more than 7 days ahead of when the app last ran (also after the phone was off that long). It goes on once the person opens the recycle bin or confirms the limit. After a smaller jump of the clock, or the clock being set back, it waits a day and then goes on by itself. **(Proposed)**
 - **BIN-6** "Delete forever" asks first. It removes the message from the phone's store, from search and from new backups. Backups already made still hold it until they are replaced.
   - If the app dies part way, it finishes the job the next time it runs.
   - If the message in the store is not exactly the one the person chose, it is not deleted.
@@ -381,7 +381,8 @@ The file format is in the [data model](data-model.md).
   - Categories are not in the file: they are worked out again after a restore, and the corrections are applied. Drafts are not in it.
   - Picture messages not yet downloaded or saved, and messages marked "Not saved yet" or that could not be read, are not in the file. The Backup page counts them.
   - An attachment over 32 MiB, or one that the phone can no longer read, is left out. The Backup page counts such attachments and says so; they are never dropped silently.
-- **BACKUP-3** The app backs up every week by itself (see `BACKUP-19`) and keeps the last two. **(Proposed)** A new backup is checked before the oldest is removed, and see `BACKUP-21`. "Back up now" runs one at any time.
+  - A message whose text is over 500,000 characters is kept in the file but cannot be put back. The Backup page counts such messages. **(Proposed)**
+- **BACKUP-3** The app backs up every week by itself (see `BACKUP-19`) and keeps the last two. **(Proposed)** A new backup is checked before the oldest is removed, and see `BACKUP-21`. "Back up now" runs one at any time. A phone with no message makes no backup and replaces none. **(Proposed)**
   - If the phone is busy, idle limits or battery saving may delay it.
   - If the app dies during a backup, the last good backup is untouched.
 - **BACKUP-4** Backups go to `Documents/SabSorted`, which stays after uninstalling. If the phone does not allow that, the person picks a folder once. On an Android 11 emulator the reinstalled app found the old backups only after the person picked the folder. Real phones: to be proven in Phase 2. Android 8 and 9 need the storage permission ([shared storage](https://developer.android.com/training/data-storage)).
@@ -404,8 +405,8 @@ The file format is in the [data model](data-model.md).
   - If a passphrase is needed, the hint in the file is shown.
   - If the passphrase does not open the file, the app says "Wrong passphrase, or the file is damaged". Nothing changes, and the person can try again or choose another file.
   - If the file was made by a newer version that this one cannot read, it says to update the app.
-- **BACKUP-15** An interrupted restore carries on later. Running the same restore twice adds nothing. At the end it shows how many messages were added and how many were skipped.
-  - If the phone fills up, restore stops, says why, and carries on once there is space.
+- **BACKUP-15** An interrupted restore carries on later. Running the same restore twice adds nothing. At the end it shows how many messages were added, how many were already on the phone, how many the phone refused and how many were passed over.
+  - If the phone fills up, restore stops, says why, and carries on once there is space: by itself a few times, and after that when the app is next started.
 - **BACKUP-16** Restore never sends a message and never raises alerts for old ones. Only a code less than a day old may ring once, if the app died while adding it. Settings and category order from a backup are applied only if the person ticks that. App lock and the usage-data switch never change.
 - **BACKUP-17** "Export a readable file" writes plain XML in a layout that widely used SMS backup tools can read. A warning first says that anyone with the file can read it.
   - If the export fails or is cut off, the app says so and does not show it as done.
@@ -469,7 +470,7 @@ These are targets, to be confirmed in Phase 2, mainly on a phone with 4 GB of me
 | **PERF-8** | Download size | under 15 MB |
 | **PERF-9** | First import of 10,000 messages | a usable first page less than 1 minute after the privacy page is accepted |
 
-- **PERF-10** The app never polls and keeps no permanent service. It wakes for a new message, a user action, a result from Android, the weekly backup job and its separate overdue check, the 10-minute check on a message being sent, a retry of a picture download, of its acknowledgement or of a held message, and the second reading 3 hours later (`ROLE-6`). Emptying the recycle bin, deleting old codes and the monthly reminder run with the weekly job or when the app opens, so they can be later than the stated time.
+- **PERF-10** The app never polls and keeps no permanent service. It wakes for a new message, a user action, a result from Android, the weekly backup job and its separate overdue check, the 10-minute check on a message being sent, a retry of a picture download, of its acknowledgement or of a held message, one more try of a backup that a process left, a restore that waits for storage, and the second reading 3 hours later (`ROLE-6`). Emptying the recycle bin, deleting old codes and the monthly reminder run with the weekly job or when the app opens, so they can be later than the stated time.
 
 ## Proposed, not settled
 

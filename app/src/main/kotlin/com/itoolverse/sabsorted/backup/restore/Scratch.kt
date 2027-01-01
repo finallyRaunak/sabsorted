@@ -27,7 +27,7 @@ private val TABLES =
         "CREATE INDEX phone_print ON phone (kind, print, paired, id)",
         "CREATE INDEX phone_bare ON phone (kind, bare, paired, id)",
         "CREATE INDEX phone_xml ON phone (kind, xml_print, paired, id)",
-        "CREATE INDEX phone_fp ON phone (kind, fp, paired, id)",
+        "CREATE INDEX phone_fp ON phone (kind, fp, print, id)",
         "CREATE INDEX phone_date ON phone (kind, date_ms)",
         // Who could pair without being the exact same, decided once every record has been seen.
         "CREATE TABLE compatible (n INTEGER, kind TEXT, id INTEGER)",

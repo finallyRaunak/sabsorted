@@ -1,5 +1,6 @@
 package com.itoolverse.sabsorted.backup.run
 
+import com.itoolverse.sabsorted.data.fake.Died
 import com.itoolverse.sabsorted.data.user.OperationState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -61,42 +62,133 @@ class BackupPileTest {
     }
 
     @Test
-    fun `with time for one whole read a week, four files at most stay`() {
+    fun `with time for one whole read a week, two files stay`() {
         twoBackups()
 
         repeat(12) {
             week(reads = 1)
             assertMade(it)
-            assertTrue("week $it: ${good().size}", good().size <= 4)
+            assertEquals("week $it", 2, good().size)
         }
     }
 
     @Test
-    fun `a run with time enough reads all again and keeps two`() {
+    fun `one job that can read one file clears a pile of eight`() {
         twoBackups()
-        repeat(3) { week(reads = 1) }
+        repeat(6) { week(reads = 0) }
+        assertEquals(8, good().size)
 
-        world.nextDay()
+        week(reads = 1)
 
         assertEquals(2, good().size)
         assertEquals(2, world.folder.files.size)
-        assertTrue(
-            world.notes.counts.value.confirmed
-                .isEmpty(),
-        )
+    }
+
+    // Header whole, the end missing.
+    private fun cutShortAfterACutPass(): List<String?> {
+        twoBackups()
+        repeat(2) { week(reads = 0) }
+        good().takeLast(2).forEach {
+            val file = world.folder.files.getValue(checkNotNull(it.uri))
+            file.bytes = file.bytes.copyOf(file.bytes.size - 20)
+        }
+        return good().dropLast(2).map { it.uri }
     }
 
     @Test
-    fun `a file that was read in a cut run and is gone since holds the older ones`() {
+    fun `files cut short after a cut pass hold the older ones at the start of the app`() {
+        val older = cutShortAfterACutPass()
+        world.start()
+
+        runBlocking { world.runner.cleanUp() }
+
+        assertTrue(older.all { it in world.folder.files })
+    }
+
+    @Test
+    fun `files cut short after a cut pass hold the older ones after a backup`() {
+        val older = cutShortAfterACutPass()
+
+        assertEquals(RunEnd.Done, world.nextDay(RunReason.WEEKLY))
+
+        assertTrue(older.all { it in world.folder.files })
+    }
+
+    // Every whole read takes longer than a tidying before a backup may.
+    private fun slowReads() {
+        world.folder.step = { if (it == "before open") world.now += 4 * 60_000 }
+    }
+
+    @Test
+    fun `short of room with slow files, the run still fails aloud`() {
+        fourFiles()
+        world.folder.free = 1
+        slowReads()
+
+        assertEquals(RunEnd.Failed(BackupProblem.LOW_STORAGE), world.run(RunReason.WEEKLY))
+
+        assertEquals(1, world.alerts.problems.size)
+        assertEquals(4, world.folder.files.size)
+    }
+
+    @Test
+    fun `room that is back after it ran out, with slow files, gives a backup the same week`() {
+        fourFiles()
+        world.folder.free = 1
+        world.run(RunReason.WEEKLY)
+        world.folder.free = 10L * 1024 * 1024 * 1024
+        slowReads()
+        val before = checkNotNull(good().last().verifiedAt)
+
+        assertEquals(RunEnd.Done, world.nextDay(RunReason.WEEKLY))
+
+        assertTrue(checkNotNull(good().last().verifiedAt) > before)
+    }
+
+    @Test
+    fun `an old file of another size is left`() {
+        fourFiles()
+        val (longer, plain) = good().map { checkNotNull(it.uri) }
+        world.folder.files
+            .getValue(longer)
+            .let { it.bytes += 0 }
+
+        week(reads = 9)
+
+        assertTrue(longer in world.folder.files)
+        assertTrue(plain !in world.folder.files)
+        assertTrue(world.notes.counts.value.isFileUnconfirmed)
+    }
+
+    @Test
+    fun `where the size is not told the header is enough`() {
+        fourFiles()
+        val longer = checkNotNull(good().first().uri)
+        world.folder.files
+            .getValue(longer)
+            .let { it.bytes += 0 }
+        world.folder.isSizeTold = false
+
+        week(reads = 9)
+
+        assertTrue(longer !in world.folder.files)
+    }
+
+    @Test
+    fun `a new file whose size is told wrong keeps its record, and nothing older goes`() {
         twoBackups()
-        week(reads = 1)
-        val oldest = good()[0].uri
-        val kept = good().last().uri
-        world.folder.step = { if (it == "after publish") world.folder.files.remove(kept) }
+        world.folder.step = {
+            if (it == "after publish") {
+                world.folder.files.values
+                    .last()
+                    .let { file -> file.bytes += 0 }
+            }
+        }
 
         world.nextDay()
 
-        assertTrue(oldest in world.folder.files)
+        assertEquals(3, good().size)
+        assertEquals(3, world.folder.files.size)
     }
 
     private fun fourFiles() {
@@ -127,6 +219,24 @@ class BackupPileTest {
         assertEquals(RunEnd.Failed(BackupProblem.LOW_STORAGE), world.run(RunReason.WEEKLY))
 
         assertEquals(2, world.folder.files.size)
+    }
+
+    @Test
+    fun `a clean-up that ends a left backup does not tidy first`() {
+        fourFiles()
+        world.folder.step = {
+            if (it == "before write" || world.driver.died) {
+                world.driver.dieAt = 0
+                throw Died()
+            }
+        }
+        runCatching { world.nextDay() }
+        world.folder.step = {}
+        world.start()
+
+        assertTrue(runBlocking { world.runner.cleanUp() })
+
+        assertEquals(4, good().count { it.uri in world.folder.files })
     }
 
     @Test

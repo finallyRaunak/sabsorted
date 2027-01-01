@@ -7,6 +7,7 @@ import java.io.OutputStream
 private const val SCHEME = "file:"
 
 /** Documents/SabSorted through the file system. [allowed] asks for the storage permission. */
+@Suppress("TooManyFunctions") // One for each thing done with a file.
 internal class PlainFolder(
     private val folder: File,
     private val allowed: () -> Boolean,
@@ -24,6 +25,8 @@ internal class PlainFolder(
     override fun write(uri: String): OutputStream = syncedStream(fileOf(uri))
 
     override fun open(uri: String): InputStream = fileOf(uri).inputStream()
+
+    override fun sizeOf(uri: String): Long? = fileOf(uri).takeIf { it.isFile }?.length()
 
     override fun publish(file: PlacedFile) = file.takeIf { fileOf(it.uri).isFile }
 

@@ -234,4 +234,15 @@ class BackupGoneTest {
         assertTrue(world.told().isEmpty())
         assertTrue(ProblemKind.BACKUP_SMALLER in world.alerts.removed.map { (it as AlertKey.Problem).kind })
     }
+
+    @Test
+    fun `a file that cannot be opened for another reason is not gone`() {
+        twoBackups()
+        world.folder.unlisted = setOf(uri(2))
+        world.folder.failing = setOf(uri(2))
+
+        looked()
+
+        assertEquals(listOf(1L, 2L), seqs())
+    }
 }

@@ -11,6 +11,7 @@ Three drafts say how the planned parts must behave: [requirements](requirements-
 - Hilt is wired into the application and its activity.
 - The [data layer](#data-layer): the two databases, Android's message store, the person's decisions, first import, sync, sorting again, search and damage handling. It is brought up to date while the app is open, and when a message comes. No screen shows it yet, and there is no ViewModel.
 - [Messaging](#messaging): receiving, alerts, sending, picture messages and quick reply. Not proven on real networks, real phones or two SIMs at once.
+- [Backup, restore and removal](#backup-restore-and-removal): backup, restore, XML import and export, the recycle bin's emptying and "Delete old codes". No screen uses them yet, and only the Lab writes an XML file. Not proven on real phones.
 - A debug-only Lab of experiments. Release builds leave it out.
 - `:parser` sorts a message: category, codes and how long they are valid, amounts, payee, dates, warnings (the "Possible scam" mark among them), the person's own spam rules and the brand of a sender. It is a library with tests; in the app the data layer and messaging call it.
 - `:parser` also holds test data: a helper to make up messages, a practice set of labelled made-up messages, and a second set held back to measure the rules (see [building](building.md)).
@@ -39,7 +40,7 @@ A test-only `:benchmark` module is planned for the performance work.
 
 - MVVM with one-way data flow. Composables render state and send events. ViewModels depend only on repository interfaces, which Hilt provides.
 - One folder per feature under `ui/<feature>/`.
-- No polling and no permanent service. The app wakes for a new SMS, a user action, a due reminder (from version 1.1), the weekly backup, or a short follow-up to one of these, such as a send check or a picture download retry (`PERF-10` in `docs/requirements-v1.md`).
+- No polling and no permanent service. The app wakes for a new SMS, a user action, a due reminder (from version 1.1), the weekly backup and its daily look for a late one, or a short follow-up to one of these, such as a send check or a picture download retry (`PERF-10` in `docs/requirements-v1.md`).
 - Each message is sorted once and the result is stored. Lists load by page. Search uses a database full-text index.
 
 ## Data
@@ -106,7 +107,7 @@ They are put together in `di/`. A part reaches Android through an interface, so 
 - **The decision lock** (`DecisionLock`) makes a decision of the person come wholly before the delete of a message or after it. It is the innermost lock.
 - Each is an operation in `user.db` with a state, so that the next start goes on with it, or takes back what it left. The start steps run in this order: removals, restore, backup.
 - A backup counts only once it was read back. A restore reads a backup and an XML file through the same interface, as records.
-- Only `RemovingStore` deletes a message, one at a time, and only when the row is still the one that was looked at.
+- A message removed for good, by "Delete forever" or from the recycle bin, goes only through `RemovingStore`, one at a time, and only when the row is still the one that was looked at.
 
 See [backup file](data-model.md#backup-file) and the sections after it.
 

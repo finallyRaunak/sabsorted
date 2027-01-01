@@ -61,6 +61,12 @@ internal class FakeAddingStore(
     /** Runs after each write, to let something happen in between. */
     var after: (write: String) -> Unit = {}
 
+    /** What a provider makes of an SMS it is given, before it keeps it. */
+    var rewrite: (AddedSms) -> AddedSms = { it }
+
+    /** The next SMS gets the id of the last one again, as Android may once a message is gone. */
+    var reuseId = false
+
     /** The next inserts that answer 0, as a full store does. */
     var refuse = 0
 
@@ -103,16 +109,17 @@ internal class FakeAddingStore(
             0L
         } else {
             write("insertSms", 0L) {
-                val id = ++lastId
+                val id = if (reuseId) lastId.also { reuseId = false } else ++lastId
+                val kept = rewrite(sms)
                 store.add(
                     com.itoolverse.sabsorted.data.fake.storedSms(
                         id = id,
-                        address = sms.address,
-                        body = sms.body,
-                        dateMs = sms.dateMs,
-                        box = sms.box,
-                        dateSentMs = sms.dateSentMs,
-                        isRead = sms.isRead,
+                        address = kept.address,
+                        body = kept.body,
+                        dateMs = kept.dateMs,
+                        box = kept.box,
+                        dateSentMs = kept.dateSentMs,
+                        isRead = kept.isRead,
                     ),
                 )
                 if (isLost(lostInsert)) 0L else id
