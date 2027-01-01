@@ -5,6 +5,8 @@ import android.app.Application
 import android.content.Context
 import android.content.Intent
 import androidx.work.Configuration
+import com.itoolverse.sabsorted.backup.restore.RestoreSourceProvider
+import com.itoolverse.sabsorted.backup.restore.Restores
 import com.itoolverse.sabsorted.backup.run.BackupRunner
 import com.itoolverse.sabsorted.backup.run.BackupSource
 import com.itoolverse.sabsorted.data.sync.FirstImport
@@ -59,7 +61,8 @@ class SabSortedApplication :
     DownloadSource,
     QuickReplySource,
     AlertActionSource,
-    BackupSource {
+    BackupSource,
+    RestoreSourceProvider {
     override lateinit var processEnd: ProcessEnd
         private set
 
@@ -91,6 +94,8 @@ class SabSortedApplication :
     @Inject lateinit var backups: Lazy<BackupRunner>
 
     @Inject lateinit var removal: Lazy<MessageRemoval>
+
+    @Inject lateinit var restoring: Lazy<Restores>
 
     @Inject lateinit var sorter: Lazy<MessageSorter>
 
@@ -146,6 +151,8 @@ class SabSortedApplication :
     override fun quickReply(): QuickReply = answers.get()
 
     override fun alertActions(): AlertActions = actions.get()
+
+    override suspend fun restores(): Restores = restoring.get()
 
     override fun backupRunner(): BackupRunner = backups.get()
 

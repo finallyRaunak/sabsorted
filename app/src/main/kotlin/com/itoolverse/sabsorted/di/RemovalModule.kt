@@ -114,7 +114,7 @@ object RemovalModule {
             sends = SendsOf(sender, failed),
             removeAlert = { alerts.get().remove(it) },
             backups = PauseOf(runner),
-            isRestoring = { databases.requireUser { it.backups().unfinishedRestores() }.isNotEmpty() },
+            isRestoring = { databases.requireUser { it.restores().unfinished() }.isNotEmpty() },
             clock = clock,
             time = PhoneTime(System::currentTimeMillis, SystemClock::elapsedRealtime, end::bootCount),
             // Not through the repository: that is the person's own act, and can be undone.

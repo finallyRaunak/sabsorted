@@ -152,8 +152,9 @@ object BackupModule {
     fun longWork(
         app: CoroutineScope,
         removal: Lazy<MessageRemoval>,
+        restore: Lazy<RestoreStart>,
         backups: Lazy<Backups>,
-    ) = LongWork(app, removal, backups)
+    ) = LongWork(app, removal, restore, backups)
 
     // Not one for all: it tells of its own last export.
     @Provides

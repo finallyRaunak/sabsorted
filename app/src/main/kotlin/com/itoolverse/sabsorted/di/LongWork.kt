@@ -14,6 +14,7 @@ import kotlinx.coroutines.launch
 class LongWork(
     private val app: CoroutineScope,
     private val removal: Lazy<MessageRemoval>,
+    private val restore: Lazy<RestoreStart>,
     private val backups: Lazy<Backups>,
 ) {
     fun begin(step: StartStepName) {
@@ -21,6 +22,7 @@ class LongWork(
             quietly(Unit) {
                 when (step) {
                     StartStepName.REMOVALS -> removal.get().atStart()
+                    StartStepName.RESTORE -> restore.get().run()
                     StartStepName.BACKUPS -> backups.get().atStart()
                     else -> Unit
                 }
