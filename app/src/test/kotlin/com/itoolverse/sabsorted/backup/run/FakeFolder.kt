@@ -21,7 +21,11 @@ class FakeFolder : BackupPlaces {
     /** Bytes taken before a write fails, as on a full disk. */
     var roomLeft = Int.MAX_VALUE
 
+    /** Opening throws this, as a folder whose right was taken back. */
+    var denied: (() -> Exception)? = null
+
     /** The name a file gets as it is published, when Android changes it then. */
+
     var renamedOnPublish: ((String) -> String)? = null
     var step: (String) -> Unit = {}
     private var made = 0
@@ -67,7 +71,11 @@ class FakeFolder : BackupPlaces {
         }
     }
 
-    override fun open(uri: String): InputStream? = at("open") { files[uri]?.let { ByteArrayInputStream(it.bytes) } }
+    override fun open(uri: String): InputStream? =
+        at("open") {
+            denied?.let { throw it() }
+            files[uri]?.let { ByteArrayInputStream(it.bytes) }
+        }
 
     override fun publish(file: PlacedFile) =
         at("publish") {

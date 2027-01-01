@@ -32,8 +32,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.coroutines.cancellation.CancellationException
 
 private const val DAY_MS = 24L * 60 * 60 * 1_000
@@ -80,6 +82,14 @@ class StepBackupRunner(
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : BackupRunner {
     private val stoppers = MutableStateFlow(0)
+
+    /** Held by the one run there is. The backup lock is also held by work that is no run, and is waited for. */
+    private val runs = Mutex()
+    private val changes = AtomicLong()
+
+    /** The [changes] that a good backup has taken into account. */
+    @Volatile
+    private var covered = 0L
     private val running = MutableStateFlow(false)
     val isRunning: StateFlow<Boolean> = running.asStateFlow()
 
@@ -92,22 +102,44 @@ class StepBackupRunner(
         outOfTime: () -> Boolean,
     ): RunEnd =
         withContext(dispatcher) {
-            var end: RunEnd? = null
-            while (end == null) {
-                stoppers.first { it == 0 }
-                if (parts.locks.backup.tryLock()) {
-                    try {
-                        if (stoppers.value == 0) end = locked(reason, outOfTime)
-                    } finally {
-                        running.value = false
-                        parts.locks.backup.unlock()
-                    }
-                } else if (stoppers.value == 0) {
-                    end = RunEnd.Busy
+            if (!runs.tryLock()) return@withContext RunEnd.Busy
+            try {
+                turns(reason, outOfTime)
+            } finally {
+                runs.unlock()
+            }
+        }
+
+    /** Something a backup holds was changed. Told inside [stopFor], before a stopped run goes on. */
+    fun changed() {
+        changes.incrementAndGet()
+    }
+
+    /** A backup that holds what [changed] told of: waits for a running one, and is done when that one did. */
+    suspend fun runForChange() {
+        val wanted = changes.get()
+        withContext(dispatcher) {
+            runs.withLock { if (covered < wanted) turns(RunReason.ASKED) { false } }
+        }
+    }
+
+    private suspend fun turns(
+        reason: RunReason,
+        outOfTime: () -> Boolean,
+    ): RunEnd {
+        var end: RunEnd? = null
+        while (end == null) {
+            stoppers.first { it == 0 }
+            parts.locks.backup.withLock {
+                try {
+                    if (stoppers.value == 0) end = locked(reason, outOfTime)
+                } finally {
+                    running.value = false
                 }
             }
-            end
         }
+        return checkNotNull(end)
+    }
 
     override suspend fun <T> stopFor(work: suspend () -> T): T {
         stoppers.update { it + 1 }
@@ -266,9 +298,12 @@ class StepBackupRunner(
     }
 
     private suspend fun backUp() {
+        val taken = changes.get()
         val protection = checkReady()
-        val settings = settingsValues(parts.settings.settings.first())
-        val stamp = FileStamp(parts.clock.nowMs(), parts.appVersion, protection, settings)
+        val stamp =
+            FileStamp(parts.clock.nowMs(), parts.appVersion, protection) {
+                settingsValues(parts.settings.settings.first())
+            }
         check()
         var isGood = false
         try {
@@ -281,10 +316,23 @@ class StepBackupRunner(
             if (!parts.access.isReady()) throw RunFailed(BackupProblem.NO_ROLE)
             markGood(record.seq, shown.name, written.written.messages)
             isGood = true
-            note(written)
-            rotation.rotate()
+            covered = taken
+            tidy(written)
         } finally {
             if (!isGood) withContext(NonCancellable) { rotation.dropUnfinished() }
+        }
+    }
+
+    // The backup is good by now: what fails here is done again by the next run, and undoes nothing.
+    @Suppress("TooGenericExceptionCaught", "SwallowedException") // Their messages could quote a message.
+    private suspend fun tidy(written: WrittenFile) {
+        try {
+            note(written)
+            rotation.rotate()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (later: Exception) {
+            // Nothing to tell.
         }
     }
 
@@ -338,6 +386,7 @@ class StepBackupRunner(
 
     private suspend fun note(file: WrittenFile) {
         val notSaved = parts.notSaved()
-        parts.notes.write(RunCounts(file.leftOutParts, file.notDownloaded, notSaved, file.bytes))
+        val counts = RunCounts(file.leftOutParts, file.notDownloaded, notSaved, file.bytes)
+        parts.notes.write(counts.copy(unreadable = file.unreadable))
     }
 }

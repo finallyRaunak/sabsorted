@@ -6,6 +6,8 @@ package com.itoolverse.sabsorted.backup
 import com.itoolverse.sabsorted.backup.file.BackupRecord
 import com.itoolverse.sabsorted.backup.file.FileSendState
 import com.itoolverse.sabsorted.data.identity.OwnNumbers
+import com.itoolverse.sabsorted.data.identity.exactPrintOf
+import com.itoolverse.sabsorted.data.identity.isPrintOf
 import com.itoolverse.sabsorted.data.model.MessageKind
 import com.itoolverse.sabsorted.data.model.MessageRef
 import com.itoolverse.sabsorted.data.model.StoredMessage
@@ -24,13 +26,19 @@ class ContentBytes(
     fun open(): InputStream = source()
 }
 
-/** [exactPrint] and [ref] tell the message again, for the notes made on it. */
+/** [ref] and [matches] tell the message again, for the notes made on it. */
 class ContentMessage(
     val record: BackupRecord.OfMessage,
-    val ref: MessageRef,
-    val exactPrint: String,
     val parts: List<ContentBytes>,
+    private val message: StoredMessage,
+    private val ownNumbers: OwnNumbers,
 ) {
+    val ref: MessageRef get() = message.ref
+    val exactPrint: String get() = exactPrintOf(message, ownNumbers)
+
+    /** Whether [print] is of this message, as it is now or as it was while a part could not be read. */
+    fun matches(print: String) = isPrintOf(print, message, ownNumbers)
+
     override fun toString() = "ContentMessage(${record.n})"
 }
 
@@ -40,6 +48,8 @@ sealed interface ContentEnd {
         val messages: Int,
         val leftOutParts: Int,
         val notDownloaded: Int,
+        /** Picture messages the store never gave, and that the file is without. */
+        val unreadable: Int = 0,
     ) : ContentEnd
 
     data object NoAccess : ContentEnd

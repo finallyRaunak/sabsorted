@@ -25,23 +25,25 @@ class BackupAlerts(
         goodSince: Long,
         now: Long,
     ) {
-        if (problem == BackupProblem.RESTORE_RUNNING) return
-        when (problem) {
-            BackupProblem.NO_ROLE -> Unit
-
-            // Told as a failure, until there is a value of its own for a pause.
-            BackupProblem.LOW_STORAGE -> tell(BackupAlert.FAILED, ProblemKind.BACKUP_PAUSED)
-
-            else -> tell(BackupAlert.FAILED, ProblemKind.BACKUP_FAILED)
+        if (problem == BackupProblem.RESTORE_RUNNING || problem == BackupProblem.NO_ROLE) return
+        if (problem == BackupProblem.LOW_STORAGE) {
+            tell(BackupAlert.PAUSED, ProblemKind.BACKUP_PAUSED)
+        } else {
+            tell(BackupAlert.FAILED, ProblemKind.BACKUP_FAILED)
         }
         if (now - goodSince >= OLD_AFTER_MS) tell(BackupAlert.OLD, ProblemKind.BACKUP_OLD)
     }
 
     /** After a good backup, or an answer: [isAsked] while the person has yet to say what to keep. */
     suspend fun good(isAsked: Boolean) {
-        listOf(ProblemKind.BACKUP_FAILED, ProblemKind.BACKUP_PAUSED, ProblemKind.BACKUP_OLD).forEach(::remove)
-        forget(setOf(BackupAlert.FAILED, BackupAlert.OLD))
+        off()
         if (isAsked) tell(BackupAlert.SMALLER, ProblemKind.BACKUP_SMALLER) else answered()
+    }
+
+    /** Nothing is told any more of backups that failed, waited or grew old. */
+    suspend fun off() {
+        listOf(ProblemKind.BACKUP_FAILED, ProblemKind.BACKUP_PAUSED, ProblemKind.BACKUP_OLD).forEach(::remove)
+        forget(setOf(BackupAlert.FAILED, BackupAlert.PAUSED, BackupAlert.OLD))
     }
 
     /** The question about a much smaller backup is over. */

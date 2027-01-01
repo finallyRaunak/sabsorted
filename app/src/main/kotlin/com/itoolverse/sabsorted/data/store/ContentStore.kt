@@ -29,6 +29,9 @@ interface ContentStore {
     /** The bytes of [part]. Blocks, and may throw or give null when they cannot be had. */
     fun open(part: ContentPart): InputStream?
 
+    /** The picture messages that are only a notice so far: not downloaded yet. */
+    suspend fun notices(): StoreAnswer<List<Long>>
+
     /** Null when the SIM is not in the phone or may not be asked about. */
     suspend fun sim(subId: Int): SimPlace?
 }

@@ -53,8 +53,3 @@ class OverdueBackupWorker(
     context: Context,
     params: WorkerParameters,
 ) : BackupWorker(context, params, RunReason.OVERDUE)
-
-class BackupNowWorker(
-    context: Context,
-    params: WorkerParameters,
-) : BackupWorker(context, params, RunReason.ASKED)

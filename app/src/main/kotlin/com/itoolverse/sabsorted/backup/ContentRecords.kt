@@ -33,6 +33,7 @@ private const val BUFFER_BYTES = 64 * 1024
 // within what a reader takes.
 private const val INLINE_TEXT_BYTES = 256 * 1024
 private const val MAX_NAME = 255
+private const val REPLACEMENT = '\uFFFD'
 
 internal class ContentRecords(
     private val content: ContentStore,
@@ -42,10 +43,12 @@ internal class ContentRecords(
 ) {
     private val sims = SimPlaces(content)
 
+    /** [rows] are the parts of a picture message, in the order of its own. */
     suspend fun of(
         n: Int,
         message: StoredMessage,
-    ): Prepared = if (message.ref.kind == MessageKind.SMS) Prepared(sms(n, message)) else mms(n, message)
+        rows: List<ContentPart>,
+    ): Prepared = if (message.ref.kind == MessageKind.SMS) Prepared(sms(n, message)) else mms(n, message, rows)
 
     private suspend fun sms(
         n: Int,
@@ -69,11 +72,14 @@ internal class ContentRecords(
     private suspend fun mms(
         n: Int,
         message: StoredMessage,
+        rows: List<ContentPart>,
     ): Prepared {
-        val parts = parts(message)
+        val parts = Parts()
+        message.parts.zip(rows).forEach { (part, row) -> parts.add(part, row) }
         val sim = sims.of(message)
-        // Only a message with something left out carries its prints: the others give them again when read.
-        val isCut = parts.leftOut > 0
+        // Only a message that the file does not hold as it is carries its prints: the others give them again
+        // when read.
+        val isCut = parts.leftOut > 0 || parts.isAltered
         val whole = if (isCut) printsOf(message, ownNumbers) else null
         val record =
             BackupRecord.Mms(
@@ -99,15 +105,6 @@ internal class ContentRecords(
     private suspend fun stateOf(message: StoredMessage): FileSendState? =
         if (boxOf(message.box) == FileBox.FAILED) unsent.of(message, ownNumbers) else null
 
-    private suspend fun parts(message: StoredMessage): Parts {
-        val rows = content.parts(message.ref.id).value()
-        // The message changed between the two reads: which row is which part can no longer be told.
-        if (rows.size != message.parts.size) throw ContentEnded(ContentEnd.StoreFailed)
-        val parts = Parts()
-        message.parts.zip(rows).forEach { (part, row) -> parts.add(part, row) }
-        return parts
-    }
-
     private inner class Parts {
         val entries = mutableListOf<FilePart>()
         val bytes = mutableListOf<ContentBytes>()
@@ -115,6 +112,9 @@ internal class ContentRecords(
         /** The parts as the file holds them. */
         val kept = mutableListOf<StoredPart>()
         var more = 0
+
+        /** A text the file holds with a character replaced. */
+        var isAltered = false
         private var listedOut = 0
         private var inline = INLINE_TEXT_BYTES
         val leftOut get() = listedOut + more
@@ -153,15 +153,25 @@ internal class ContentRecords(
             name: String?,
             text: String,
         ) {
-            val encoded = text.toByteArray()
-            kept += part
+            var encoded = text.toByteArray()
             if (encoded.size <= inline) {
+                // Half of a character pair is kept here, as the record's writer escapes it.
                 inline -= encoded.size
+                kept += part
                 entries += FilePart(part.index, part.contentType, name, text = text.ifEmpty { null })
-            } else {
-                entries += FilePart(part.index, part.contentType, name, size = encoded.size.toLong())
-                bytes += ContentBytes(part.index, encoded.size.toLong()) { encoded.inputStream() }
+                return
             }
+            // A chunk holds bytes, which cannot hold half of a pair: the replacement character stands for it.
+            val whole = withoutHalves(text)
+            if (whole != text) {
+                isAltered = true
+                encoded = whole.toByteArray()
+                kept += StoredPart(part.index, part.contentType, whole, encoded.size.toLong(), null)
+            } else {
+                kept += part
+            }
+            entries += FilePart(part.index, part.contentType, name, size = encoded.size.toLong())
+            bytes += ContentBytes(part.index, encoded.size.toLong()) { encoded.inputStream() }
         }
 
         private fun addFile(
@@ -170,17 +180,22 @@ internal class ContentRecords(
             row: ContentPart,
         ) {
             val file = File(spool, "part-${part.index}")
-            val copy = setAside(row, file)
-            if (copy == null || copy.first > MAX_ATTACHMENT_BYTES) {
+            if (!isCopied(part, row, file) && !isCopied(part, row, file)) {
                 file.delete()
-                leave(part, name, isUnreadable = copy == null)
+                leave(part, name, isUnreadable = true)
                 return
             }
-            val (size, sha256) = copy
-            kept += StoredPart(part.index, part.contentType, null, size, sha256)
-            entries += FilePart(part.index, part.contentType, name, size = size)
-            bytes += ContentBytes(part.index, size) { file.inputStream() }
+            kept += part
+            entries += FilePart(part.index, part.contentType, name, size = part.byteLength)
+            bytes += ContentBytes(part.index, part.byteLength) { file.inputStream() }
         }
+
+        // The same bytes as were read for the message's prints, or a restore would take it for another one.
+        private fun isCopied(
+            part: StoredPart,
+            row: ContentPart,
+            file: File,
+        ) = setAside(row, file) == part.byteLength to part.sha256
     }
 
     /** The bytes of [row] copied to [file]: their length and SHA-256, or null when the store cannot give them all. */
@@ -234,6 +249,17 @@ internal class ContentRecords(
         } catch (full: IOException) {
             throw ContentEnded(ContentEnd.NoSpace)
         }
+}
+
+private fun withoutHalves(text: String): String {
+    val out = StringBuilder(text)
+    var at = 0
+    while (at < text.length) {
+        val isPair = text[at].isHighSurrogate() && text.getOrNull(at + 1)?.isLowSurrogate() == true
+        if (!isPair && text[at].isSurrogate()) out.setCharAt(at, REPLACEMENT)
+        at += if (isPair) 2 else 1
+    }
+    return out.toString()
 }
 
 private fun boxOf(box: MessageBox): FileBox =

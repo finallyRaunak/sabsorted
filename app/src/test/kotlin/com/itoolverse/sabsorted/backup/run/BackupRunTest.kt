@@ -3,6 +3,9 @@ package com.itoolverse.sabsorted.backup.run
 import androidx.room3.useWriterConnection
 import com.itoolverse.sabsorted.backup.file.BackupReader
 import com.itoolverse.sabsorted.backup.file.BackupRecord
+import com.itoolverse.sabsorted.data.fake.storedMms
+import com.itoolverse.sabsorted.data.model.MessageKind
+import com.itoolverse.sabsorted.data.model.MessageRef
 import com.itoolverse.sabsorted.data.settings.BackupAlert
 import com.itoolverse.sabsorted.data.user.OperationState
 import com.itoolverse.sabsorted.messaging.alert.ProblemKind
@@ -392,5 +395,113 @@ class BackupRunTest {
         world.nextDay()
 
         assertEquals(2, world.folder.files.size)
+    }
+
+    private fun record(seq: Long) = world.records().first { it.seq == seq }
+
+    private fun delete(seq: Long) = world.folder.files.remove(record(seq).uri)
+
+    @Test
+    fun `nothing older is removed when a file that was to be kept is gone`() {
+        world.run()
+        world.nextDay()
+        delete(2)
+
+        assertEquals(RunEnd.Done, world.nextDay())
+
+        assertEquals(listOf(1L, 3L), world.records().map { it.seq })
+        assertEquals(2, world.folder.files.size)
+    }
+
+    @Test
+    fun `answering go on removes nothing older when the newer files are gone`() {
+        dropped()
+        delete(3)
+        delete(4)
+
+        runBlocking { world.runner.rotation.answer(keepOld = false) }
+
+        assertEquals(listOf(1L, 2L), world.records().map { it.seq })
+        assertEquals(2, world.folder.files.size)
+    }
+
+    @Test
+    fun `a kept file of another time, or that is no backup, is not counted as there`() {
+        world.run()
+        world.nextDay()
+        world.folder.files
+            .getValue(checkNotNull(record(2).uri))
+            .bytes = byteArrayOf(1, 2, 3)
+
+        world.nextDay()
+
+        assertEquals(listOf(1L, 3L), world.records().map { it.seq })
+        assertEquals(3, world.folder.files.size)
+    }
+
+    @Test
+    fun `while a file cannot be looked at, its record stays and nothing is removed`() {
+        dropped()
+        world.folder.denied = { SecurityException("made-up") }
+
+        runBlocking { world.runner.rotation.answer(keepOld = false) }
+
+        assertEquals(listOf(1L, 2L, 3L, 4L), world.records().map { it.seq })
+        assertEquals(4, world.folder.files.size)
+    }
+
+    @Test
+    fun `without the role nothing is told, however long`() {
+        world.run()
+        world.hasRole = false
+        world.now += 30 * DAY
+
+        world.run(RunReason.WEEKLY)
+
+        assertTrue(problems().isEmpty())
+    }
+
+    @Test
+    fun `a pause and a failure are each told`() {
+        world.folder.free = 1
+        world.run(RunReason.WEEKLY)
+        world.folder.free = null
+        world.folder.isThere = false
+        world.run(RunReason.WEEKLY)
+
+        assertEquals(listOf(ProblemKind.BACKUP_PAUSED, ProblemKind.BACKUP_FAILED), problems())
+        assertEquals(setOf(BackupAlert.PAUSED, BackupAlert.FAILED), world.told())
+        world.folder.isThere = true
+        world.run(RunReason.WEEKLY)
+        assertTrue(world.told().isEmpty())
+    }
+
+    @Test
+    fun `a failure after the file was found good does not undo the backup`() {
+        world.notSaved = null
+
+        assertEquals(RunEnd.Done, world.run(RunReason.WEEKLY))
+
+        assertTrue(problems().isEmpty())
+        assertEquals(OperationState.DONE, world.operation()?.state)
+        assertEquals(1, world.folder.files.size)
+    }
+
+    private fun pictures(count: Int) =
+        repeat(count) {
+            world.content.plainPart(it + 1L, 0)
+            world.store.add(storedMms(id = it + 1L))
+        }
+
+    @Test
+    fun `a sharp drop is seen also when messages were left out`() {
+        pictures(10)
+        world.run()
+        (1L..6L).forEach { world.reading.broken += MessageRef(MessageKind.MMS, it) }
+
+        world.nextDay()
+
+        assertTrue(world.records().last().needsAnswer)
+        assertEquals(6, world.notes.counts.value.unreadable)
     }
 }

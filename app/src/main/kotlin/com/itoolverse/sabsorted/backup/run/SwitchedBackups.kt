@@ -19,12 +19,16 @@ import com.itoolverse.sabsorted.data.user.BackupFileRow
 import com.itoolverse.sabsorted.data.user.OperationRow
 import com.itoolverse.sabsorted.data.user.OperationState
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.security.SecureRandom
 
@@ -37,11 +41,15 @@ class SwitchedBackups(
     private val keys: KeyMaker,
     private val phone: PhoneStateRepository,
     private val jobs: BackupScheduler,
+    private val scope: CoroutineScope,
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val work: CoroutineDispatcher = Dispatchers.Default,
 ) : Backups {
     private val settings: SettingsRepository = parts.settings
     private val keyFile: KeyFile = parts.keyFile
+
+    /** One change of the switch or the key at a time, so that none is based on what another is replacing. */
+    private val switching = Mutex()
 
     /** The key file tells of no change by itself. */
     private val keyChanges = MutableStateFlow(0)
@@ -77,10 +85,10 @@ class SwitchedBackups(
         val state =
             when {
                 isRunning -> BackupState.RUNNING
+                !isOn -> BackupState.OFF
                 stuck?.state == OperationState.PAUSED -> BackupState.PAUSED
                 stuck?.state == OperationState.FAILED -> BackupState.FAILED
-                isOn -> BackupState.IDLE
-                else -> BackupState.OFF
+                else -> BackupState.IDLE
             }
         val since = good?.verifiedAt ?: operation?.createdAt
         return BackupStatus(
@@ -97,21 +105,36 @@ class SwitchedBackups(
             notSaved = counts.notSaved,
             needsAnswer = records.orEmpty().any { it.needsAnswer },
             overdueSince = since?.takeIf { isOn && isOverdue(it, now) },
+            unreadable = counts.unreadable,
         )
     }
 
     override suspend fun turnOn(): Boolean =
-        withContext(dispatcher) {
+        switching.withLock {
             // Only a phone that never had backup gets a key file here: a lost or set passphrase stays.
-            val isNew = keyFile.state() == KeyState.NEVER_ON
-            if (isNew && !keyFile.write(Protection.None)) return@withContext false
+            val isKeyed =
+                withContext(dispatcher) {
+                    keyFile.state() != KeyState.NEVER_ON || keyFile.write(Protection.None)
+                }
+            if (!isKeyed) return@withLock false
             val isSaved = settings.update { it.copy(weeklyBackup = true) }
             keyChanges.update { it + 1 }
             jobs.schedule()
+            runner.changed()
+            backUpForChange()
             isSaved
         }
 
-    override suspend fun turnOff(): Boolean = settings.update { it.copy(weeklyBackup = false) }
+    override suspend fun turnOff(): Boolean =
+        switching.withLock {
+            val isSaved = settings.update { it.copy(weeklyBackup = false) }
+            if (isSaved) parts.alerts.off()
+            isSaved
+        }
+
+    private fun backUpForChange() {
+        scope.launch { runner.runForChange() }
+    }
 
     override suspend fun setPassphrase(
         typed: CharArray,
@@ -122,7 +145,7 @@ class SwitchedBackups(
             // Checked before anything is derived.
             val isFine = checkPassphrase(typed, typed, kept) == null && keys.canDerive
             val key = if (isFine) derived(typed) else null
-            key != null && change(Protection.Passphrase(key, kept))
+            key != null && switching.withLock { write(Protection.Passphrase(key, kept)) }
         } finally {
             typed.fill('\u0000')
         }
@@ -138,19 +161,24 @@ class SwitchedBackups(
         }
 
     override suspend fun removePassphrase(): Boolean =
-        when (withContext(dispatcher) { keyFile.state() }) {
-            KeyState.NEVER_ON -> false
-            KeyState.OPEN -> true
-            KeyState.PROTECTED, KeyState.LOST -> change(Protection.None)
+        switching.withLock {
+            when (withContext(dispatcher) { keyFile.state() }) {
+                KeyState.NEVER_ON -> false
+                KeyState.OPEN -> true
+                KeyState.PROTECTED, KeyState.LOST -> write(Protection.None)
+            }
         }
 
     // A running backup ends with the set it began with, so it is stopped and a new one made.
-    private suspend fun change(protection: Protection): Boolean {
-        val isWritten = runner.stopFor { withContext(dispatcher) { keyFile.write(protection) } }
+    private suspend fun write(protection: Protection): Boolean {
+        val isWritten =
+            runner.stopFor {
+                withContext(dispatcher) { keyFile.write(protection) }.also { if (it) runner.changed() }
+            }
         if (isWritten) {
             keyChanges.update { it + 1 }
             jobs.schedule()
-            jobs.now(afterRunning = true)
+            backUpForChange()
         }
         return isWritten
     }
@@ -160,14 +188,20 @@ class SwitchedBackups(
     internal suspend fun useFolder(tree: String): Boolean {
         val isUsed =
             runner.stopFor {
-                withContext(dispatcher) { parts.places.useFolder(tree) } &&
-                    phone.update { it.copy(backupFolder = tree) }
+                val isTaken =
+                    withContext(dispatcher) { parts.places.useFolder(tree) } &&
+                        phone.update { it.copy(backupFolder = tree) }
+                if (isTaken) runner.changed()
+                isTaken
             }
-        if (isUsed && withContext(dispatcher) { keyFile.state() } != KeyState.NEVER_ON) jobs.now(afterRunning = true)
+        if (isUsed && withContext(dispatcher) { keyFile.state() } != KeyState.NEVER_ON) backUpForChange()
         return isUsed
     }
 
-    override fun backUpNow() = jobs.now(afterRunning = false)
+    // In the app's own scope and no job, so that no job's time limit ends it while the app is open.
+    override fun backUpNow() {
+        scope.launch { runner.run(RunReason.ASKED) }
+    }
 
     override suspend fun answerDrop(keepOld: Boolean) {
         runner.stopFor {

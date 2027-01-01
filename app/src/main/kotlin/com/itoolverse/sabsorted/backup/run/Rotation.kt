@@ -4,12 +4,15 @@
 package com.itoolverse.sabsorted.backup.run
 
 import androidx.room3.withWriteTransaction
+import com.itoolverse.sabsorted.backup.file.BackupFileException
 import com.itoolverse.sabsorted.backup.file.BackupHeader
 import com.itoolverse.sabsorted.backup.file.BackupReader
+import com.itoolverse.sabsorted.backup.file.FileProblem
 import com.itoolverse.sabsorted.data.db.DatabaseAccess
 import com.itoolverse.sabsorted.data.db.requireUser
 import com.itoolverse.sabsorted.data.user.BackupFileRow
 import com.itoolverse.sabsorted.data.user.RestoreStateRow
+import java.io.FileNotFoundException
 import java.util.Base64
 import java.util.Locale
 
@@ -29,11 +32,41 @@ class Rotation(
     /**
      * Keeps the newest two good backups. While the person is asked about a much smaller one, those from before
      * it are kept too, and the newest two of the others.
+     *
+     * Nothing is removed on the word of a record: the files to be kept are looked at first. The record of one
+     * that is gone goes, and this time nothing older does.
      */
     suspend fun rotate() {
         val good = records().filter { it.verifiedAt != null }
         val from = good.firstOrNull { it.needsAnswer }?.seq ?: 0
-        good.filter { it.seq >= from }.dropLast(KEPT).forEach { remove(it) }
+        val newer = good.filter { it.seq >= from }
+        val older = newer.dropLast(KEPT)
+        if (older.isEmpty()) return
+        val seen = newer.takeLast(KEPT).associateWith(::look)
+        if (seen.values.all { it == Look.THERE }) {
+            older.forEach { remove(it) }
+        } else if (places.isReady()) {
+            // With the folder itself away, every file seems gone.
+            seen.filterValues { it == Look.GONE }.keys.forEach { forget(it.seq) }
+        }
+    }
+
+    private enum class Look { THERE, GONE, UNTOLD }
+
+    // Gone: no file, or one that is not this backup. Untold: it could not be asked.
+    @Suppress("TooGenericExceptionCaught", "SwallowedException") // Their messages would name the file.
+    private fun look(record: BackupFileRow): Look {
+        val uri = record.uri ?: return Look.GONE
+        return try {
+            val header = places.open(uri)?.use(reader::header)
+            if (header?.createdAt == record.createdAt) Look.THERE else Look.GONE
+        } catch (missing: FileNotFoundException) {
+            Look.GONE
+        } catch (refused: BackupFileException) {
+            if (refused.problem == FileProblem.UNREADABLE) Look.UNTOLD else Look.GONE
+        } catch (unknown: Exception) {
+            Look.UNTOLD
+        }
     }
 
     /** With [keepOld] the backups from before the drop lose their records, so that the app never removes them. */

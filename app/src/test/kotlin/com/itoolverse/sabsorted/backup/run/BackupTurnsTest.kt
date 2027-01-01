@@ -3,7 +3,12 @@ package com.itoolverse.sabsorted.backup.run
 import com.itoolverse.sabsorted.backup.file.BackupRecord
 import com.itoolverse.sabsorted.backup.file.Protection
 import com.itoolverse.sabsorted.backup.file.Unlock
+import com.itoolverse.sabsorted.data.fake.storedMms
+import com.itoolverse.sabsorted.data.fake.textPart
+import com.itoolverse.sabsorted.data.identity.OwnNumbers
+import com.itoolverse.sabsorted.data.identity.exactPrintOf
 import com.itoolverse.sabsorted.data.model.MessageKind
+import com.itoolverse.sabsorted.data.model.StoredPart
 import com.itoolverse.sabsorted.data.user.MessageDecisionRow
 import com.itoolverse.sabsorted.data.user.SenderList
 import com.itoolverse.sabsorted.data.user.SenderRuleRow
@@ -14,6 +19,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -158,4 +164,54 @@ class BackupTurnsTest {
         decidedSeq = seq,
         changeSeq = seq,
     )
+
+    @Test
+    fun `a run that meets the clean-up at a start waits for it, and makes its backup`() =
+        runBlocking {
+            world.messages(2)
+            world.parts.locks.backup
+                .lock()
+            val run = async { world.runner.run(RunReason.ASKED) }
+            yield()
+            assertFalse(run.isCompleted)
+
+            world.parts.locks.backup
+                .unlock()
+
+            assertEquals(RunEnd.Done, run.await())
+            assertEquals(1, world.folder.files.size)
+        }
+
+    @Test
+    fun `a note made while a part could not be read still names its message`() {
+        val picture = world.content.filePart(1, 0, byteArrayOf(1, 2, 3))
+        val text = textPart(1, "Made-up words")
+        world.content.plainPart(1, 1)
+        world.store.add(storedMms(parts = listOf(picture, text)))
+        val unread = storedMms(parts = listOf(StoredPart(0, "image/jpeg", null, 0, null), text))
+        world.write { db ->
+            db.dao().insertNote(
+                note(1, providerId = 1, exact = exactPrintOf(unread, OwnNumbers()), starred = 7, seq = 1)
+                    .copy(kind = MessageKind.MMS),
+            )
+        }
+
+        world.run()
+
+        val found = world.read(world.newest()).filterIsInstance<BackupRecord.MessageNote>().single()
+        assertEquals(1, found.n)
+    }
+
+    @Test
+    fun `decisions, lists and settings are those at the end of the reading`() {
+        world.messages(2)
+        world.store.afterRead = {
+            world.settings.update { it.copy(hideAmounts = true) }
+        }
+
+        world.run()
+
+        val settings = world.read(world.newest()).filterIsInstance<BackupRecord.Settings>().single()
+        assertEquals("true", settings.values["hide_amounts"])
+    }
 }

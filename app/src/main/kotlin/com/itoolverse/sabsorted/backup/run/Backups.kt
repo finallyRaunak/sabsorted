@@ -67,6 +67,8 @@ data class BackupStatus(
     val needsAnswer: Boolean,
     /** Since when there has been no good backup, once that is too long. */
     val overdueSince: Long?,
+    /** Messages the last backup is without, as the store never gave them. */
+    val unreadable: Int = 0,
 )
 
 interface Backups {

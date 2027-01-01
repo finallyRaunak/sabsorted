@@ -1,6 +1,7 @@
 package com.itoolverse.sabsorted.backup.run
 
 import androidx.room3.withWriteTransaction
+import com.itoolverse.sabsorted.backup.BrokenStore
 import com.itoolverse.sabsorted.backup.FakeContent
 import com.itoolverse.sabsorted.backup.Locks
 import com.itoolverse.sabsorted.backup.PhoneContent
@@ -58,14 +59,9 @@ class FakeSettings : SettingsRepository {
 
 class FakeScheduler : BackupScheduler {
     var scheduled = 0
-    val asked = mutableListOf<Boolean>()
 
     override fun schedule() {
         scheduled++
-    }
-
-    override fun now(afterRunning: Boolean) {
-        asked += afterRunning
     }
 }
 
@@ -95,16 +91,23 @@ class QuickKeys : KeyMaker {
 /** The key file in memory: [isNeverOn] and [isLost] are the two states that hold no set. */
 class FakeKeyFile : KeyFile {
     var protection: Protection = Protection.None
+
+    /** Told once, after the next look at the state. */
+    var afterState: (() -> Unit)? = null
     var isNeverOn = false
     var isLost = false
 
-    override fun state() =
-        when {
-            isNeverOn -> KeyState.NEVER_ON
-            isLost -> KeyState.LOST
-            protection is Protection.Passphrase -> KeyState.PROTECTED
-            else -> KeyState.OPEN
-        }
+    override fun state(): KeyState {
+        val state =
+            when {
+                isNeverOn -> KeyState.NEVER_ON
+                isLost -> KeyState.LOST
+                protection is Protection.Passphrase -> KeyState.PROTECTED
+                else -> KeyState.OPEN
+            }
+        afterState?.also { afterState = null }?.invoke()
+        return state
+    }
 
     override fun read() = protection.takeUnless { isNeverOn || isLost }
 
@@ -123,6 +126,7 @@ class FakeKeyFile : KeyFile {
 class BackupWorld : ExternalResource() {
     private val temporary = TemporaryFolder()
     val store = FakeMessageStore()
+    val reading = BrokenStore(store)
     val content = FakeContent()
     val folder = FakeFolder()
     val settings = FakeSettings()
@@ -131,6 +135,10 @@ class BackupWorld : ExternalResource() {
     val notes = MemoryNotes()
     var now = START
     var hasRole = true
+    var ownNumbers = OwnNumbers()
+
+    /** Null makes the count of the messages that were not saved fail. */
+    var notSaved: Int? = 2
 
     var driver = CrashingDriver()
         private set
@@ -162,10 +170,10 @@ class BackupWorld : ExternalResource() {
         databases = OpenDatabases({ user }, { error("not used") })
         val phoneContent =
             PhoneContent(
-                store,
+                reading,
                 content,
                 StoredUnsentStates(databases),
-                { OwnNumbers() },
+                { ownNumbers },
                 temporary.root.resolve("spool"),
             )
         parts =
@@ -187,7 +195,7 @@ class BackupWorld : ExternalResource() {
                     override fun zone(): ZoneId = ZoneOffset.UTC
                 },
                 "1.0.0",
-                { 2 },
+                { checkNotNull(notSaved) { "made-up failure" } },
             )
         runner = StepBackupRunner(parts, Dispatchers.Unconfined)
     }

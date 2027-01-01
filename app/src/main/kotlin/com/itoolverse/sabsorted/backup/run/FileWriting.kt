@@ -31,6 +31,7 @@ internal class WrittenFile(
     val bytes: Long,
     val leftOutParts: Int,
     val notDownloaded: Int,
+    val unreadable: Int,
 )
 
 /** What the file says of the run that made it. */
@@ -38,7 +39,8 @@ internal class FileStamp(
     val createdAt: Long,
     val appVersion: String,
     val protection: Protection,
-    val settings: Map<String, String>,
+    /** Asked for after the last message, with the decisions and lists. */
+    val settings: suspend () -> Map<String, String>,
 )
 
 private class CountingStream(
@@ -78,7 +80,7 @@ class FileWriting(
         return CountingStream(out).use { stream ->
             BackupWriter(stream, stamp.protection, stamp.createdAt, stamp.appVersion).use { writer ->
                 writer.write(BackupRecord.Manifest(stamp.createdAt, stamp.appVersion, RULE_VERSION, PRINT_RECIPE))
-                val numbers = FileNumbers()
+                val numbers = NoteNumbers(databases.notes())
                 val messages =
                     content.messages { message ->
                         check()
@@ -86,15 +88,17 @@ class FileWriting(
                         numbers.add(message)
                     }
                 val done = messages as? ContentEnd.Done ?: throw RunFailed(problemOf(messages))
-                databases.decisionRecords(numbers).forEach {
+                val decisions = databases.decisionRecords(numbers)
+                val settings = stamp.settings()
+                decisions.forEach {
                     check()
                     writer.write(it)
                 }
-                writer.write(BackupRecord.Settings(stamp.settings))
+                writer.write(BackupRecord.Settings(settings))
                 val written = writer.finish()
                 // Closing flushes to disk, and a failure of that has to be seen.
                 writer.close()
-                WrittenFile(written, stream.count, done.leftOutParts, done.notDownloaded)
+                WrittenFile(written, stream.count, done.leftOutParts, done.notDownloaded, done.unreadable)
             }
         }
     }

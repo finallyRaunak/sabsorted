@@ -7,46 +7,53 @@ import com.itoolverse.sabsorted.backup.ContentMessage
 import com.itoolverse.sabsorted.backup.file.BackupRecord
 import com.itoolverse.sabsorted.data.db.DatabaseAccess
 import com.itoolverse.sabsorted.data.db.requireUser
-import com.itoolverse.sabsorted.data.model.MessageKind
 import com.itoolverse.sabsorted.data.user.MessageDecisionRow
 import com.itoolverse.sabsorted.data.user.UserDatabase
 import java.util.Locale
 
 private class Noted(
     val n: Int,
-    val printHash: Int,
+    val exactPrint: String,
 )
 
-/** The number each message has in the file, so that a note names it and identical ones keep their own. */
-internal class FileNumbers {
-    private val numbers = MessageKind.entries.associateWith { HashMap<Long, Noted>() }
+/**
+ * The number that the message of each note has in the file, so that the note names it and identical ones keep
+ * their own. [notes] are those there were before the reading: each message is matched as it is handed over, as
+ * the rest of the app matches a note to a message.
+ */
+internal class NoteNumbers(
+    notes: List<MessageDecisionRow>,
+) {
+    private val wanted = notes.filter { it.providerId != null }.groupBy { it.kind to it.providerId }
+    private val found = HashMap<Long, Noted>()
 
     fun add(message: ContentMessage) {
-        numbers.getValue(message.ref.kind)[message.ref.id] = Noted(message.record.n, message.exactPrint.hashCode())
+        wanted[message.ref.kind to message.ref.id]
+            .orEmpty()
+            .filter { message.matches(it.exactPrint) }
+            .forEach { found[it.id] = Noted(message.record.n, it.exactPrint) }
     }
 
-    /** Null unless the message at the note's id is still the noted one. */
-    fun of(note: MessageDecisionRow): Int? =
-        note.providerId
-            ?.let { numbers.getValue(note.kind)[it] }
-            ?.takeIf { it.printHash == note.exactPrint.hashCode() }
-            ?.n
+    /** Null unless the note's message was handed over, and the note is still of it. */
+    fun of(note: MessageDecisionRow): Int? = found[note.id]?.takeIf { it.exactPrint == note.exactPrint }?.n
 }
 
 private fun String.lower() = lowercase(Locale.ROOT)
 
+private suspend fun UserDatabase.decided() = backups().messageNotes().filter { it.holdsDecision || it.country != null }
+
+internal suspend fun DatabaseAccess.notes(): List<MessageDecisionRow> = requireUser { it.decided() }
+
 /** Read together in one transaction, and written after it. */
-internal suspend fun DatabaseAccess.decisionRecords(numbers: FileNumbers): List<BackupRecord> =
+internal suspend fun DatabaseAccess.decisionRecords(numbers: NoteNumbers): List<BackupRecord> =
     requireUser { db -> db.withWriteTransaction { messageNotes(db, numbers) + otherNotes(db) } }
 
 private suspend fun messageNotes(
     db: UserDatabase,
-    numbers: FileNumbers,
+    numbers: NoteNumbers,
 ): List<BackupRecord> =
     db
-        .backups()
-        .messageNotes()
-        .filter { it.holdsDecision || it.country != null }
+        .decided()
         // In the order of the person's acts, so that a restore can number them anew in it.
         .sortedBy { it.decidedSeq ?: 0 }
         .map { note(it, numbers.of(it)) }

@@ -3,11 +3,12 @@
 package com.itoolverse.sabsorted.backup
 
 import com.itoolverse.sabsorted.data.identity.OwnNumbers
-import com.itoolverse.sabsorted.data.identity.exactPrintOf
 import com.itoolverse.sabsorted.data.model.MessageBox
 import com.itoolverse.sabsorted.data.model.MessageKind
 import com.itoolverse.sabsorted.data.model.MessageRef
+import com.itoolverse.sabsorted.data.model.MessageStub
 import com.itoolverse.sabsorted.data.model.StoredMessage
+import com.itoolverse.sabsorted.data.store.ContentPart
 import com.itoolverse.sabsorted.data.store.ContentStore
 import com.itoolverse.sabsorted.data.store.HighestIds
 import com.itoolverse.sabsorted.data.store.MessageStore
@@ -21,6 +22,9 @@ private const val PAGE = 500
 /** Whole messages held at a time. A picture message is read alone, as its texts may be large. */
 private const val SMS_AT_ONCE = 100
 
+/** More picture messages than this that the store never gives, and the reading ends. */
+private const val MAX_UNREADABLE = 10
+
 internal fun <T> StoreAnswer<T>.value(): T =
     when (this) {
         is StoreAnswer.Rows -> value
@@ -31,28 +35,48 @@ internal fun <T> StoreAnswer<T>.value(): T =
 @Suppress("LongParameterList") // What one reading reads with.
 internal class ContentRead(
     private val store: MessageStore,
-    content: ContentStore,
-    private val unsent: UnsentStates,
+    private val content: ContentStore,
+    unsent: UnsentStates,
     private val ownNumbers: OwnNumbers,
     private val spool: File,
     private val each: suspend (ContentMessage) -> Unit,
 ) {
     private val records = ContentRecords(content, unsent, ownNumbers, spool)
     private val seen = KINDS.associateWith { HashSet<Long>() }
+    private val drafts = KINDS.associateWith { HashSet<Long>() }
     private var messages = 0
     private var leftOut = 0
     private var notDownloaded = 0
+    private var unreadable = 0
 
     suspend fun run(): ContentEnd {
         val highest = store.highestIds().value()
-        KINDS.forEach { kind -> pages(kind, highest.of(kind)) { take(kind, it) } }
+        // One that is downloaded meanwhile is a new row above the highest id, and its notice is gone.
+        val notices = content.notices().value().filter { it <= highest.mms }
+        KINDS.forEach { kind -> pages(kind, highest.of(kind)) { take(kind, it.map { stub -> stub.ref.id }) } }
+        // What a page did not give is read once more: its id may name another message by now.
         KINDS.forEach { kind ->
-            pages(kind, highest.of(kind)) { ids ->
-                if (!seen.getValue(kind).containsAll(ids)) throw ContentEnded(ContentEnd.StoreFailed)
+            pages(kind, highest.of(kind)) { stubs -> take(kind, missed(kind, stubs)) }
+        }
+        KINDS.forEach { kind ->
+            pages(kind, highest.of(kind)) {
+                if (missed(kind, it).isNotEmpty()) throw ContentEnded(ContentEnd.StoreFailed)
             }
         }
-        return ContentEnd.Done(messages, leftOut, notDownloaded)
+        notDownloaded += notices.count { it !in seen.getValue(MessageKind.MMS) }
+        return ContentEnd.Done(messages, leftOut, notDownloaded, unreadable)
     }
+
+    // A draft that has been sent or has failed since is a message now.
+    private fun missed(
+        kind: MessageKind,
+        stubs: List<MessageStub>,
+    ): List<Long> =
+        stubs
+            .filter {
+                val id = it.ref.id
+                id !in seen.getValue(kind) || (id in drafts.getValue(kind) && it.box != MessageBox.DRAFT)
+            }.map { it.ref.id }
 
     private fun HighestIds.of(kind: MessageKind) = if (kind == MessageKind.SMS) sms else mms
 
@@ -60,20 +84,19 @@ internal class ContentRead(
     private suspend fun pages(
         kind: MessageKind,
         highest: Long,
-        page: suspend (List<Long>) -> Unit,
+        page: suspend (List<MessageStub>) -> Unit,
     ) {
         var after = Long.MIN_VALUE
         while (true) {
             currentCoroutineContext().ensureActive()
-            val ids =
+            val stubs =
                 store
                     .stubs(kind, after, PAGE)
                     .value()
-                    .map { it.ref.id }
-                    .filter { it <= highest }
-            if (ids.isEmpty()) return
-            page(ids)
-            after = ids.max()
+                    .filter { it.ref.id <= highest }
+            if (stubs.isEmpty()) return
+            page(stubs)
+            after = stubs.maxOf { it.ref.id }
         }
     }
 
@@ -81,21 +104,93 @@ internal class ContentRead(
         kind: MessageKind,
         ids: List<Long>,
     ) {
-        ids.chunked(if (kind == MessageKind.SMS) SMS_AT_ONCE else 1).forEach { few ->
+        if (kind == MessageKind.MMS) {
+            ids.forEach { picture(MessageRef(kind, it)) }
+            return
+        }
+        ids.chunked(SMS_AT_ONCE).forEach { few ->
             val read = store.read(few.map { MessageRef(kind, it) }).value()
             read.sortedBy { it.ref.id }.forEach { message ->
                 currentCoroutineContext().ensureActive()
-                if (message.ref.id in few) handOn(message)
+                if (message.ref.id in few) handOn(message, null)
             }
         }
     }
 
-    private suspend fun handOn(message: StoredMessage) {
-        seen.getValue(message.ref.kind) += message.ref.id
+    // Read alone, and once more when the store does not give it or its parts have changed in between.
+    private suspend fun picture(ref: MessageRef) {
+        currentCoroutineContext().ensureActive()
+        var tried = attempt(ref)
+        if (tried != Attempt.TAKEN) tried = attempt(ref)
+        when (tried) {
+            Attempt.TAKEN -> return
+            Attempt.CHANGED -> throw ContentEnded(ContentEnd.StoreFailed)
+            Attempt.NOT_GIVEN -> leaveOut(ref)
+        }
+    }
+
+    // Only while the store still answers for the message: a silent store is not a broken message.
+    private suspend fun leaveOut(ref: MessageRef) {
+        if (store.stubsAt(listOf(ref)).value().isEmpty()) return
+        seen.getValue(ref.kind) += ref.id
+        if (++unreadable > MAX_UNREADABLE) throw ContentEnded(ContentEnd.StoreFailed)
+    }
+
+    private suspend fun attempt(ref: MessageRef): Attempt =
+        when (val answer = store.read(listOf(ref))) {
+            StoreAnswer.NoAccess -> {
+                throw ContentEnded(ContentEnd.NoAccess)
+            }
+
+            StoreAnswer.Failed -> {
+                Attempt.NOT_GIVEN
+            }
+
+            is StoreAnswer.Rows -> {
+                val message = answer.value.firstOrNull { it.ref == ref }
+                if (message == null) Attempt.TAKEN else withParts(message)
+            }
+        }
+
+    private suspend fun withParts(message: StoredMessage): Attempt {
+        // A draft and a notice hold nothing to copy.
+        if (message.box == MessageBox.DRAFT || message.notice != null) {
+            handOn(message, null)
+            return Attempt.TAKEN
+        }
+        return when (val answer = content.parts(message.ref.id)) {
+            StoreAnswer.NoAccess -> {
+                throw ContentEnded(ContentEnd.NoAccess)
+            }
+
+            StoreAnswer.Failed -> {
+                Attempt.NOT_GIVEN
+            }
+
+            is StoreAnswer.Rows -> {
+                val rows = rowsOf(message, answer.value)
+                if (rows == null) {
+                    Attempt.CHANGED
+                } else {
+                    handOn(message, rows)
+                    Attempt.TAKEN
+                }
+            }
+        }
+    }
+
+    /** [rows] are the parts of a picture message, in the order of the message's own. */
+    private suspend fun handOn(
+        message: StoredMessage,
+        rows: List<ContentPart>?,
+    ) {
+        val id = message.ref.id
+        seen.getValue(message.ref.kind) += id
+        drafts.getValue(message.ref.kind) -= id
         // A draft was never a message, and what is not downloaded yet holds nothing to keep.
         when {
             message.box == MessageBox.DRAFT -> {
-                return
+                drafts.getValue(message.ref.kind) += id
             }
 
             message.notice != null -> {
@@ -103,14 +198,29 @@ internal class ContentRead(
             }
 
             else -> {
-                val prepared = records.of(messages + 1, message)
+                val prepared = records.of(messages + 1, message, rows.orEmpty())
                 messages++
                 leftOut += prepared.leftOut
-                val print = exactPrintOf(message, ownNumbers)
-                each(ContentMessage(prepared.record, message.ref, print, prepared.parts))
+                each(ContentMessage(prepared.record, prepared.parts, message, ownNumbers))
                 // What was set aside for this message has served.
                 spool.deleteRecursively()
             }
         }
     }
+}
+
+private enum class Attempt { TAKEN, NOT_GIVEN, CHANGED }
+
+// By the row of each part, and by place where a message does not say. Null when they do not fit: the message
+// changed between the two reads.
+private fun rowsOf(
+    message: StoredMessage,
+    rows: List<ContentPart>,
+): List<ContentPart>? {
+    if (rows.size != message.parts.size) return null
+    val byId = rows.associateBy { it.id }
+    return message.parts
+        .mapIndexed { place, part -> part.rowId?.let(byId::get) ?: rows[place].takeIf { part.rowId == null } }
+        .filterNotNull()
+        .takeIf { it.size == rows.size }
 }

@@ -16,6 +16,8 @@ data class RunCounts(
     /** Set while there was not enough room. */
     val bytesNeeded: Long? = null,
     val bytesFree: Long? = null,
+    /** Messages left out as the store never gave them. */
+    val unreadable: Int = 0,
 )
 
 interface BackupNotes {
@@ -38,7 +40,9 @@ class FileBackupNotes(
     override fun write(counts: RunCounts) {
         held.value = counts
         val values =
-            with(counts) { listOf(leftOutParts, notDownloaded, notSaved, lastBytes, bytesNeeded, bytesFree) }
+            with(counts) {
+                listOf(leftOutParts, notDownloaded, notSaved, lastBytes, bytesNeeded, bytesFree, unreadable)
+            }
         runCatching {
             files.folderOf(file).mkdirs()
             files.replace(file, values.joinToString(SEPARATOR) { it?.toString().orEmpty() })
@@ -56,6 +60,7 @@ class FileBackupNotes(
                 values[3].toLong(),
                 values[4].toLongOrNull(),
                 values[5].toLongOrNull(),
+                values.getOrNull(6)?.toInt() ?: 0,
             )
         }.getOrDefault(RunCounts())
 }

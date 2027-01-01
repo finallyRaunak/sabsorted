@@ -2,9 +2,12 @@ package com.itoolverse.sabsorted.backup
 
 import com.itoolverse.sabsorted.backup.file.FileSendState
 import com.itoolverse.sabsorted.data.identity.OwnNumbers
+import com.itoolverse.sabsorted.data.model.MessageRef
+import com.itoolverse.sabsorted.data.model.StoredMessage
 import com.itoolverse.sabsorted.data.model.StoredPart
 import com.itoolverse.sabsorted.data.store.ContentPart
 import com.itoolverse.sabsorted.data.store.ContentStore
+import com.itoolverse.sabsorted.data.store.MessageStore
 import com.itoolverse.sabsorted.data.store.SimPlace
 import com.itoolverse.sabsorted.data.store.StoreAnswer
 import java.io.ByteArrayInputStream
@@ -23,6 +26,15 @@ class FakeContent : ContentStore {
     /** Told before a part is opened, to change it there. */
     var onOpen: (Long) -> Unit = {}
 
+    /** Messages whose parts the store never gives. */
+    val partsFail = mutableSetOf<Long>()
+
+    /** Told before the parts of a message are listed. */
+    var onParts: (Long) -> Unit = {}
+
+    /** The picture messages that are only a notice. */
+    var noticeIds = listOf<Long>()
+
     var sims = mapOf(1 to SimPlace(0, "Made-up SIM"))
 
     /** A file part of message [id] at [place] with [content], as the message store would show it. */
@@ -34,7 +46,7 @@ class FakeContent : ContentStore {
     ): StoredPart {
         put(id, place, content)
         val sha = MessageDigest.getInstance("SHA-256").digest(content).joinToString("") { "%02x".format(it) }
-        return StoredPart(place, type, null, content.size.toLong(), sha)
+        return StoredPart(place, type, null, content.size.toLong(), sha, rowId(id, place))
     }
 
     fun put(
@@ -61,8 +73,16 @@ class FakeContent : ContentStore {
         place: Int,
     ) = id * 10_000 + place
 
-    override suspend fun parts(messageId: Long): StoreAnswer<List<ContentPart>> =
-        StoreAnswer.Rows(parts[messageId].orEmpty())
+    override suspend fun parts(messageId: Long): StoreAnswer<List<ContentPart>> {
+        onParts(messageId)
+        return if (messageId in partsFail) StoreAnswer.Failed else StoreAnswer.Rows(parts[messageId].orEmpty())
+    }
+
+    override suspend fun notices(): StoreAnswer<List<Long>> = StoreAnswer.Rows(noticeIds)
+
+    fun removeParts(id: Long) {
+        parts.remove(id)
+    }
 
     override fun open(part: ContentPart): InputStream? {
         onOpen(part.id)
@@ -95,11 +115,31 @@ class FakeContent : ContentStore {
     override suspend fun sim(subId: Int): SimPlace? = sims[subId]
 }
 
+/** A store that cannot give some messages, though it answers for the others. */
+class BrokenStore(
+    private val real: MessageStore,
+) : MessageStore by real {
+    /** Reading these fails. */
+    val broken = mutableSetOf<MessageRef>()
+
+    /** Reading these answers without them. */
+    val omitted = mutableSetOf<MessageRef>()
+
+    /** How often each was asked for. */
+    val asked = mutableMapOf<MessageRef, Int>()
+
+    override suspend fun read(refs: Collection<MessageRef>): StoreAnswer<List<StoredMessage>> {
+        refs.forEach { asked.merge(it, 1, Int::plus) }
+        if (refs.any { it in broken }) return StoreAnswer.Failed
+        return real.read(refs.filterNot { it in omitted })
+    }
+}
+
 class FakeUnsent : UnsentStates {
     var state = FileSendState.UNKNOWN
 
     override suspend fun of(
-        message: com.itoolverse.sabsorted.data.model.StoredMessage,
+        message: StoredMessage,
         ownNumbers: OwnNumbers,
     ) = state
 }

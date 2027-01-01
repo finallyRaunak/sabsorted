@@ -19,15 +19,23 @@ class AndroidContentStore(
     private val context = context.applicationContext
     private val resolver = this.context.contentResolver
 
-    @Suppress("TooGenericExceptionCaught", "SwallowedException") // Its message could quote a message.
     override suspend fun parts(messageId: Long): StoreAnswer<List<ContentPart>> =
+        answer {
+            val uri = "content://mms/$messageId/part".toUri()
+            contentParts(resolver.rows(uri, CONTENT_PART_COLUMNS, null, null) { it.copied(CONTENT_PART_COLUMNS) })
+        }
+
+    // 130 is Android's type of a notification.
+    override suspend fun notices(): StoreAnswer<List<Long>> =
+        answer { resolver.rows("content://mms".toUri(), arrayOf("_id"), "m_type=130", null) { it.id } }
+
+    @Suppress("TooGenericExceptionCaught", "SwallowedException") // Its message could quote a message.
+    private suspend fun <T> answer(query: () -> T): StoreAnswer<T> =
         withContext(dispatcher) {
             if (!access.isReady()) return@withContext StoreAnswer.NoAccess
             val answer =
                 try {
-                    val uri = "content://mms/$messageId/part".toUri()
-                    val rows = resolver.rows(uri, CONTENT_PART_COLUMNS, null, null) { it.copied(CONTENT_PART_COLUMNS) }
-                    StoreAnswer.Rows(contentParts(rows))
+                    StoreAnswer.Rows(query())
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (failed: Exception) {

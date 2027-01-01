@@ -1,16 +1,29 @@
 package com.itoolverse.sabsorted.backup.run
 
 import com.itoolverse.sabsorted.backup.file.KeyState
+import com.itoolverse.sabsorted.data.fake.storedMms
+import com.itoolverse.sabsorted.data.model.MessageKind
+import com.itoolverse.sabsorted.data.model.MessageRef
 import com.itoolverse.sabsorted.data.settings.BackupAlert
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.job
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.yield
+import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import kotlin.concurrent.thread
 
 class SwitchedBackupsTest {
     @get:Rule
@@ -19,6 +32,18 @@ class SwitchedBackupsTest {
     private val jobs = FakeScheduler()
     private val keys = QuickKeys()
 
+    private val app = CoroutineScope(Job() + Dispatchers.Unconfined)
+
+    // What was started in the app has ended.
+    private suspend fun settle() =
+        app.coroutineContext.job.children
+            .toList()
+            .joinAll()
+
+    // Before the databases are closed.
+    @After
+    fun ended() = runBlocking { settle() }
+
     private val backups by lazy {
         SwitchedBackups(
             world.runner,
@@ -26,6 +51,7 @@ class SwitchedBackupsTest {
             keys,
             world.phone,
             jobs,
+            app,
             Dispatchers.Unconfined,
             Dispatchers.Unconfined,
         )
@@ -81,17 +107,99 @@ class SwitchedBackupsTest {
             keys.canDerive = false
             assertFalse(backups.setPassphrase(passphrase(), null))
             assertEquals(KeyState.OPEN, world.keyFile.state())
-            assertTrue(jobs.asked.isEmpty())
+            assertTrue(world.folder.files.isEmpty())
+        }
+
+    private fun files() = world.folder.files.size
+
+    @Test
+    fun `turning backup on makes a backup at once, and so does each change of protection`() =
+        runBlocking {
+            neverOn()
+
+            assertTrue(backups.turnOn())
+            settle()
+            assertEquals(1, files())
+            assertTrue(backups.setPassphrase(passphrase(), null))
+            settle()
+            assertTrue(world.records().last().isProtected)
+            world.now += DAY
+            assertTrue(backups.removePassphrase())
+            settle()
+
+            assertFalse(world.records().last().isProtected)
+            assertEquals(START + DAY, world.records().last().verifiedAt)
         }
 
     @Test
-    fun `a change of passphrase asks for a backup at once`() =
+    fun `back up now runs in the app, off or on`() =
         runBlocking {
-            assertTrue(backups.setPassphrase(passphrase(), null))
-            assertTrue(backups.removePassphrase())
+            world.settings.update { it.copy(weeklyBackup = false) }
 
-            assertEquals(listOf(true, true), jobs.asked)
-            assertEquals(KeyState.OPEN, world.keyFile.state())
+            backups.backUpNow()
+            settle()
+
+            assertEquals(1, files())
+        }
+
+    @Test
+    fun `a passphrase set during a run leaves one new backup, protected`() =
+        runBlocking {
+            world.messages(3)
+            val go = CompletableDeferred<Unit>()
+            val reached = CompletableDeferred<Unit>()
+            world.store.afterRead = { if (reached.complete(Unit)) go.await() }
+            backups.backUpNow()
+            withTimeout(5_000) { reached.await() }
+
+            val set = async { backups.setPassphrase(passphrase(), null) }
+            yield()
+            go.complete(Unit)
+            assertTrue(set.await())
+            settle()
+
+            assertTrue(world.records().single().isProtected)
+        }
+
+    @Test
+    fun `turning off shows off, and takes the alerts away`() =
+        runBlocking {
+            world.folder.isThere = false
+            world.run(RunReason.WEEKLY)
+            assertEquals(BackupState.PAUSED, status().state)
+
+            assertTrue(backups.turnOff())
+
+            assertEquals(BackupState.OFF, status().state)
+            assertTrue(world.told().isEmpty())
+            assertTrue(world.alerts.removed.isNotEmpty())
+        }
+
+    @Test
+    fun `a passphrase set while backup is being turned on is not lost`() {
+        neverOn()
+        var other: Thread? = null
+        world.keyFile.afterState = {
+            other = thread { runBlocking { backups.setPassphrase(passphrase(), null) } }.also { it.join(300) }
+        }
+
+        runBlocking { backups.turnOn() }
+        other?.join()
+        runBlocking { settle() }
+
+        assertEquals(KeyState.PROTECTED, world.keyFile.state())
+    }
+
+    @Test
+    fun `the status tells how many messages the last backup is without`() =
+        runBlocking {
+            world.content.plainPart(1, 0)
+            world.store.add(storedMms())
+            world.reading.broken += MessageRef(MessageKind.MMS, 1)
+
+            world.run()
+
+            assertEquals(1, status().unreadable)
         }
 
     @Test
@@ -140,9 +248,10 @@ class SwitchedBackupsTest {
         }
 
     @Test
-    fun `a picked folder is kept and a backup asked for`() =
+    fun `a picked folder is kept and a backup made`() =
         runBlocking {
             assertTrue(backups.useFolder("made-up-tree"))
+            settle()
 
             assertEquals(
                 "made-up-tree",
@@ -150,6 +259,6 @@ class SwitchedBackupsTest {
                     .first()
                     .backupFolder,
             )
-            assertEquals(1, jobs.asked.size)
+            assertEquals(1, files())
         }
 }

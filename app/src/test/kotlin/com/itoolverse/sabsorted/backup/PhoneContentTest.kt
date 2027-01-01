@@ -30,7 +30,8 @@ class PhoneContentTest {
     @get:Rule
     val folder = TemporaryFolder()
 
-    private val store = FakeMessageStore()
+    private val real = FakeMessageStore()
+    private val store = BrokenStore(real)
     private val content = FakeContent()
     private val unsent = FakeUnsent()
     private val handed = mutableListOf<ContentMessage>()
@@ -55,9 +56,9 @@ class PhoneContentTest {
 
     @Test
     fun `sms then picture messages, by id, numbered from 1`() {
-        store.add(storedSms(id = 7, body = "Second made-up text", subId = 1))
-        store.add(storedSms(id = 3, body = "First made-up text", box = MessageBox.SENT))
-        store.add(storedMms(id = 2))
+        real.add(storedSms(id = 7, body = "Second made-up text", subId = 1))
+        real.add(storedSms(id = 3, body = "First made-up text", box = MessageBox.SENT))
+        real.add(storedMms(id = 2))
         content.plainPart(2, 0)
 
         assertEquals(3, done().messages)
@@ -74,7 +75,7 @@ class PhoneContentTest {
 
     @Test
     fun `more than a page is read whole, and nothing twice`() {
-        repeat(1_201) { store.add(storedSms(id = it + 1L)) }
+        repeat(1_201) { real.add(storedSms(id = it + 1L)) }
 
         assertEquals(1_201, done().messages)
         assertEquals(1_201, handed.map { it.ref.id }.toSet().size)
@@ -82,8 +83,8 @@ class PhoneContentTest {
 
     @Test
     fun `drafts are left, and pictures not downloaded are counted`() {
-        store.add(storedSms(id = 1, box = MessageBox.DRAFT))
-        store.add(storedMms(id = 1, parts = emptyList(), notice = PictureNotice("t", "made-up", 10)))
+        real.add(storedSms(id = 1, box = MessageBox.DRAFT))
+        real.add(storedMms(id = 1, parts = emptyList(), notice = PictureNotice("t", "made-up", 10)))
 
         val end = done()
 
@@ -94,7 +95,7 @@ class PhoneContentTest {
     @Test
     fun `a message on its way is written as not sent, with what is known of it`() {
         unsent.state = FileSendState.FAILED
-        store.add(storedSms(id = 1, box = MessageBox.OUTBOX))
+        real.add(storedSms(id = 1, box = MessageBox.OUTBOX))
 
         read()
 
@@ -105,15 +106,15 @@ class PhoneContentTest {
 
     @Test
     fun `a message that arrives meanwhile waits, and one removed moves nothing past us`() {
-        repeat(600) { store.add(storedSms(id = it + 1L)) }
+        repeat(600) { real.add(storedSms(id = it + 1L)) }
 
         val end =
             done(
                 read {
                     if (it.ref.id == 1L) {
-                        store.add(storedSms(id = 601))
-                        store.remove(MessageRef(MessageKind.SMS, 2))
-                        store.remove(MessageRef(MessageKind.SMS, 550))
+                        real.add(storedSms(id = 601))
+                        real.remove(MessageRef(MessageKind.SMS, 2))
+                        real.remove(MessageRef(MessageKind.SMS, 550))
                     }
                 },
             )
@@ -124,36 +125,135 @@ class PhoneContentTest {
     }
 
     @Test
-    fun `a row that the count finds and no page gave ends the reading`() {
-        store.add(storedSms(id = 5))
-        var pages = 0
-        store.onCall = { method ->
-            // The second walk is the count: a row under the highest id is there by then.
-            if (method == "stubs" && ++pages == 3) store.add(storedSms(id = 4))
+    fun `a message the store holds and never gives ends the reading`() {
+        real.add(storedSms(id = 5))
+        real.add(storedSms(id = 6))
+        store.omitted += MessageRef(MessageKind.SMS, 5)
+
+        assertEquals(ContentEnd.StoreFailed, read())
+    }
+
+    @Test
+    fun `an id given to another message before the count is read once more`() {
+        real.add(storedSms(id = 1))
+        real.add(storedSms(id = 2))
+        var walks = 0
+        var reads = 0
+        real.onCall = { method ->
+            if (method == "read" && ++reads == 1) real.remove(MessageRef(MessageKind.SMS, 2))
+            // The fourth is the first of the count.
+            if (method == "stubs" && ++walks == 4) real.add(storedSms(id = 2, body = "Another made-up one"))
         }
+
+        assertEquals(2, done().messages)
+        assertEquals("Another made-up one", (handed.last().record as BackupRecord.Sms).body)
+    }
+
+    @Test
+    fun `a draft that is sent to the inbox meanwhile is taken`() {
+        real.add(storedSms(id = 1, box = MessageBox.DRAFT))
+        var walks = 0
+        real.onCall = { method ->
+            if (method == "stubs" && ++walks == 4) real.replace(MessageRef(MessageKind.SMS, 1), storedSms(id = 1))
+        }
+
+        assertEquals(1, done().messages)
+    }
+
+    @Test
+    fun `a picture message deleted between its read and its parts is just gone`() {
+        content.plainPart(1, 0)
+        real.add(storedMms())
+        content.onParts = {
+            real.remove(MessageRef(MessageKind.MMS, it))
+            content.removeParts(it)
+        }
+
+        val end = done()
+
+        assertEquals(0, end.messages)
+        assertEquals(0, end.unreadable)
+    }
+
+    @Test
+    fun `a notice downloaded before its page is counted`() {
+        content.noticeIds = listOf(1, 2)
+        content.plainPart(3, 0)
+        real.add(storedMms(id = 2, parts = emptyList(), notice = PictureNotice("t", "made-up", 10)))
+        real.add(storedMms(id = 3))
+
+        assertEquals(2, done().notDownloaded)
+    }
+
+    private fun pictures(count: Int) =
+        repeat(count) {
+            content.plainPart(it + 1L, 0)
+            real.add(storedMms(id = it + 1L))
+        }
+
+    @Test
+    fun `a picture message the store never gives is asked for twice, left out and counted`() {
+        pictures(3)
+        val ref = MessageRef(MessageKind.MMS, 2)
+        store.broken += ref
+
+        val end = done()
+
+        assertEquals(2, end.messages)
+        assertEquals(1, end.unreadable)
+        assertEquals(listOf(1L, 3L), handed.map { it.ref.id })
+        assertEquals(listOf(1, 2), handed.map { it.record.n })
+        assertEquals(2, store.asked[ref])
+    }
+
+    @Test
+    fun `so is one whose parts the store never gives`() {
+        pictures(3)
+        content.partsFail += 2
+
+        val end = done()
+
+        assertEquals(2, end.messages)
+        assertEquals(1, end.unreadable)
+    }
+
+    @Test
+    fun `ten such are left out, eleven end the reading`() {
+        pictures(12)
+        (1L..10L).forEach { content.partsFail += it }
+        assertEquals(10, done().unreadable)
+
+        content.partsFail += 11
+        assertEquals(ContentEnd.StoreFailed, read())
+    }
+
+    @Test
+    fun `a store that falls silent over a picture message still ends the reading`() {
+        pictures(1)
+        real.onCall = { if (it == "read") real.failNext = 1_000 }
 
         assertEquals(ContentEnd.StoreFailed, read())
     }
 
     @Test
     fun `a store that gives no answer is not a phone without messages`() {
-        store.add(storedSms())
-        store.failNext = 1
+        real.add(storedSms())
+        real.failNext = 1
 
         assertEquals(ContentEnd.StoreFailed, read())
     }
 
     @Test
     fun `a failed page in the middle ends the reading`() {
-        store.add(storedSms())
-        store.onCall = { if (it == "read") store.failNext = 1 }
+        real.add(storedSms())
+        real.onCall = { if (it == "read") real.failNext = 1 }
 
         assertEquals(ContentEnd.StoreFailed, read())
     }
 
     @Test
     fun `no role`() {
-        store.ready = false
+        real.ready = false
 
         assertEquals(ContentEnd.NoAccess, read())
     }
@@ -165,7 +265,7 @@ class PhoneContentTest {
 
     @Test
     fun `a picture part comes whole, with its size, and nothing stays on disk`() {
-        store.add(storedMms(parts = listOf(content.filePart(1, 0, PICTURE))))
+        real.add(storedMms(parts = listOf(content.filePart(1, 0, PICTURE))))
 
         done()
 
@@ -182,7 +282,7 @@ class PhoneContentTest {
         val broken = content.filePart(1, 1, PICTURE)
         content.breaks[content.rowId(1, 1)] = 70_000
         val message = storedMms(parts = listOf(good, broken))
-        store.add(message)
+        real.add(message)
 
         val end = done()
 
@@ -199,32 +299,76 @@ class PhoneContentTest {
     @Test
     fun `a part the store could not read at all is left out`() {
         content.plainPart(1, 0)
-        store.add(storedMms(parts = listOf(StoredPart(0, "image/jpeg", null, 0, null))))
+        real.add(storedMms(parts = listOf(StoredPart(0, "image/jpeg", null, 0, null))))
 
         assertEquals(1, done().leftOutParts)
         assertTrue(mms.parts.single().unreadable)
     }
 
     @Test
-    fun `a part that changed since it was first read is written as it is read now`() {
+    fun `a part that differs once from what was first read is read once more`() {
         val part = content.filePart(1, 0, PICTURE)
-        content.onOpen = {
-            content.onOpen = {}
-            content.put(1, 0, byteArrayOf(9, 9))
-        }
-        store.add(storedMms(parts = listOf(part)))
+        var opens = 0
+        content.onOpen = { content.put(1, 0, if (++opens == 1) byteArrayOf(9, 9) else PICTURE) }
+        real.add(storedMms(parts = listOf(part)))
+
+        assertEquals(0, done().leftOutParts)
+
+        assertArrayEquals(PICTURE, bytes[1 to 0])
+    }
+
+    @Test
+    fun `a part that still differs is left out as unreadable and counted`() {
+        val part = content.filePart(1, 0, PICTURE)
+        content.put(1, 0, ByteArray(PICTURE.size))
+        val message = storedMms(parts = listOf(part))
+        real.add(message)
+
+        assertEquals(1, done().leftOutParts)
+
+        assertTrue(mms.parts.single().unreadable)
+        assertTrue(handed.single().parts.isEmpty())
+        assertEquals(printsOf(message, OwnNumbers()).exact, mms.exactPrint)
+    }
+
+    @Test
+    fun `parts are told apart by their row, not by their place`() {
+        val first = content.filePart(1, 0, byteArrayOf(1))
+        val second = content.filePart(1, 1, byteArrayOf(2, 2))
+
+        fun at(
+            index: Int,
+            part: StoredPart,
+        ) = StoredPart(index, part.contentType, null, part.byteLength, part.sha256, part.rowId)
+        real.add(storedMms(parts = listOf(at(0, second), at(1, first))))
+
+        assertEquals(0, done().leftOutParts)
+
+        assertEquals(listOf("file-1", "file-0"), mms.parts.map { it.name })
+        assertArrayEquals(byteArrayOf(2, 2), bytes[1 to 0])
+    }
+
+    @Test
+    fun `half of a character pair in a long text is never written as a question mark`() {
+        val long = "a".repeat(300_000) + Char(0xD800) + "b"
+        content.plainPart(1, 0)
+        real.add(storedMms(parts = listOf(textPart(0, long))))
 
         done()
 
-        assertEquals(2L, mms.parts.single().size)
-        assertArrayEquals(byteArrayOf(9, 9), bytes[1 to 0])
+        val written = bytes.getValue(1 to 0).decodeToString()
+        assertEquals("a".repeat(300_000) + Char(0xFFFD) + "b", written)
+        val size = written.toByteArray().size.toLong()
+        val kept = storedMms(parts = listOf(StoredPart(0, "text/plain", written, size, null)))
+        assertEquals(exactPrintOf(kept, OwnNumbers()), mms.contentPrint)
+        assertEquals(printsOf(storedMms(parts = listOf(textPart(0, long))), OwnNumbers()).exact, mms.exactPrint)
     }
 
     @Test
     fun `a part over the limit is left out with its size and is not unreadable`() {
         content.plainPart(1, 0)
         val huge = StoredPart(0, "video/mp4", null, 33L * 1024 * 1024, "made-up")
-        store.add(storedMms(parts = listOf(huge)))
+        real.add(storedMms(parts = listOf(huge)))
 
         assertEquals(1, done().leftOutParts)
 
@@ -236,7 +380,7 @@ class PhoneContentTest {
     @Test
     fun `parts beyond the limits are listed, then only counted`() {
         repeat(1_105) { content.plainPart(1, it) }
-        store.add(storedMms(parts = List(1_105) { textPart(it, "x") }))
+        real.add(storedMms(parts = List(1_105) { textPart(it, "x") }))
 
         assertEquals(1_005, done().leftOutParts)
 
@@ -249,7 +393,7 @@ class PhoneContentTest {
     fun `a long text goes in chunks`() {
         val long = "a".repeat(300_000)
         content.plainPart(1, 0)
-        store.add(storedMms(parts = listOf(textPart(0, long))))
+        real.add(storedMms(parts = listOf(textPart(0, long))))
 
         done()
 
