@@ -44,6 +44,7 @@ internal sealed class Command(
 
     class Count(
         val keys: List<Pair<AlertKey, Long>>,
+        val silent: Set<AlertKey>,
         done: (AlertEnd) -> Unit,
     ) : Command(null, listOf(done))
 }

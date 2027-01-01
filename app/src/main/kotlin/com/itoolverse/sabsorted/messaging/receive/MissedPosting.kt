@@ -49,8 +49,8 @@ internal class MissedPosting(
             oneForEachDelivery(messages.sortedBy { listDateOf(it.arrivedAtMs, it.sentAtMs) }.map { it to take(it) })
         val says = rowsOf(owed)
         owed.forEach { judgeOne(it, says[(it.message.kept as? Kept.Row)?.ref]) }
-        val loud = owed.filter { it.judged.way != AlertWay.HOLD_BACK }
-        val counted = if (loud.size > SUMMARY_ABOVE) loud.filterNot { it.isCode } else emptyList()
+        val alerting = owed.filter { it.judged.way != AlertWay.HOLD_BACK }
+        val counted = if (alerting.size > SUMMARY_ABOVE) alerting.filterNot { it.isCode } else emptyList()
         // The codes first: none waits for what is read of the others.
         val (unread, ready) = (owed - counted.toSet()).partition { it.message.chat != null }
         val isPosted = ready.map(::post).all { it }
@@ -126,8 +126,10 @@ internal class MissedPosting(
     private fun count(counted: List<Missed>): Boolean {
         val isTaken =
             receiving {
-                val keys = counted.map { alertOf(it) }.map { it.key to it.listDateMs }
-                parts.messageAlerts().count(keys) { end -> counted.forEach { settle(it, end) } }
+                val alerts = counted.map(::alertOf)
+                val keys = alerts.map { it.key to it.listDateMs }
+                val silent = alerts.filter { it.way == AlertWay.SILENT }.map { it.key }.toSet()
+                parts.messageAlerts().count(keys, silent) { end -> counted.forEach { settle(it, end) } }
             } != null
         if (!isTaken) counted.forEach(::release)
         return isTaken

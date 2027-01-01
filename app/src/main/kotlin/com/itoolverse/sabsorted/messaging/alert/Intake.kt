@@ -172,7 +172,8 @@ internal class Intake(
             }
 
             else -> {
-                others.forEach { (tag, date) -> summary.add(tag, date, isLoud = true, wasShown = false) }
+                val silent = command.silent.mapTo(mutableSetOf()) { it.tag }
+                others.forEach { (tag, date) -> summary.add(tag, date, isLoud = tag !in silent, wasShown = false) }
                 summary.await(others.mapTo(mutableSetOf()) { it.first }, command.dones)
             }
         }

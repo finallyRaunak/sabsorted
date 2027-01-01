@@ -8,6 +8,7 @@ import com.itoolverse.sabsorted.data.store.NumberFormatter
 import com.itoolverse.sabsorted.data.store.SmsAccess
 import com.itoolverse.sabsorted.data.sync.FakePhoneState
 import com.itoolverse.sabsorted.messaging.alert.AlertKey
+import com.itoolverse.sabsorted.messaging.alert.MessageAlerts
 import com.itoolverse.sabsorted.messaging.fake.FakeAlertFloor
 import com.itoolverse.sabsorted.messaging.fake.FakeAlertStateFile
 import com.itoolverse.sabsorted.messaging.fake.FakeHeldFiles
@@ -57,6 +58,9 @@ internal class CheckWorld(
             }.toMap()
 
     var memory = HoldMemory()
+
+    /** What the checks alert with; [alerts] unless a test wants the poster itself. */
+    var poster: MessageAlerts? = null
 
     /** The sender of each SMS row, by id, for a full read. */
     val senders
@@ -182,7 +186,7 @@ internal class CheckWorld(
 
     override fun alertStateFile() = state
 
-    override fun messageAlerts() = alerts
+    override fun messageAlerts() = poster ?: alerts
 
     override fun messageSorter() = sorter
 

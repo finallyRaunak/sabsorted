@@ -100,7 +100,8 @@ internal class SummaryCount(
                 tag,
                 listDateMs,
                 isTold = false,
-                isLoud = isLoud,
+                // One still to be heard stays so, however it is counted again.
+                isLoud = isLoud || old?.isLoud == true,
                 wasShown = wasShown || old?.wasShown == true,
             )
         tries = 0
