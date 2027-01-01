@@ -34,7 +34,7 @@ internal class ContentRead(
     content: ContentStore,
     private val unsent: UnsentStates,
     private val ownNumbers: OwnNumbers,
-    spool: File,
+    private val spool: File,
     private val each: suspend (ContentMessage) -> Unit,
 ) {
     private val records = ContentRecords(content, unsent, ownNumbers, spool)
@@ -108,6 +108,8 @@ internal class ContentRead(
                 leftOut += prepared.leftOut
                 val print = exactPrintOf(message, ownNumbers)
                 each(ContentMessage(prepared.record, message.ref, print, prepared.parts))
+                // What was set aside for this message has served.
+                spool.deleteRecursively()
             }
         }
     }
