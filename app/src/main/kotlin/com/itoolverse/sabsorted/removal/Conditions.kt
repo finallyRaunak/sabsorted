@@ -61,7 +61,7 @@ internal class Conditions(
 
     // Where it cannot be told, one is taken to be unfinished.
     @Suppress("TooGenericExceptionCaught", "SwallowedException")
-    private suspend fun isRestoring(): Boolean =
+    suspend fun isRestoring(): Boolean =
         try {
             parts.isRestoring()
         } catch (cancelled: CancellationException) {

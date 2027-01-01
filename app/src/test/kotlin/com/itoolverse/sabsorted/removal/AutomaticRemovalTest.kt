@@ -317,6 +317,30 @@ class AutomaticRemovalTest {
             assertTrue(world.deleted.isEmpty())
         }
 
+    // Its stars and take-outs may not be on the messages yet.
+    @Test
+    fun `no code moves while a restore is unfinished, or when that cannot be told`() =
+        runBlocking<Unit> {
+            world.confirmed()
+            world.settings.values.value =
+                world.settings.values.value
+                    .copy(deleteOldCodes = true)
+            val message = world.arrive(1, code(1), world.phone.now - 2 * DAY, isRead = true)
+
+            world.isRestoring = true
+            world.removal.binOldCodes()
+            assertNull(sync.noteAt(message.ref)?.binAt)
+
+            world.isRestoring = false
+            world.isRestoreUnknown = true
+            world.removal.binOldCodes()
+            assertNull(sync.noteAt(message.ref)?.binAt)
+
+            world.isRestoreUnknown = false
+            world.removal.binOldCodes()
+            assertNotNull(sync.noteAt(message.ref)?.binAt)
+        }
+
     @Test
     fun `no code moves while the clock is held or the role is gone`() =
         runBlocking<Unit> {
