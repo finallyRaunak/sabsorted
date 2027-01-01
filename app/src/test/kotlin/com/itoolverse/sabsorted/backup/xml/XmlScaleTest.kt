@@ -52,6 +52,12 @@ class XmlScaleTest {
         assertEquals(MESSAGES, (end as ReadEnd.Complete).messages)
         // 100,000 held messages would be well over this.
         assert(largest - smallest < 20L * 1024 * 1024) { "grew by ${largest - smallest}" }
-        assertEquals(0, folder.root.list().orEmpty().size)
+        assertEquals(
+            0,
+            folder.root
+                .list()
+                .orEmpty()
+                .size,
+        )
     }
 }
