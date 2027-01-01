@@ -6,6 +6,7 @@ import com.itoolverse.sabsorted.data.settings.AppSettings
 import com.itoolverse.sabsorted.data.settings.PhoneState
 import com.itoolverse.sabsorted.messaging.receive.isClockMoved
 import com.itoolverse.sabsorted.messaging.receive.isOver
+import com.itoolverse.sabsorted.messaging.receive.isToCorrect
 import com.itoolverse.sabsorted.messaging.receive.readOrNull
 import kotlinx.coroutines.flow.first
 import kotlin.coroutines.cancellation.CancellationException
@@ -35,7 +36,7 @@ internal class Conditions(
         val elapsed = time.elapsedMs()
         val boot = time.bootCount()
         return phone.jump?.isOver(now, elapsed, boot) == false ||
-            phone.binStep?.isOver(now, elapsed, boot) == true ||
+            phone.binStep?.isToCorrect == true ||
             phone.isClockMoved(now, elapsed, boot)
     }
 
@@ -47,7 +48,7 @@ internal class Conditions(
         val settings = settings() ?: return RemovalWait.SETTINGS
         val phone = phone() ?: return RemovalWait.UNAVAILABLE
         return when {
-            phone.purgeSuspended -> RemovalWait.SUSPENDED
+            phone.isPurgeSuspended -> RemovalWait.SUSPENDED
 
             // No confirmed limit is never the default.
             phone.confirmedBinLimit != settings.binLimit -> RemovalWait.LIMIT_NOT_CONFIRMED

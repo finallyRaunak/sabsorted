@@ -186,24 +186,25 @@ class ClockJumpTest {
     }
 
     @Test
-    fun `a step back is over once the clock moves forward against time since boot`() {
+    fun `a step back is to be corrected for once the clock moves forward against time since boot`() {
         note()
         later(0, jumpedBy = -3 * DAY)
-        val step = checkNotNull(state().binStep)
 
-        assertFalse(step.isOver(now + HOUR, elapsed + HOUR, boot))
-        assertTrue(step.isOver(now + DAY, elapsed + HOUR, boot))
+        later(HOUR)
+        assertFalse(checkNotNull(state().binStep).isToCorrect)
+        later(HOUR, jumpedBy = DAY)
+
+        assertTrue(checkNotNull(state().binStep).isToCorrect)
     }
 
     @Test
-    fun `after a restart a step back is over once the clock is past where it came from`() {
+    fun `after a restart any time after the last seen is a forward step`() {
         note()
-        val from = now
         later(0, jumpedBy = -3 * DAY)
-        val step = checkNotNull(state().binStep)
 
-        assertFalse(step.isOver(from - MINUTE, HOUR, boot + 1))
-        assertTrue(step.isOver(from + MINUTE, HOUR, boot + 1))
+        restarted(MINUTE)
+
+        assertTrue(checkNotNull(state().binStep).isToCorrect)
     }
 
     @Test
@@ -233,7 +234,7 @@ class ClockJumpTest {
         restarted(HOUR, jumpedBy = 70 * DAY)
 
         val step = checkNotNull(state().binStep)
-        assertTrue(step.isOver(now, elapsed, boot))
+        assertTrue(step.isToCorrect)
         assertEquals(from, step.fromMs)
     }
 
@@ -244,6 +245,44 @@ class ClockJumpTest {
         restarted(HOUR)
         later(HOUR, jumpedBy = 70 * DAY)
 
-        assertTrue(checkNotNull(state().binStep).isOver(now, elapsed, boot))
+        assertTrue(checkNotNull(state().binStep).isToCorrect)
+    }
+
+    // Probe p8 of the review.
+    @Test
+    fun `a further step back keeps a correction that is due`() {
+        note()
+        later(0, jumpedBy = -100 * DAY)
+        restarted(HOUR, jumpedBy = 70 * DAY)
+
+        later(HOUR, jumpedBy = -5 * MINUTE)
+
+        assertTrue(checkNotNull(state().binStep).isToCorrect)
+    }
+
+    // Probe p9.
+    @Test
+    fun `a step of the same boot that is partly undone is a correction and stays`() {
+        note()
+        val from = now
+        later(0, jumpedBy = -100 * DAY)
+
+        later(HOUR, jumpedBy = 70 * DAY)
+
+        val step = checkNotNull(state().binStep)
+        assertTrue(step.isToCorrect)
+        assertEquals(from, step.fromMs)
+    }
+
+    @Test
+    fun `a step back is no correction, also after a restart`() {
+        note()
+        later(0, jumpedBy = -3 * DAY)
+
+        later(HOUR, jumpedBy = -HOUR)
+        assertFalse(checkNotNull(state().binStep).isToCorrect)
+
+        restarted(0, jumpedBy = -HOUR)
+        assertFalse(checkNotNull(state().binStep).isToCorrect)
     }
 }
