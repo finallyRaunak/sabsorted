@@ -20,6 +20,9 @@ class FakeFolder : BackupPlaces {
 
     /** Bytes taken before a write fails, as on a full disk. */
     var roomLeft = Int.MAX_VALUE
+
+    /** The name a file gets as it is published, when Android changes it then. */
+    var renamedOnPublish: ((String) -> String)? = null
     var step: (String) -> Unit = {}
     private var made = 0
 
@@ -68,7 +71,11 @@ class FakeFolder : BackupPlaces {
 
     override fun publish(file: PlacedFile) =
         at("publish") {
-            files[file.uri]?.let { it.isPublished = true } != null
+            files[file.uri]?.let { found ->
+                found.isPublished = true
+                renamedOnPublish?.let { found.name = it(found.name) }
+                PlacedFile(file.uri, found.name)
+            }
         }
 
     override fun remove(record: BackupFileRow) =

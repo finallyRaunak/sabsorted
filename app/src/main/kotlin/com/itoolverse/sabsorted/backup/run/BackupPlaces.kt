@@ -45,7 +45,8 @@ interface BackupPlaces {
 
     fun open(uri: String): InputStream?
 
-    fun publish(file: PlacedFile): Boolean
+    /** Shows the file to others. Gives it with the name it has then, which Android may change, or null. */
+    fun publish(file: PlacedFile): PlacedFile?
 
     /**
      * Removes the file of [record]; one whose address was never saved is removed only when it is empty. True when

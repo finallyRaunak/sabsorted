@@ -277,9 +277,9 @@ class StepBackupRunner(
             val written = writing.write(file, stamp, ::check)
             writing.verify(file, stamp, written.written, ::check)
             check()
-            if (!parts.places.publish(file)) throw RunFailed(BackupProblem.WRITE_FAILED)
+            val shown = parts.places.publish(file) ?: throw RunFailed(BackupProblem.WRITE_FAILED)
             if (!parts.access.isReady()) throw RunFailed(BackupProblem.NO_ROLE)
-            markGood(record.seq, written.written.messages)
+            markGood(record.seq, shown.name, written.written.messages)
             isGood = true
             note(written)
             rotation.rotate()
@@ -319,6 +319,7 @@ class StepBackupRunner(
     // Verified, and marked when it holds less than half of the one before, in one write.
     private suspend fun markGood(
         seq: Long,
+        name: String,
         messages: Int,
     ) {
         parts.databases.requireUser { db ->
@@ -328,9 +329,9 @@ class StepBackupRunner(
                 // One question at a time: a second mark would keep more files than the four.
                 val isDrop = before != null && messages * 2L < before && all.none { it.needsAnswer }
                 val row = all.first { it.seq == seq }
-                db.backups().update(
-                    row.copy(messageCount = messages, verifiedAt = parts.clock.nowMs(), needsAnswer = isDrop),
-                )
+                val good = row.copy(messageCount = messages, verifiedAt = parts.clock.nowMs(), needsAnswer = isDrop)
+                db.backups().deleteOtherOfName(name, seq)
+                db.backups().update(good.copy(name = name))
             }
         }
     }

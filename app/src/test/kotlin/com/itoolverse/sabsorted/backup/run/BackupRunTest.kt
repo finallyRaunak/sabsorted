@@ -375,4 +375,22 @@ class BackupRunTest {
         assertNull(world.operation())
         assertTrue(world.folder.files.isEmpty())
     }
+
+    @Test
+    fun `a name changed as the file is published is the one recorded, so it rotates like any other`() {
+        world.folder.renamedOnPublish = { "$it (1)" }
+        world.run()
+        assertTrue(
+            world
+                .records()
+                .single()
+                .name
+                .endsWith(" (1)"),
+        )
+
+        world.nextDay()
+        world.nextDay()
+
+        assertEquals(2, world.folder.files.size)
+    }
 }

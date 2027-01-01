@@ -25,7 +25,7 @@ internal class PlainFolder(
 
     override fun open(uri: String): InputStream = fileOf(uri).inputStream()
 
-    override fun publish(file: PlacedFile) = fileOf(file.uri).isFile
+    override fun publish(file: PlacedFile) = file.takeIf { fileOf(it.uri).isFile }
 
     override fun remove(
         uri: String,

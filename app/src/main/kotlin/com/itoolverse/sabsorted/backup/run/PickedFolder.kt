@@ -107,7 +107,7 @@ internal class PickedFolder(
 
     override fun open(uri: String): InputStream? = resolver.openInputStream(uri.toUri())
 
-    override fun publish(file: PlacedFile) = true
+    override fun publish(file: PlacedFile) = file
 
     // Without the right to it the query or the delete throws, and the record is kept.
     override fun remove(

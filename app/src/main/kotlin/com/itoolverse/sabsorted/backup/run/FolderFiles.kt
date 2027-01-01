@@ -23,7 +23,7 @@ internal interface FolderFiles {
 
     fun open(uri: String): InputStream?
 
-    fun publish(file: PlacedFile): Boolean
+    fun publish(file: PlacedFile): PlacedFile?
 
     /** True when [uri] names no file of [name] any more. */
     fun remove(

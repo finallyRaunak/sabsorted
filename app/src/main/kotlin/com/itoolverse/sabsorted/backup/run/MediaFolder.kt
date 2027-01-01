@@ -44,9 +44,11 @@ internal class MediaFolder(
 
     override fun open(uri: String): InputStream? = resolver.openInputStream(uri.toUri())
 
-    override fun publish(file: PlacedFile): Boolean {
+    override fun publish(file: PlacedFile): PlacedFile? {
         val values = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
-        return resolver.update(file.uri.toUri(), values, null, null) == 1
+        val uri = file.uri.toUri()
+        if (resolver.update(uri, values, null, null) != 1) return null
+        return PlacedFile(file.uri, nameOf(uri) ?: file.name)
     }
 
     override fun remove(

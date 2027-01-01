@@ -55,7 +55,7 @@ class AndroidBackupPlaces(
 
     override fun open(uri: String): InputStream? = of(uri).open(uri)
 
-    override fun publish(file: PlacedFile) = quietly { of(file.uri).publish(file) } == true
+    override fun publish(file: PlacedFile) = quietly { of(file.uri).publish(file) }
 
     override fun remove(record: BackupFileRow): Boolean =
         quietly {
