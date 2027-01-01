@@ -76,6 +76,15 @@ internal class RemovalWorld(
     var looks = 0
     var pauses = 0
 
+    /** Runs while the store's delete is asked for, before the row goes. */
+    var duringDelete: suspend () -> Unit = {}
+
+    /** Told of each message the store's delete was asked for, before the row goes. */
+    var onDelete: suspend (MessageRef) -> Unit = {}
+
+    /** The records of sends that were ended. */
+    val forgotten = mutableListOf<MessageRef>()
+
     /** Runs before each call out of removal, with its name. */
     var before: (String) -> Unit = {}
 
@@ -109,6 +118,8 @@ internal class RemovalWorld(
                 guard: RowGuard,
             ): Boolean {
                 point("delete")
+                duringDelete()
+                onDelete(message.ref)
                 val row = now(message.ref)
                 val isIt =
                     phone.ready && row != null && row.dateMs == message.dateMs &&
@@ -148,6 +159,7 @@ internal class RemovalWorld(
                     settings = settings,
                     ownNumbers = { OwnNumbers() },
                     writerLock = sync.lock,
+                    decisionLock = sync.decisionLock,
                     catchUp = sync.catchUp,
                     locks = locks,
                     downloads = { _, stillDue ->
@@ -162,6 +174,7 @@ internal class RemovalWorld(
                                 exactPrint: String,
                             ): Forgotten {
                                 point("forget")
+                                forgotten += ref
                                 return sends(ref)
                             }
 
@@ -169,7 +182,10 @@ internal class RemovalWorld(
                                 looks++
                             }
                         },
-                    removeAlert = { alertsRemoved += it },
+                    removeAlert = {
+                        point("alert")
+                        alertsRemoved += it
+                    },
                     backups =
                         object : BackupPause {
                             override suspend fun <T> stopFor(work: suspend () -> T): T {
@@ -182,7 +198,8 @@ internal class RemovalWorld(
                     clock = clock,
                     time = PhoneTime({ phone.now }, { elapsed }, { boot }),
                     bin = {
-                        sync.decisions.moveToBin(it)
+                        point("bin")
+                        sync.decisions.moveOldCodesToBin(it)
                         sync.catchUp.run()
                     },
                     tidyIndex = { IndexCleaner(sync.databases).run() },

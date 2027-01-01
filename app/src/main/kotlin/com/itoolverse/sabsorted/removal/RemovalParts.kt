@@ -2,6 +2,7 @@
 
 package com.itoolverse.sabsorted.removal
 
+import com.itoolverse.sabsorted.data.decisions.DecisionLock
 import com.itoolverse.sabsorted.backup.Locks
 import com.itoolverse.sabsorted.data.db.DatabaseAccess
 import com.itoolverse.sabsorted.data.decisions.CatchUp
@@ -34,6 +35,7 @@ class RemovalParts(
     val settings: SettingsRepository,
     val ownNumbers: suspend () -> OwnNumbers,
     val writerLock: WriterLock,
+    val decisionLock: DecisionLock,
     val catchUp: CatchUp,
     val locks: Locks,
     val downloads: DownloadEnder,

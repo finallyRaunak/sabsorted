@@ -2,6 +2,7 @@
 
 package com.itoolverse.sabsorted.messaging.sequence
 
+import com.itoolverse.sabsorted.data.decisions.DecisionLock
 import com.itoolverse.sabsorted.data.decisions.CatchUp
 import com.itoolverse.sabsorted.data.decisions.DecisionWriter
 import com.itoolverse.sabsorted.data.decisions.WriterLock
@@ -46,7 +47,7 @@ internal class DataParts(
     val countries = Countries(phone.phoneState, phone.facts)
     val catchUp = CatchUp(databases, writerLock, phone.facts, phone.facts)
     private val decisionWriter =
-        DecisionWriter(databases, store, countries, phone.facts, numbers::now, phone.facts)
+        DecisionWriter(databases, store, countries, phone.facts, numbers::now, phone.facts, DecisionLock())
     private val sorting =
         MessageSorting(
             SenderFactsReader(phone.facts, store, phone.facts, numbers::now),

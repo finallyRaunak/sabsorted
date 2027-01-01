@@ -3,6 +3,7 @@
 
 package com.itoolverse.sabsorted.data.sequence
 
+import com.itoolverse.sabsorted.data.decisions.DecisionLock
 import com.itoolverse.sabsorted.data.db.DatabaseAccess
 import com.itoolverse.sabsorted.data.db.DatabaseKeeper
 import com.itoolverse.sabsorted.data.decisions.CatchUp
@@ -142,7 +143,7 @@ internal class SequenceApp(
         val lock = WriterLock()
         val catchUp = CatchUp(access, lock, phone, phone)
         val countries = Countries(settings, phone)
-        val decisions = DecisionWriter(access, store, countries, phone, own, phone)
+        val decisions = DecisionWriter(access, store, countries, phone, own, phone, DecisionLock())
         repo = StoredDecisionRepository(access, decisions, catchUp, NO_HOOK) {}
         val sorting = MessageSorting(SenderFactsReader(phone, store, phone, own), countries, own, phone)
         val ring = CodeRing({ floorMs }, { live[it]?.uid?.isOthers == true }, phone::nowMs)

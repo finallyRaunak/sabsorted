@@ -77,9 +77,10 @@ internal class NoteSlot<V>(
 ) : Slot<V> {
     override val key = "note:$noteId:${field.name}"
 
-    private suspend fun note(dao: UserDao) = dao.notesById(listOf(noteId)).single()
+    // A note goes with its message when that is removed for good: it then reads as blank and takes no write.
+    private suspend fun note(dao: UserDao) = dao.notesById(listOf(noteId)).singleOrNull()
 
-    override suspend fun read(dao: UserDao): V = field.get(note(dao))
+    override suspend fun read(dao: UserDao): V = note(dao)?.let(field.get) ?: field.blank
 
     override fun same(
         one: V,
@@ -97,7 +98,7 @@ internal class NoteSlot<V>(
         value: V,
         seq: Long,
     ) {
-        val note = note(dao)
+        val note = note(dao) ?: return
         val decidedSeq = if (isAct) seq else note.decidedSeq
         val written = field.put(note, value)
         dao.updateNote(written.copy(decidedAt = note.decidedAt ?: nowMs, decidedSeq = decidedSeq, changeSeq = seq))
@@ -110,7 +111,7 @@ internal class NoteSlot<V>(
  * still there. An [old] that sync has linked meanwhile may be at a copy, and is left as it is.
  */
 internal class StandInSlot(
-    private val newId: Long,
+    val newId: Long,
     private val old: MessageDecisionRow,
     /** Of what the act set on the new note: once the person has set that again, nothing is given back. */
     actKey: String,
@@ -125,6 +126,8 @@ internal class StandInSlot(
     ) = dao.notesById(listOf(id)).single()
 
     override suspend fun read(dao: UserDao): Boolean {
+        val both = dao.notesById(listOf(newId, old.id))
+        if (both.size < 2) return false
         val new = note(dao, newId)
         val chosen =
             with(new) {

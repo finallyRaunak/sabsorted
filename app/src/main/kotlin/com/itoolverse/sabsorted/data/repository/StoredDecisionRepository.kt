@@ -1,6 +1,7 @@
 package com.itoolverse.sabsorted.data.repository
 
 import com.itoolverse.sabsorted.data.db.DatabaseAccess
+import com.itoolverse.sabsorted.data.decisions.ActUndo
 import com.itoolverse.sabsorted.data.decisions.CatchUp
 import com.itoolverse.sabsorted.data.decisions.DecisionWriter
 import com.itoolverse.sabsorted.data.decisions.shown
@@ -81,7 +82,8 @@ class StoredDecisionRepository(
                 Decided(DecisionOutcome.DONE)
             }.outcome
         if (wordRuleLive) onWordRuleAdded()
-        return outcome
+        val isGone = outcome == DecisionOutcome.DONE && (undo as ActUndo).metGone
+        return if (isGone) DecisionOutcome.MESSAGE_CHANGED else outcome
     }
 
     override fun spamRules(): Flow<List<SpamRule>?> =
@@ -107,7 +109,8 @@ class StoredDecisionRepository(
             } catch (failed: Exception) {
                 written
             } ?: return Decided(DecisionOutcome.UNAVAILABLE)
-        if (decided.outcome == DecisionOutcome.DONE) {
+        // With an Undo something was saved, also when not all that was asked for could be.
+        if (decided.outcome == DecisionOutcome.DONE || decided.undo != null) {
             try {
                 catchUp.run()
             } catch (cancelled: CancellationException) {

@@ -109,26 +109,40 @@ internal class Items(
         if (item.kind == MessageKind.MMS && !parts.downloads.end(item.ref) { held(item) == null }) {
             return held(item) ?: Took.Left
         }
-        when (parts.sends.forget(item.ref, item.exactPrint)) {
-            Forgotten.SENDING, Forgotten.FAILED -> return Took.Left
-            Forgotten.FORGOTTEN -> parts.sends.look()
-            Forgotten.NONE -> Unit
-        }
         return delete(item)
     }
 
-    // The guard, then the message: what changes after either is refused by the delete itself.
+    // The guard, then the message: what changes after either is refused by the delete itself. The sends are ended
+    // only once all else says yes. Then one last look, "started" and the delete, with no decision in between.
     @Suppress("ReturnCount") // Each early answer deletes nothing.
     private suspend fun delete(item: DeleteItemRow): Took {
         val guard = parts.removing.guard(item.ref) ?: return unsure()
         val found = look(item)
         if (found !is Found.Same) return notSame(found)
         held(item)?.let { return it }
-        if (!start(item)) return Took.Dropped
-        parts.removing.delete(found.message, guard)
+        when (parts.sends.forget(item.ref, item.exactPrint)) {
+            Forgotten.SENDING, Forgotten.FAILED -> return Took.Left
+            Forgotten.FORGOTTEN -> parts.sends.look()
+            Forgotten.NONE -> Unit
+        }
+        val refused =
+            parts.decisionLock.withLock {
+                held(item) ?: if (start(item)) {
+                    parts.removing.delete(found.message, guard)
+                    null
+                } else {
+                    Took.Dropped
+                }
+            }
         // Whatever the delete said, what the store holds now tells.
-        return if (look(item) == Found.Gone) removed(item) else unsure()
+        return refused ?: if (look(item) == Found.Gone) removed(item) else unsure()
     }
+
+    /** Whether [take] can be expected to delete now: only then is a running backup worth stopping. */
+    suspend fun isReady(
+        item: DeleteItemRow,
+        mayBeAutomatic: Boolean,
+    ): Boolean = (!item.isAutomatic || mayBeAutomatic) && held(item) == null && look(item) is Found.Same
 
     // "Started" is saved before the delete, with one more look at the note in the same transaction: a message
     // taken out of the bin a moment ago is not deleted.

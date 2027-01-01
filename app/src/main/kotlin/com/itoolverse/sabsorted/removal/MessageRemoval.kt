@@ -16,6 +16,7 @@ import com.itoolverse.sabsorted.data.user.MessageDecisionRow
 import com.itoolverse.sabsorted.data.user.OperationRow
 import com.itoolverse.sabsorted.data.user.OperationState
 import com.itoolverse.sabsorted.data.user.OperationType
+import com.itoolverse.sabsorted.messaging.receive.afterCorrection
 import com.itoolverse.sabsorted.messaging.receive.isOver
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
@@ -57,12 +58,11 @@ class MessageRemoval(
         if (!parts.access.isReady()) return RemovalEnd(stopped = RemovalWait.NO_ROLE)
         return quietly(RemovalEnd(stopped = RemovalWait.UNAVAILABLE)) {
             parts.locks.removal.withLock {
-                parts.backups.stopFor {
-                    val (work, asked) = createByHand(messages)
-                    val end = work?.let { run(it, mayBeAutomatic = false) } ?: RemovalEnd()
-                    parts.tidyIndex()
-                    end.copy(kept = end.kept + messages.size - asked)
-                }
+                val (work, asked) = createByHand(messages)
+                val end =
+                    work?.let { stopping(listOf(it), false) { run(it, mayBeAutomatic = false) } } ?: RemovalEnd()
+                parts.tidyIndex()
+                end.copy(kept = end.kept + messages.size - asked)
             }
         }
     }
@@ -75,8 +75,8 @@ class MessageRemoval(
                 val unfinished = parts.databases.requireUser { it.removals().unfinished() }
                 if (unfinished.isNotEmpty()) {
                     // First, and before the wait for a backup: a new message may be given the id of one that is gone.
-                    unfinished.forEach { work -> eachBatch(work.id) { items.cleanGone(it) } }
-                    parts.backups.stopFor { unfinished.forEach { run(it, isClockNoted) } }
+                    unfinished.forEach { work -> eachBatch(work.id) { clean(it) } }
+                    stopping(unfinished, isClockNoted) { unfinished.forEach { run(it, isClockNoted) } }
                     parts.tidyIndex()
                 }
             }
@@ -128,18 +128,41 @@ class MessageRemoval(
         clearHold()
         val latest = conditions.latestDueBin() ?: return
         if (!parts.databases.requireUser { it.removals().hasDue(latest) }) return
-        parts.backups.stopFor {
-            val work = newWork()
-            parts.databases.requireUser { user ->
-                user.withWriteTransaction {
-                    user.removals().insertWork(work)
-                    user.removals().addDue(work.id, latest)
-                }
+        val work = newWork()
+        parts.databases.requireUser { user ->
+            user.withWriteTransaction {
+                user.removals().insertWork(work)
+                user.removals().addDue(work.id, latest)
             }
-            run(work, mayBeAutomatic = true)
-            parts.tidyIndex()
         }
+        stopping(listOf(work), true) { run(work, mayBeAutomatic = true) }
+        parts.tidyIndex()
     }
+
+    // A backup is stopped only for something that can be deleted now: an item that waits for good would
+    // otherwise stop one at every run.
+    private suspend fun <T> stopping(
+        works: List<OperationRow>,
+        mayBeAutomatic: Boolean,
+        work: suspend () -> T,
+    ): T = if (works.any { isAnyReady(it.id, mayBeAutomatic) }) parts.backups.stopFor(work) else work()
+
+    private suspend fun isAnyReady(
+        operationId: Long,
+        mayBeAutomatic: Boolean,
+    ): Boolean {
+        var after = Long.MIN_VALUE
+        do {
+            val batch = parts.databases.requireUser { it.removals().open(operationId, after, BATCH) }
+            if (batch.any { quietly(false) { items.isReady(it, mayBeAutomatic) } }) return true
+            after = batch.lastOrNull()?.decisionId ?: after
+        } while (batch.size == BATCH)
+        return false
+    }
+
+    // Each on its own: one that fails holds up no other.
+    private suspend fun clean(batch: List<DeleteItemRow>) =
+        batch.forEach { quietly(Unit) { items.cleanGone(listOf(it)) } }
 
     // A hold that is over goes; one that started since stays, as it is not over.
     private suspend fun clearHold() {
@@ -167,7 +190,9 @@ class MessageRemoval(
             }
         }
         return parts.catchUp.run() &&
-            parts.phoneState.update { if (it.binStep == step) it.copy(binStep = null) else it }
+            parts.phoneState.update {
+                if (it.binStep == step) it.copy(binStep = step.afterCorrection(now, time.bootCount())) else it
+            }
     }
 
     private fun newWork(): OperationRow {
@@ -240,7 +265,10 @@ class MessageRemoval(
         var end = RemovalEnd()
         eachBatch(work.id) { batch ->
             batch.forEach { item ->
-                if (end.stopped == null) end = counted(end, item, items.take(item, mayBeAutomatic))
+                // One that fails waits, and the run goes on.
+                if (end.stopped == null) {
+                    end = counted(end, item, quietly(Took.Left) { items.take(item, mayBeAutomatic) })
+                }
             }
         }
         val stopped = end.stopped

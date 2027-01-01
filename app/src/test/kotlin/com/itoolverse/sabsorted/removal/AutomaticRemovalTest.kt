@@ -1,5 +1,11 @@
 package com.itoolverse.sabsorted.removal
 
+import androidx.room3.useWriterConnection
+import com.itoolverse.sabsorted.parser.Category
+import com.itoolverse.sabsorted.data.model.StoredPart
+import com.itoolverse.sabsorted.data.fake.copy
+import com.itoolverse.sabsorted.data.fake.textPart
+import com.itoolverse.sabsorted.data.fake.storedMms
 import com.itoolverse.sabsorted.data.fake.storedSms
 import com.itoolverse.sabsorted.data.settings.BinLimit
 import com.itoolverse.sabsorted.data.sync.SyncWorld
@@ -13,6 +19,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+
+private const val MINUTE_MS = 60_000L
 
 class AutomaticRemovalTest {
     @get:Rule(order = 0)
@@ -260,7 +268,6 @@ class AutomaticRemovalTest {
             world.confirmed()
             val old = world.phone.now - 2 * DAY
 
-            fun code(number: Int) = "48291$number is your OTP to sign in. Do not share it."
             val read = world.arrive(1, code(1), old, isRead = true)
             val unread = world.arrive(2, code(2), old)
             val fresh = world.arrive(3, code(3), world.phone.now - HOUR, isRead = true)
@@ -339,4 +346,150 @@ class AutomaticRemovalTest {
 
             assertEquals(1, world.bodies().size)
         }
+
+    @Test
+    fun `a code of a minute ago is not binned after a jump of more than a week`() =
+        runBlocking<Unit> {
+            world.confirmed()
+            world.settings.values.value = world.settings.values.value.copy(deleteOldCodes = true)
+            val message = world.arrive(1, code(1), world.phone.now - MINUTE_MS, isRead = true)
+            world.phone.now += 8 * DAY
+
+            world.removal.binOldCodes()
+
+            assertNull(sync.noteAt(message.ref)?.binAt)
+        }
+
+    @Test
+    fun `a code starred, moved or kept while the run is on is not binned`() =
+        runBlocking<Unit> {
+            world.confirmed()
+            world.settings.values.value = world.settings.values.value.copy(deleteOldCodes = true)
+            val old = world.phone.now - 2 * DAY
+            val starred = world.arrive(1, code(1), old, isRead = true)
+            val moved = world.arrive(2, code(2), old, isRead = true)
+            val kept = world.arrive(3, code(3), old, isRead = true)
+            world.before = {
+                if (it == "bin") {
+                    runBlocking {
+                        sync.decisions.setStarred(sync.handle(starred), true)
+                        sync.decisions.moveTo(sync.handle(moved), Category.PEOPLE, false)
+                        world.binned(kept)
+                        world.restore(kept)
+                    }
+                }
+            }
+
+            world.watched { world.removal.binOldCodes() }
+
+            listOf(starred, moved, kept).forEach { assertNull("${it.ref.id}", sync.noteAt(it.ref)?.binAt) }
+        }
+
+    @Test
+    fun `a code the rules do not take for one is not binned`() =
+        runBlocking<Unit> {
+            world.confirmed()
+            world.settings.values.value = world.settings.values.value.copy(deleteOldCodes = true)
+            val message = world.arrive(1, code(1), world.phone.now - 2 * DAY, isRead = true)
+            sync.derived.useWriterConnection { connection ->
+                connection.usePrepared("UPDATE message SET rule_category = 'PEOPLE'") { it.step() }
+            }
+            assertEquals(Category.PEOPLE, sync.rowOf(message.ref).ruleCategory)
+
+            world.removal.binOldCodes()
+
+            assertNull(sync.noteAt(message.ref)?.binAt)
+        }
+
+    @Test
+    fun `a code with a starred note that waits for it is not binned`() =
+        runBlocking<Unit> {
+            world.confirmed()
+            world.settings.values.value = world.settings.values.value.copy(deleteOldCodes = true)
+            val message = world.arrive(1, code(1), world.phone.now - 2 * DAY, isRead = true)
+            sync.addNote(message, providerId = null) { it.copy(starredAt = 1) }
+
+            world.removal.binOldCodes()
+
+            assertNull(sync.noteAt(message.ref)?.binAt)
+        }
+
+    @Test
+    fun `a code whose words cannot be read now is not binned`() =
+        runBlocking<Unit> {
+            world.confirmed()
+            world.settings.values.value = world.settings.values.value.copy(deleteOldCodes = true)
+            val old = world.phone.now - 2 * DAY
+
+            fun picture(part: StoredPart) = storedMms(id = 5, dateMs = old, parts = listOf(part)).copy(isRead = true)
+            val message = picture(textPart(0, code(1)))
+            sync.arrive(message)
+            assertEquals(Category.OTP, sync.rowOf(message.ref).category)
+            sync.store.replace(message.ref, picture(StoredPart(0, "text/plain", null, 0, null)))
+
+            world.removal.binOldCodes()
+
+            assertNull(sync.noteAt(message.ref)?.binAt)
+        }
+
+    @Test
+    fun `a limit raised in the middle of a run keeps what is not due under it`() =
+        runBlocking<Unit> {
+            binnedAndWaited()
+            world.before = {
+                if (it == "forget") {
+                    world.settings.values.value = world.settings.values.value.copy(binLimit = BinLimit.DAYS_90)
+                    runBlocking { sync.phoneState.update { phone -> phone.copy(confirmedBinLimit = BinLimit.DAYS_90) } }
+                }
+            }
+
+            world.watched { run() }
+
+            assertTrue(isThere())
+        }
+
+    @Test
+    fun `an unfinished removal does not go on when the clock's note cannot be saved`() =
+        runBlocking<Unit> {
+            binnedAndWaited()
+            world.before = { if (it == "forget") world.isRestoring = true }
+            world.watched { run() }
+            world.before = {}
+            world.isRestoring = false
+            sync.phoneState.writable = false
+
+            world.removal.recover()
+
+            assertTrue(isThere())
+        }
+
+    @Test
+    fun `a jump in the middle of a run stops it`() =
+        runBlocking<Unit> {
+            binnedAndWaited()
+            world.before = { if (it == "forget") world.phone.now += 3 * DAY }
+
+            world.watched { run() }
+
+            assertTrue(isThere())
+        }
+
+    @Test
+    fun `a second jump of less than a day starts the hold again`() =
+        runBlocking<Unit> {
+            binnedAndWaited(28 * DAY)
+            run()
+            world.phone.now += 3 * DAY
+            run()
+            world.pass(23 * HOUR)
+            world.phone.now += 2 * HOUR
+            run()
+
+            world.pass(2 * HOUR)
+            run()
+
+            assertTrue(isThere())
+        }
+
+    private fun code(number: Int) = "48291$number is your OTP to sign in. Do not share it."
 }

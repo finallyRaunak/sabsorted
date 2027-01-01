@@ -1,5 +1,13 @@
 package com.itoolverse.sabsorted.removal
 
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.async
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.CoroutineScope
+import com.itoolverse.sabsorted.data.repository.StoredDecisionRepository
+import com.itoolverse.sabsorted.data.repository.DecisionOutcome
+import com.itoolverse.sabsorted.data.repository.Decided
 import com.itoolverse.sabsorted.data.fake.filePart
 import com.itoolverse.sabsorted.data.fake.storedMms
 import com.itoolverse.sabsorted.data.fake.storedSms
@@ -317,4 +325,149 @@ class DeleteForeverTest {
         // Several batches. Ten thousand take a minute here, which is too long for a unit test.
         const val MANY = 600L
     }
+
+    @Test
+    fun `another binned message at the id of the chosen one stays`() =
+        runBlocking<Unit> {
+            val chosen = world.arrive(1)
+            world.binned(chosen)
+            sync.store.remove(chosen.ref)
+            val other = world.arrive(1, "A later made-up line.", world.phone.now + 1)
+            world.binned(other)
+
+            assertEquals(RemovalEnd(kept = 1), world.delete(chosen))
+            assertTrue(world.deleted.isEmpty())
+        }
+
+    @Test
+    fun `an item that fails is left and the run goes on`() =
+        runBlocking<Unit> {
+            val first = world.arrive(1)
+            val second = world.arrive(2)
+            world.binned(first, second)
+            var isFailed = false
+            world.before = {
+                if (it == "forget" && !isFailed) {
+                    isFailed = true
+                    error("made up")
+                }
+            }
+
+            var end = RemovalEnd()
+            world.watched { end = world.delete(first, second) }
+
+            assertEquals(RemovalEnd(removed = 1, waiting = 1), end)
+        }
+
+    @Test
+    fun `no backup is stopped for what cannot be deleted now`() =
+        runBlocking<Unit> {
+            val whole = storedMms(id = 3, parts = listOf(filePart(0, "ab12")))
+            sync.arrive(whole)
+            world.binned(whole)
+            sync.store.replace(whole.ref, storedMms(id = 3, parts = listOf(filePart(0, null, byteLength = 0))))
+
+            world.delete(whole)
+            world.removal.recover()
+
+            assertEquals(0, world.pauses)
+        }
+
+    @Test
+    fun `a send record is ended only after the last look`() =
+        runBlocking<Unit> {
+            val message = world.arrive(1)
+            world.binned(message)
+            var isDone = false
+            world.before = {
+                if (it == "guard" && !isDone) {
+                    isDone = true
+                    runBlocking { world.restore(message) }
+                }
+            }
+
+            world.watched { world.delete(message) }
+
+            assertTrue(world.forgotten.isEmpty())
+        }
+
+    @Test
+    fun `taken out of the bin while the delete is under way, the person is told it is gone`() =
+        runBlocking<Unit> {
+            val message = world.arrive(1)
+            world.binned(message)
+            val handle = sync.handle(message)
+            var act: Deferred<Decided>? = null
+            var isSettledInside = true
+            world.duringDelete = {
+                val asked = CoroutineScope(Dispatchers.Default).async { sync.decisions.takeOutOfBin(listOf(handle)) }
+                act = asked
+                isSettledInside = withTimeoutOrNull(500) { asked.await() } != null
+            }
+
+            assertEquals(1, world.delete(message).removed)
+
+            assertFalse("the act went in between", isSettledInside)
+            assertEquals(DecisionOutcome.MESSAGE_CHANGED, checkNotNull(act).await().outcome)
+        }
+
+    @Test
+    fun `taken out of the bin right after the delete, the person is told it is gone`() =
+        runBlocking<Unit> {
+            val message = world.arrive(1)
+            world.binned(message)
+            var said: DecisionOutcome? = null
+            world.before = {
+                if (it == "alert") {
+                    said = runBlocking { sync.decisions.takeOutOfBin(listOf(sync.handle(message))).outcome }
+                }
+            }
+
+            world.watched { world.delete(message) }
+
+            assertEquals(DecisionOutcome.MESSAGE_CHANGED, said)
+        }
+
+    @Test
+    fun `Undo after Delete forever says that the message is gone`() =
+        runBlocking<Unit> {
+            val message = world.arrive(1)
+            val repository =
+                StoredDecisionRepository(sync.databases, sync.decisions, sync.catchUp, { _, write -> write() }, {})
+            val binned = repository.moveToBin(listOf(sync.handle(message)))
+            val starred = repository.setStarred(sync.handle(message), true)
+            world.delete(message)
+
+            assertEquals(DecisionOutcome.MESSAGE_CHANGED, repository.undo(checkNotNull(binned.undo)))
+            assertEquals(DecisionOutcome.MESSAGE_CHANGED, repository.undo(checkNotNull(starred.undo)))
+            assertTrue(sync.allNotes().isEmpty())
+        }
+
+    @Test
+    fun `the row of a newcomer at the id is not dropped with the removed one`() =
+        runBlocking<Unit> {
+            val message = world.arrive(1)
+            world.binned(message)
+            world.before = {
+                if (it == "alert") runBlocking { world.arrive(1, "A later made-up line.", world.phone.now + 1) }
+            }
+
+            world.watched { world.delete(message) }
+
+            assertEquals(listOf(1L), sync.rows().map { it.providerId })
+        }
+
+    @Test
+    fun `an item that was not started keeps its note when its message is gone`() =
+        runBlocking<Unit> {
+            val message = world.arrive(1)
+            world.binned(message)
+            world.sends = { Forgotten.SENDING }
+            world.delete(message)
+            sync.store.remove(message.ref)
+
+            world.removal.recover()
+
+            assertNotNull(sync.noteAt(message.ref)?.binAt)
+        }
 }

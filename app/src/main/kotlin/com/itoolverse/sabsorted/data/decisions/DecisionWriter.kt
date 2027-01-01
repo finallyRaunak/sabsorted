@@ -45,6 +45,7 @@ class DecisionWriter(
     formatter: NumberFormatter,
     private val ownNumbers: suspend () -> OwnNumbers,
     private val clock: PhoneClock,
+    private val lock: DecisionLock,
 ) {
     private val messages = SeenMessages(databases, store, countries, formatter, ownNumbers, clock)
 
@@ -83,21 +84,50 @@ class DecisionWriter(
             seen.forEach { one -> onNote(one, now, ARCHIVED) { if (archived) it ?: now else null } }
         }
 
-    suspend fun moveToBin(handles: List<MessageHandle>): Decided {
+    suspend fun moveToBin(handles: List<MessageHandle>): Decided = bin(handles) { true }
+
+    /**
+     * For "Delete old codes", which the person did not ask for now: one they starred, kept, binned or moved is
+     * left, as its note says in the same transaction.
+     */
+    suspend fun moveOldCodesToBin(handles: List<MessageHandle>): Decided =
+        bin(handles) { notes ->
+            notes.none {
+                it.starredAt != null || it.keptAt != null || it.binAt != null ||
+                    (it.correctedCategory != null && it.correctedCategory != Category.OTP)
+            }
+        }
+
+    private suspend fun bin(
+        handles: List<MessageHandle>,
+        mayBin: (List<MessageDecisionRow>) -> Boolean,
+    ): Decided {
         val seen = messages.shown(handles)
         val equal = seen?.let { messages.countEqual(it) }.orEmpty()
         return onMessages(seen) { found ->
             val now = clock.nowMs()
-            found.forEach { one ->
+            found.filter { mayBin(dao.notesAt(it.ref.kind, listOf(it.ref.id))) }.forEach { one ->
                 onNote(one, now, BIN) { if (it.binAt != null) it else Bin(now, equal[one.ref], it.keptAt) }
             }
         }
     }
 
+    /**
+     * The store is asked under the lock, so that a message removed for good is never said to be back:
+     * [DecisionOutcome.MESSAGE_CHANGED] then, also where the others of [handles] were taken out.
+     */
     suspend fun takeOutOfBin(handles: List<MessageHandle>): Decided =
-        onMessages(messages.shown(handles)) { seen ->
-            val now = clock.nowMs()
-            seen.forEach { one -> onNote(one, now, BIN) { if (it.binAt == null) it else Bin(null, null, now) } }
+        lock.withLock {
+            val seen = messages.shown(handles)
+            val decided =
+                onMessages(seen, ::write) { found ->
+                    val now = clock.nowMs()
+                    found.forEach { one ->
+                        onNote(one, now, BIN) { if (it.binAt == null) it else Bin(null, null, now) }
+                    }
+                }
+            val isAllThere = seen == null || seen.size == handles.distinctBy { it.ref }.size
+            if (isAllThere) decided else Decided(DecisionOutcome.MESSAGE_CHANGED, decided.undo)
         }
 
     suspend fun markSpam(chatKey: String): Decided =
@@ -189,18 +219,21 @@ class DecisionWriter(
      *
      * @throws DatabaseUnavailable for an act on a user.db that has been replaced since: nothing is changed.
      */
-    suspend fun undo(undo: Undo): Boolean {
-        val act = undo as ActUndo
+    suspend fun undo(undo: Undo): Boolean = lock.withLock { takeBack(undo as ActUndo) }
+
+    private suspend fun takeBack(act: ActUndo): Boolean {
+        val gone = gone(act.steps.flatten().mapNotNull { it.noteId }.distinct())
         // The store is asked before the transaction, not inside it.
         val equalNow = equalNow(act.steps.flatten().mapNotNull { it.binnedAgain })
         var wordRuleLive = false
         var isOfThisFile = false
-        commit {
+        write {
             isOfThisFile = generationId == act.generationId
-            if (!isOfThisFile) return@commit
+            if (!isOfThisFile) return@write
             act.steps.asReversed().forEach { group ->
                 val untouched =
-                    group.all { step ->
+                    group.none { it.noteId in gone } &&
+                        group.all { step ->
                         step.slot.keys.all { lastSet[keyOf(generationId, it)] == act.seq } && step.holds(dao)
                     }
                 if (untouched) {
@@ -212,6 +245,7 @@ class DecisionWriter(
             }
         }
         if (!isOfThisFile) throw DatabaseUnavailable()
+        act.metGone = gone.isNotEmpty()
         if (wordRuleLive) act.broughtWordRuleBack = true
         return act.broughtWordRuleBack
     }
@@ -231,6 +265,23 @@ class DecisionWriter(
                 val counts = seen?.let { messages.countEqual(it) }.orEmpty()
                 linked.map { (ref, note) -> note.id to counts[ref] }
             }.toMap()
+
+    // The notes that went with their message, and those in the bin whose message the store no longer holds.
+    private suspend fun gone(noteIds: List<Long>): Set<Long> =
+        noteIds
+            .chunked(PAGE)
+            .flatMap { ids ->
+                val notes = databases.requireUser { it.dao().notesById(ids) }
+                val binned =
+                    notes.mapNotNull { note ->
+                        note.providerId
+                            ?.takeIf { note.binAt != null }
+                            ?.let { MessageHandle(MessageRef(note.kind, it), note.exactPrint) to note.id }
+                    }
+                val there = messages.shown(binned.map { it.first })?.mapTo(mutableSetOf()) { it.ref }
+                val deleted = if (there == null) emptyList() else binned.filter { it.first.ref !in there }
+                ids - notes.map { it.id }.toSet() + deleted.map { it.second }
+            }.toSet()
 
     // Undo of a trust ends it, as removing it does. Returns true for a word rule that is in force again.
     private suspend fun Change.afterRevert(slot: Slot<*>): Boolean {
@@ -284,17 +335,20 @@ class DecisionWriter(
 
     private suspend fun onMessages(
         seen: List<Seen>?,
+        save: suspend (suspend Change.() -> Unit) -> Decided = ::commit,
         work: suspend Change.(List<Seen>) -> Unit,
     ): Decided =
         when {
             seen == null -> Decided(DecisionOutcome.UNAVAILABLE)
             seen.isEmpty() -> Decided(DecisionOutcome.MESSAGE_CHANGED)
-            else -> commit { work(seen) }
+            else -> save { work(seen) }
         }
 
-    // One transaction. The change number is taken only if something was written. Nothing that can fail follows
+    private suspend fun commit(work: suspend Change.() -> Unit): Decided = lock.withLock { write(work) }
+
+    // One transaction, under the decision lock. The change number is taken only if something was written. Nothing that can fail follows
     // it, so that a saved act is not called unsaved.
-    private suspend fun commit(work: suspend Change.() -> Unit): Decided {
+    private suspend fun write(work: suspend Change.() -> Unit): Decided {
         val change =
             databases.requireUser { user ->
                 user.withWriteTransaction {

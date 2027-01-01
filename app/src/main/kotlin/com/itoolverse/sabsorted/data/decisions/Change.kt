@@ -47,6 +47,9 @@ internal class Step<V>(
     /** The note that Undo puts back in the bin, whose copies have to be counted first. */
     val binnedAgain: Long? get() = (slot as? NoteSlot<*>)?.noteId?.takeIf { (before as? Bin)?.binAt != null }
 
+    /** The note this step writes to. */
+    val noteId: Long? get() = (slot as? NoteSlot<*>)?.noteId ?: (slot as? StandInSlot)?.newId
+
     suspend fun holds(dao: UserDao) = slot.same(slot.read(dao), written)
 
     suspend fun revert(
@@ -116,4 +119,7 @@ internal class ActUndo(
     val steps: List<List<Step<*>>>,
 ) : Undo {
     @Volatile var broughtWordRuleBack = false
+
+    /** Set by an Undo that found a message of the act gone, and left what was on it. */
+    @Volatile var metGone = false
 }
