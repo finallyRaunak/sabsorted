@@ -105,6 +105,8 @@ class FakeFolder : BackupPlaces {
             FoundFiles(found, !isThere)
         }
 
+    override fun isGone(record: BackupFileRow) = at("gone") { isThere && denied == null && record.uri !in files }
+
     override fun freeBytes() = free
 
     override fun useFolder(tree: String) = true

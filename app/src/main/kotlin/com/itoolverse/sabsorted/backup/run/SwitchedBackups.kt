@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -62,7 +63,8 @@ class SwitchedBackups(
             keyChanges,
         ) { (records, operation, settings), counts, isRunning, _ ->
             statusOf(records, operation, settings, counts, isRunning)
-        }.flowOn(dispatcher)
+        }.onStart { runner.lookForGone() }
+            .flowOn(dispatcher)
 
     private fun records() = parts.databases.observeUser { it.backups().observeAll() }
 

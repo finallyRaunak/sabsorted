@@ -18,6 +18,8 @@ data class RunCounts(
     val triedDay: Long? = null,
     /** A backup file could not be confirmed to be what was made. */
     val isFileUnconfirmed: Boolean = false,
+    /** The last good backup was found to be gone, and no new one was made since. */
+    val isLastGone: Boolean = false,
 )
 
 interface BackupNotes {
@@ -41,7 +43,7 @@ class FileBackupNotes(
         held.value = counts
         val values =
             with(counts) {
-                listOf(lastBytes, bytesNeeded, bytesFree, triedFor, triedDay, isFileUnconfirmed)
+                listOf(lastBytes, bytesNeeded, bytesFree, triedFor, triedDay, isFileUnconfirmed, isLastGone)
             }
         runCatching {
             files.folderOf(file).mkdirs()
@@ -60,6 +62,7 @@ class FileBackupNotes(
                 DueFor.entries.firstOrNull { it.name == values[3] },
                 values[4].toLongOrNull(),
                 values[5].toBoolean(),
+                values[6].toBoolean(),
             )
         }.getOrDefault(RunCounts())
 }

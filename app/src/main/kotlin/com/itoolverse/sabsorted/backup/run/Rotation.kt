@@ -44,6 +44,20 @@ class Rotation(
     }
 
     /**
+     * Drops the record of the last good backup while its file is certainly gone, so that it is not shown as
+     * there, and notes that a new one is due. Asks the folder only: no file is read.
+     */
+    suspend fun dropGone() {
+        while (true) {
+            val last = records().lastOrNull { it.verifiedAt != null }?.takeIf(places::isGone) ?: return
+            noteGone()
+            forget(last.seq)
+        }
+    }
+
+    private fun noteGone() = notes.write(notes.counts.value.copy(isLastGone = true))
+
+    /**
      * Keeps the newest two good backups. While the person is asked about a much smaller one, those from before
      * it are kept too, and the newest two of the others.
      *
@@ -73,6 +87,7 @@ class Rotation(
             isDoubted = true
             // With the folder itself away, every file seems gone.
             if (places.isReady()) {
+                if (seen[newer.last()] == Look.GONE) noteGone()
                 seen.filterValues { it == Look.OTHER || it == Look.GONE }.keys.forEach { forget(it.seq) }
             }
         }

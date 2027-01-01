@@ -186,6 +186,15 @@ class StepBackupRunner(
         gate.withLock { offs.incrementAndGet() }
     }
 
+    /** For a look at the status. Needs no turn: it only drops the record of a file that is not there. */
+    suspend fun lookForGone() {
+        try {
+            rotation.dropGone()
+        } catch (ignored: DatabaseUnavailable) {
+            // The status then shows no backup at all.
+        }
+    }
+
     /** A backup that holds what [changed] told of: waits for a running one, and is done when that one did. */
     suspend fun runForChange() {
         val wanted = changes.get()
@@ -213,6 +222,7 @@ class StepBackupRunner(
                         end =
                             guarded {
                                 rotation.dropUnfinished()
+                                if (reason in BY_SWITCH) rotation.dropGone()
                                 rotation.rotate { stoppers.value > 0 }
                                 isTaken = isTaken || isWanted(reason)
                                 if (isTaken && isStillWanted(reason, offAt)) {

@@ -38,9 +38,15 @@ internal class Due(
         val good = parts.databases.requireUser { db -> db.backups().all().filter { it.verifiedAt != null } }
         val last = good.lastOrNull()
         return when {
+            // Whatever older ones are left.
+            parts.notes.counts.value.isLastGone -> DueFor.FOLDER
+
             last == null || isOverdue(last.verifiedAt, parts.clock.nowMs()) -> DueFor.OVERDUE
+
             isOtherProtection(last) -> DueFor.PROTECTION
+
             !isAnyHere(good) -> DueFor.FOLDER
+
             else -> null
         }
     }

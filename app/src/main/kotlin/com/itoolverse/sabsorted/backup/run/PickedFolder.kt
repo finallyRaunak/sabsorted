@@ -141,6 +141,9 @@ internal class PickedFolder(
         return children(picked, folder)?.map { it.uri.toString() }
     }
 
+    // Only the listing of the folder in use tells.
+    override fun isAbsent(uri: String) = listingBeside(uri.toUri())?.let { uri !in it } == true
+
     override fun list(): List<Listed>? {
         val picked = tree()?.toUri() ?: return null
         val folder = folder() ?: return null
