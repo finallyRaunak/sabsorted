@@ -28,6 +28,7 @@ internal class Judged(
     fun with(
         way: AlertWay = this.way,
         mark: AlertMark = this.mark,
+        channel: AlertChannel = this.channel,
     ) = Judged(way, channel, codes, chatKey, mark)
 }
 

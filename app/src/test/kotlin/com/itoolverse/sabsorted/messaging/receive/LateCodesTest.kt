@@ -101,6 +101,31 @@ class LateCodesTest {
         at: Long = AT,
     ) = AlertKey.Row(ref, at)
 
+    // The row of a picture message can say it is a code before any alert: that alert is the one that sounds.
+    @Test
+    fun aMissedPictureSortedAsACodeIsNotHeardAgainByTheLateLook() {
+        val ref = world.mms(AT)
+        val date = AT / 1_000 * 1_000
+        val parties = listOf("+915550000002", "+915550000003").map { Party(PartyRole.TO, it) }
+        val from = Party(PartyRole.FROM, SENDER)
+        messages[ref] =
+            storedMms(id = ref.id, parties = parties + from, dateMs = date, parts = listOf(textPart(0, OTP)))
+        world.stored += messages.getValue(ref)
+        rows.refs.add(ref)
+        rows.dates[ref] = date
+        world.marks[ref to date] = SortedAs(isCode = true)
+        val muted = AlertState().senderKeyOf(SENDER, null, world.numberFormatter())!!
+        world.state.state = AlertState(muted = setOf(muted))
+        world.poster = RecordedAlerts(world.alerts, memory) {}
+
+        world.missed()
+        run()
+
+        assertEquals(listOf(key(ref, date).tag), world.alerts.sounds)
+        assertEquals(1, world.alerts.posted.size)
+        assertEquals(listOf(ref), rows.alerted)
+    }
+
     @Test
     fun aLateCodeInAGroupMessageAlertsUnderTheKeyOfTheWholeChat() {
         val ref = world.mms(AT)

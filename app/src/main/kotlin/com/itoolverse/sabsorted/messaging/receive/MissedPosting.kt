@@ -12,6 +12,7 @@ import com.itoolverse.sabsorted.messaging.alert.AlertWay
 import com.itoolverse.sabsorted.messaging.alert.isHeardByItself
 import com.itoolverse.sabsorted.messaging.hand.Hand
 import com.itoolverse.sabsorted.messaging.hand.InHand
+import com.itoolverse.sabsorted.parser.AlertChannel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -60,27 +61,47 @@ internal class MissedPosting(
     ): Boolean {
         val owed =
             oneForEachDelivery(messages.sortedBy { listDateOf(it.arrivedAtMs, it.sentAtMs) }.map { it to take(it) })
+        // Each leaves this as it is handed on; whatever ends the check early lets the rest go.
+        val pending = owed.toMutableSet()
+        try {
+            return alert(owed, pending, whole)
+        } finally {
+            pending.forEach(::release)
+        }
+    }
+
+    private suspend fun alert(
+        owed: List<Missed>,
+        pending: MutableSet<Missed>,
+        whole: suspend (List<SavedMessage>) -> List<SavedMessage>,
+    ): Boolean {
         val says = rowsOf(owed)
         owed.forEach { judgeOne(it, says[(it.message.kept as? Kept.Row)?.ref]) }
         val alerting = owed.filter { it.judged.way != AlertWay.HOLD_BACK }
         val many = if (alerting.size > SUMMARY_ABOVE) alerting.filterNot { it.isCode } else emptyList()
         // The codes first: none waits for what is read of the others.
         val (unread, ready) = owed.partition { it.message.chat != null }
-        val isPosted = (ready - many.toSet()).map(::post).all { it }
-        var isRead = false
-        try {
-            readChats(unread, says, whole)
-            isRead = true
-        } finally {
-            if (!isRead) (unread + many).distinct().forEach(::release)
-        }
+        val isPosted = postAll(ready - many.toSet(), pending)
+        readChats(unread, says, whole)
         // One that the read has turned into a code, or held back, goes as it would have gone alone.
         val counted = many.filter { it.judged.way != AlertWay.HOLD_BACK && !it.isCode }
-        val isReadPosted = (unread - counted.toSet()).map(::post).all { it }
+        val isReadPosted = postAll(unread - counted.toSet(), pending)
         val standing = stillOwed(counted, parts)
+        pending.removeAll(counted.toSet())
         val isCounted = standing.isEmpty() || count(standing)
         return isPosted && isReadPosted && isCounted
     }
+
+    // Each is tried, also after one that could not be handed over.
+    private fun postAll(
+        messages: List<Missed>,
+        pending: MutableSet<Missed>,
+    ): Boolean =
+        messages
+            .map {
+                pending.remove(it)
+                post(it)
+            }.all { it }
 
     // Judged anew, as a muted group is only now known. With no answer in time each stays as it was judged, and
     // so may sound. The read is left behind then, as a query of the store does not end when told to.
@@ -127,7 +148,25 @@ internal class MissedPosting(
         one.isSortedCode = says?.isCode == true
         val isCode = judged.codes?.isProtected == true || one.isSortedCode
         val quiet = if (says?.isSpam == true && !isCode) judged.quietened() else judged
-        one.judged = if (says == null || isCode) quiet else quiet.with(mark = says.mark)
+        one.judged =
+            when {
+                says == null -> {
+                    quiet
+                }
+
+                !isCode -> {
+                    quiet.with(mark = says.mark)
+                }
+
+                // The text of a downloaded picture message is not seen here: its row's word is enough to sound.
+                says.isCode && quiet.way != AlertWay.HOLD_BACK -> {
+                    quiet.with(way = AlertWay.SOUND, channel = AlertChannel.CODES)
+                }
+
+                else -> {
+                    quiet
+                }
+            }
     }
 
     private suspend fun rowsOf(missed: List<Missed>): Map<MessageRef, SortedAs> {
