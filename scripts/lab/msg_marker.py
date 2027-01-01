@@ -55,7 +55,7 @@ def _log(bench, app, lines):
     for kind, marker_ in (("marker", MARK), ("number", SENDER)):
         lines[kind] += msgjudge.log_lines(log, marker_, app, names)
     lines["tags"] += [post.tag for post in msgparse.enqueued(bench.events())]
-    bench.shell("logcat -b main,system,events,radio -c")
+    bench.device.clear_log("-b main,system,events,radio", bench.sleep)
 
 
 def _search(bench, lines):
@@ -88,7 +88,7 @@ def _fresh(bench):
     bench.reset()
     app = _app_ids(bench)
     bench.shell("logcat -G 16M")
-    bench.shell("logcat -b main,system,events,radio -c")
+    bench.device.clear_log("-b main,system,events,radio", bench.sleep)
     return app, {"ours": 0, "marker": [], "number": [], "tags": []}
 
 
