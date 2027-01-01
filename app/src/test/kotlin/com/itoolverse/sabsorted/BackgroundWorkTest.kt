@@ -1,15 +1,15 @@
 package com.itoolverse.sabsorted
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Test
 import java.io.File
 
 /**
- * PERF-10: no permanent service, and no periodic job but the weekly backup and its overdue check. Neither is built
- * yet; whoever builds them names their file here.
+ * PERF-10: no permanent service, and no periodic job but the weekly backup and its daily look for a late one.
  */
 class BackgroundWorkTest {
-    private val allowed = emptySet<String>()
+    private val allowed = setOf("BackupJobs.kt")
 
     private val repeatsOrStays =
         Regex("PeriodicWork|AlarmManager|JobScheduler|JobInfo|setForeground|startForeground|ForegroundInfo")
@@ -26,6 +26,14 @@ class BackgroundWorkTest {
                 .map { it.name }
 
         assertEquals(allowed, found.toSet())
+    }
+
+    @Test
+    fun theBackupHasTwoRepeatingJobsAndNoOther() {
+        val jobs = shipped().single { it.name in allowed }.readText()
+
+        assertEquals(2, Regex("""enqueueUniquePeriodicWork\(""").findAll(jobs).count())
+        assertFalse(Regex("AlarmManager|JobScheduler|JobInfo|setForeground|ForegroundInfo").containsMatchIn(jobs))
     }
 
     @Test
