@@ -53,6 +53,26 @@ internal sealed interface Built {
     ) : Built
 }
 
+// Android reads the parts of a message by their number, and a file need not have them in that order. The bytes
+// follow their message in the order of the parts.
+private fun sortByNumber(
+    parts: MutableList<FilePart>,
+    numbers: List<Int>,
+    blobs: MutableList<Blob>,
+) {
+    val order = parts.indices.sortedBy { numbers[it] }
+    val placeOf = IntArray(parts.size)
+    order.forEachIndexed { place, was -> placeOf[was] = place }
+    val sorted = order.map { parts[it].at(placeOf[it]) }
+    val moved = blobs.map { Blob(placeOf[it.part], it.offset, it.size) }.sortedBy { it.part }
+    parts.clear()
+    parts += sorted
+    blobs.clear()
+    blobs += moved
+}
+
+private fun FilePart.at(place: Int) = FilePart(place, type, name, text, size, leftOut, unreadable)
+
 /** An `sms` or `mms` element while its children are read. */
 internal class MessageDraft(
     private val isMms: Boolean,
@@ -61,6 +81,9 @@ internal class MessageDraft(
 ) {
     private val parts = ArrayList<FilePart>()
     private val blobs = ArrayList<Blob>()
+
+    /** The number each of [parts] gives for its place. One that gives none counts as 0, as in Android's store. */
+    private val numbers = ArrayList<Int>()
     private val addresses = ArrayList<FileParty>()
     private var kept = 0
     private var overLimit = false
@@ -126,6 +149,7 @@ internal class MessageDraft(
                 }
             }
         }
+        if (parts.size > numbers.size) numbers += values.text("seq")?.toIntOrNull() ?: 0
     }
 
     private fun leaveOut(part: FilePart) {
@@ -151,6 +175,7 @@ internal class MessageDraft(
                 date == null -> SkipReason.NO_DATE
                 else -> null
             }
+        if (reason == null) sortByNumber(parts, numbers, blobs)
         return when {
             reason != null -> Built.Skip(reason)
             isMms -> Built.Message(mms(n, date!!, fileBox!!), blobs)
