@@ -153,7 +153,8 @@ class AndroidAddingStoreDeviceTest {
                     "1",
                 )
             assertEquals("row $index", expected, found.dropLast(1))
-            assertTrue("thread $index is ${found.last()}", (found.last()?.toLong() ?: 0) > 0)
+            // Android 17 gives a message with no address no thread. The message itself is there all the same.
+            if (cases[index].first != null) assertTrue("thread $index", (found.last()?.toLong() ?: 0) > 0)
         }
     }
 
