@@ -38,6 +38,8 @@ OWN = SENDER + "000007"
 TWIN = "+447700900123"
 CHUNK = 2500
 LONG = 900
+# Between two codes: closer, and the emulator itself queues them.
+GAP_SECONDS = 2
 
 
 def say(*words):
@@ -562,7 +564,8 @@ def hostile(bench, out):
     say("crashes: %d" % bench.crashes())
 
 
-def huge(bench, out, count=50_000):
+def huge(bench, out):
+    count = bench.count or 50_000
     empty_store(bench)
     now = int(bench.clock()) * 1000
     with (out / "export.xml").open("w", encoding="utf-8") as file:
@@ -594,8 +597,18 @@ def _arrive(bench, count, busy):
         number = bench.number()
         sent[number] = time.time()
         _code(bench, number)
-        time.sleep(0.4)
+        time.sleep(GAP_SECONDS)
     return sent
+
+
+def _arrived(bench, sent, above, seconds=600):
+    """Waits until every code of `sent` is in the store. Returns the seconds it took, or None."""
+    began = time.monotonic()
+    while time.monotonic() - began < seconds:
+        if set(sent) <= {row["msg"] for row in bench.sms_rows("_id>%d" % above)}:
+            return round(time.monotonic() - began)
+        bench.sleep(5)
+    return None
 
 
 def _latency(bench, sent, above):
@@ -621,7 +634,8 @@ def _working(bench, name, out, count, above, **args):
     return answer, sent, memory
 
 
-def large(bench, out, count=10_000):
+def large(bench, out):
+    count = bench.count or 10_000
     empty_store(bench)
     began = time.monotonic()
     seed(bench, count, 10)
@@ -637,13 +651,13 @@ def large(bench, out, count=10_000):
     bench.clear_events()
     left = [20]
     idle = _arrive(bench, 20, lambda: left[0] > 0)
-    bench.sleep(8)
+    say("all in the store after %s s" % _arrived(bench, idle, top))
     median, alerted = _latency(bench, idle, top)
     say("idle: %d codes, %d alerted, median %s s" % (len(idle), alerted, median))
 
     top = bench.top("sms")
     answer, during, memory = _working(bench, "bkp-backup", out, 100, top, protect=False)
-    bench.sleep(15)
+    say("all in the store after %s s" % _arrived(bench, during, top))
     median, alerted = _latency(bench, during, top)
     say("during a backup (%.0f s, %s): %d codes, %d alerted, median %s s, peak %d MB" % (
         memory.seconds, (answer or {}).get("end"), len(during), alerted, median, memory.mb))
@@ -663,7 +677,10 @@ def large(bench, out, count=10_000):
         bench.sleep(2)
         during = _arrive(bench, 100, busy)
         answer = bkp_device.wait_for(bench, "bkp-restore", LONG + 100)
-    bench.sleep(15)
+    began = time.monotonic()
+    settle(bench, 1800)
+    say("restore at rest %.0f s after its answer; all codes in after %s s" % (
+        time.monotonic() - began, _arrived(bench, during, top)))
     median, alerted = _latency(bench, during, top)
     say("restore: %s added %s, %.0f s, peak %d MB" % (
         (answer or {}).get("end"), (answer or {}).get("added"), memory.seconds, memory.mb))
@@ -701,12 +718,13 @@ def main(argv=None):
     parser.add_argument("part", choices=list(PARTS_OF))
     parser.add_argument("serial")
     parser.add_argument("--out", required=True)
+    parser.add_argument("--count", type=int, help="large and huge: fewer messages")
     parser.add_argument("--plain", action="store_true", help="target: the file without a passphrase")
     args = parser.parse_args(argv)
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     bench = MsgDevice(bkp_device.safe_device(args.serial), Verdict())
-    bench.plain = args.plain
+    bench.plain, bench.count = args.plain, args.count
     bench.prepare(fresh=True)
     for other in OTHER_APPS:
         bench.shell("pm disable-user --user 0 %s >/dev/null 2>&1 || true" % other)
