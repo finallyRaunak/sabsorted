@@ -82,6 +82,19 @@ class BackupKeptTest {
     }
 
     @Test
+    fun `another backup of the same length at an old address is left`() {
+        twoBackups()
+        val oldest = uri(1)
+        val other = file(uri(2)).bytes.copyOf()
+        assertEquals(other.size, file(oldest).bytes.size)
+        file(oldest).bytes = other
+
+        assertEquals(RunEnd.Done, world.nextDay())
+
+        assertNotNull(world.folder.files[oldest])
+    }
+
+    @Test
     fun `an old file with the same header and length goes without being read through`() {
         twoBackups()
         val oldest = uri(1)
