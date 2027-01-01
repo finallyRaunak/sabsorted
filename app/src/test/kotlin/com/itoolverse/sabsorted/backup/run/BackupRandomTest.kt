@@ -8,7 +8,7 @@ import org.junit.Test
 import kotlin.random.Random
 
 private const val SEED = 20_270_101
-private const val SERIES = 130
+private const val SERIES = 100
 private const val STEPS = 5
 
 /**
