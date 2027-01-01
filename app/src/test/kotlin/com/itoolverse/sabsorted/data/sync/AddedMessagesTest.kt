@@ -1,9 +1,5 @@
 package com.itoolverse.sabsorted.data.sync
 
-import kotlinx.coroutines.withTimeout
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.launch
-import java.util.concurrent.CountDownLatch
 import com.itoolverse.sabsorted.data.derived.HitFilter
 import com.itoolverse.sabsorted.data.fake.storedSms
 import com.itoolverse.sabsorted.data.model.MessagePlace
@@ -15,7 +11,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -24,6 +23,7 @@ import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import java.util.concurrent.CountDownLatch
 
 private const val CODE_TEXT = "482915 is your OTP to sign in. Do not share it."
 

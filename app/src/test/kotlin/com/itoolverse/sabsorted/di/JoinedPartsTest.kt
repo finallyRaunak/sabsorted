@@ -1,36 +1,31 @@
 package com.itoolverse.sabsorted.di
 
-import org.junit.Assert.assertFalse
-import androidx.room3.useWriterConnection
-import com.itoolverse.sabsorted.messaging.send.Forgotten
-import com.itoolverse.sabsorted.messaging.send.Departures
-import com.itoolverse.sabsorted.messaging.mms.Downloader
-import com.itoolverse.sabsorted.messaging.mms.DownloadParts
-import com.itoolverse.sabsorted.data.user.SendState
-import com.itoolverse.sabsorted.data.user.SendRow
-import com.itoolverse.sabsorted.data.user.OperationType
-import com.itoolverse.sabsorted.data.user.OperationState
-import com.itoolverse.sabsorted.data.user.OperationRow
-import com.itoolverse.sabsorted.data.store.StoreAnswer
-import com.itoolverse.sabsorted.data.store.MessageStore
-import com.itoolverse.sabsorted.data.model.PartyRole
-import com.itoolverse.sabsorted.data.model.Party
-import com.itoolverse.sabsorted.data.model.MessageRef
-import com.itoolverse.sabsorted.data.model.MessageKind
-import com.itoolverse.sabsorted.data.model.MessageBox
-import com.itoolverse.sabsorted.data.identity.printsOf
-import com.itoolverse.sabsorted.data.identity.OwnNumbers
-import com.itoolverse.sabsorted.data.fake.storedMms
-import com.itoolverse.sabsorted.data.fake.FakeMessageStore
-import com.itoolverse.sabsorted.data.decisions.WriterLock
-import com.itoolverse.sabsorted.data.db.requireUser
 import android.content.ContentResolver
 import android.content.Context
 import android.content.ContextWrapper
+import androidx.room3.useWriterConnection
+import com.itoolverse.sabsorted.data.db.requireUser
+import com.itoolverse.sabsorted.data.decisions.WriterLock
+import com.itoolverse.sabsorted.data.fake.FakeMessageStore
+import com.itoolverse.sabsorted.data.fake.storedMms
+import com.itoolverse.sabsorted.data.identity.OwnNumbers
+import com.itoolverse.sabsorted.data.identity.printsOf
+import com.itoolverse.sabsorted.data.model.MessageBox
+import com.itoolverse.sabsorted.data.model.MessageKind
+import com.itoolverse.sabsorted.data.model.MessageRef
+import com.itoolverse.sabsorted.data.model.Party
+import com.itoolverse.sabsorted.data.model.PartyRole
+import com.itoolverse.sabsorted.data.store.MessageStore
 import com.itoolverse.sabsorted.data.store.PictureSendStore
 import com.itoolverse.sabsorted.data.store.PictureStore
 import com.itoolverse.sabsorted.data.store.SmsAccess
+import com.itoolverse.sabsorted.data.store.StoreAnswer
 import com.itoolverse.sabsorted.data.sync.FakePhoneState
+import com.itoolverse.sabsorted.data.user.OperationRow
+import com.itoolverse.sabsorted.data.user.OperationState
+import com.itoolverse.sabsorted.data.user.OperationType
+import com.itoolverse.sabsorted.data.user.SendRow
+import com.itoolverse.sabsorted.data.user.SendState
 import com.itoolverse.sabsorted.messaging.alert.ASKED_BY
 import com.itoolverse.sabsorted.messaging.alert.AlertState
 import com.itoolverse.sabsorted.messaging.alert.ProblemKind
@@ -45,13 +40,17 @@ import com.itoolverse.sabsorted.messaging.fake.SentRowsStore
 import com.itoolverse.sabsorted.messaging.hand.End
 import com.itoolverse.sabsorted.messaging.hand.EndRecordFile
 import com.itoolverse.sabsorted.messaging.hand.ReducedState
+import com.itoolverse.sabsorted.messaging.mms.DownloadParts
+import com.itoolverse.sabsorted.messaging.mms.Downloader
 import com.itoolverse.sabsorted.messaging.mms.PictureRows
 import com.itoolverse.sabsorted.messaging.mms.SendFiles
 import com.itoolverse.sabsorted.messaging.receive.AlertMemory
 import com.itoolverse.sabsorted.messaging.receive.ReserveFile
 import com.itoolverse.sabsorted.messaging.receive.StartStepName
 import com.itoolverse.sabsorted.messaging.send.CHAT
+import com.itoolverse.sabsorted.messaging.send.Departures
 import com.itoolverse.sabsorted.messaging.send.DraftNotes
+import com.itoolverse.sabsorted.messaging.send.Forgotten
 import com.itoolverse.sabsorted.messaging.send.SendWorld
 import com.itoolverse.sabsorted.messaging.send.TEXT
 import com.itoolverse.sabsorted.messaging.send.boxRead
@@ -61,6 +60,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -304,8 +304,7 @@ class JoinedPartsTest {
                     store = world.store,
                     messages =
                         object : MessageStore by FakeMessageStore() {
-                            override suspend fun read(refs: Collection<MessageRef>) =
-                                StoreAnswer.Rows(listOf(message))
+                            override suspend fun read(refs: Collection<MessageRef>) = StoreAnswer.Rows(listOf(message))
                         },
                     port = world.radio,
                     access = unused(),
