@@ -12,8 +12,10 @@ import java.io.File
 private val TABLES =
     listOf(
         // One row for each message of the file. [pair_id] is its message on the phone, null while it is to be added.
-        "CREATE TABLE file (n INTEGER PRIMARY KEY, kind TEXT, fp TEXT, print TEXT, " +
-            "has_whole INTEGER, pair_id INTEGER, " +
+        // [cut] where the record does not hold its message as it was, and [claim] is then the print it names for
+        // the whole one, where that is borne out.
+        "CREATE TABLE file (n INTEGER PRIMARY KEY, kind TEXT, fp TEXT, print TEXT, bare TEXT, claim TEXT, " +
+            "cut INTEGER, pair_id INTEGER, " +
             "is_compatible INTEGER NOT NULL DEFAULT 0)",
         "CREATE INDEX file_print ON file (print)",
         "CREATE TABLE phone (kind TEXT, id INTEGER, print TEXT, bare TEXT, xml_print TEXT, " +
