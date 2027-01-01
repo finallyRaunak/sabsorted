@@ -44,7 +44,7 @@ private sealed interface Found {
     /** The store did not answer. */
     data object Silent : Found
 
-    /** The the row may be that message and cannot be told. */
+    /** The row may be that message and cannot be told. */
     data object Unsure : Found
 }
 

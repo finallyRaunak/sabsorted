@@ -82,6 +82,8 @@ class PhoneState(
     val backupTold: Set<BackupAlert> = emptySet(),
     /** A restore began, and did not end with a bin limit of its file. It lifts this, never [purgeSuspended]. */
     val restoreSuspendsPurge: Boolean = false,
+    /** The forward steps of the clock added up since their last hold, each too small to be a jump (DATA-37). */
+    val forwardStepsMs: Long = 0,
 ) {
     /** Nothing leaves the bin by itself until the person confirms the limit. */
     val isPurgeSuspended: Boolean get() = purgeSuspended || restoreSuspendsPurge
@@ -112,6 +114,7 @@ class PhoneState(
         backupFolder: String? = this.backupFolder,
         backupTold: Set<BackupAlert> = this.backupTold,
         restoreSuspendsPurge: Boolean = this.restoreSuspendsPurge,
+        forwardStepsMs: Long = this.forwardStepsMs,
     ) = PhoneState(
         simCountries,
         ownNumbers,
@@ -138,6 +141,7 @@ class PhoneState(
         backupFolder,
         backupTold,
         restoreSuspendsPurge,
+        forwardStepsMs,
     )
 
     override fun toString() = "PhoneState(content hidden)"

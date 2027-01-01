@@ -91,6 +91,12 @@ internal fun <S> optionalIntField(
     if (value == null) remove(preference) else this[preference] = value
 }
 
+internal fun <S> longField(
+    name: String,
+    get: S.() -> Long,
+    put: S.(Long) -> S,
+) = PreferenceField(name, get, put, { it as? Long }) { key, value -> this[longPreferencesKey(key)] = value }
+
 internal fun <S> optionalLongField(
     name: String,
     get: S.() -> Long?,

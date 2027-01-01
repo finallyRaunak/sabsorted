@@ -61,51 +61,27 @@ val BinStep.isToCorrect: Boolean get() = elapsedMs == CORRECTION_DUE
 /** What is to be stored once the bin times are corrected: null once the clock is past where it came from. */
 fun BinStep.afterCorrection(nowMs: Long): BinStep? = if (nowMs > fromMs) null else copy(elapsedMs = 0)
 
-/** The forward steps of the clock added up: [totalMs] of them, [addedMs] of that by this note. */
+/**
+ * Forward steps of less than a day each would otherwise age the bin by days with no hold, so they are added up:
+ * [totalMs] of them, [addedMs] of that by this note.
+ */
 private class Forward(
-    val totalMs: Long = 0,
-    val addedMs: Long = 0,
-    val isKept: Boolean = true,
+    val totalMs: Long,
+    val addedMs: Long,
 ) {
     // By this step alone, or by the steps added up: those suspend once, and not again at every step after.
     fun isSuspending(passedMs: Long): Boolean =
         passedMs > SUSPENDING_MS || (totalMs > SUSPENDING_MS && totalMs - addedMs <= SUSPENDING_MS)
 
-    // A sum that could not be saved is held for at once, as it is lost for the next step.
-    fun startsHold(passedMs: Long): Boolean {
-        val isDayAdded = addedMs > 0 && totalMs >= DAY_MS
-        return passedMs >= DAY_MS || passedMs < -TOLERANCE_MS || isDayAdded || !isKept
-    }
+    fun startsHold(passedMs: Long): Boolean =
+        passedMs >= DAY_MS || passedMs < -TOLERANCE_MS || (addedMs > 0 && totalMs >= DAY_MS)
 }
 
-/**
- * Steps of less than a day each would otherwise age the bin by days with no hold. Kept beside the ids of the last
- * run, and written before the phone state: the "last seen" it was counted from tells whether that state followed.
- * Where it did not, the step is still to be counted, from the sum before.
- */
-private class ForwardSteps(
-    private val file: File,
-    private val files: SafeFiles,
-) {
-    fun add(
-        phone: PhoneState,
-        driftMs: Long?,
-    ): Forward {
-        val seen = phone.lastSeenMs ?: return Forward()
-        val stored = read(seen)
-        // A sum of a day or more has had its hold: once that is gone, it starts over.
-        val before = if (phone.jump == null && stored >= DAY_MS) 0 else stored
-        val added = driftMs?.takeIf { it > TOLERANCE_MS } ?: 0
-        val total = before + added
-        val isKept = total == stored || runCatching { files.replace(file, "$seen,$total,$stored") }.isSuccess
-        return Forward(total, added, isKept)
-    }
-
-    private fun read(seenMs: Long): Long =
-        runCatching {
-            val (from, total, before) = file.readText().split(',').map { it.toLong() }
-            if (from == seenMs) before else total
-        }.getOrDefault(0)
+private fun PhoneState.forward(driftMs: Long?): Forward {
+    // A sum of a day or more has had its hold: once that is gone, it starts over.
+    val before = if (jump == null && forwardStepsMs >= DAY_MS) 0 else forwardStepsMs
+    val added = driftMs?.takeIf { it > TOLERANCE_MS } ?: 0
+    return Forward(before + added, added)
 }
 
 // What automatic removal from the bin has to know of the change from the last time seen to now.
@@ -113,11 +89,12 @@ private fun PhoneState.noted(
     nowMs: Long,
     elapsedMs: Long,
     boot: Int,
-    forward: Forward,
 ): PhoneState {
     val seen = lastSeenMs
     val drift = drift(nowMs, elapsedMs, boot)
-    val after = copy(lastSeenMs = nowMs, lastSeenElapsedMs = elapsedMs, lastSeenBoot = boot)
+    val forward = forward(drift)
+    val after =
+        copy(lastSeenMs = nowMs, lastSeenElapsedMs = elapsedMs, lastSeenBoot = boot, forwardStepsMs = forward.totalMs)
     val isSteady = drift != null && abs(drift) <= TOLERANCE_MS
     if (seen == null || isSteady) return after
     val passed = nowMs - seen
@@ -173,8 +150,6 @@ class ClockWatch(
     private val bootCount: () -> Int,
     private val files: SafeFiles = SafeFiles(),
 ) {
-    private val forwardSteps = ForwardSteps(File(noted.path + "_forward"), files)
-
     /**
      * False when nothing could be saved, and then nothing is to be removed from the bin by the clock.
      * One note at a time, in all of the process: of two at once one would take the other's ids for the old ones.
@@ -192,9 +167,7 @@ class ClockWatch(
         // The step is saved before the ids it was told by are replaced.
         val elapsedNow = elapsed()
         val boot = bootCount()
-        val forward = forwardSteps.add(phone, phone.drift(nowMs, elapsedNow, boot))
-        val isSaved =
-            phoneState.update { it.noted(nowMs, elapsedNow, boot, forward).copy(clockStep = step ?: it.clockStep) }
+        val isSaved = phoneState.update { it.noted(nowMs, elapsedNow, boot).copy(clockStep = step ?: it.clockStep) }
         if (isSaved && highest != null) {
             runCatching { files.replace(noted, "${highest.sms},${highest.mms}") }
         }

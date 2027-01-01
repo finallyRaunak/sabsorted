@@ -64,6 +64,7 @@ private val PHONE_STATE_FIELDS: List<PreferenceField<PhoneState, *>> =
         optionalBooleanField("is_sms_creator_trusted", { isSmsCreatorTrusted }, { copy(isSmsCreatorTrusted = it) }),
         optionalBooleanField("is_mms_creator_trusted", { isMmsCreatorTrusted }, { copy(isMmsCreatorTrusted = it) }),
         stringField("clock_step", { clockStep }, { copy(clockStep = it) }, ::clockStepOf, ::storedStep),
+        longField("forward_steps_ms", { forwardStepsMs }, { copy(forwardStepsMs = it) }),
         optionalLongField("last_seen_elapsed", { lastSeenElapsedMs }, { copy(lastSeenElapsedMs = it) }),
         optionalIntField("last_seen_boot", { lastSeenBoot }, { copy(lastSeenBoot = it) }),
         stringField("jump_seen_at", { jump }, { copy(jump = it) }, ::jumpOf, ::storedJump),

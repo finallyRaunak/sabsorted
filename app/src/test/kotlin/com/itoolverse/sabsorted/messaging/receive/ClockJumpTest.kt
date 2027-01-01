@@ -31,10 +31,10 @@ class ClockJumpTest {
     private var elapsed = 10 * DAY
     private var boot = 3
 
-    private fun note(files: SafeFiles = SafeFiles()): Boolean =
+    private fun note(): Boolean =
         runBlocking {
             val noted = File(folder.root, "clock_note")
-            ClockWatch(phone, noted, { HighestIds(1, 1) }, { now }, { elapsed }, { boot }, files).note()
+            ClockWatch(phone, noted, { HighestIds(1, 1) }, { now }, { elapsed }, { boot }).note()
         }
 
     private fun clearHold() = runBlocking { phone.update { it.copy(jump = null) } }
@@ -229,24 +229,6 @@ class ClockJumpTest {
         assertTrue(note())
         assertNull(state().jump)
         later(HOUR, jumpedBy = 8 * HOUR)
-
-        assertEquals(ClockJump(now, elapsed, boot), state().jump)
-    }
-
-    @Test
-    fun `when the sum of the steps cannot be saved a hold starts`() {
-        note()
-        val failing =
-            object : SafeFiles() {
-                override fun write(
-                    file: File,
-                    text: String,
-                ): Unit = throw IOException("made up")
-            }
-        elapsed += HOUR
-        now += HOUR + 2 * MINUTE
-
-        note(failing)
 
         assertEquals(ClockJump(now, elapsed, boot), state().jump)
     }
