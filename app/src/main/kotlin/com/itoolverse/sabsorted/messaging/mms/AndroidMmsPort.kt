@@ -29,6 +29,7 @@ class MmsFileProvider : FileProvider(com.itoolverse.sabsorted.R.xml.mms_files)
  * [MmsPort] over Android's SmsManager. Each call grants the MMS service one file, to write a fetch or to read an
  * answer, and [release] takes the grant back.
  */
+@Suppress("TooManyFunctions") // One for each thing asked of Android.
 class AndroidMmsPort(
     context: Context,
 ) : MmsPort {
@@ -59,6 +60,10 @@ class AndroidMmsPort(
         val toNotice = manager.carrierConfigValues.getBoolean(SmsManager.MMS_CONFIG_NOTIFY_WAP_MMSC_ENABLED)
         manager.sendMultimediaMessage(context, uri, location.takeIf { toNotice }, null, request(address))
     }
+
+    // False where nothing is set, which is Android's own default.
+    override fun appendsTransactionId(subId: Int?): Boolean =
+        manager(subId).carrierConfigValues.getBoolean(SmsManager.MMS_CONFIG_APPEND_TRANSACTION_ID)
 
     override fun release(file: String) {
         val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION

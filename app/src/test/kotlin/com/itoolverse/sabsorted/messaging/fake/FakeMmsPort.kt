@@ -18,6 +18,11 @@ class FakeMmsPort : MmsPort {
     val released = mutableListOf<String>()
     var roaming = false
     var throws = false
+    var appends = false
+
+    /** The SIMs whose setting was read. */
+    val appendAsks = mutableListOf<Int?>()
+    var configThrows = false
     var roamingThrowsFor: Int? = null
     var fetchError: Error? = null
     var onSend: () -> Unit = {}
@@ -44,6 +49,12 @@ class FakeMmsPort : MmsPort {
         check(!throws) { "made-up failure" }
         onSend()
         answers += MmsCall(location, file, subId, address)
+    }
+
+    override fun appendsTransactionId(subId: Int?): Boolean {
+        appendAsks += subId
+        check(!configThrows) { "made-up failure" }
+        return appends
     }
 
     override fun release(file: String) {

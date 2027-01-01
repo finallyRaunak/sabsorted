@@ -24,6 +24,9 @@ interface MmsPort {
         address: MmsAddress,
     )
 
+    /** Whether the network of the SIM [subId] wants the notice's transaction id after the address. May throw. */
+    fun appendsTransactionId(subId: Int?): Boolean
+
     /** Ends what Android was let do with [file]. */
     fun release(file: String)
 
