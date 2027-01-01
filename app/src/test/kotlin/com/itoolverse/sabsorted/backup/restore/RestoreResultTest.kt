@@ -3,7 +3,11 @@
 
 package com.itoolverse.sabsorted.backup.restore
 
+import com.itoolverse.sabsorted.backup.file.FilePart
+import com.itoolverse.sabsorted.data.fake.filePart
+import com.itoolverse.sabsorted.data.fake.storedMms
 import com.itoolverse.sabsorted.data.fake.storedSms
+import com.itoolverse.sabsorted.data.fake.textPart
 import com.itoolverse.sabsorted.data.user.OperationState
 import kotlinx.coroutines.flow.first
 import org.junit.Assert.assertEquals
@@ -108,6 +112,43 @@ class RestoreResultTest {
             assertEquals(1, messages().size)
             assertEquals(listOf(1, 0), listOf(lastState().added, lastState().alreadyHere))
             assertEquals(1, engine.progress.first().added)
+        }
+
+    // A picture message of the file with a part too large to have been kept.
+    private fun cut(n: Int) =
+        mms(
+            n,
+            listOf(text(0, "Made-up words $n"), FilePart(1, "video/mp4", null, null, 40_000_000L, leftOut = true)),
+        )
+
+    @Test
+    fun aSecondRestoreAddsNothingAlsoWithCutPictures() =
+        world.run {
+            file(sms(1), cut(2), cut(3))
+            restore()
+            assertEquals(listOf(3, 0, 0, 0), told())
+
+            restore()
+
+            assertEquals(listOf(0, 3, 0, 0), told())
+            assertEquals(3, messages().size)
+        }
+
+    @Test
+    fun aCutPictureWhoseWholeMessageIsHereIsToldAsAlreadyHere() =
+        world.run {
+            sync.store.add(
+                storedMms(
+                    1,
+                    dateMs = TIME + 2_000,
+                    parts = listOf(textPart(0, "Made-up words 2"), filePart(1, shaOf(byteArrayOf(1)), "video/mp4")),
+                ),
+            )
+            file(cut(2), cut(3))
+
+            restore()
+
+            assertEquals(listOf(1, 1, 0, 0), told())
         }
 
     private suspend fun RestoreWorld.mixed() {
