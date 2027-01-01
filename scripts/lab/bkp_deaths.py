@@ -15,6 +15,7 @@ import msgmarks
 SETTLE_SECONDS = 60
 # For what the app does by itself after a start, so that it is not counted to the work.
 START_SECONDS = 3
+READS = 6
 BUSY = ("RUNNING", "WAITING")
 
 
@@ -53,6 +54,22 @@ def _rest(bench):
         return _idle(bench)
     except labkit.LabError:
         return None
+
+
+def _steady(bench):
+    """The store as two reads in a row found it. It is read by several queries, and a killed app that Android
+    starts again at once may write between them."""
+    last, failed = None, None
+    for _ in range(READS):
+        try:
+            found = bkp_store.read_store(bench)
+        except labkit.LabError as error:
+            # Such as a picture deleted while its bytes were asked for.
+            found, failed = None, error
+        if found is not None and found == last:
+            return found
+        last = found
+    raise failed or labkit.LabError("The store did not stand still to be read")
 
 
 def _wake(bench):
@@ -103,7 +120,7 @@ def death(flow, when, call, nth):
     met = not early and answer is None and bool(bench.fired())
     bench.as_app("rm -f files/lab/parts/plan")
     # Before the app is started again: what recovery repairs was wrong all the same.
-    dead = bkp_store.read_store(bench)
+    dead = _steady(bench)
     at_death = bkp_judge.judge_between(flow.before, flow.expected, dead)
     bench.next_start()
     rested = _rest(bench) is not None

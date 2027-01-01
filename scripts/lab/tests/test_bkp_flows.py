@@ -411,6 +411,36 @@ class WakeTest(unittest.TestCase):
             self.wake("100")
 
 
+class SteadyTest(unittest.TestCase):
+    def read(self, *reads):
+        left = list(reads)
+        with mock.patch.object(bkp_store, "read_store", lambda bench: left.pop(0) if len(left) > 1 else left[0]):
+            return bkp_deaths._steady(mock.Mock())
+
+    def test_a_store_that_is_still_changing_is_read_again(self):
+        # A row half gone: Android started the app again at once, and its recovery is deleting.
+        self.assertEqual(["two"], self.read(["one", "half"], ["two"], ["two"]))
+
+    def test_a_row_that_goes_while_its_bytes_are_read_is_read_again(self):
+        gone = labkit.LabError("A part of a picture message could not be read")
+        reads = iter([gone, ["one"], ["one"]])
+
+        def read(bench):
+            found = next(reads)
+            if found is gone:
+                raise gone
+            return found
+
+        with mock.patch.object(bkp_store, "read_store", read):
+            self.assertEqual(["one"], bkp_deaths._steady(mock.Mock()))
+
+    def test_one_that_never_stands_still_is_not_judged(self):
+        reads = iter(range(1000))
+        with mock.patch.object(bkp_store, "read_store", lambda bench: [next(reads)]):
+            with self.assertRaises(labkit.LabError):
+                bkp_deaths._steady(mock.Mock())
+
+
 class DeathTest(unittest.TestCase):
     def test_only_the_calls_of_the_work_are_kill_points(self):
         found = learn("restore")
