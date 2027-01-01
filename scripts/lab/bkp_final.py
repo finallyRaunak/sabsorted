@@ -240,6 +240,9 @@ def steps(bench, out):
 # Row 6: the folder.
 
 def _state(bench, step):
+    # Looking at the status is what asks the folder, beside the answer: the second look shows what it found.
+    ask(bench, "bkp-state")
+    bench.sleep(5)
     state = ask(bench, "bkp-state")
     say("%s: state %s, last good shown %s, overdue %s, problem %s, files %d, good records %d" % (
         step, state.get("state"), state.get("lastGood"), state.get("overdue"), state.get("problem"),
@@ -282,9 +285,9 @@ def folder(bench, out):
     bench.start_app_data()
     backup(bench, protect=False)
     _state(bench, "default folder, backed up")
-    # As the shell and not as root: what a file manager does, which Android's media store is told of.
+    # Through Android's media store, as a file manager does it: its row goes with the file.
     say("files before the delete: %s" % bench.ask("ls %s 2>/dev/null | wc -l" % last.BACKUPS).strip())
-    bench.shell("rm -rf %s" % last.BACKUPS)
+    bench.shell("content delete --uri content://media/external/file --where \"_data LIKE '%/Documents/SabSorted%'\"")
     say("files after it: %s" % bench.ask("ls %s 2>/dev/null | wc -l" % last.BACKUPS).strip())
     reopen(bench)
     bench.sleep(8)
