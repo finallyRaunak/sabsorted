@@ -52,12 +52,14 @@ class PhoneStateStoreTest {
                     isSmsCreatorTrusted = true,
                     isMmsCreatorTrusted = false,
                     clockStep = ClockStep(1, 2, 3, 4, 5, 6),
+                    restoreSuspendsPurge = true,
                 )
             },
         )
         stores.restart()
 
         val state = read()
+        assertTrue(state.restoreSuspendsPurge)
         assertEquals(mapOf(1 to "IN", 2 to "AE"), state.simCountries)
         assertEquals(mapOf(1 to "+910000000001", 7 to "+910000000002"), state.ownNumbers)
         assertEquals(

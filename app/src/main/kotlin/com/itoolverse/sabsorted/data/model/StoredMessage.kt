@@ -37,6 +37,8 @@ class StoredPart(
     val text: String?,
     val byteLength: Long,
     val sha256: String?,
+    /** The store's own number of the part, null where a message was not read from the store. */
+    val rowId: Long? = null,
 )
 
 /** What a picture message that is not downloaded yet has in place of content. */

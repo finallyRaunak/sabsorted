@@ -3,6 +3,7 @@
 
 package com.itoolverse.sabsorted.backup.xml
 
+import android.annotation.SuppressLint
 import com.itoolverse.sabsorted.backup.file.BackupFileException
 import com.itoolverse.sabsorted.backup.file.BackupRecord
 import com.itoolverse.sabsorted.backup.file.FileProblem
@@ -111,6 +112,8 @@ private class Given(
     }
 }
 
+// Room that Android could only make by clearing caches is not counted on: an import waits rather than fill the phone.
+@SuppressLint("UsableSpace")
 class XmlSource(
     private val open: () -> InputStream,
     private val scratch: File,

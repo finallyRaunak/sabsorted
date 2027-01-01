@@ -200,6 +200,8 @@ data class BackupFileRow(
     @ColumnInfo(name = "needs_answer") val needsAnswer: Boolean = false,
     /** Whether it was made with a passphrase. */
     @ColumnInfo(name = "protected") val isProtected: Boolean,
+    /** Its size when it was read back. */
+    val bytes: Long? = null,
 ) {
     override fun toString() = "BackupFileRow($seq)"
 }
