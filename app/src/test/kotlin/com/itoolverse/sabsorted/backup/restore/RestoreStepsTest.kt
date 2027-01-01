@@ -55,7 +55,8 @@ class RestoreStepsTest {
             assertTrue(sync.rows().all { it.codeAlerted })
             assertTrue(adding.writes.none { it.startsWith("delete") })
             assertEquals(1, scheduled)
-            assertEquals(1, backupsStopped)
+            // When it begins, and again when it runs.
+            assertEquals(2, backupsStopped)
         }
 
     @Test

@@ -98,15 +98,21 @@ class MessageRemoval(
             val isClockNoted = parts.clock.note()
             // What a restore still brings has not been seen yet: its own hold stays until it is over.
             val isRestoring = parts.isRestoring()
-            isClockNoted &&
-                parts.settings.update { it.copy(binLimit = limit) } &&
-                parts.phoneState.update {
-                    it.copy(
-                        confirmedBinLimit = limit,
-                        purgeSuspended = false,
-                        restoreSuspendsPurge = it.restoreSuspendsPurge && isRestoring,
-                    )
-                }
+            val isSaved =
+                isClockNoted &&
+                    parts.settings.update { it.copy(binLimit = limit) } &&
+                    parts.phoneState.update {
+                        it.copy(
+                            confirmedBinLimit = limit,
+                            purgeSuspended = false,
+                            restoreSuspendsPurge = it.restoreSuspendsPurge && isRestoring,
+                        )
+                    }
+            // One may have begun since it was asked, and its hold must not be the one just lifted.
+            if (isSaved && conditions.isRestoring()) {
+                parts.phoneState.update { it.copy(restoreSuspendsPurge = true) }
+            }
+            isSaved
         }
 
     override suspend fun waitsBecause(): RemovalWait? =

@@ -56,6 +56,8 @@ internal class MadeSettings : SettingsRepository {
 internal class RemovalWorld(
     val sync: SyncWorld,
     private val folder: File,
+    /** The settings removal goes by, where they are another world's. */
+    private val shared: SettingsRepository? = null,
 ) {
     val store: FakeMessageStore get() = sync.store
     val phone get() = sync.phone
@@ -69,6 +71,12 @@ internal class RemovalWorld(
     val deleted = mutableListOf<MessageRef>()
     val alertsRemoved = mutableListOf<AlertKey>()
     var isRestoring = false
+
+    /** Whether it cannot be told if a restore is unfinished. */
+    var isRestoreUnknown = false
+
+    /** Answers in the place of [isRestoring], where set. */
+    var restoring: (suspend () -> Boolean)? = null
     var isDownloadBusy = false
     var ended = 0
     var sends: (MessageRef) -> Forgotten = { Forgotten.NONE }
@@ -143,6 +151,11 @@ internal class RemovalWorld(
         open()
     }
 
+    private suspend fun isRestoreUnfinished(): Boolean {
+        check(!isRestoreUnknown)
+        return restoring?.invoke() ?: isRestoring
+    }
+
     fun open() {
         clock =
             ClockWatch(
@@ -161,7 +174,7 @@ internal class RemovalWorld(
                     removing = removing,
                     access = phone,
                     phoneState = phoneState,
-                    settings = settings,
+                    settings = shared ?: settings,
                     ownNumbers = { OwnNumbers() },
                     writerLock = sync.lock,
                     decisionLock = sync.decisionLock,
@@ -200,7 +213,7 @@ internal class RemovalWorld(
                                 return work()
                             }
                         },
-                    isRestoring = { isRestoring },
+                    isRestoring = ::isRestoreUnfinished,
                     clock = clock,
                     time = PhoneTime({ phone.now }, { elapsed }, { boot }),
                     bin = { handles ->
