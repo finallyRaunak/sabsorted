@@ -42,7 +42,7 @@ In short: Android keeps the messages, SabSorted keeps notes about them, and when
 
 | Now, against "last seen" | What happens to automatic bin removal |
 |------|------|
-| More than 7 days later | Suspended (`purge_suspended`) until the person opens the recycle bin or confirms the limit. Removal then waits for the next run |
+| More than 7 days later | Suspended (`purge_suspended`) until the person opens the recycle bin or confirms the limit. Removal then waits for the next run. A hold starts too, as in the next row, so that no code is taken for a day old by the wrong time |
 | Earlier, or 1 to 7 days later | A hold starts: `jump_seen_at` is set to now, with time since boot, and nothing is removed until a day after it. Any further jump starts it again, or two jumps could pass for a day. While the phone was not restarted the day is measured by time since boot. The first removal run at least a day after it goes ahead and clears it |
 | Otherwise | Nothing changes |
 
@@ -50,7 +50,7 @@ In short: Android keeps the messages, SabSorted keeps notes about them, and when
 
 So the first start after a jump never removes anything.
 
-A step back is stored in `phone_state`: the time the clock went to and the time it came from (after several, the lowest and the first). It has moved forward again at any forward step against time since boot or, after a restart, once it is past the time it came from. Anything binned in between then has `bin_at` set to that moment, so its days count from no earlier than the correction, and the stored step is cleared **(Proposed)**. Otherwise it could be due as soon as the clock is right.
+A step back is stored in `phone_state`: the time the clock went to and the time it came from (after several, the lowest and the first). It has moved forward again at any forward step against time since boot or, after a restart, once it is past the time it came from. After a restart, a forward step that does not get that far also counts as a correction for what was binned in between, and the stored step stays until the clock is past it. Anything binned in between then has `bin_at` set to that moment, so its days count from no earlier than the correction, and the stored step is cleared **(Proposed)**. Otherwise it could be due as soon as the clock is right.
 
 ## Kinds of data
 
@@ -731,6 +731,8 @@ With "Delete old codes" on, the same two moments set `bin_at` on messages in the
 - **Never delete an SMS through its own address** (`content://sms/<id>`): Android then [ignores the selection](https://android.googlesource.com/platform/packages/providers/TelephonyProvider/+/refs/heads/android17-release/src/com/android/providers/telephony/SmsProvider.java) and deletes whatever has that id. This holds for every delete in this document. Phase 2 checks that a wrong selection deletes nothing.
 - Mismatch at step 2: **no delete**. Match the entry again by `DATA-10`. Its days start anew, so this run never deletes it.
 - Restored from the bin, or binned again, since the item was made: the item is dropped.
+- The last look at the decision and the limit, saving `started` and the delete are one step for every decision of the person: taking a message out of the bin comes before all of it, or after the message is gone **(Proposed)**.
+- "Delete old codes" looks at the star, `kept_at` and the correction in the same transaction that sets `bin_at`.
 - Without the role: `PAUSED`.
 
 | After "Delete forever" | State |
