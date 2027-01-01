@@ -2,7 +2,7 @@ package com.itoolverse.sabsorted.di
 
 import android.annotation.SuppressLint
 import android.content.Context
-import android.net.Uri
+import androidx.core.net.toUri
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.work.WorkManager
 import com.itoolverse.sabsorted.backup.Locks
@@ -83,7 +83,7 @@ object RestoreModule {
             reader = BackupReader(),
             wrapper = KeystoreKeyWrapper(prefix = "restore_wrap"),
             stream = { uri ->
-                context.contentResolver.openInputStream(Uri.parse(uri)) ?: throw FileNotFoundException()
+                context.contentResolver.openInputStream(uri.toUri()) ?: throw FileNotFoundException()
             },
             xml = { open -> XmlSource(open, workFolder(context)) },
         )
