@@ -116,8 +116,6 @@ class PhoneContent(
         } finally {
             own.deleteRecursively()
             synchronized(inUse) { inUse -= own }
-            // Goes only when no other reading has a folder in it.
-            spool.delete()
         }
     }
 
@@ -149,6 +147,8 @@ internal class Prepared(
     val record: BackupRecord.OfMessage,
     val parts: List<ContentBytes> = emptyList(),
     val leftOut: Int = 0,
+    /** It holds a body or a text that a restore cannot add. */
+    val isTooLong: Boolean = false,
 )
 
 internal fun StoredMessage.simId(): Int? = subId?.takeIf { it >= 0 }

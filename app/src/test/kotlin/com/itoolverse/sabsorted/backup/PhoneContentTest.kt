@@ -274,7 +274,13 @@ class PhoneContentTest {
         assertEquals(PICTURE.size.toLong(), part.size)
         assertEquals("file-0", part.name)
         assertArrayEquals(PICTURE, bytes[1 to 0])
-        assertTrue(!folder.root.resolve("spool").exists())
+        assertTrue(
+            folder.root
+                .resolve("spool")
+                .list()
+                .orEmpty()
+                .isEmpty(),
+        )
     }
 
     @Test
@@ -418,7 +424,13 @@ class PhoneContentTest {
 
         assertThrows(IllegalStateException::class.java) { read { error("made-up") } }
 
-        assertTrue(!folder.root.resolve("spool").exists())
+        assertTrue(
+            folder.root
+                .resolve("spool")
+                .list()
+                .orEmpty()
+                .isEmpty(),
+        )
     }
 
     @Test
