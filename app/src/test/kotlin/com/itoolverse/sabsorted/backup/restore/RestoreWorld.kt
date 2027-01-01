@@ -1,5 +1,6 @@
 package com.itoolverse.sabsorted.backup.restore
 
+import androidx.sqlite.SQLiteDriver
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import com.itoolverse.sabsorted.backup.Locks
 import com.itoolverse.sabsorted.backup.file.Argon2Settings
@@ -137,6 +138,9 @@ internal class RestoreWorld : ExternalResource() {
     lateinit var engine: RestoreEngine
     var free = Long.MAX_VALUE
 
+    /** Of the working files, from the next [restart]. */
+    var driver: SQLiteDriver = BundledSQLiteDriver()
+
     /** Runs each time a restore asks for the time. */
     var onNow: () -> Unit = {}
 
@@ -214,7 +218,7 @@ internal class RestoreWorld : ExternalResource() {
                 files,
                 locks,
                 folder.root,
-                BundledSQLiteDriver(),
+                driver,
                 xmlKeeps = ::keptByXml,
                 schedule = { scheduled++ },
                 withBackupStopped = { work ->

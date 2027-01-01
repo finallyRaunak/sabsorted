@@ -18,19 +18,23 @@ private val TABLES =
             "cut INTEGER, pair_id INTEGER, " +
             "is_compatible INTEGER NOT NULL DEFAULT 0)",
         "CREATE INDEX file_print ON file (print)",
+        "CREATE INDEX file_pair ON file (kind, pair_id)",
         "CREATE TABLE phone (kind TEXT, id INTEGER, print TEXT, bare TEXT, xml_print TEXT, " +
             "fp TEXT, date_ms INTEGER, " +
             "paired INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (kind, id))",
-        "CREATE INDEX phone_print ON phone (kind, print)",
-        "CREATE INDEX phone_bare ON phone (kind, bare)",
-        "CREATE INDEX phone_xml ON phone (kind, xml_print)",
-        "CREATE INDEX phone_fp ON phone (kind, fp)",
+        // Each holds what its search asks for, and the id it is after: of the other indexes SQLite would take one by
+        // kind alone, and look through every message for each of them.
+        "CREATE INDEX phone_print ON phone (kind, print, paired, id)",
+        "CREATE INDEX phone_bare ON phone (kind, bare, paired, id)",
+        "CREATE INDEX phone_xml ON phone (kind, xml_print, paired, id)",
+        "CREATE INDEX phone_fp ON phone (kind, fp, print, id)",
         "CREATE INDEX phone_date ON phone (kind, date_ms)",
         // Who could pair without being the exact same, decided once every record has been seen.
         "CREATE TABLE compatible (n INTEGER, kind TEXT, id INTEGER)",
         "CREATE INDEX compatible_n ON compatible (n)",
         "CREATE INDEX compatible_id ON compatible (kind, id)",
         "CREATE TABLE crowded (kind TEXT, fp TEXT)",
+        "CREATE INDEX crowded_fp ON crowded (kind, fp)",
         // Who a message with parts left out could be.
         "CREATE TABLE fit (n INTEGER, id INTEGER)",
         "CREATE INDEX fit_n ON fit (n)",
