@@ -165,6 +165,9 @@ def target(bench, out):
         half, len(after), len(wanted) + len(own), bkp_strict.compare(wanted + own, after, restored=True)))
     say("read flag of those that differ: %s" % [(m["kind"], m["number"], m["read"], m["number"] in {t["number"] for t in made["twenty"]})
         for m in after if m["number"] in bkp_strict.compare(wanted + own, after, restored=True)["which"]])
+    rows = {(m["kind"], m["row"]) for m in before}
+    say("the %d that were there, before against after: %s" % (
+        len(before), bkp_strict.compare(before, [m for m in after if (m["kind"], m["row"]) in rows])))
     state = ask(bench, "bkp-state")
     say("result by the app: %s %s added %s, already here %s, refused %s, skipped %s" % tuple(
         state.get(k) for k in ("restoreEnd", "restoreProblem", "added", "alreadyHere", "refused", "skipped")))
