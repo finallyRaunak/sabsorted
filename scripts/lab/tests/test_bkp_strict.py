@@ -1,0 +1,39 @@
+"""The strict comparison of two stores: every field of a message, and which of them differ."""
+
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+import bkp_strict  # noqa: E402
+
+
+def message(number, **changed):
+    return dict({"kind": "sms", "number": number, "address": "a", "date": 1, "box": "1", "text": "t",
+                 "read": "1", "seen": "1", "parts": []}, **changed)
+
+
+class CompareTest(unittest.TestCase):
+    def test_equal_stores_with_twins_have_no_finding(self):
+        here = [message(1), message(1), message(2)]
+
+        self.assertEqual({"lost": [], "extra": [], "differs": {}}, bkp_strict.compare(here, list(reversed(here))))
+
+    def test_one_twin_gone_and_one_message_more(self):
+        found = bkp_strict.compare([message(1), message(1)], [message(1), message(3)])
+
+        self.assertEqual({"lost": [1], "extra": [3], "differs": {}}, found)
+
+    def test_the_fields_that_differ_are_counted_by_name(self):
+        before = [message(1), message(2, parts=[["a", "x"], ["b", "y"]])]
+        after = [message(1, read="0", seen="0"), message(2, parts=[["b", "y"], ["a", "x"]])]
+
+        found = bkp_strict.compare(before, after)
+
+        self.assertEqual({"read": 1, "seen": 1, "parts": 1}, found["differs"])
+        self.assertEqual(([], []), (found["lost"], found["extra"]))
+
+
+if __name__ == "__main__":
+    unittest.main()

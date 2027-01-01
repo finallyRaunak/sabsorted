@@ -167,4 +167,35 @@ class BackupFlowAnswersTest {
         assertEquals("CLOCK", kept["stopped"])
         assertEquals(1, kept["left"])
     }
+
+    @Test
+    fun `a restore tells the counts of what was added, there, refused and passed over`() {
+        val progress =
+            RestoreProgress(
+                state = OperationState.DONE,
+                added = 5,
+                alreadyHere = 4,
+                refused = 3,
+                skipped = 2,
+                choicesSkipped = 1,
+                blockedSenders = 6,
+            )
+
+        val answer = restoreAnswer(ready(), progress)
+
+        assertEquals(
+            listOf<Any?>(5, 4, 3, 2, 1, 6),
+            listOf("added", "alreadyHere", "refused", "skipped", "choicesSkipped", "blockedSenders").map(answer::get),
+        )
+    }
+
+    @Test
+    fun `a sender on a list is told by a digest and never by its key`() {
+        val told = listedAnswer("BLOCKED", listOf("+15550000001", "+447700900123"))
+
+        assertEquals(2, told.size)
+        assertTrue(told.all { it.startsWith("BLOCKED:") && "555" !in it.removePrefix("BLOCKED:").take(3) })
+        assertFalse(told.any { "+1555" in it || "+44" in it })
+        assertEquals(told, listedAnswer("BLOCKED", listOf("+447700900123", "+15550000001")))
+    }
 }

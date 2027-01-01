@@ -103,7 +103,7 @@ private suspend fun Call.backUp(): Map<String, Any?> {
     val isSet =
         backups.turnOn() &&
             if (args.getBoolean("protect")) {
-                backups.setPassphrase(LAB_PASSPHRASE.toCharArray(), null)
+                backups.setPassphrase(LAB_PASSPHRASE.toCharArray(), args.getString("hint"))
             } else {
                 backups.removePassphrase()
             }
@@ -145,8 +145,16 @@ private suspend fun Call.state(): Map<String, Any?> {
     val files = places.find().files.map { it.uri to sizeOf(places, it.uri) }
     val databases = entry.databases()
     val status = entry.backups().status.first()
+    // Of the restore of this process, which may have gone on by itself after a start.
+    val restored = entry.restores().progress.first()
     val counts =
         mapOf(
+            "restoreEnd" to restored.state?.name,
+            "restoreProblem" to restored.problem?.name,
+            "added" to restored.added,
+            "alreadyHere" to restored.alreadyHere,
+            "refused" to restored.refused,
+            "skipped" to restored.skipped,
             "on" to status.isOn,
             "key" to status.key.name,
             "problem" to (status.problem?.name ?: "NONE"),
@@ -154,6 +162,9 @@ private suspend fun Call.state(): Map<String, Any?> {
             "notDownloaded" to status.notDownloaded,
             "notSaved" to status.notSaved,
             "unreadable" to status.unreadable,
+            "state" to status.state.name,
+            "lastGood" to (status.lastGoodAt != null),
+            "overdue" to (status.overdueSince != null),
         )
     return counts +
         stateAnswer(
@@ -193,7 +204,7 @@ private fun Call.insert(message: Filled): Boolean {
 /** `bkp-seed` with `sms`, `mms` and `start`, the first number. Only the SMS app's writes are taken. */
 private fun Call.seed(): Map<String, Any?> {
     val plan = seedPlan(args.getInt("sms"), args.getInt("mms"), args.getInt("start"), System.currentTimeMillis())
-    val pictures = PictureInserter(context)
+    val pictures = PictureInserter(context, args.getInt("bytes"))
     val (mms, sms) = plan.partition { it.isPicture }
     return mapOf("sms" to sms.count { insert(it) }, "mms" to mms.count { pictures.insert(it) != null })
 }
@@ -208,6 +219,8 @@ internal val backupFlowCommands: List<LabCommand> =
         command("bkp-restore") { restore() },
         command("bkp-remove") { remove() },
         command("bkp-ids") { ids() },
+        command("bkp-read") { readWhole() },
+        command("bkp-release") { release() },
         command("bkp-decide") { decide() },
         command("bkp-decisions") { decisions() },
         command("bkp-empty") { emptyBin() },

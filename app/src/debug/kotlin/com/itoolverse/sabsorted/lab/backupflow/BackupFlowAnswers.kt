@@ -13,6 +13,7 @@ import com.itoolverse.sabsorted.data.user.OperationState
 import com.itoolverse.sabsorted.lab.data.Filled
 import com.itoolverse.sabsorted.removal.RemovalWait
 import java.io.File
+import java.security.MessageDigest
 
 /** Also written in `scripts/lab/bkp_marker.py`, which searches for it. Made up, and never sent over adb. */
 internal const val LAB_PASSPHRASE = "zq7marker made up passphrase"
@@ -116,12 +117,29 @@ internal fun restoreAnswer(
         "problem" to (problem ?: "NONE"),
         "added" to progress?.added,
         "skipped" to progress?.skipped,
+        "alreadyHere" to progress?.alreadyHere,
+        "refused" to progress?.refused,
+        "choicesSkipped" to progress?.choicesSkipped,
+        "blockedSenders" to progress?.blockedSenders,
         "inFile" to counts?.inFile,
         "onPhone" to counts?.onPhone,
         "toAdd" to counts?.toAdd,
         "damaged" to (looked as? Looked.Ready)?.isDamaged,
     )
 }
+
+private const val DIGEST_BYTES = 6
+
+/** The senders on the list [name], each by a digest of its key: the same on two phones, and no address. */
+internal fun listedAnswer(
+    name: String,
+    keys: List<String>,
+): List<String> =
+    keys
+        .map { key ->
+            val digest = MessageDigest.getInstance("SHA-256").digest(key.encodeToByteArray())
+            name + ":" + digest.take(DIGEST_BYTES).joinToString("") { "%02x".format(it) }
+        }.sorted()
 
 /** [left]: how many of the messages asked for are still in the store. */
 internal fun removeAnswer(
