@@ -3,6 +3,7 @@
 package com.itoolverse.sabsorted.data.decisions
 
 import com.itoolverse.sabsorted.data.repository.Undo
+import com.itoolverse.sabsorted.data.user.RemovalDao
 import com.itoolverse.sabsorted.data.user.UserDao
 
 /** One thing a decision sets: a field of a note or of a row. [key] names it and is never shown. */
@@ -64,6 +65,7 @@ internal class Change(
     val seq: Long,
     /** Of the user.db written. */
     val generationId: String,
+    val removals: RemovalDao,
 ) {
     /** What was set, in groups that Undo takes back whole or not at all. */
     val steps = mutableListOf<List<Step<*>>>()

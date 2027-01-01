@@ -84,29 +84,37 @@ class DecisionWriter(
             seen.forEach { one -> onNote(one, now, ARCHIVED) { if (archived) it ?: now else null } }
         }
 
-    suspend fun moveToBin(handles: List<MessageHandle>): Decided = bin(handles) { true }
+    suspend fun moveToBin(handles: List<MessageHandle>): Decided = bin(handles) { it }
 
     /**
      * For "Delete old codes", which the person did not ask for now: one they starred, kept, binned or moved is
      * left, as its note says in the same transaction.
      */
     suspend fun moveOldCodesToBin(handles: List<MessageHandle>): Decided =
-        bin(handles) { notes ->
-            notes.none {
-                it.starredAt != null || it.keptAt != null || it.binAt != null ||
-                    (it.correctedCategory != null && it.correctedCategory != Category.OTP)
+        bin(handles) { seen ->
+            val movedSenders =
+                dao
+                    .corrections()
+                    .filter { it.removedAt == null && it.category != Category.OTP }
+                    .mapTo(mutableSetOf()) { it.senderKey }
+            seen.filter { one ->
+                one.senderKey !in movedSenders &&
+                    dao.notesAt(one.ref.kind, listOf(one.ref.id)).none {
+                        it.starredAt != null || it.keptAt != null || it.binAt != null ||
+                            (it.correctedCategory != null && it.correctedCategory != Category.OTP)
+                    }
             }
         }
 
     private suspend fun bin(
         handles: List<MessageHandle>,
-        mayBin: (List<MessageDecisionRow>) -> Boolean,
+        mayBin: suspend Change.(List<Seen>) -> List<Seen>,
     ): Decided {
         val seen = messages.shown(handles)
         val equal = seen?.let { messages.countEqual(it) }.orEmpty()
         return onMessages(seen) { found ->
             val now = clock.nowMs()
-            found.filter { mayBin(dao.notesAt(it.ref.kind, listOf(it.ref.id))) }.forEach { one ->
+            mayBin(found).forEach { one ->
                 onNote(one, now, BIN) { if (it.binAt != null) it else Bin(now, equal[one.ref], it.keptAt) }
             }
         }
@@ -249,6 +257,10 @@ class DecisionWriter(
                     }
                 }
             }
+            // An Undo writes back bin times as they were, which a correction since may have made later.
+            lock.correction?.takeIf { it.change >= act.seq }?.let {
+                if (removals.correctBinTimes(it.steppedToMs, it.atMs, seq) > 0) wrote("bin-times")
+            }
         }
         if (!isOfThisFile) throw DatabaseUnavailable()
         act.metGone = gone.isNotEmpty()
@@ -272,7 +284,9 @@ class DecisionWriter(
                 linked.map { (ref, note) -> note.id to counts[ref] }
             }.toMap()
 
-    // The notes that went with their message, and those in the bin whose message the store no longer holds.
+    // The notes that went with their message, and those in the bin whose message the store no longer holds. Where
+    // the store does not answer, none is known to be gone: an Undo in the moment between a delete and its note's
+    // removal then says done.
     private suspend fun gone(noteIds: List<Long>): Set<Long> =
         noteIds
             .chunked(PAGE)
@@ -312,7 +326,8 @@ class DecisionWriter(
                 databases.requireUser { checkNotNull(it.dao().info()).generationId to it.dao().latestArchiveChange() }
             marks = archiveMarks(databases, messages, chatKey, clock.nowMs())
             if (marks.ids.isNotEmpty() && arrivedMs > marks.latestMs) {
-                commit {
+                // Without the decision lock: see DecisionLock.
+                write {
                     // The person archived meanwhile, or the marks are of a file that was replaced: they are looked
                     // up again, so that no chat is split.
                     overtaken = generationId != generation || dao.latestArchiveChange() != madeBefore
@@ -359,7 +374,7 @@ class DecisionWriter(
             databases.requireUser { user ->
                 user.withWriteTransaction {
                     val info = checkNotNull(user.dao().info()) { "user.db has no information row" }
-                    val change = Change(user.dao(), info.lastChange + 1, info.generationId)
+                    val change = Change(user.dao(), info.lastChange + 1, info.generationId, user.removals())
                     change.work()
                     if (change.written.isNotEmpty()) user.dao().putInfo(info.copy(lastChange = change.seq))
                     change
