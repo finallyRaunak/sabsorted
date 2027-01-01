@@ -50,7 +50,7 @@ class WholeAppTest {
             listOf(
                 Step(Kind.SMS, 695, 435, 0),
                 Step(Kind.STORAGE, 292, 382, 0),
-                Step(Kind.ALERT_TAP, 228, 246, 26),
+                Step(Kind.ALERT_TAP, 228, 246, 34),
                 Step(Kind.ALERT_TAP, 208, 151, 0),
             )
         World(712632).use { world ->
