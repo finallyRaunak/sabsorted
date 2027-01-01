@@ -4,9 +4,12 @@ import androidx.room3.useWriterConnection
 import com.itoolverse.sabsorted.data.db.openUser
 import com.itoolverse.sabsorted.data.db.requireUser
 import com.itoolverse.sabsorted.data.fake.CrashingDriver
+import com.itoolverse.sabsorted.data.fake.FakeMessageStore
 import com.itoolverse.sabsorted.data.fake.OpenDatabases
+import com.itoolverse.sabsorted.data.identity.OwnNumbers
 import com.itoolverse.sabsorted.data.model.MessageKind
 import com.itoolverse.sabsorted.di.beingDeleted
+import com.itoolverse.sabsorted.removal.BeingDeleted
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertFalse
@@ -42,7 +45,13 @@ class RemovalDaoTest {
     private fun isAsked(
         id: Long = 7,
         kind: MessageKind = MessageKind.MMS,
-    ) = runBlocking { databases.requireUser { it.removals().isBeingDeleted(kind, id) } }
+    ) = runBlocking { databases.requireUser { it.removals().openPrints(kind, id) }.isNotEmpty() }
+
+    // The store does not answer, so that only the database tells.
+    private fun isHeldUp(): Boolean {
+        val store = FakeMessageStore().apply { ready = false }
+        return runBlocking { beingDeleted(BeingDeleted(databases, store) { OwnNumbers() })(7) }
+    }
 
     @Test
     fun `an item of an unfinished removal that is not done is being deleted`() {
@@ -51,7 +60,7 @@ class RemovalDaoTest {
         assertTrue(isAsked())
         assertFalse(isAsked(id = 8))
         assertFalse(isAsked(kind = MessageKind.SMS))
-        assertTrue(runBlocking { beingDeleted(databases)(7) })
+        assertTrue(runBlocking { isHeldUp() })
     }
 
     @Test
@@ -88,7 +97,7 @@ class RemovalDaoTest {
         removal(OperationState.RUNNING)
         databases.userThere = false
 
-        assertFalse(runBlocking { beingDeleted(databases)(7) })
+        assertFalse(runBlocking { isHeldUp() })
     }
 
     private fun note(

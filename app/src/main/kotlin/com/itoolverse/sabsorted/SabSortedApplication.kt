@@ -20,7 +20,6 @@ import com.itoolverse.sabsorted.messaging.hand.ProcessEnd
 import com.itoolverse.sabsorted.messaging.mms.DownloadSource
 import com.itoolverse.sabsorted.messaging.mms.Downloader
 import com.itoolverse.sabsorted.messaging.mms.PictureSender
-import com.itoolverse.sabsorted.messaging.receive.ClockWatch
 import com.itoolverse.sabsorted.messaging.receive.HeldRetries
 import com.itoolverse.sabsorted.messaging.receive.HeldSource
 import com.itoolverse.sabsorted.messaging.receive.SystemEvents
@@ -34,6 +33,7 @@ import com.itoolverse.sabsorted.messaging.send.Sender
 import com.itoolverse.sabsorted.messaging.send.Sending
 import com.itoolverse.sabsorted.messaging.send.SendingSource
 import com.itoolverse.sabsorted.parser.MessageSorter
+import com.itoolverse.sabsorted.removal.MessageRemoval
 import dagger.Lazy
 import dagger.hilt.android.HiltAndroidApp
 import kotlinx.coroutines.CoroutineScope
@@ -90,7 +90,7 @@ class SabSortedApplication :
 
     @Inject lateinit var backups: Lazy<BackupRunner>
 
-    @Inject lateinit var clock: Lazy<ClockWatch>
+    @Inject lateinit var removal: Lazy<MessageRemoval>
 
     @Inject lateinit var sorter: Lazy<MessageSorter>
 
@@ -149,9 +149,8 @@ class SabSortedApplication :
 
     override fun backupRunner(): BackupRunner = backups.get()
 
-    override suspend fun beforeWeeklyBackup() {
-        clock.get().note()
-    }
+    // Removal looks at the clock first.
+    override suspend fun beforeWeeklyBackup() = removal.get().weekly()
 
     override fun openScreen(
         from: Context,

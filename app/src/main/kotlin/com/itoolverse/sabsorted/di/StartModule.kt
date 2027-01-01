@@ -48,6 +48,7 @@ import com.itoolverse.sabsorted.messaging.receive.ReceiveParts
 import com.itoolverse.sabsorted.messaging.receive.Receiver
 import com.itoolverse.sabsorted.messaging.receive.ReserveFile
 import com.itoolverse.sabsorted.messaging.receive.StartCalls
+import com.itoolverse.sabsorted.messaging.receive.StartStepName
 import com.itoolverse.sabsorted.messaging.receive.StorageWatch
 import com.itoolverse.sabsorted.messaging.receive.SystemEvents
 import com.itoolverse.sabsorted.messaging.receive.readOrNone
@@ -313,6 +314,7 @@ object StartModule {
                     data.get().run()
                     // A SIM may have been put in since the process began.
                     keeper.get().refresh()
+                    long.get().begin(StartStepName.REMOVALS)
                 },
                 longWork = { long.get().begin(it) },
             ),

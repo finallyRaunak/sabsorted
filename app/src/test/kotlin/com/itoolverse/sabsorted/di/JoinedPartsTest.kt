@@ -328,6 +328,10 @@ class JoinedPartsTest {
     @Test
     fun aDownloadAsksWhatIsBeingDeleted() =
         SendWorld().use { world ->
+            val message = storedMms(7, dateMs = 1_000)
+            val print = printsOf(message, OwnNumbers()).exact
+            val store = FakeMessageStore()
+            store.add(message)
             runBlocking {
                 world.dao.insertOperation(
                     OperationRow(1, OperationType.DELETE_FOREVER, OperationState.RUNNING, "x", 0, 0),
@@ -337,7 +341,7 @@ class JoinedPartsTest {
                         connection.usePrepared(
                             "INSERT INTO delete_item (operation_id, decision_id, kind, provider_id, " +
                                 "exact_print, automatic, bin_at, started, done) " +
-                                "VALUES (1, 1, 'MMS', 7, 'p', 0, NULL, 0, 0)",
+                                "VALUES (1, 1, 'MMS', 7, '$print', 0, NULL, 0, 0)",
                         ) { it.step() }
                     }
                 }
@@ -348,7 +352,7 @@ class JoinedPartsTest {
                     context = context(world.folderRoot),
                     databases = world.databasesThere,
                     pictures = unused(),
-                    messages = unused(),
+                    messages = store,
                     access = unused(),
                     receiving = unused(),
                     settings = unused(),
@@ -363,6 +367,10 @@ class JoinedPartsTest {
             val parts = field.get(downloader) as DownloadParts
 
             assertTrue(runBlocking { parts.isBeingDeleted(7) })
+
+            // The id was given to another message meanwhile: that one is fetched.
+            store.replace(message.ref, storedMms(7, dateMs = 9_000_000))
+            assertFalse(runBlocking { parts.isBeingDeleted(7) })
         }
 
     private companion object {

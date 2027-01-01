@@ -31,6 +31,7 @@ import com.itoolverse.sabsorted.data.store.MessageStore
 import com.itoolverse.sabsorted.messaging.alert.MessageAlerts
 import com.itoolverse.sabsorted.messaging.hand.ProcessEnd
 import com.itoolverse.sabsorted.messaging.receive.HeldFiles
+import com.itoolverse.sabsorted.removal.MessageRemoval
 import dagger.Lazy
 import dagger.Module
 import dagger.Provides
@@ -150,8 +151,9 @@ object BackupModule {
     @Singleton
     fun longWork(
         app: CoroutineScope,
+        removal: Lazy<MessageRemoval>,
         backups: Lazy<Backups>,
-    ) = LongWork(app, backups)
+    ) = LongWork(app, removal, backups)
 
     // Not one for all: it tells of its own last export.
     @Provides

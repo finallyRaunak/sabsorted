@@ -2,6 +2,7 @@ package com.itoolverse.sabsorted.di
 
 import com.itoolverse.sabsorted.backup.run.Backups
 import com.itoolverse.sabsorted.messaging.receive.StartStepName
+import com.itoolverse.sabsorted.removal.MessageRemoval
 import dagger.Lazy
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -12,12 +13,17 @@ import kotlinx.coroutines.launch
  */
 class LongWork(
     private val app: CoroutineScope,
+    private val removal: Lazy<MessageRemoval>,
     private val backups: Lazy<Backups>,
 ) {
     fun begin(step: StartStepName) {
         app.launch {
             quietly(Unit) {
-                if (step == StartStepName.BACKUPS) backups.get().atStart()
+                when (step) {
+                    StartStepName.REMOVALS -> removal.get().atStart()
+                    StartStepName.BACKUPS -> backups.get().atStart()
+                    else -> Unit
+                }
             }
         }
     }
