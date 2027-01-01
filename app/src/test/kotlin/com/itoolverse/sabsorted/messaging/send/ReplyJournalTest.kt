@@ -4,6 +4,7 @@ import com.itoolverse.sabsorted.data.db.SafeFiles
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -36,40 +37,54 @@ class ReplyJournalTest {
 
     @Test
     fun aNoteTakesThePlaceOfAnOlderOneOfTheSame() {
-        journal.begin("a", now)
-        journal.begin("b", now + 1)
-        journal.begin("a", now + 2)
+        journal.begin("a", stamp(now))
+        journal.begin("b", stamp(now + 1))
+        journal.begin("a", stamp(now + 2))
 
-        assertEquals(now + 2, journal.dateOf("a"))
+        assertEquals(stamp(now + 2), journal.stampOf("a"))
         assertEquals(2, file.readLines().size)
         journal.done("a")
-        assertNull(journal.dateOf("a"))
-        assertEquals(now + 1, journal.dateOf("b"))
+        assertNull(journal.stampOf("a"))
+        assertEquals(stamp(now + 1), journal.stampOf("b"))
     }
+
+    // Written before a note had an id: its date still counts, and no send has the id it is given.
+    @Test
+    fun aNoteWithoutAnIdIsStillRead() {
+        journal.begin("a", stamp(now))
+        file.writeText(file.readText().substringBeforeLast(' ') + "\n")
+
+        val read = journal.stampOf("a")
+
+        assertEquals(now, read?.dateMs)
+        assertTrue(read!!.id < 0)
+    }
+
+    private fun stamp(dateMs: Long) = ReplyStamp(dateMs, dateMs + 1)
 
     @Test
     fun aNoteOlderThanAnHourIsNone() {
-        journal.begin("a", now)
+        journal.begin("a", stamp(now))
 
         now += HOUR_MS + 1
 
-        assertNull(journal.dateOf("a"))
+        assertNull(journal.stampOf("a"))
     }
 
     @Test
     fun whereANoteCannotBeWrittenNoneIsKept() {
-        journal.begin("a", now)
+        journal.begin("a", stamp(now))
         isFull = true
 
-        journal.begin("a", now + 1)
+        journal.begin("a", stamp(now + 1))
 
         assertFalse(file.exists())
     }
 
     @Test
     fun whereANoteCannotBeRemovedNoneIsKept() {
-        journal.begin("a", now)
-        journal.begin("b", now)
+        journal.begin("a", stamp(now))
+        journal.begin("b", stamp(now))
         isFull = true
 
         journal.done("a")
@@ -79,7 +94,7 @@ class ReplyJournalTest {
 
     @Test
     fun aFileThatCannotBeReadIsDeleted() {
-        journal.begin("a", now)
+        journal.begin("a", stamp(now))
         file.writeBytes(byteArrayOf(-1, -2, 0x20, -3))
 
         journal.done("a")

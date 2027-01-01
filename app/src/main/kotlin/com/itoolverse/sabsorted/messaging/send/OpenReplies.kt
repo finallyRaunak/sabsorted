@@ -13,7 +13,7 @@ private const val NONE = "-"
 
 /** An answer typed into an alert that is not yet sent or kept, and told where it has to be. */
 class OpenReply(
-    val dateMs: Long,
+    val stamp: ReplyStamp,
     val tag: String,
     val heard: Long,
     val chatKey: String?,
@@ -47,19 +47,19 @@ class OpenReplies(
     @Synchronized
     fun all(): List<OpenReply> = bringUpToDate()
 
-    fun isOld(reply: OpenReply) = clock() - reply.dateMs > KEPT_MS
+    fun isOld(reply: OpenReply) = clock() - reply.stamp.dateMs > KEPT_MS
 
     @Synchronized
-    fun remove(dateMs: Long) {
-        waiting.removeAll { it.dateMs == dateMs }
-        bringUpToDate(without = dateMs)
+    fun remove(id: Long) {
+        waiting.removeAll { it.stamp.id == id }
+        bringUpToDate(without = id)
     }
 
     // Returns all that is held, and writes the file where that differs from it. A file that cannot be read is
     // never written over.
     private fun bringUpToDate(without: Long? = null): List<OpenReply> {
         val stored = read() ?: return waiting.toList()
-        val all = (stored + waiting).filter { it.dateMs != without }
+        val all = (stored + waiting).filter { it.stamp.id != without }
         if (all != stored && write(all)) waiting.clear()
         return all
     }
@@ -77,7 +77,8 @@ class OpenReplies(
     private fun write(all: List<OpenReply>): Boolean {
         val lines =
             all.joinToString("") {
-                "${it.dateMs} ${it.heard} ${coded(it.tag)} ${it.chatKey?.let(::coded) ?: NONE} ${coded(it.text)}\n"
+                val chat = it.chatKey?.let(::coded) ?: NONE
+                "${it.stamp.dateMs} ${it.heard} ${coded(it.tag)} $chat ${coded(it.text)} ${it.stamp.id}\n"
             }
         return quietly(false) {
             files.replace(file, lines)
@@ -90,7 +91,9 @@ class OpenReplies(
         quietly(null) {
             val field = line.split(' ')
             val chat = field[3].takeUnless { it == NONE }?.let(::decoded)
-            OpenReply(field[0].toLong(), decoded(field[2]), field[1].toLong(), chat, decoded(field[4]))
+            val date = field[0].toLong()
+            val stamp = field.getOrNull(5)?.let { ReplyStamp(date, it.toLong()) } ?: stampWithoutId(date, line)
+            OpenReply(stamp, decoded(field[2]), field[1].toLong(), chat, decoded(field[4]))
         }
 
     private fun coded(text: String) = Base64.getEncoder().encodeToString(text.toByteArray())

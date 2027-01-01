@@ -73,17 +73,13 @@ private sealed interface NamedId {
     data object Unclear : NamedId
 }
 
+private fun simNamed(read: Result<Any?>) = read.fold(::namedBy) { NamedId.Unclear }
+
 // Ids of SIMs count from zero: a negative one is Android's way of saying none. A dialer may give a Long.
-private fun simNamed(read: Result<Any?>): NamedId {
-    val value = read.getOrElse { return NamedId.Unclear }
-    val number =
-        when (value) {
-            null -> return NamedId.None
-            is Int -> value.toLong()
-            is Long -> value
-            else -> return NamedId.Unclear
-        }
+private fun namedBy(value: Any?): NamedId {
+    val number = (value as? Int)?.toLong() ?: value as? Long
     return when (number) {
+        null -> if (value == null) NamedId.None else NamedId.Unclear
         in 0L..Int.MAX_VALUE -> NamedId.Id(number.toInt())
         in Int.MIN_VALUE..-1L -> NamedId.None
         else -> NamedId.Unclear
@@ -195,9 +191,9 @@ class QuickReply(
         if (!isNothing && isNobody) tell { notices.lost(null) }
         if (isNothing || isNobody) return NO_NOTE
         val isWhole = !call.isCut && link?.isPathCut == false && numbers.size <= MOST_RECIPIENTS
-        val date = dateOf(what, call.isAgain)
+        val stamp = stampOf(what, call.isAgain)
         val asked = asked(call, numbers.take(MOST_RECIPIENTS), isWhole, written.any { asNumber(it) == null })
-        val outcome = attempt(asked.reply, date, call.isAgain)
+        val outcome = attempt(asked.reply, stamp, call.isAgain)
         // Handed over to any of them: the same again at once would reach that one twice.
         if (outcome.end == Replied.HANDED_ON || outcome.end == Replied.PARTLY) sent[what] = call.cameMs
         tell(asked, outcome, call.isAgain)
@@ -209,15 +205,15 @@ class QuickReply(
         call: ReplyCall,
     ) = !call.isAgain && sent[what]?.let { call.cameMs - it < TWICE_MS } == true
 
-    // The date this request is saved with, noted before anything is done with it.
-    private suspend fun dateOf(
+    // What this request is saved under, noted before anything is done with it.
+    private suspend fun stampOf(
         what: String,
         isAgain: Boolean,
-    ): Long {
+    ): ReplyStamp {
         // An older note of the same is of another request, and must not stand for this one.
         if (!isAgain) journal.done(what)
-        val noted = if (isAgain) journal.dateOf(what) else null
-        return noted ?: replies.date().also { journal.begin(what, it) }
+        val noted = if (isAgain) journal.stampOf(what) else null
+        return noted ?: replies.stamp().also { journal.begin(what, it) }
     }
 
     private suspend fun asked(
@@ -256,11 +252,11 @@ class QuickReply(
     // After a failure nobody expected, what was saved is looked for and the rest kept. Nothing is sent by that.
     private suspend fun attempt(
         reply: Reply,
-        dateMs: Long,
+        stamp: ReplyStamp,
         isAgain: Boolean,
     ): ReplyOutcome =
-        orNull { if (isAgain) replies.settle(reply, dateMs) else replies.send(reply, dateMs) }
-            ?: orNull { replies.settle(reply, dateMs) }
+        orNull { if (isAgain) replies.settle(reply, stamp) else replies.send(reply, stamp) }
+            ?: orNull { replies.settle(reply, stamp) }
             ?: ReplyOutcome(Replied.LOST)
 
     private suspend fun tell(

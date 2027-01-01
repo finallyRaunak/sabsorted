@@ -50,10 +50,10 @@ class ReplyAction(
     /** What this process has handed over. */
     private val done = HashSet<String>()
 
-    /** The dates of the answers claimed by [reply] or [recover]: whoever adds a date has it, the other leaves it. */
+    /** The ids of the answers claimed by [reply] or [recover]: whoever adds an id has it, the other leaves it. */
     private val begun: MutableSet<Long> = ConcurrentHashMap.newKeySet()
 
-    /** The dates this process gave out. An open answer with another date is one that an ended process left. */
+    /** The ids this process gave out. An open answer with another id is one that an ended process left. */
     private val given: MutableSet<Long> = ConcurrentHashMap.newKeySet()
 
     suspend fun reply(want: AlertWant) {
@@ -61,36 +61,36 @@ class ReplyAction(
         val text = want.text
         if (row == null || text.isNullOrBlank()) return show(want.tag)
         val left = leftOf(want, text)
-        val date =
-            left?.dateMs ?: replies.date().also {
-                given += it
-                begun += it
+        val stamp =
+            left?.stamp ?: replies.stamp().also {
+                given += it.id
+                begun += it.id
             }
-        val asTyped = left ?: OpenReply(date, want.tag, want.heard, want.chatKey, text)
+        val asTyped = left ?: OpenReply(stamp, want.tag, want.heard, want.chatKey, text)
         if (left == null) open.add(asTyped)
         order.withLock { answer(want, row, asTyped, isLeft = left != null) }
     }
 
-    // The same intent given again to a new process is the same answer, under the date it was first given. Not
-    // where a send is saved under that date and the answer was let go: then this may be another try.
+    // The same intent given again to a new process is the same answer, under the stamp it was first given. Not
+    // where a send is saved under that stamp and the answer was let go: then this may be another try.
     private suspend fun leftOf(
         want: AlertWant,
         text: String,
     ): OpenReply? {
         val left =
             open.all().firstOrNull {
-                it.dateMs !in given && it.tag == want.tag && it.heard == want.heard && it.text == text
+                it.stamp.id !in given && it.tag == want.tag && it.heard == want.heard && it.text == text
             } ?: return null
-        val isSame = taken.dateOf(whatOf(left)) != null || replies.look(left.dateMs) == Looked.Nothing
+        val isSame = taken.stampOf(whatOf(left)) != null || replies.look(left.stamp) == Looked.Nothing
         // Claimed last: [recover] may have come to it during the look.
-        return left.takeIf { isSame && begun.add(it.dateMs) }
+        return left.takeIf { isSame && begun.add(it.stamp.id) }
     }
 
     /** At the start of a process: keeps and tells each answer that an ended one did not finish. Sends nothing. */
     suspend fun recover() =
         order.withLock {
             // Claimed one at a time: a [reply] may take up a later one while an earlier one is restored.
-            open.all().forEach { if (begun.add(it.dateMs)) restore(it) }
+            open.all().forEach { if (begun.add(it.stamp.id)) restore(it) }
         }
 
     private suspend fun answer(
@@ -101,13 +101,13 @@ class ReplyAction(
     ) {
         val what = whatOf(reply)
         if (what in done) {
-            open.remove(reply.dateMs)
+            open.remove(reply.stamp.id)
             return show(want.tag)
         }
-        val noted = taken.dateOf(what)
-        if (noted == null) taken.begin(what, reply.dateMs) else begun += noted
+        val noted = taken.stampOf(what)
+        if (noted == null) taken.begin(what, reply.stamp) else begun += noted.id
         // Without the note the same intent could send twice: then it is only kept.
-        val isFirst = noted == null && taken.dateOf(what) == reply.dateMs
+        val isFirst = noted == null && taken.stampOf(what) == reply.stamp
         val found = answers.find(row)
         val message = found.answerable()
         val (chatKey, answered) = answers.typed(reply, NamedSim(want.subId, want.isSimShown), found, noted, isFirst)
@@ -115,7 +115,7 @@ class ReplyAction(
         val isOpen = answered == Answered.Unknown || (isLeft && answered == Answered.Nothing)
         val isDealtWith = !isOpen && conclude(what, chatKey, answered)
         // Where it is not known, or the person could not be told, the next start sees to it.
-        if (isDealtWith) open.remove(reply.dateMs) else begun -= reply.dateMs
+        if (isDealtWith) open.remove(reply.stamp.id) else begun -= reply.stamp.id
         show(want.tag)
         // An answer counts as reading the message.
         val isKeptOrGone = answered is Answered.Ended && answered.end.end != Replied.LOST
@@ -124,12 +124,12 @@ class ReplyAction(
 
     private suspend fun restore(reply: OpenReply) {
         val what = whatOf(reply)
-        val date = taken.dateOf(what) ?: reply.dateMs
-        val (chatKey, found) = answers.left(reply, date)
+        val stamp = taken.stampOf(what) ?: reply.stamp
+        val (chatKey, found) = answers.left(reply, stamp)
         // Given up only once the person has been told: they can type it again.
         val answered = if (found == Answered.Unknown && open.isOld(reply)) Answered.LOST else found
         val isDealtWith = answered != Answered.Unknown && conclude(what, chatKey, answered)
-        if (isDealtWith) open.remove(reply.dateMs) else begun -= reply.dateMs
+        if (isDealtWith) open.remove(reply.stamp.id) else begun -= reply.stamp.id
     }
 
     // What is noted of an answer, and what the person is told. False where the telling failed.

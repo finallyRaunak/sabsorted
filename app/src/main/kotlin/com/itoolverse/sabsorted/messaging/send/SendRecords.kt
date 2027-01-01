@@ -93,8 +93,8 @@ private fun newId() = Random.nextLong(1, Long.MAX_VALUE)
 internal suspend fun SendDao.create(
     outgoing: Outgoing,
     owner: String,
+    operationId: Long = newId(),
 ): List<SendRow> {
-    val operationId = newId()
     insertOperation(
         OperationRow(
             id = operationId,

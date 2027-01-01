@@ -2,7 +2,9 @@ package com.itoolverse.sabsorted.messaging.send
 
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.Base64
 
 private const val KEPT_MS = 7 * 86_400_000L
 
@@ -17,7 +19,8 @@ class OpenRepliesTest {
         world.close()
     }
 
-    private fun reply(text: String) = OpenReply(world.now++, "SMS:1:1000", 7, "+910000000001", text)
+    private fun reply(text: String) =
+        OpenReply(ReplyStamp(world.now, world.now++), "SMS:1:1000", 7, "+910000000001", text)
 
     private fun texts(of: OpenReplies = open) = of.all().map { it.text }
 
@@ -28,7 +31,7 @@ class OpenRepliesTest {
         open.add(reply("made-up second"))
 
         assertEquals(listOf("made-up first", "made-up second"), texts(world.openReplies()))
-        open.remove(first.dateMs)
+        open.remove(first.stamp.id)
         assertEquals(listOf("made-up second"), texts(world.openReplies()))
     }
 
@@ -63,12 +66,45 @@ class OpenRepliesTest {
         val first = reply("made-up first")
         world.failsFiles = true
         open.add(first)
-        open.remove(first.dateMs)
+        open.remove(first.stamp.id)
         world.failsFiles = false
 
         assertEquals(emptyList<String>(), texts())
         assertEquals(emptyList<String>(), texts(world.openReplies()))
     }
+
+    @Test
+    fun twoOfTheSameDateAreTakenOutOneByOne() {
+        val first = OpenReply(ReplyStamp(world.now, 1), "SMS:1:1000", 7, null, "made-up first")
+        open.add(first)
+        open.add(OpenReply(ReplyStamp(world.now, 2), "SMS:2:1000", 7, null, "made-up second"))
+
+        open.remove(first.stamp.id)
+
+        assertEquals(listOf("made-up second"), texts(world.openReplies()))
+    }
+
+    // Written before an answer had an id: still read, with an id that no send has and that stays the same.
+    @Test
+    fun anEntryWithoutAnIdKeepsItsTextAndStaysApart() {
+        val now = world.now
+        file.writeText(
+            listOf("made-up first", "made-up second").joinToString("") {
+                "$now 7 ${coded("SMS:1:1000")} - ${coded(it)}\n"
+            },
+        )
+
+        val read = world.openReplies().all()
+
+        assertEquals(listOf("made-up first", "made-up second"), read.map { it.text })
+        assertEquals(listOf(now, now), read.map { it.stamp.dateMs })
+        assertTrue(read.all { it.stamp.id < 0 })
+        assertEquals(read.map { it.stamp }, world.openReplies().all().map { it.stamp })
+        open.remove(read.first().stamp.id)
+        assertEquals(listOf("made-up second"), texts(world.openReplies()))
+    }
+
+    private fun coded(text: String) = Base64.getEncoder().encodeToString(text.toByteArray())
 
     // It is not dropped here: the person is told of it first.
     @Test

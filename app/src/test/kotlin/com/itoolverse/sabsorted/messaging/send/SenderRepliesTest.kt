@@ -17,7 +17,7 @@ class SenderRepliesTest {
         val replies = world.sender.replies
         world.databasesThere.userThere = false
 
-        val outcome = runBlocking { replies.settle(Reply(CHAT, listOf(CHAT), TEXT, 1), replies.date()) }
+        val outcome = runBlocking { replies.settle(Reply(CHAT, listOf(CHAT), TEXT, 1), replies.stamp()) }
 
         assertEquals(Replied.KEPT, outcome.end)
         assertFalse(outcome.isSure)

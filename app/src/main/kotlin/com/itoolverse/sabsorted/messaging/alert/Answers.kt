@@ -15,6 +15,7 @@ import com.itoolverse.sabsorted.messaging.send.Replied
 import com.itoolverse.sabsorted.messaging.send.Reply
 import com.itoolverse.sabsorted.messaging.send.ReplyOutcome
 import com.itoolverse.sabsorted.messaging.send.ReplySends
+import com.itoolverse.sabsorted.messaging.send.ReplyStamp
 import com.itoolverse.sabsorted.messaging.send.Sim
 import com.itoolverse.sabsorted.messaging.send.SimAnswer
 
@@ -80,20 +81,20 @@ internal class Answers(
     private val isReduced: () -> Boolean,
 ) {
     /**
-     * The answer just typed, to the message as it was [found]; [noted] is the date of an earlier try of the same.
+     * The answer just typed, to the message as it was [found]; [noted] is the stamp of an earlier try of the same.
      * Returns the chat it is for, as far as that is known, and how it ended.
      */
     suspend fun typed(
         reply: OpenReply,
         sim: NamedSim,
         found: Find,
-        noted: Long?,
+        noted: ReplyStamp?,
         isFirst: Boolean,
     ): Pair<String?, Answered> {
         val before = if (noted == null) Looked.Nothing else replies.look(noted)
         val message = found.answerable()
         var chatKey = reply.chatKey
-        val dateMs = noted ?: reply.dateMs
+        val stamp = noted ?: reply.stamp
         val answered =
             unlessSaved(before) {
                 when {
@@ -101,15 +102,15 @@ internal class Answers(
                         val asked = asked(message, reply.text)
                         chatKey = asked.chatKey
                         if (asked.isToKeep) {
-                            keep(asked, handIn(reply, dateMs))
+                            keep(asked, handIn(reply, stamp))
                         } else {
-                            keptBefore(asked, handIn(reply, dateMs)) ?: send(asked, sim, dateMs, isFirst)
+                            keptBefore(asked, handIn(reply, stamp)) ?: send(asked, sim, stamp, isFirst)
                         }
                     }
 
                     // The store cannot say whether the message is there: the text goes to the chat the alert named.
                     found == Find.Unreadable -> {
-                        keepIn(reply.chatKey, reply.text, handIn(reply, dateMs))
+                        keepIn(reply.chatKey, reply.text, handIn(reply, stamp))
                     }
 
                     // Taken before, and the message is gone since: there is nothing more to say of it.
@@ -125,23 +126,23 @@ internal class Answers(
         return chatKey to answered
     }
 
-    /** An answer an ended process left, saved under [dateMs] if at all: it is kept, and nothing is sent. */
+    /** An answer an ended process left, saved under [stamp] if at all: it is kept, and nothing is sent. */
     suspend fun left(
         reply: OpenReply,
-        dateMs: Long,
+        stamp: ReplyStamp,
     ): Pair<String?, Answered> {
         var chatKey = reply.chatKey
         val answered =
-            unlessSaved(replies.look(dateMs)) {
+            unlessSaved(replies.look(stamp)) {
                 val row = markedKey(reply.tag) as? AlertKey.Row
                 val message = row?.let { find(it) }?.answerable()
                 if (message == null) {
-                    keepIn(reply.chatKey, reply.text, handIn(reply, dateMs))
+                    keepIn(reply.chatKey, reply.text, handIn(reply, stamp))
                 } else {
                     val asked = asked(message, reply.text)
                     chatKey = asked.chatKey
-                    val handIn = handIn(reply, dateMs)
-                    if (asked.isToKeep) keep(asked, handIn) else keptBefore(asked, handIn) ?: keepUnsent(asked, dateMs)
+                    val handIn = handIn(reply, stamp)
+                    if (asked.isToKeep) keep(asked, handIn) else keptBefore(asked, handIn) ?: keepUnsent(asked, stamp)
                 }
             }
         return chatKey to answered
@@ -213,39 +214,39 @@ internal class Answers(
     /** As a send that did not go, in the chat. Nothing is handed over. */
     suspend fun keepUnsent(
         asked: Asked,
-        dateMs: Long,
+        stamp: ReplyStamp,
     ): Answered {
         val reply = Reply(asked.chatKey, asked.recipients, asked.text, null)
-        val end = orNull { replies.settle(reply, dateMs) }
-        return if (end == null || end.end == Replied.LOST) onRecord(dateMs) else Answered.Ended(end)
+        val end = orNull { replies.settle(reply, stamp) }
+        return if (end == null || end.end == Replied.LOST) onRecord(stamp) else Answered.Ended(end)
     }
 
     /** Hands over where [isFirst]; else only settles what an earlier try of the same left. */
     suspend fun send(
         asked: Asked,
         named: NamedSim,
-        dateMs: Long,
+        stamp: ReplyStamp,
         isFirst: Boolean,
     ): Answered {
         val active = runCatching { sims() }.getOrNull()
         val subId = simFor.pick(asked.chatKey, named, active)
         val reply = Reply(asked.chatKey, asked.recipients, asked.text, subId)
-        val tried = orNull { if (isFirst) replies.send(reply, dateMs) else replies.settle(reply, dateMs) }
-        val settled = tried ?: orNull { replies.settle(reply, dateMs) }
+        val tried = orNull { if (isFirst) replies.send(reply, stamp) else replies.settle(reply, stamp) }
+        val settled = tried ?: orNull { replies.settle(reply, stamp) }
         // A send that is still on its way is not told as one that did not go.
-        val saved = if (isFirst && tried != null) null else replies.look(dateMs) as? Looked.Found
+        val saved = if (isFirst && tried != null) null else replies.look(stamp) as? Looked.Found
         val end = saved?.outcome?.takeIf { it.end == Replied.HANDED_ON } ?: settled
         // After a failure on the way, or of an earlier try, it may have gone: only the database can say not.
         val isInDoubt = end == null || (end.end == Replied.LOST && (tried == null || !isFirst))
         return if (end == null || isInDoubt) {
-            onRecord(dateMs)
+            onRecord(stamp)
         } else {
             Answered.Ended(end, isToChoose = isFirst && subId == null && active?.isEmpty() != true)
         }
     }
 
-    private suspend fun onRecord(dateMs: Long): Answered =
-        when (val saved = replies.look(dateMs)) {
+    private suspend fun onRecord(stamp: ReplyStamp): Answered =
+        when (val saved = replies.look(stamp)) {
             is Looked.Found -> Answered.Ended(saved.outcome)
             Looked.Nothing -> Answered.LOST
             Looked.Unknown -> Answered.Unknown
@@ -266,12 +267,12 @@ private suspend fun (suspend (String) -> SimAnswer).pick(
     return subId.takeIf { isTheChats }
 }
 
-// Names one answer to the drafts, so that it is not added twice. By its date, not its text: the same words typed
-// again are another answer.
+// Names one answer to the drafts, so that it is not added twice. By its id, not its text: the same words typed
+// again are another answer. Nor by its date, which the clock can give twice.
 private fun handIn(
     reply: OpenReply,
-    dateMs: Long,
-) = "alert ${reply.tag} ${reply.heard} $dateMs"
+    stamp: ReplyStamp,
+) = "alert ${reply.tag} ${reply.heard} ${stamp.id}"
 
 // [otherwise] only where nothing of the answer is saved yet.
 private suspend fun unlessSaved(
