@@ -330,7 +330,8 @@ internal class MessageChoices(
             column: String,
         ): Long {
             val alone = "SELECT COUNT(*) FROM orphan WHERE print = ? AND $column = 1"
-            val named = "SELECT COUNT(*) FROM note t JOIN file f ON f.n = t.n WHERE f.print = ? AND t.$column = 1"
+            // The file's table outside: else every note would be looked through for each one.
+            val named = "SELECT COUNT(*) FROM file f CROSS JOIN note t ON t.n = f.n WHERE f.print = ? AND t.$column = 1"
             return (scratch.number(alone, print) ?: 0) + (scratch.number(named, print) ?: 0)
         }
     }
