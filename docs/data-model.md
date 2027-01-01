@@ -997,7 +997,7 @@ Restore adds messages that are not already on the phone. It never sends, schedul
 | 7 | Merge decisions, under the writer lock. First match this phone's own unmatched notes to the added messages (`DATA-10`), so what the person did here comes first. Then each decision goes to the message its record number was paired with or added as, over a compatible pair only with the fields that may follow (`DATA-42`); one with no message in the file is matched by `DATA-10` | the added messages | Some merged | Merging again changes nothing |
 | 8 | Sort the added messages, rewrite the alert snapshot, `DONE` | messages and decisions | Unsorted messages show in All | The light pass sorts them |
 
-- **A kill between the insert and the `message` row** leaves the row to the light pass, which cannot know it was restored: a code not older than 24 hours may then ring once.
+- **A kill between the insert and the `message` row** leaves the row to the light pass, which cannot know it was restored: a code not older than 24 hours may then ring once, and a chat whose archive mark is older than the message leaves the archive.
 - **Running twice adds nothing**, because an added message is an exact match the next time. A picture message whose file lacks a part matches the whole message on the phone by the stored `exact_print`, or an earlier restored copy by `content_print`, the exact print of what the file really holds.
 - **No automatic bin removal runs while a restore or import is unfinished.**
 - Restored messages are only ever inbox, sent or failed, so no app will send them. Their SIM is written as unknown.
@@ -1040,9 +1040,11 @@ The fields below follow that page. Whether real files from other tools read well
 - **Times are milliseconds in the file, for SMS and picture messages alike.** Android's store keeps picture message times in seconds, so export multiplies by 1000 and import divides. A time that is missing or 0 is unknown: the message is skipped and counted, never given a made-up date.
 - **Who took part** in a picture message comes from its `addr` entries, which are more reliable than `address`; `address` is used only when there are none. The value `insert-address-token` means this phone's own number and is left out of the chat's members.
 - A part with no `data` was exported without media: the message is added, the part is shown as missing, and it is counted.
-- Skipped and counted, because they are not SMS or picture messages: delivery receipts (`m_type` 134), and chat messages of other services (`s_chat`, or an address ending in `rcs.google.com`).
+- **Characters that XML cannot hold** (control characters, half of a surrogate pair) become U+FFFD, in export and import, and the export counts such messages. Pairing compares the phone's text with the same change made to it, so our own export adds nothing when imported again. The message on the phone is not changed.
+- The word `null` as an attribute value means that there is none. A message whose text really is "null" is written with a character reference.
+- Skipped and counted, because they are not SMS or picture messages: delivery receipts (`m_type` 134) and read reports (135, 136), and chat messages of other services (`s_chat`, or an address ending in `rcs.google.com`).
 - Import uses the same pairing rule as restore, so importing twice adds nothing, and the same resume rules. What it adds is written with `seen`=1, and it makes the `message` rows itself, unsorted, as in `DATA-31` steps 5 and 6. A message that cannot be read is skipped and counted.
-- **Safe parsing (`DATA-33`):** streamed, never loaded whole. A document with a `DOCTYPE` is refused, so there are no outside or expanding entities. One element may take at most 48 MiB and the limits of `DATA-32` apply. Attachment names are never used as paths.
+- **Safe parsing (`DATA-33`):** streamed, never loaded whole. A document with a `DOCTYPE` is refused, so there are no outside or expanding entities. One element may take at most 48 MiB, without the `data` of a part, and the limits of `DATA-32` apply. An attachment over its limit is read past and left out, so that one big video does not refuse a whole file. Reading stops before free storage runs out. Attachment names are never used as paths.
 
 ## Proposed choices
 
