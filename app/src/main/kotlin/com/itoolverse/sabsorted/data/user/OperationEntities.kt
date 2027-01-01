@@ -181,6 +181,8 @@ class RestoreStateRow(
     @ColumnInfo(name = "writing_tr_id") val writingTrId: String? = null,
     val added: Int = 0,
     val skipped: Int = 0,
+    /** How many senders of the file it has put on the blocked list. */
+    @ColumnInfo(name = "blocked_senders") val blockedSenders: Int = 0,
 ) {
     override fun toString() = "RestoreStateRow($operationId)"
 }

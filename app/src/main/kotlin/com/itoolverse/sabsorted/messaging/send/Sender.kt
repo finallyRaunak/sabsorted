@@ -1,6 +1,8 @@
 package com.itoolverse.sabsorted.messaging.send
 
 import com.itoolverse.sabsorted.data.db.DatabaseAccess
+import com.itoolverse.sabsorted.data.identity.OwnNumbers
+import com.itoolverse.sabsorted.data.model.MessageRef
 import com.itoolverse.sabsorted.data.store.MessageStore
 import com.itoolverse.sabsorted.data.store.SendStore
 import com.itoolverse.sabsorted.data.store.SmsAccess
@@ -34,6 +36,9 @@ class Sender(
     private val draftKeys: DraftKeys,
     internal val lock: Mutex = Mutex(),
     internal val departures: Departures = Departures(),
+    ownNumbers: suspend () -> OwnNumbers = { OwnNumbers() },
+    /** Removes the files a send of a picture message names. */
+    deleteFiles: (SendRow) -> Unit = {},
 ) : Sending {
     private val records = SendRecords(databases)
     private val rows = StoreRows(store, records, messages)
@@ -47,6 +52,7 @@ class Sender(
     private val batch = Batch(records, rows, handOver, undoing)
     private val retrying = Retry(records, rows, handOver, results)
     private val recovery = SendRecovery(records, rows, store, messages)
+    private val forgetting = Forgetting(records, messages, ownNumbers, deleteFiles)
     private val owner = UUID.randomUUID().toString()
 
     /** The country that the recipients of a message on [subId] are read with. Null when it cannot be told. */
@@ -115,6 +121,15 @@ class Sender(
             if (isHanded && subId != null) records.send(sendId)?.let { sims.remember(it.chatKey, subId) }
             isHanded
         }
+
+    /**
+     * Before the message at [ref] whose print is [exactPrint] is deleted for good: ends its sends. After
+     * [Forgotten.FORGOTTEN] the caller has the alerts of sends looked at.
+     */
+    suspend fun forget(
+        ref: MessageRef,
+        exactPrint: String,
+    ): Forgotten = locked { forgetting.run(ref, exactPrint) }
 
     /** True when the text is back in the box. */
     suspend fun undo(sendId: Long): Boolean = undoWaits.undo(sendId)

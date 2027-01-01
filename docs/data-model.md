@@ -42,7 +42,7 @@ In short: Android keeps the messages, SabSorted keeps notes about them, and when
 
 | Now, against "last seen" | What happens to automatic bin removal |
 |------|------|
-| More than 7 days later | Suspended (`purge_suspended`) until the person opens the recycle bin or confirms the limit. Removal then waits for the next run |
+| More than 7 days later | Suspended (`purge_suspended`) until the person opens the recycle bin or confirms the limit. Removal then waits for the next run. A hold starts too, as in the next row, so that no code is taken for a day old by the wrong time |
 | Earlier, or 1 to 7 days later | A hold starts: `jump_seen_at` is set to now, with time since boot, and nothing is removed until a day after it. Any further jump starts it again, or two jumps could pass for a day. While the phone was not restarted the day is measured by time since boot. The first removal run at least a day after it goes ahead and clears it |
 | Otherwise | Nothing changes |
 
@@ -50,7 +50,7 @@ In short: Android keeps the messages, SabSorted keeps notes about them, and when
 
 So the first start after a jump never removes anything.
 
-A step back is stored in `phone_state`: the time the clock went to and the time it came from (after several, the lowest and the first). It has moved forward again at any forward step against time since boot or, after a restart, once it is past the time it came from. Anything binned in between then has `bin_at` set to that moment, so its days count from no earlier than the correction, and the stored step is cleared **(Proposed)**. Otherwise it could be due as soon as the clock is right.
+A step back is stored in `phone_state`: the time the clock went to and the time it came from (after several, the lowest and the first). It has moved forward again at any forward step against time since boot or, after a restart, once it is past the time it came from. After a restart, a forward step that does not get that far also counts as a correction for what was binned in between, and the stored step stays until the clock is past it. Anything binned in between then has `bin_at` set to that moment, so its days count from no earlier than the correction, and the stored step is cleared **(Proposed)**. Otherwise it could be due as soon as the clock is right.
 
 ## Kinds of data
 
@@ -284,7 +284,7 @@ The database holds `message_decision`, `chat_decision`, `sender_rule`, `sender_c
 | `draft` | `chat_key`, `recipients`, `body`, `attachment_files`, `sim_slot`, `updated_at` | key `chat_key` |
 | `mms_download` | `operation_id`, `provider_id`, `transaction_id`, `content_location`, `sim_sub_id`, `write_id`, `state`, `expires_at`, `pdu_file` (of the current attempt), `is_reported` (Android said it is whole), `asked_elapsed`, `boot_count`, `new_provider_id`, `code_alerted`, `ack_state` | key `operation_id`; unique (`provider_id`) |
 | `delete_item` | `operation_id`, `decision_id`, `kind`, `provider_id`, `exact_print`, `automatic`, `bin_at`, `started`, `done` | key (`operation_id`, `decision_id`) |
-| `restore_state` | `operation_id`, `source` (`BACKUP`, `XML`), `file_uri`, `header_hash`, `wrapped_key` (empty without a passphrase), `with_settings`, `messages_only`, `writing_record`, `writing_tr_id`, `added`, `skipped` | key `operation_id` |
+| `restore_state` | `operation_id`, `source` (`BACKUP`, `XML`), `file_uri`, `header_hash`, `wrapped_key` (empty without a passphrase), `with_settings`, `messages_only`, `writing_record`, `writing_tr_id`, `added`, `skipped`, `blocked_senders` (how many senders of the file are newly blocked) | key `operation_id` |
 | `backup_file` | `seq` (running number), `name`, `uri`, `created_at`, `message_count`, `verified_at`, `needs_answer`, `protected` (made with a passphrase) | key `seq`; unique `name` |
 | `chat_sim` | `chat_key`, `sim_slot`, `sim_sub_id` | key `chat_key` |
 
@@ -731,6 +731,8 @@ With "Delete old codes" on, the same two moments set `bin_at` on messages in the
 - **Never delete an SMS through its own address** (`content://sms/<id>`): Android then [ignores the selection](https://android.googlesource.com/platform/packages/providers/TelephonyProvider/+/refs/heads/android17-release/src/com/android/providers/telephony/SmsProvider.java) and deletes whatever has that id. This holds for every delete in this document. Phase 2 checks that a wrong selection deletes nothing.
 - Mismatch at step 2: **no delete**. Match the entry again by `DATA-10`. Its days start anew, so this run never deletes it.
 - Restored from the bin, or binned again, since the item was made: the item is dropped.
+- The last look at the decision and the limit, saving `started` and the delete are one step for every decision of the person: taking a message out of the bin comes before all of it, or after the message is gone **(Proposed)**.
+- "Delete old codes" looks at the star, `kept_at` and the correction in the same transaction that sets `bin_at`.
 - Without the role: `PAUSED`.
 
 | After "Delete forever" | State |
@@ -1004,6 +1006,9 @@ Restore adds messages that are not already on the phone. It never sends, schedul
 - **Among identical messages, a restore never leaves more binned, spam or archived than the file or the phone had**, so a run that was cut off cannot hide the second of two.
 - **Every bin entry a restore applies counts its days from the moment it is written to this phone**, whether the message was added or already on the phone, and whatever the settings **(Proposed)**. Resuming or running it again does not extend the time, because the phone then has its own note. An entry already on this phone, for a message the restore brought back, is matched again and also starts anew (`DATA-10`). So a restore never leads straight to a delete.
 - Decisions are merged field by field, and the phone's value wins. **A cleared field is a value:** if the phone already has a note for a message (with `decided_at` set), chat or sender, its star, bin, archive, correction, spam mark and "Not spam" fields all stay as they are, even when empty. The file's apply only where the phone has no such note, and are written with the file's `decided_at`. A removed rule or list entry on the phone also wins. Spam rules are matched by type and value, never by `id`. Sender corrections are merged row by row, by sender and `created_at`; an older row still open ends where the next one begins. If a sender would end up both blocked and trusted, the later choice wins. A recorded `country` the phone lacks comes from the file, and keys are kept as stored in the file. Settings and category order from the file are applied only if the person ticks it **(Proposed)**; if not applied, automatic bin removal is suspended (`DATA-40`).
+- **Blocked senders come back too**, also where this phone already shows their messages: blocking is the person's own act. Those messages go to Blocked, where they are kept, and the result names how many senders are blocked now **(Proposed)**. Spam rules of a file never move a message that already shows here.
+- Sender lists and rules are merged before the messages are added, so an added message has its place from its first moment; notes on messages are merged after.
+- A `send` record of the file goes only to a message this restore added, never to one that was already here.
 - A damaged newest file is reported and the older one offered, also when it shows as "Wrong passphrase, or the file is damaged". Only on the person's say-so is anything taken from a damaged file, and then **only messages that are complete**: no decisions, lists or settings, so nothing can be hidden or deleted by half a file.
 
 ### Limits against a hostile file (`DATA-32`)

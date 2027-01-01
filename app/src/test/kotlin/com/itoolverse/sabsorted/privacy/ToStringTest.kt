@@ -38,6 +38,7 @@ private val MAY_BE_SAID: Map<String, String> =
         "messaging.alert.Counted.tag" to "an alert's tag: ids and times",
         "messaging.alert.Board\$InHand.tag" to "an alert's tag: ids and times",
         "messaging.alert.Board\$InHand.group" to "a keyed hash of the chat",
+        "backup.xml.XmlLimits.addresses" to "how many addresses are read at most, a fixed number",
     )
 
 /** The fields that no value can be made for, each with why nothing of a message can be said through it. */

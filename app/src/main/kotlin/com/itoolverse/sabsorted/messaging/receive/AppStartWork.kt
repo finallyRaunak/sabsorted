@@ -35,16 +35,30 @@ class AppStartWork(
     suspend fun run(step: StartStepName) {
         when (step) {
             StartStepName.HELD -> calls.heldRetries()
+
             StartStepName.RESERVE -> calls.reserve()
+
             StartStepName.CLOCK -> clock().note()
+
             StartStepName.FLOOR -> floor().keep()
+
             StartStepName.MISSED -> isMissedWhole = missed().run()
+
             StartStepName.SENDS -> sending().recover()
+
             StartStepName.DOWNLOADS -> pictures().recover()
+
             StartStepName.DATA -> calls.data()
+
+            // Their work comes with removal, restore and backup.
+            StartStepName.REMOVALS, StartStepName.RESTORE, StartStepName.BACKUPS -> Unit
+
             StartStepName.SNAPSHOT -> calls.snapshot()
+
             StartStepName.APP_OPENED -> calls.appOpened()
+
             StartStepName.AFTER_SORTING -> afterSorting().run(null)
+
             StartStepName.STORAGE -> storage().check()
         }
     }
