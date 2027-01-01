@@ -1,5 +1,6 @@
 package com.itoolverse.sabsorted.backup.run
 
+import androidx.room3.useWriterConnection
 import androidx.room3.withWriteTransaction
 import com.itoolverse.sabsorted.backup.BrokenStore
 import com.itoolverse.sabsorted.backup.FakeContent
@@ -31,6 +32,7 @@ import com.itoolverse.sabsorted.data.settings.SettingsRepository
 import com.itoolverse.sabsorted.data.store.PhoneClock
 import com.itoolverse.sabsorted.data.store.SmsAccess
 import com.itoolverse.sabsorted.data.sync.FakePhoneState
+import com.itoolverse.sabsorted.data.user.OperationState
 import com.itoolverse.sabsorted.data.user.UserDatabase
 import com.itoolverse.sabsorted.messaging.fake.FakeMessageAlerts
 import kotlinx.coroutines.Dispatchers
@@ -135,10 +137,14 @@ class BackupWorld : ExternalResource() {
     val content = FakeContent()
     val folder = FakeFolder()
     val settings = FakeSettings()
+    val spool get() = temporary.root.resolve("spool")
     val phone = FakePhoneState()
     val alerts = FakeMessageAlerts()
     val notes = MemoryNotes()
     var now = START
+
+    /** Told at each look at the time. */
+    var onNow: () -> Unit = {}
     var hasRole = true
     var ownNumbers = OwnNumbers()
 
@@ -159,6 +165,8 @@ class BackupWorld : ExternalResource() {
 
     override fun before() {
         temporary.create()
+        // A phone with no message makes no backup.
+        messages(1)
         start()
     }
 
@@ -180,7 +188,7 @@ class BackupWorld : ExternalResource() {
                 content,
                 StoredUnsentStates(databases),
                 { ownNumbers },
-                temporary.root.resolve("spool"),
+                spool,
             )
         parts =
             RunnerParts(
@@ -196,7 +204,7 @@ class BackupWorld : ExternalResource() {
                 BackupAlerts({ alerts }, phone),
                 Locks(),
                 object : PhoneClock {
-                    override fun nowMs() = now
+                    override fun nowMs() = now.also { onNow() }
 
                     override fun zone(): ZoneId = ZoneOffset.UTC
                 },
@@ -212,6 +220,25 @@ class BackupWorld : ExternalResource() {
     fun messages(count: Int) {
         store.clear()
         repeat(count) { store.add(storedSms(id = it + 1L, body = "Made-up message ${it + 1}")) }
+    }
+
+    /** The operation and state of a restore of [uri], as its lane saves them. */
+    fun restoreOf(
+        uri: String,
+        hash: String,
+        state: OperationState,
+    ) = db { db ->
+        db.useWriterConnection { connection ->
+            val operation =
+                "INSERT OR REPLACE INTO operation (id, type, state, created_at, updated_at, attempts) " +
+                    "VALUES (9, 'RESTORE', '${state.name}', 0, 0, 0)"
+            connection.usePrepared(operation) { it.step() }
+            val restore =
+                "INSERT OR REPLACE INTO restore_state (operation_id, source, file_uri, header_hash, " +
+                    "with_settings, messages_only, added, skipped, blocked_senders) " +
+                    "VALUES (9, 'BACKUP', '$uri', '$hash', 0, 0, 0, 0, 0)"
+            connection.usePrepared(restore) { it.step() }
+        }
     }
 
     fun remove(id: Long) = store.remove(MessageRef(MessageKind.SMS, id))

@@ -624,6 +624,134 @@ class DeleteForeverTest {
             assertEquals(RemovalEnd(removed = 2), end)
         }
 
+    @Test
+    fun `when the look before a delete gets no answer, the backup is stopped all the same`() =
+        runBlocking<Unit> {
+            val message = world.arrive(1)
+            world.binned(message)
+            // A backup has copied the message and is not done: stopped, it reads again.
+            val copied = world.bodies()
+            var isStopped = false
+            world.onPause = { isStopped = true }
+            sync.store.failNext = 1
+
+            val end = world.delete(message)
+
+            assertEquals(RemovalEnd(removed = 1), end)
+            assertEquals(1, world.pauses)
+            val published = if (isStopped) world.bodies() else copied
+            assertTrue(published.isEmpty())
+        }
+
+    @Test
+    fun `when the look before a delete fails, the backup is stopped all the same`() =
+        runBlocking<Unit> {
+            val message = world.arrive(1)
+            world.binned(message)
+            var isFailed = false
+            world.before = {
+                if (it == "read" && !isFailed) {
+                    isFailed = true
+                    error("made up")
+                }
+            }
+
+            var end = RemovalEnd()
+            world.watched { end = world.delete(message) }
+
+            assertTrue(isFailed)
+            assertEquals(RemovalEnd(removed = 1), end)
+            assertEquals(1, world.pauses)
+        }
+
+    @Test
+    fun `a message that could be deleted only after the first look waits for the next run`() =
+        runBlocking<Unit> {
+            val whole = storedMms(id = 3, parts = listOf(filePart(0, "ab12")))
+            sync.arrive(whole)
+            world.binned(whole)
+            val unread = storedMms(id = 3, parts = listOf(filePart(0, null, byteLength = 0)))
+            sync.store.replace(whole.ref, unread)
+            var reads = 0
+            world.before = {
+                if (it == "read" && ++reads == 2) sync.store.replace(whole.ref, whole)
+            }
+
+            var end = RemovalEnd()
+            world.watched { end = world.delete(whole) }
+
+            assertEquals(RemovalEnd(waiting = 1), end)
+            assertEquals(0, world.pauses)
+            assertEquals(0, world.ended)
+            assertTrue(world.forgotten.isEmpty())
+            assertTrue(world.deleted.isEmpty())
+
+            world.removal.recover()
+
+            assertEquals(1, world.pauses)
+            assertEquals(listOf(whole.ref), world.deleted)
+        }
+
+    @Test
+    fun `a later unfinished removal that can go stops the backup though the first cannot`() =
+        runBlocking<Unit> {
+            val first = world.arrive(1)
+            val second = world.arrive(2)
+            world.binned(first, second)
+            world.sends = { Forgotten.SENDING }
+            world.delete(first)
+            world.pass(1)
+            world.delete(second)
+            sync.store.remove(first.ref)
+            world.sends = { Forgotten.NONE }
+            val pauses = world.pauses
+
+            world.removal.recover()
+
+            assertEquals(pauses + 1, world.pauses)
+            assertEquals(listOf(second.ref), world.deleted)
+        }
+
+    @Test
+    fun `an item past the first hundred that can go stops the backup`() =
+        runBlocking<Unit> {
+            val messages = (1L..101L).map { world.arrive(it) }
+            world.binned(*messages.toTypedArray())
+            world.sends = { Forgotten.SENDING }
+            world.delete(*messages.toTypedArray())
+            val work = world.work().single()
+            val last =
+                sync.user
+                    .removals()
+                    .open(work.id, Long.MIN_VALUE, messages.size)
+                    .last()
+            messages.filter { it.ref.id != last.providerId }.forEach { sync.store.remove(it.ref) }
+            world.sends = { Forgotten.NONE }
+
+            world.removal.recover()
+
+            assertEquals(listOf(last.providerId), world.deleted.map { it.id })
+        }
+
+    @Test
+    fun `an item held by a restore stops no backup`() =
+        runBlocking<Unit> {
+            world.confirmed()
+            val message = world.arrive(1)
+            world.binned(message)
+            world.pass(31 * DAY)
+            world.sends = { Forgotten.SENDING }
+            world.removal.emptyDue()
+            world.sends = { Forgotten.NONE }
+            world.isRestoring = true
+            val pauses = world.pauses
+
+            world.removal.recover()
+
+            assertEquals(pauses, world.pauses)
+            assertEquals(1, world.work().size)
+        }
+
     private fun repository() =
         StoredDecisionRepository(sync.databases, sync.decisions, sync.catchUp, { _, write -> write() }, {})
 }

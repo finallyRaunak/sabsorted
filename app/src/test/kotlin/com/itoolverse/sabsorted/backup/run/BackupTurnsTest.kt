@@ -188,6 +188,7 @@ class BackupTurnsTest {
 
     @Test
     fun `a note made while a part could not be read still names its message`() {
+        world.messages(0)
         val picture = world.content.filePart(1, 0, byteArrayOf(1, 2, 3))
         val text = textPart(1, "Made-up words")
         world.content.plainPart(1, 1)
@@ -321,6 +322,7 @@ class BackupTurnsTest {
 
     @Test
     fun `a note of a country alone names its message too`() {
+        world.messages(0)
         val picture = world.content.filePart(1, 0, byteArrayOf(1, 2, 3))
         val text = textPart(1, "Made-up words")
         world.content.plainPart(1, 1)

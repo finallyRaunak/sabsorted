@@ -254,6 +254,8 @@ class RestoreWatchedTest {
 
             restore()
 
-            assertEquals(null, noteOf(messages().single().ref)?.binAt)
+            val (other, ofFile) = messages().partition { it.dateMs == TIME + 91_000 }
+            assertEquals(null, noteOf(other.single().ref)?.binAt)
+            assertEquals(1, ofFile.size)
         }
 }

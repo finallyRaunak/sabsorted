@@ -43,9 +43,14 @@ internal class CountingWrapper(
         type: Class<T>,
         part: T,
     ): T =
-        type.cast(
-            Proxy.newProxyInstance(type.classLoader, arrayOf(type), Handler(type.simpleName, part)),
-        )!!
+        if (type.isInterface) {
+            type.cast(
+                Proxy.newProxyInstance(type.classLoader, arrayOf(type), Handler(type.simpleName, part)),
+            )!!
+        } else {
+            // A shrunk build makes one class of an interface and its only implementation: then nothing is counted.
+            part
+        }
 
     // A plan that cannot be removed is not used: it would end every process after this one too.
     private fun takePlan(): List<Rule> {

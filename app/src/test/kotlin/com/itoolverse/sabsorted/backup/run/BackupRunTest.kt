@@ -1,6 +1,5 @@
 package com.itoolverse.sabsorted.backup.run
 
-import androidx.room3.useWriterConnection
 import com.itoolverse.sabsorted.backup.file.BackupReader
 import com.itoolverse.sabsorted.backup.file.BackupRecord
 import com.itoolverse.sabsorted.data.fake.storedMms
@@ -51,7 +50,7 @@ class BackupRunTest {
         assertEquals(3, file.count { it is BackupRecord.Sms })
         assertTrue(file.first() is BackupRecord.Manifest)
         assertEquals(OperationState.DONE, world.operation()?.state)
-        assertEquals(2, world.notes.counts.value.notSaved)
+        assertEquals(2, record.notSaved)
         assertTrue(world.notes.counts.value.lastBytes > 0)
     }
 
@@ -170,7 +169,7 @@ class BackupRunTest {
         world.messages(10)
         world.run()
         world.nextDay()
-        world.messages(0)
+        world.messages(1)
         repeat(4) { world.nextDay() }
 
         assertEquals(listOf(1L, 2L, 5L, 6L), world.records().map { it.seq })
@@ -216,7 +215,7 @@ class BackupRunTest {
         world.messages(10)
         world.run()
         world.nextDay()
-        world.messages(0)
+        world.messages(1)
         world.nextDay()
         world.nextDay()
     }
@@ -225,7 +224,7 @@ class BackupRunTest {
     fun `the file an unfinished restore reads is kept, by its address or by what it holds`() {
         world.run()
         val first = world.newest()
-        restoreOf(first, "made-up", OperationState.PAUSED)
+        world.restoreOf(first, "made-up", OperationState.PAUSED)
         world.nextDay()
         world.nextDay()
         assertNotNull(world.folder.files[first])
@@ -238,40 +237,22 @@ class BackupRunTest {
                         .bytes
                         .inputStream(),
                 ).hash
-        restoreOf("elsewhere", hash.joinToString("") { "%02x".format(it) }, OperationState.PAUSED)
+        world.restoreOf("elsewhere", hash.joinToString("") { "%02x".format(it) }, OperationState.PAUSED)
         world.nextDay()
         assertNotNull(world.folder.files[first])
 
-        restoreOf("elsewhere", "made-up", OperationState.DONE)
+        world.restoreOf("elsewhere", "made-up", OperationState.DONE)
         world.nextDay()
         assertNull(world.folder.files[first])
     }
 
-    private fun restoreOf(
-        uri: String,
-        hash: String,
-        state: OperationState,
-    ) = world.db { db ->
-        db.useWriterConnection { connection ->
-            val operation =
-                "INSERT OR REPLACE INTO operation (id, type, state, created_at, updated_at, attempts) " +
-                    "VALUES (9, 'RESTORE', '${state.name}', 0, 0, 0)"
-            connection.usePrepared(operation) { it.step() }
-            val restore =
-                "INSERT OR REPLACE INTO restore_state (operation_id, source, file_uri, header_hash, " +
-                    "with_settings, messages_only, added, skipped, blocked_senders) " +
-                    "VALUES (9, 'BACKUP', '$uri', '$hash', 0, 0, 0, 0, 0)"
-            connection.usePrepared(restore) { it.step() }
-        }
-    }
-
     @Test
     fun `a restore that is going on holds the backup off, and one that waits does not`() {
-        restoreOf("made-up", "made-up", OperationState.RUNNING)
+        world.restoreOf("made-up", "made-up", OperationState.RUNNING)
         assertEquals(failed(BackupProblem.RESTORE_RUNNING), world.run(RunReason.WEEKLY))
         assertTrue(problems().isEmpty())
 
-        restoreOf("made-up", "made-up", OperationState.PAUSED)
+        world.restoreOf("made-up", "made-up", OperationState.PAUSED)
         assertEquals(RunEnd.Done, world.run(RunReason.WEEKLY))
     }
 
@@ -503,6 +484,6 @@ class BackupRunTest {
         world.nextDay()
 
         assertTrue(world.records().last().needsAnswer)
-        assertEquals(6, world.notes.counts.value.unreadable)
+        assertEquals(6, world.records().last().unreadable)
     }
 }

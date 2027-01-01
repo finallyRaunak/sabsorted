@@ -39,7 +39,10 @@ internal class ContentRead(
     unsent: UnsentStates,
     private val ownNumbers: OwnNumbers,
     private val spool: File,
-    private val each: suspend (ContentMessage) -> Unit,
+    /** The ids to read up to, or null for all there are now. */
+    private val upTo: HighestIds?,
+    /** Null to count only: no record is made and nothing is copied. */
+    private val each: (suspend (ContentMessage) -> Unit)?,
 ) {
     private val records = ContentRecords(content, unsent, ownNumbers, spool)
     private val seen = KINDS.associateWith { HashSet<Long>() }
@@ -48,9 +51,10 @@ internal class ContentRead(
     private var leftOut = 0
     private var notDownloaded = 0
     private var unreadable = 0
+    private var tooLong = 0
 
     suspend fun run(): ContentEnd {
-        val highest = store.highestIds().value()
+        val highest = upTo ?: store.highestIds().value()
         // One that is downloaded meanwhile is a new row above the highest id, and its notice is gone.
         val notices = content.notices().value().filter { it <= highest.mms }
         KINDS.forEach { kind -> pages(kind, highest.of(kind)) { take(kind, it.map { stub -> stub.ref.id }) } }
@@ -64,7 +68,7 @@ internal class ContentRead(
             }
         }
         notDownloaded += notices.count { it !in seen.getValue(MessageKind.MMS) }
-        return ContentEnd.Done(messages, leftOut, notDownloaded, unreadable)
+        return ContentEnd.Done(messages, leftOut, notDownloaded, unreadable, tooLong)
     }
 
     // A draft that has been sent or has failed since is a message now.
@@ -77,8 +81,6 @@ internal class ContentRead(
                 val id = it.ref.id
                 id !in seen.getValue(kind) || (id in drafts.getValue(kind) && it.box != MessageBox.DRAFT)
             }.map { it.ref.id }
-
-    private fun HighestIds.of(kind: MessageKind) = if (kind == MessageKind.SMS) sms else mms
 
     // Each page starts after the last id read, never at a position, so that a removal moves nothing past us.
     private suspend fun pages(
@@ -197,17 +199,32 @@ internal class ContentRead(
                 notDownloaded++
             }
 
-            else -> {
-                val prepared = records.of(messages + 1, message, rows.orEmpty())
+            each == null -> {
                 messages++
-                leftOut += prepared.leftOut
-                each(ContentMessage(prepared.record, prepared.parts, message, ownNumbers))
-                // What was set aside for this message has served.
-                spool.deleteRecursively()
+            }
+
+            else -> {
+                give(message, rows.orEmpty(), each)
             }
         }
     }
+
+    private suspend fun give(
+        message: StoredMessage,
+        rows: List<ContentPart>,
+        to: suspend (ContentMessage) -> Unit,
+    ) {
+        val prepared = records.of(messages + 1, message, rows)
+        messages++
+        leftOut += prepared.leftOut
+        if (prepared.isTooLong) tooLong++
+        to(ContentMessage(prepared.record, prepared.parts, message, ownNumbers))
+        // What was set aside for this message has served.
+        spool.deleteRecursively()
+    }
 }
+
+private fun HighestIds.of(kind: MessageKind) = if (kind == MessageKind.SMS) sms else mms
 
 private enum class Attempt { TAKEN, NOT_GIVEN, CHANGED }
 

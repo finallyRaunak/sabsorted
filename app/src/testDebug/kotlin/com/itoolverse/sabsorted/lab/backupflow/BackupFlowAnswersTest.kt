@@ -66,6 +66,8 @@ class BackupFlowAnswersTest {
 
         assertEquals("PAUSED" to "NO_FOLDER", paused["end"] to paused["problem"])
         assertEquals("FAILED" to "WRITE_FAILED", failed["end"] to failed["problem"])
+        val full = backupAnswer(RunEnd.Failed(BackupProblem.LOW_WORKING_STORAGE), emptyList())
+        assertEquals("PAUSED", full["end"])
         assertEquals("FAILED", backupAnswer(RunEnd.Busy, emptyList())["end"])
         assertEquals("FAILED", backupAnswer(RunEnd.NotWanted, emptyList())["end"])
         assertEquals("FAILED", backupAnswer(null, emptyList())["end"])

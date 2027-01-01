@@ -54,9 +54,8 @@ class BackupAgainTest {
         )
 
     @Test
-    fun `a backup that a process left is made again once, off or on`() {
+    fun `a backup that a process left is made again once`() {
         world.messages(2)
-        isOff()
         dies()
 
         atStart()
@@ -67,6 +66,18 @@ class BackupAgainTest {
         assertEquals(RunEnd.NotWanted, world.run(RunReason.AGAIN))
         atStart()
         assertEquals(1, jobs.again)
+    }
+
+    @Test
+    fun `with the switch off what was left is not made again`() {
+        world.messages(2)
+        isOff()
+        dies()
+        atStart()
+
+        assertEquals(RunEnd.NotWanted, world.run(RunReason.AGAIN))
+
+        assertTrue(world.records().isEmpty())
     }
 
     @Test
@@ -180,7 +191,9 @@ class BackupAgainTest {
     @Test
     fun `of a record without a size the file is read through`() {
         threeGood()
-        world.write { db -> db.backups().all().forEach { db.backups().update(it.copy(bytes = null)) } }
+        world.write { db ->
+            db.backups().all().forEach { db.backups().update(it.copy(bytes = null, digest = null)) }
+        }
         cut(3)
 
         runBlocking { world.runner.cleanUp() }

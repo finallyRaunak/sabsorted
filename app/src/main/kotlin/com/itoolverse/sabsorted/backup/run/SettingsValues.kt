@@ -15,7 +15,10 @@ import com.itoolverse.sabsorted.data.settings.read
 
 private const val LIST_SEPARATOR = ","
 
-/** Every setting of [SETTINGS_FIELDS], by its name. What is not set is left out. */
+/**
+ * Every setting of [SETTINGS_FIELDS], by its name. What is not set is left out. An empty value is written, so that
+ * what was cleared is told apart from what a file does not hold.
+ */
 fun settingsValues(settings: AppSettings): Map<String, String> {
     val preferences = mutablePreferencesOf()
     SETTINGS_FIELDS.forEach { it.writeAlways(settings, preferences) }
@@ -23,7 +26,6 @@ fun settingsValues(settings: AppSettings): Map<String, String> {
         .asMap()
         .mapKeys { it.key.name }
         .mapValues { (_, value) -> if (value is Set<*>) value.joinToString(LIST_SEPARATOR) else value.toString() }
-        .filterValues { it.isNotEmpty() }
 }
 
 /**
@@ -38,7 +40,7 @@ fun settingsOf(values: Map<String, String>): AppSettings {
             { it.toBooleanStrictOrNull() },
             { it.toIntOrNull() },
             { it.toLongOrNull() },
-            { it.split(LIST_SEPARATOR).toSet() },
+            { it.split(LIST_SEPARATOR).filter(String::isNotEmpty).toSet() },
         )
     return readings.fold(AppSettings()) { settings, reading ->
         val preferences = mutablePreferencesOf()

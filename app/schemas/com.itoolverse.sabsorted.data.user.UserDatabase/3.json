@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 3,
-    "identityHash": "c5515e793b60ed1b2e08492c49a913c6",
+    "identityHash": "90a37776b2fb088da37ecb8e82f28278",
     "entities": [
       {
         "tableName": "message_decision",
@@ -983,7 +983,7 @@
       },
       {
         "tableName": "restore_state",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`operation_id` INTEGER NOT NULL, `source` TEXT NOT NULL, `file_uri` TEXT NOT NULL, `header_hash` TEXT NOT NULL, `wrapped_key` BLOB, `with_settings` INTEGER NOT NULL, `messages_only` INTEGER NOT NULL, `writing_record` INTEGER, `writing_tr_id` TEXT, `added` INTEGER NOT NULL, `skipped` INTEGER NOT NULL, `blocked_senders` INTEGER NOT NULL, PRIMARY KEY(`operation_id`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`operation_id` INTEGER NOT NULL, `source` TEXT NOT NULL, `file_uri` TEXT NOT NULL, `header_hash` TEXT NOT NULL, `wrapped_key` BLOB, `with_settings` INTEGER NOT NULL, `messages_only` INTEGER NOT NULL, `writing_record` INTEGER, `writing_tr_id` TEXT, `added` INTEGER NOT NULL, `skipped` INTEGER NOT NULL, `blocked_senders` INTEGER NOT NULL, `already_here` INTEGER, PRIMARY KEY(`operation_id`))",
         "fields": [
           {
             "fieldPath": "operationId",
@@ -1053,6 +1053,11 @@
             "columnName": "blocked_senders",
             "affinity": "INTEGER",
             "notNull": true
+          },
+          {
+            "fieldPath": "alreadyHere",
+            "columnName": "already_here",
+            "affinity": "INTEGER"
           }
         ],
         "primaryKey": {
@@ -1064,7 +1069,7 @@
       },
       {
         "tableName": "backup_file",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`seq` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `uri` TEXT, `created_at` INTEGER NOT NULL, `message_count` INTEGER, `verified_at` INTEGER, `needs_answer` INTEGER NOT NULL, `protected` INTEGER NOT NULL, `bytes` INTEGER)",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`seq` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `uri` TEXT, `created_at` INTEGER NOT NULL, `message_count` INTEGER, `verified_at` INTEGER, `needs_answer` INTEGER NOT NULL, `protected` INTEGER NOT NULL, `bytes` INTEGER, `digest` TEXT, `left_out_parts` INTEGER, `not_downloaded` INTEGER, `not_saved` INTEGER, `unreadable` INTEGER, `too_long` INTEGER, `choices_left_out` INTEGER)",
         "fields": [
           {
             "fieldPath": "seq",
@@ -1115,6 +1120,41 @@
             "fieldPath": "bytes",
             "columnName": "bytes",
             "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "digest",
+            "columnName": "digest",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "leftOutParts",
+            "columnName": "left_out_parts",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "notDownloaded",
+            "columnName": "not_downloaded",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "notSaved",
+            "columnName": "not_saved",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "unreadable",
+            "columnName": "unreadable",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "tooLong",
+            "columnName": "too_long",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "choicesLeftOut",
+            "columnName": "choices_left_out",
+            "affinity": "INTEGER"
           }
         ],
         "primaryKey": {
@@ -1138,7 +1178,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'c5515e793b60ed1b2e08492c49a913c6')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '90a37776b2fb088da37ecb8e82f28278')"
     ]
   }
 }

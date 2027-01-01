@@ -72,6 +72,68 @@ class XmlSourceTest {
         assertEquals(senders, read(*senders.map { sms(address = it) }.toTypedArray()).sms.map { it.address })
     }
 
+    private fun textPartAt(
+        seq: String?,
+        text: String,
+    ) = "<part ${seq?.let { "seq=\"$it\"" }.orEmpty()} ct=\"text/plain\" text=\"$text\" />"
+
+    private fun texts(vararg parts: String) =
+        read(mms(parts.joinToString(""))).mms.single().let { one ->
+            assertEquals(one.parts.indices.toList(), one.parts.map { it.index })
+            one.parts.map { it.text }
+        }
+
+    @Test
+    fun partsStandInTheOrderOfTheirNumbers() {
+        assertEquals(listOf("First", "Second"), texts(textPartAt("1", "Second"), textPartAt("0", "First")))
+        val layoutLast = texts(textPartAt("0", "b"), textPartAt("2", "c"), textPartAt("-1", "a"))
+        assertEquals(listOf("a", "b", "c"), layoutLast)
+    }
+
+    @Test
+    fun partsOfOneNumberOrNoneKeepTheOrderOfTheFile() {
+        assertEquals(listOf("x", "y", "z"), texts(textPartAt("0", "x"), textPartAt("0", "y"), textPartAt("0", "z")))
+        // As Android stores a part that was given no number: as 0.
+        val mixed = texts(textPartAt("1", "c"), textPartAt(null, "a"), textPartAt("none", "b"))
+        assertEquals(listOf("a", "b", "c"), mixed)
+    }
+
+    @Test
+    fun aLayoutWithNoNumberKeepsItsPlaceInTheFile() {
+        fun layout(number: String?) =
+            "<part ${number?.let { "seq=\"$it\"" }.orEmpty()} ct=\"application/smil\" text=\"s\" />"
+        val first = textPartAt("0", "a")
+        val second = textPartAt("1", "b")
+
+        assertEquals(listOf("s", "a", "b"), texts(layout(null), first, second))
+        assertEquals(listOf("a", "s", "b"), texts(first, layout(null), second))
+        assertEquals(listOf("a", "b", "s"), texts(first, second, layout(null)))
+        // A number of its own places it, wherever it stands.
+        assertEquals(listOf("s", "a", "b"), texts(first, second, layout("-1")))
+        assertEquals(listOf("a", "s", "b"), texts(first, second, layout("0")))
+    }
+
+    @Test
+    fun theBytesOfAPartMoveWithIt() {
+        fun data(
+            seq: Int,
+            bytes: ByteArray,
+        ) = "<part seq=\"$seq\" ct=\"image/jpeg\" data=\"${base64(bytes)}\" />"
+        val first = bytes(70_000)
+        val second = bytes(9)
+        val left = "<part seq=\"1\" ct=\"video/mp4\" />"
+
+        val got = read(mms(data(2, second) + left + data(0, first)))
+
+        val parts = got.mms.single().parts
+        assertEquals(listOf("image/jpeg", "video/mp4", "image/jpeg"), parts.map { it.type })
+        assertEquals(listOf(false, true, false), parts.map { it.leftOut })
+        assertArrayEquals(first, got.content(1, 0))
+        assertArrayEquals(second, got.content(1, 2))
+        // The bytes follow their message in the order of its parts.
+        assertEquals(listOf(0, 0, 2), got.records.filterIsInstance<BackupRecord.Chunk>().map { it.part })
+    }
+
     @Test
     fun aMissingOrZeroDateIsSkipped() {
         val got =

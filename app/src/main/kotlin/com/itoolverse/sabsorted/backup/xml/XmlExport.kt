@@ -27,14 +27,20 @@ fun interface PartBytes {
 
 /** What an export needs of the phone. */
 interface ExportContent {
-    /** How many messages are about to be given. */
-    suspend fun count(): Int
+    /** How many messages [messages] is about to give, or null when that cannot be told. */
+    suspend fun count(): Int?
 
     /** Every message, one at a time. False when not all could be read. */
     suspend fun messages(each: suspend (BackupRecord.OfMessage, PartBytes) -> Unit): Boolean
 }
 
-enum class ExportProblem { UNREADABLE_CONTENT, WRITE_FAILED }
+enum class ExportProblem {
+    UNREADABLE_CONTENT,
+    WRITE_FAILED,
+
+    /** The messages on the phone changed while they were written, so the count at the top is wrong. Try again. */
+    COUNT_CHANGED,
+}
 
 sealed interface ExportEnd {
     /** [changedMessages] held a character XML cannot carry, now replaced. */
@@ -90,19 +96,22 @@ class XmlExporter(
         private var textRoom = 0
 
         suspend fun run(): ExportEnd {
+            val told = content.count() ?: return ExportEnd.Failed(ExportProblem.UNREADABLE_CONTENT)
             out.raw("<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>\n<smses")
-            out.attribute("count", content.count().toLong())
+            out.attribute("count", told.toLong())
             out.attribute("backup_date", now())
             out.raw(">\n")
             val all = content.messages(::message)
+            val problem =
+                when {
+                    !all -> ExportProblem.UNREADABLE_CONTENT
+                    messages != told -> ExportProblem.COUNT_CHANGED
+                    else -> null
+                }
             // The root is closed only for a whole export, so that a part of one never reads as all of it.
-            if (all) out.raw("</smses>\n")
+            if (problem == null) out.raw("</smses>\n")
             out.flush()
-            return if (all) {
-                ExportEnd.Done(messages, leftOut, changed)
-            } else {
-                ExportEnd.Failed(ExportProblem.UNREADABLE_CONTENT)
-            }
+            return problem?.let { ExportEnd.Failed(it) } ?: ExportEnd.Done(messages, leftOut, changed)
         }
 
         private fun message(
@@ -185,7 +194,7 @@ class XmlExporter(
             bytes: PartBytes,
         ) {
             out.raw("      <part")
-            out.attribute("seq", if (part.type == LAYOUT_TYPE) "-1" else part.index.toString())
+            out.attribute("seq", xmlNumberOf(part.type, part.index))
             out.attribute("ct", part.type)
             out.attribute("cl", part.name)
             val fits = !part.leftOut && withContent < limits.partsWithContent

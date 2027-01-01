@@ -80,6 +80,13 @@ class CountingWrapperTest {
     private fun plan(vararg lines: String) = file("plan").writeText(lines.joinToString("\n", postfix = "\n"))
 
     @Test
+    fun `a part that is no interface is left as it is`() {
+        val part = RealPart(events)
+
+        assertSame(part, wrapper().wrapped(RealPart::class.java, part))
+    }
+
+    @Test
     fun `without a plan it only counts`() {
         val wrapper = wrapper()
         val part = part(wrapper)

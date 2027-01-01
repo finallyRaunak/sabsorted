@@ -6,6 +6,7 @@ import com.itoolverse.sabsorted.backup.file.BackupRecord
 import com.itoolverse.sabsorted.backup.file.FileBox
 import com.itoolverse.sabsorted.backup.file.FilePart
 import com.itoolverse.sabsorted.backup.file.FileSendState
+import com.itoolverse.sabsorted.backup.isTooLongForARow
 import com.itoolverse.sabsorted.data.identity.LAYOUT_TYPE
 import com.itoolverse.sabsorted.data.identity.TEXT_TYPE
 import com.itoolverse.sabsorted.data.identity.mimeType
@@ -16,9 +17,6 @@ import com.itoolverse.sabsorted.data.model.StoredPart
 /** The value a file names, in whatever case it writes it. Null for a name this version does not know. */
 internal inline fun <reified E : Enum<E>> named(name: String?): E? =
     enumValues<E>().firstOrNull { it.name.equals(name, ignoreCase = true) }
-
-// Android's store does not give back a body much longer than this.
-private const val MOST_BODY_CHARS = 500_000
 
 /** [message] holds the parts that have content, and no id yet. */
 internal class FileMessage(
@@ -35,8 +33,9 @@ internal class FileMessage(
 
     val moreLeftOut: Int get() = (record as? BackupRecord.Mms)?.moreLeftOut ?: 0
 
-    /** An SMS the store would take and not give back. */
-    val isTooLong: Boolean get() = record is BackupRecord.Sms && record.body.length > MOST_BODY_CHARS
+    /** A body or a text the store would not take. None of such a message is added. */
+    val isTooLong: Boolean
+        get() = isTooLongForARow(message.body) || message.parts.any { isTooLongForARow(it.text) }
 
     override fun toString() = "FileMessage($n)"
 }

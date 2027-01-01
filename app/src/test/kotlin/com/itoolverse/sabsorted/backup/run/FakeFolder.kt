@@ -2,6 +2,7 @@ package com.itoolverse.sabsorted.backup.run
 
 import com.itoolverse.sabsorted.data.user.BackupFileRow
 import java.io.ByteArrayInputStream
+import java.io.FileNotFoundException
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
@@ -20,6 +21,7 @@ class FakeFolder : BackupPlaces {
 
     /** Bytes taken before a write fails, as on a full disk. */
     var roomLeft = Int.MAX_VALUE
+    var full: () -> IOException = { IOException("made-up full disk") }
 
     /** Opening throws this, as a folder whose right was taken back. */
     var denied: (() -> Exception)? = null
@@ -28,6 +30,13 @@ class FakeFolder : BackupPlaces {
 
     var renamedOnPublish: ((String) -> String)? = null
     var step: (String) -> Unit = {}
+
+    /** There, and left out of what the folder lists, as by a provider that is still loading. */
+    var unlisted = setOf<String>()
+
+    /** Opening these says "not found", and these say nothing. */
+    var notFound = setOf<String>()
+    var silent = setOf<String>()
     private var made = 0
 
     private fun <T> at(
@@ -62,7 +71,7 @@ class FakeFolder : BackupPlaces {
                 off: Int,
                 len: Int,
             ) = at("write") {
-                if (len > roomLeft) throw IOException("made-up full disk")
+                if (len > roomLeft) throw full()
                 roomLeft -= len
                 file.bytes += b.copyOfRange(off, off + len)
             }
@@ -74,7 +83,25 @@ class FakeFolder : BackupPlaces {
     override fun open(uri: String): InputStream? =
         at("open") {
             denied?.let { throw it() }
-            files[uri]?.takeIf { isThere }?.let { ByteArrayInputStream(it.bytes) }
+            if (uri in notFound || (isThere && uri !in files)) throw FileNotFoundException("made-up")
+            files[uri]?.takeIf { isThere && uri !in silent }?.let { told(it.bytes) }
+        }
+
+    // The step "end of file" is a whole read that is done: a header alone never comes to it.
+    private fun told(bytes: ByteArray) =
+        object : ByteArrayInputStream(bytes) {
+            private var isTold = false
+
+            override fun read(
+                b: ByteArray,
+                off: Int,
+                len: Int,
+            ) = super.read(b, off, len).also {
+                if (it < 0 && !isTold) {
+                    isTold = true
+                    step("end of file")
+                }
+            }
         }
 
     override fun publish(file: PlacedFile) =
@@ -102,6 +129,12 @@ class FakeFolder : BackupPlaces {
         at("find") {
             val found = files.map { (uri, file) -> FoundFile(uri, file.name, isPending = !file.isPublished) }
             FoundFiles(found, !isThere)
+        }
+
+    override fun isGone(record: BackupFileRow) =
+        at("gone") {
+            isThere && denied == null &&
+                (record.uri !in files || record.uri in unlisted)
         }
 
     override fun freeBytes() = free

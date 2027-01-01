@@ -274,7 +274,13 @@ class PhoneContentTest {
         assertEquals(PICTURE.size.toLong(), part.size)
         assertEquals("file-0", part.name)
         assertArrayEquals(PICTURE, bytes[1 to 0])
-        assertTrue(!folder.root.resolve("spool").exists())
+        assertTrue(
+            folder.root
+                .resolve("spool")
+                .list()
+                .orEmpty()
+                .isEmpty(),
+        )
     }
 
     @Test
@@ -418,6 +424,48 @@ class PhoneContentTest {
 
         assertThrows(IllegalStateException::class.java) { read { error("made-up") } }
 
-        assertTrue(!folder.root.resolve("spool").exists())
+        assertTrue(
+            folder.root
+                .resolve("spool")
+                .list()
+                .orEmpty()
+                .isEmpty(),
+        )
+    }
+
+    @Test
+    fun `two readings of one folder keep their own parts`() {
+        real.add(storedMms(id = 1, parts = listOf(content.filePart(1, 0, PICTURE))))
+        var seen: ByteArray? = null
+
+        read { first ->
+            runBlocking { phone().messages {} }
+            phone().clear()
+            seen =
+                first.parts
+                    .single()
+                    .open()
+                    .use { it.readBytes() }
+        }
+
+        assertArrayEquals(PICTURE, seen)
+    }
+
+    @Test
+    fun `what a dead run left is removed by the next reading, and nothing stays after one`() {
+        val left = folder.root.resolve("spool/run-dead/part-0")
+        left.parentFile?.mkdirs()
+        left.writeText("made-up")
+        real.add(storedMms(id = 1, parts = listOf(content.filePart(1, 0, PICTURE))))
+
+        read()
+
+        assertTrue(
+            folder.root
+                .resolve("spool")
+                .list()
+                .orEmpty()
+                .isEmpty(),
+        )
     }
 }

@@ -67,6 +67,8 @@ internal class MediaFolder(
         return rows.firstOrNull() != name || resolver.delete(found, null, null) > 0
     }
 
+    override fun isAbsent(uri: String) = isReady() && query(uri.toUri()) { it.getString(1) }?.isEmpty() == true
+
     override fun list(): List<Listed>? =
         query(collection, "${MediaStore.MediaColumns.RELATIVE_PATH}=?", arrayOf(path)) {
             val uri = ContentUris.withAppendedId(collection, it.getLong(0))

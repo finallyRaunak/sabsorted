@@ -93,7 +93,12 @@ internal class PickedFolder(
         read: (Cursor) -> T,
     ): List<T>? =
         resolver.query(uri, COLUMNS, null, null, null)?.use { cursor ->
-            buildList { while (cursor.moveToNext()) add(read(cursor)) }
+            // A provider that is still filling its answer, or failed at it, has given none.
+            val extras = cursor.extras
+            val isWhole =
+                !extras.getBoolean(DocumentsContract.EXTRA_LOADING) &&
+                    extras.getString(DocumentsContract.EXTRA_ERROR) == null
+            if (isWhole) buildList { while (cursor.moveToNext()) add(read(cursor)) } else null
         }
 
     override fun create(name: String): PlacedFile? {
@@ -140,6 +145,9 @@ internal class PickedFolder(
         val folder = folder() ?: return null
         return children(picked, folder)?.map { it.uri.toString() }
     }
+
+    // Only the listing of the folder in use tells.
+    override fun isAbsent(uri: String) = listingBeside(uri.toUri())?.let { uri !in it } == true
 
     override fun list(): List<Listed>? {
         val picked = tree()?.toUri() ?: return null

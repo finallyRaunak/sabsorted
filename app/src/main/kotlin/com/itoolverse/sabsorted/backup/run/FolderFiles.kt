@@ -31,6 +31,9 @@ internal interface FolderFiles {
         name: String,
     ): Boolean
 
+    /** True only when the folder answered and holds no file at [uri]. */
+    fun isAbsent(uri: String): Boolean
+
     /** The backups here, each with its size, null where that is not told. */
     fun list(): List<Listed>?
 }

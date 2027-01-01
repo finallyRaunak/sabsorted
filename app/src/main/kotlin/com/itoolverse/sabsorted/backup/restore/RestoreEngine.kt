@@ -6,9 +6,12 @@ package com.itoolverse.sabsorted.backup.restore
 import androidx.room3.withWriteTransaction
 import com.itoolverse.sabsorted.backup.file.BackupFileException
 import com.itoolverse.sabsorted.backup.file.BackupKey
+import com.itoolverse.sabsorted.backup.file.BackupRecord
 import com.itoolverse.sabsorted.backup.file.FileProblem
+import com.itoolverse.sabsorted.backup.file.ReadEnd
 import com.itoolverse.sabsorted.backup.file.RecordSource
 import com.itoolverse.sabsorted.backup.file.Unlock
+import com.itoolverse.sabsorted.backup.xml.XmlSource
 import com.itoolverse.sabsorted.data.db.DatabaseUnavailable
 import com.itoolverse.sabsorted.data.db.requireUser
 import com.itoolverse.sabsorted.data.settings.BinLimit
@@ -17,6 +20,7 @@ import com.itoolverse.sabsorted.data.user.OperationState
 import com.itoolverse.sabsorted.data.user.OperationType
 import com.itoolverse.sabsorted.data.user.RestoreSource
 import com.itoolverse.sabsorted.data.user.RestoreStateRow
+import com.itoolverse.sabsorted.data.user.UserDatabase
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -25,6 +29,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -34,6 +39,14 @@ import kotlin.random.Random
 
 private const val LOOK_FILE = "look.db"
 private const val RUN_FILE = "restore.db"
+
+// Waits for storage that came to their end, for one restore; starts of the app and resumes are not counted. With
+// the delays that is about a day of waiting at the least. After that a start of the app or the person goes on.
+private const val MOST_ROOM_WAITS = 8
+
+// On a finished restore: its settings were asked for and are still to be saved.
+private val OWED_PROBLEM = RestoreProblem.SETTINGS_NOT_SAVED
+private val OWED = OWED_PROBLEM.name
 
 private fun problemOf(problem: FileProblem): RestoreProblem =
     when {
@@ -59,6 +72,9 @@ class RestoreEngine(
     // Counts the stops asked for, so that a run queued before one still hears of it.
     private val stops = AtomicInteger()
 
+    // One preview at a time, as they share a working file.
+    private val looking = Mutex()
+
     // For a phone that cannot keep a key: until the process ends.
     private var heldKey: Pair<Long, BackupKey>? = null
 
@@ -66,27 +82,35 @@ class RestoreEngine(
         source: FileToRestore,
         unlock: Unlock,
     ): Looked =
-        withContext(dispatcher) {
-            try {
-                counted(source, unlock)
-            } catch (refused: BackupFileException) {
-                Looked.Refused(refused.problem)
-            } catch (halted: Halt) {
-                Looked.Unable(halted.problem)
-            } catch (ignored: StoreSilent) {
-                val isReady = phone.access.isReady()
-                Looked.Unable(if (isReady) RestoreProblem.STORE_UNREADABLE else RestoreProblem.NO_ROLE)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (
-                // Such as a failed write of the working file. Its message may name a file.
-                @Suppress("TooGenericExceptionCaught", "SwallowedException") failed: Exception,
-            ) {
-                Looked.Unable(unexpected())
-            } finally {
-                Scratch.delete(File(host.folder, LOOK_FILE))
-                host.files.forget(unlock)
-            }
+        try {
+            withContext(dispatcher) { looking.withLock { looked(source, unlock) } }
+        } finally {
+            // Also where this was cancelled while it waited for another preview.
+            host.files.forget(unlock)
+        }
+
+    private suspend fun looked(
+        source: FileToRestore,
+        unlock: Unlock,
+    ): Looked =
+        try {
+            counted(source, unlock)
+        } catch (refused: BackupFileException) {
+            Looked.Refused(refused.problem)
+        } catch (halted: Halt) {
+            Looked.Unable(halted.problem)
+        } catch (ignored: StoreSilent) {
+            val isReady = phone.access.isReady()
+            Looked.Unable(if (isReady) RestoreProblem.STORE_UNREADABLE else RestoreProblem.NO_ROLE)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (
+            // Such as a failed write of the working file. Its message may name a file.
+            @Suppress("TooGenericExceptionCaught", "SwallowedException") failed: Exception,
+        ) {
+            Looked.Unable(unexpected())
+        } finally {
+            Scratch.delete(File(host.folder, LOOK_FILE))
         }
 
     private suspend fun counted(
@@ -99,7 +123,13 @@ class RestoreEngine(
         return Scratch.open(host.driver, File(host.folder, LOOK_FILE)).use { scratch ->
             val (pairing, gone) = goThrough(source, phone, scratch, phone.ownNumbers(), keeps)
             val counts =
-                RestoreCounts(pairing.inFile(), pairing.onPhone(), pairing.toAdd(), gone.skipped, gone.leftOutParts)
+                RestoreCounts(
+                    pairing.inFile(),
+                    pairing.inFile() - pairing.toAdd(),
+                    pairing.toAdd(),
+                    gone.skipped,
+                    gone.leftOutParts,
+                )
             Looked.Ready(file, counts, gone.isDamaged, source.id, host.files.keyOf(file, unlock))
         }
     }
@@ -116,16 +146,20 @@ class RestoreEngine(
         val isBegun =
             host.locks.removal.withLock {
                 endAll()
-                val isWritten =
-                    suspendRemoval() &&
-                        // So that the key is not taken for a leftover before it is written down.
-                        host.locks.restore.withLock { written(ready, withSettings, messagesOnly) }
+                var isWritten = false
+                if (suspendRemoval()) {
+                    // So that the key is not taken for a leftover before it is written down.
+                    host.locks.restore.withLock {
+                        host.withBackupStopped { isWritten = written(ready, withSettings, messagesOnly) }
+                    }
+                }
                 // Again: a limit confirmed as this began may have lifted it before there was an operation to see.
                 if (isWritten) data.phoneState.update { it.copy(restoreSuspendsPurge = true) }
                 isWritten
             }
         if (isBegun) {
-            host.stopBackup()
+            // One that is pending was for the restore before, and may be hours away.
+            host.dropRoomWait()
             host.schedule()
         }
         return isBegun
@@ -147,6 +181,8 @@ class RestoreEngine(
         val wrapped = ready.key?.let(host.files::wrap)
         return data.databases.user { user ->
             user.withWriteTransaction {
+                // Another file's restore takes the place of what an earlier one still had to save.
+                forgetOwed(user)
                 user.restores().insertOperation(
                     OperationRow(id, OperationType.RESTORE, OperationState.RUNNING, owner, now, now),
                 )
@@ -175,16 +211,92 @@ class RestoreEngine(
      * draft that Android's store would not delete when its restore was ended.
      */
     suspend fun clearLeftovers() {
-        Scratch.delete(File(host.folder, LOOK_FILE))
-        if (host.locks.restore.tryLock()) {
-            try {
-                Scratch.delete(File(host.folder, RUN_FILE))
-                data.databases.user { deleteDrafts(it.restores().all()) }
-                dropKeys()
-            } finally {
-                host.locks.restore.unlock()
+        // Each working file only while nothing reads or writes it: this runs beside previews and restores.
+        val isNotLooking = looking.tryLock()
+        try {
+            if (isNotLooking) Scratch.delete(File(host.folder, LOOK_FILE))
+            if (host.locks.restore.tryLock()) {
+                try {
+                    clearRunLeftovers(isNotLooking)
+                } finally {
+                    host.locks.restore.unlock()
+                }
+            }
+        } finally {
+            if (isNotLooking) looking.unlock()
+        }
+    }
+
+    // Under the restore lock.
+    private suspend fun clearRunLeftovers(isNotLooking: Boolean) {
+        // A preview of an XML file holds its pictures in the same folder as a run does.
+        if (isNotLooking) XmlSource.clearLeftovers(host.folder)
+        Scratch.delete(File(host.folder, RUN_FILE))
+        data.databases.user { deleteDrafts(it.restores().all()) }
+        tellOwed()
+        dropKeys()
+    }
+
+    // So that a new process shows it too.
+    private suspend fun tellOwed() {
+        if (owed() == null) return
+        told.update { if (it.state == null) it.with(state = OperationState.DONE, problem = OWED_PROBLEM) else it }
+    }
+
+    // The finished restore whose settings are still to be saved. There is at most one.
+    private suspend fun owed(): RestoreStateRow? =
+        data.databases.user { user ->
+            user.restores().all().firstOrNull { user.sends().operation(it.operationId)?.errorCode == OWED }
+        }
+
+    // Through RUNNING and back, in one write, so that no one sees it unfinished.
+    private suspend fun forgetOwed(user: UserDatabase) {
+        user.restores().all().forEach {
+            val operation = user.sends().operation(it.operationId) ?: return@forEach
+            if (operation.errorCode != OWED || operation.state != OperationState.DONE) return@forEach
+            val now = phone.clock.nowMs()
+            user.restores().claim(operation.id, OperationState.DONE, owner, now)
+            user.restores().leaveRunning(operation.id, owner, OperationState.DONE, null, now)
+        }
+    }
+
+    override suspend fun retrySettings(): Boolean =
+        withContext(dispatcher) {
+            // Asked before any lock too: with nothing owed, nothing is to wait behind a run.
+            if (owed() == null) return@withContext false
+            // Removal's lock too, so that no new restore begins between the write and what lifts the hold.
+            host.locks.removal.withLock {
+                host.locks.restore.withLock { saveOwed().also { dropKeys() } }
             }
         }
+
+    @Suppress("ReturnCount") // Each early answer saves nothing.
+    private suspend fun saveOwed(): Boolean {
+        val state = owed() ?: return false
+        val applied =
+            try {
+                val choices = FileChoices()
+                val end = sourceOf(state).each { if (it is BackupRecord.Settings) choices.take(it) }
+                if (end !is ReadEnd.Complete) return false
+                applySettings(data, choices.settings)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (
+                // The file or its key is not to be had now. The message may name the file.
+                @Suppress("TooGenericExceptionCaught", "SwallowedException") failed: Exception,
+            ) {
+                return false
+            }
+        if (!applied.isSaved) return false
+        val isNoted =
+            data.databases.user { user ->
+                user.withWriteTransaction { forgetOwed(user) }
+                true
+            } == true
+        if (!isNoted) return false
+        told.update { it.with(state = OperationState.DONE, problem = null) }
+        liftHold(applied.limit)
+        return true
     }
 
     // A run hears of it between two messages; its lock is then free.
@@ -212,13 +324,12 @@ class RestoreEngine(
                     .unfinished()
                     .map { it.id }
                     .toSet()
-            val kept =
-                user
-                    .restores()
-                    .all()
-                    .lastOrNull { it.operationId in unfinished }
-                    ?.wrappedKey
-            if (unfinished.isEmpty()) heldKey = null
+            val states = user.restores().all()
+            val waiting =
+                states.lastOrNull { it.operationId in unfinished }
+                    ?: states.firstOrNull { user.sends().operation(it.operationId)?.errorCode == OWED }
+            val kept = waiting?.wrappedKey
+            if (waiting == null) heldKey = null
             host.files.dropKeys(kept)
         }
     }
@@ -245,7 +356,7 @@ class RestoreEngine(
                     .unfinished()
                     .lastOrNull()
                     ?.let { user.restores().state(it.id) }
-            } ?: return false
+            } ?: owed() ?: return false
         val file = FileToRestore(state.source, state.fileUri)
         val key = host.files.keyOf(file, unlock) ?: return false
         if (idText(host.files.open(file, Unlock.Key(key)).id) != state.headerHash) return false
@@ -275,16 +386,25 @@ class RestoreEngine(
         return source
     }
 
+    override suspend fun countRoomWait() {
+        data.databases.user { user ->
+            val waiting = user.restores().unfinished().lastOrNull() ?: return@user
+            user.backups().setAttempts(waiting.id, waiting.attempts + 1)
+        }
+    }
+
     override suspend fun isUnfinished(): Boolean =
         data.databases.user { it.restores().unfinished().isNotEmpty() } != false
 
     override suspend fun goOn() {
         val seen = stops.get()
         withContext(dispatcher) {
-            // A backup made beside this run would hold half of it.
-            if (isUnfinished()) host.stopBackup()
             host.locks.restore.withLock {
-                if (stops.get() == seen) claimed()?.let { run(it, seen) }
+                if (stops.get() == seen && isUnfinished()) {
+                    var operation: OperationRow? = null
+                    host.withBackupStopped { operation = claimed() }
+                    operation?.let { run(it, seen) }
+                }
                 dropKeys()
             }
         }
@@ -309,12 +429,13 @@ class RestoreEngine(
             if (state == null) throw Halt(RestoreProblem.FILE_BROKEN)
             clearOwnDrafts(state)
             val source = sourceOf(state)
-            val limit =
+            val settings =
                 Scratch.open(host.driver, File(host.folder, RUN_FILE)).use { scratch ->
-                    RestoreRun(phone, data, host, report(state, seen)).run(state, source, scratch)
+                    RestoreRun(phone, data, host, report(seen)).run(state, source, scratch)
                 }
             // Marked done first: after an end between the two, removal stays suspended.
-            if (leave(operation.id, OperationState.DONE, null)) liftHold(limit)
+            val unsaved = OWED_PROBLEM.takeUnless { settings.isSaved }
+            if (leave(operation.id, OperationState.DONE, unsaved)) liftHold(settings.limit)
         } catch (halted: Halt) {
             leave(operation.id, halted.state, halted.problem)
         } catch (refused: BackupFileException) {
@@ -381,48 +502,58 @@ class RestoreEngine(
         val now = phone.clock.nowMs()
         val left = data.databases.user { it.restores().leaveRunning(id, owner, state, problem?.name, now) }
         told.update { it.with(state = state, problem = problem) }
+        if (left == 1 && problem == RestoreProblem.STORAGE_FULL) waitForRoom(id)
         return left == 1
     }
 
-    private fun report(
-        state: RestoreStateRow,
-        seen: Int,
-    ) = object : RunReport {
-        override fun isStopped() = stops.get() != seen
-
-        override fun counted(
-            toAdd: Int,
-            merged: Merged,
-            blockedSenders: Int,
-        ) {
-            told.update {
-                RestoreProgress(
-                    OperationState.RUNNING,
-                    added = state.added,
-                    toAdd = state.added + toAdd,
-                    blockedSenders = blockedSenders,
-                    choicesSkipped = merged.unknown,
-                )
-            }
-        }
-
-        override fun unknownChoices(count: Int) {
-            told.update { it.with(choicesSkipped = it.choicesSkipped + count) }
-        }
-
-        override fun added(
-            added: Int,
-            skipped: Int,
-        ) {
-            told.update { it.with(added = state.added + added, skipped = skipped) }
+    // Asked at every such pause, and a pending one stays as it is. The waits that ended are counted in user.db, so
+    // that ending the app does not start the count again.
+    private suspend fun waitForRoom(id: Long) {
+        data.databases.user { user ->
+            val waits = user.sends().operation(id)?.attempts ?: return@user
+            if (waits < MOST_ROOM_WAITS) host.waitForRoom(waits)
         }
     }
+
+    private fun report(seen: Int) =
+        object : RunReport {
+            override fun isStopped() = stops.get() != seen
+
+            override fun counted(
+                counted: Counted,
+                merged: Merged,
+                blockedSenders: Int,
+            ) {
+                told.update {
+                    RestoreProgress(
+                        OperationState.RUNNING,
+                        added = counted.added,
+                        toAdd = counted.toAdd,
+                        alreadyHere = counted.alreadyHere,
+                        skipped = counted.skipped,
+                        blockedSenders = blockedSenders,
+                        choicesSkipped = merged.unknown,
+                    )
+                }
+            }
+
+            override fun unknownChoices(count: Int) {
+                told.update { it.with(choicesSkipped = it.choicesSkipped + count) }
+            }
+
+            override fun added(
+                added: Int,
+                refused: Int,
+            ) {
+                told.update { it.with(added = added, refused = refused) }
+            }
+        }
 }
 
 private fun RestoreProgress.with(
     state: OperationState? = this.state,
     problem: RestoreProblem? = this.problem,
     added: Int = this.added,
-    skipped: Int = this.skipped,
+    refused: Int = this.refused,
     choicesSkipped: Int = this.choicesSkipped,
-) = RestoreProgress(state, problem, added, skipped, toAdd, blockedSenders, choicesSkipped)
+) = RestoreProgress(state, problem, added, skipped, toAdd, blockedSenders, choicesSkipped, alreadyHere, refused)

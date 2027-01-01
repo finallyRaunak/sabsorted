@@ -1,5 +1,8 @@
 package com.itoolverse.sabsorted.backup.file
 
+import com.itoolverse.sabsorted.backup.MOST_CHOICES
+import com.itoolverse.sabsorted.backup.MOST_CHOICE_CHARS
+import com.itoolverse.sabsorted.backup.restore.charsOf
 import java.io.ByteArrayOutputStream
 import java.io.Closeable
 import java.io.DataOutputStream
@@ -14,6 +17,8 @@ class Written(
     val messages: Int,
     val records: Int,
     val headerHash: ByteArray,
+    /** Rules, list entries and chats left out of the file, as a restore would not take them. */
+    val choicesLeftOut: Int = 0,
 )
 
 /**
@@ -39,6 +44,7 @@ class BackupWriter internal constructor(
     private val gzip: Gzip
     private val data: DataOutputStream
     private val due = PartsDue()
+    private val choices = ChoiceRoom()
     private val counts = sortedMapOf<Int, Int>()
     private var records = 0
     private var finished = false
@@ -68,10 +74,17 @@ class BackupWriter internal constructor(
                     else -> due.end()
                 }
             }
-            // One place is kept for END.
-            if (records + 1 >= limits.maxRecords) refuse(FileProblem.OVER_LIMIT)
-            put(record)
+            if (choices.holds(record)) return@unlessSpoilt
+            choices.release().forEach(::place)
+            if (record is BackupRecord.Settings) choices.count(record)
+            place(record)
         }
+
+    private fun place(record: BackupRecord) {
+        // One place is kept for END.
+        if (records + 1 >= limits.maxRecords) refuse(FileProblem.OVER_LIMIT)
+        put(record)
+    }
 
     /** The [size] bytes of part [index] of message [n], which was written last, cut into chunks. */
     fun part(
@@ -98,11 +111,12 @@ class BackupWriter internal constructor(
         unlessSpoilt {
             check(records > 0)
             checked { due.end() }
+            choices.release().forEach(::place)
             val messages = count(RecordType.SMS) + count(RecordType.MMS)
             put(BackupRecord.End(messages, counts.mapKeys { it.key.toString() }))
             gzip.close()
             finished = true
-            Written(messages, records, sink.hash())
+            Written(messages, records, sink.hash(), choices.leftOut)
         }
 
     override fun close() {
@@ -145,6 +159,70 @@ class BackupWriter internal constructor(
         bytes: InputStream,
         into: ByteArray,
     ): Int = runCatching { bytes.fill(into) }.getOrElse { refuse(FileProblem.UNREADABLE) }
+}
+
+// Room left for the settings, which come after the rules and must not be what a file has no room for.
+private const val SETTINGS_ROOM = 256_000
+
+private const val SENDER = 0
+private const val RULE = 1
+private const val CHAT = 2
+private const val REMOVED = 3
+
+/**
+ * Holds the rules, list entries and chats until something else comes, and then gives those a restore takes, as they
+ * stand. Where there is no room for all, senders go in first, then active rules, then chats, then removed ones.
+ */
+private class ChoiceRoom {
+    private val held = mutableListOf<BackupRecord>()
+    private val counts = HashMap<Class<*>, Int>()
+    private var chars = 0L
+
+    /** Those not written. */
+    var leftOut = 0
+        private set
+
+    /** True when [record] is one of them, and is kept for [release]. */
+    fun holds(record: BackupRecord): Boolean {
+        val isChoice = rankOf(record) != null
+        if (isChoice) held += record
+        return isChoice
+    }
+
+    fun release(): List<BackupRecord> {
+        val taken = BooleanArray(held.size)
+        held.indices.sortedBy { rankOf(held[it]) }.forEach { taken[it] = takes(held[it]) }
+        val out = held.filterIndexed { at, _ -> taken[at] }
+        leftOut += held.size - out.size
+        held.clear()
+        return out
+    }
+
+    fun count(settings: BackupRecord.Settings) {
+        // The run says why: a file without its settings is not one to keep quiet about.
+        if (chars + charsOf(settings) > MOST_CHOICE_CHARS) refuse(FileProblem.OVER_LIMIT)
+        chars += charsOf(settings)
+    }
+
+    // Lower goes in first. Null for a record that is not one of them.
+    private fun rankOf(record: BackupRecord): Int? =
+        when (record) {
+            is BackupRecord.SenderNote -> if (record.removedAt == null) SENDER else REMOVED
+            is BackupRecord.CorrectionNote -> if (record.removedAt == null) RULE else REMOVED
+            is BackupRecord.SpamNote -> if (record.removedAt == null) RULE else REMOVED
+            is BackupRecord.ChatNote -> CHAT
+            else -> null
+        }
+
+    private fun takes(record: BackupRecord): Boolean {
+        val count = counts[record.javaClass] ?: 0
+        val isRoom = count < MOST_CHOICES && chars + charsOf(record) <= MOST_CHOICE_CHARS - SETTINGS_ROOM
+        if (isRoom) {
+            counts[record.javaClass] = count + 1
+            chars += charsOf(record)
+        }
+        return isRoom
+    }
 }
 
 /** Passes everything on, keeps the first [keep] bytes for the hash, and does not close what is under it. */

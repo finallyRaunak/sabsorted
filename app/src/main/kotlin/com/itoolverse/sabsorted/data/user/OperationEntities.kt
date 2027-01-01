@@ -183,6 +183,8 @@ class RestoreStateRow(
     val skipped: Int = 0,
     /** How many senders of the file it has put on the blocked list. */
     @ColumnInfo(name = "blocked_senders") val blockedSenders: Int = 0,
+    /** Messages of the file the phone had before the first was added. Null until they are counted. */
+    @ColumnInfo(name = "already_here") val alreadyHere: Int? = null,
 ) {
     override fun toString() = "RestoreStateRow($operationId)"
 }
@@ -202,6 +204,17 @@ data class BackupFileRow(
     @ColumnInfo(name = "protected") val isProtected: Boolean,
     /** Its size when it was read back. */
     val bytes: Long? = null,
+    /** SHA-256 of the whole file as it was read back, in hex. */
+    val digest: String? = null,
+    /** What this file is without. Null where that is not known. */
+    @ColumnInfo(name = "left_out_parts") val leftOutParts: Int? = null,
+    @ColumnInfo(name = "not_downloaded") val notDownloaded: Int? = null,
+    @ColumnInfo(name = "not_saved") val notSaved: Int? = null,
+    val unreadable: Int? = null,
+    /** Messages in the file whose text is longer than a restore can put back. */
+    @ColumnInfo(name = "too_long") val tooLong: Int? = null,
+    /** Rules, list entries and chats beyond what a restore takes. */
+    @ColumnInfo(name = "choices_left_out") val choicesLeftOut: Int? = null,
 ) {
     override fun toString() = "BackupFileRow($seq)"
 }
