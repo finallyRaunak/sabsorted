@@ -14,6 +14,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import kotlin.random.Random
 
 private const val MINUTE = 60_000L
 private const val HOUR = 60 * MINUTE
@@ -32,8 +33,11 @@ class ClockJumpTest {
     private fun note(): Boolean =
         runBlocking {
             val noted = File(folder.root, "clock_note")
-            ClockWatch(phone, noted, { HighestIds(1, 1) }, { now }, { elapsed }, { boot }).note()
+            ClockWatch(phone, noted, { ids }, { now }, { elapsed }, { boot }).note()
         }
+
+    // Null where a test notes hundreds of times: then no file of ids is written, and flushed, each time.
+    private var ids: HighestIds? = HighestIds(1, 1)
 
     private fun clearHold() = runBlocking { phone.update { it.copy(jump = null) } }
 
@@ -223,6 +227,96 @@ class ClockJumpTest {
         later(HOUR, jumpedBy = 8 * HOUR)
 
         assertEquals(ClockJump(now, elapsed, boot), state().jump)
+    }
+
+    @Test
+    fun `a clock that swings back and forth by hours and ends right does not suspend`() {
+        note()
+
+        repeat(9) {
+            later(HOUR, jumpedBy = -20 * HOUR)
+            later(HOUR, jumpedBy = 20 * HOUR)
+        }
+
+        assertFalse(state().purgeSuspended)
+        assertEquals(20 * HOUR, state().forwardStepsMs)
+    }
+
+    @Test
+    fun `small swings back and forth never add up to a hold`() {
+        ids = null
+        note()
+
+        repeat(720) {
+            later(0, jumpedBy = -2 * MINUTE)
+            // Each hold of a step back is over and cleared by the next run.
+            clearHold()
+            later(0, jumpedBy = 2 * MINUTE)
+        }
+
+        assertNull(state().jump)
+        assertFalse(state().purgeSuspended)
+    }
+
+    @Test
+    fun `a step back comes off the sum and what stays ahead still holds`() {
+        note()
+        later(0, jumpedBy = 20 * HOUR)
+        later(0, jumpedBy = -10 * HOUR)
+        assertEquals(ClockJump(now, elapsed, boot), state().jump)
+        clearHold()
+        later(0, jumpedBy = 13 * HOUR)
+        assertNull(state().jump)
+
+        later(0, jumpedBy = HOUR)
+
+        assertEquals(ClockJump(now, elapsed, boot), state().jump)
+    }
+
+    @Test
+    fun `a step back is not counted below nothing`() {
+        note()
+        later(0, jumpedBy = -5 * DAY)
+        clearHold()
+
+        later(0, jumpedBy = 12 * HOUR)
+        later(0, jumpedBy = 12 * HOUR)
+
+        assertEquals(ClockJump(now, elapsed, boot), state().jump)
+    }
+
+    // Whatever the mix: without a hold, the clock is less than a day ahead of where the last hold left it.
+    @Test
+    fun `no mix of steps gets a day ahead without a hold`() {
+        ids = null
+        repeat(30) { seed ->
+            clearForward()
+            note()
+            val random = Random(seed)
+            var ahead = 0L
+            repeat(20) {
+                val step = random.nextLong(-30, 31) * HOUR
+                later(0, jumpedBy = step)
+                ahead += step
+                assertTrue("seed $seed", state().jump != null || ahead < DAY)
+                if (state().jump != null && random.nextBoolean()) {
+                    later(DAY)
+                    clearHold()
+                    ahead = 0
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `a sum of exactly seven days does not suspend, and the next step does`() {
+        note()
+        repeat(7) { later(0, jumpedBy = DAY) }
+        assertFalse(state().purgeSuspended)
+
+        later(0, jumpedBy = 2 * MINUTE)
+
+        assertTrue(state().purgeSuspended)
     }
 
     @Test

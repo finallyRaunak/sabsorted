@@ -62,8 +62,9 @@ val BinStep.isToCorrect: Boolean get() = elapsedMs == CORRECTION_DUE
 fun BinStep.afterCorrection(nowMs: Long): BinStep? = if (nowMs > fromMs) null else copy(elapsedMs = 0)
 
 /**
- * Forward steps of less than a day each would otherwise age the bin by days with no hold, so they are added up:
- * [totalMs] of them, [addedMs] of that by this note.
+ * Forward steps of less than a day each would otherwise age the bin by days with no hold, so they are added up.
+ * Steps back come off again, as a clock that swings and is right in the end is not ahead. [totalMs] is the sum,
+ * never below nothing, and [addedMs] what this note changed it by.
  */
 private class Forward(
     val totalMs: Long,
@@ -80,8 +81,9 @@ private class Forward(
 private fun PhoneState.forward(driftMs: Long?): Forward {
     // A sum of a day or more has had its hold: once that is gone, it starts over.
     val before = if (jump == null && forwardStepsMs >= DAY_MS) 0 else forwardStepsMs
-    val added = driftMs?.takeIf { it > TOLERANCE_MS } ?: 0
-    return Forward(before + added, added)
+    val step = driftMs?.takeIf { abs(it) > TOLERANCE_MS } ?: 0
+    val total = maxOf(0, before + step)
+    return Forward(total, total - before)
 }
 
 // What automatic removal from the bin has to know of the change from the last time seen to now.
