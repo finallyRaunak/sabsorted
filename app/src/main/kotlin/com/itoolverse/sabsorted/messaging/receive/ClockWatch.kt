@@ -61,6 +61,31 @@ val BinStep.isToCorrect: Boolean get() = elapsedMs == CORRECTION_DUE
 /** What is to be stored once the bin times are corrected: null once the clock is past where it came from. */
 fun BinStep.afterCorrection(nowMs: Long): BinStep? = if (nowMs > fromMs) null else copy(elapsedMs = 0)
 
+/**
+ * Forward steps of less than a day each would otherwise age the bin by days with no hold, so they are added up.
+ * Steps back come off again, as a clock that swings and is right in the end is not ahead. [totalMs] is the sum,
+ * never below nothing, and [addedMs] what this note changed it by.
+ */
+private class Forward(
+    val totalMs: Long,
+    val addedMs: Long,
+) {
+    // By this step alone, or by the steps added up: those suspend once, and not again at every step after.
+    fun isSuspending(passedMs: Long): Boolean =
+        passedMs > SUSPENDING_MS || (totalMs > SUSPENDING_MS && totalMs - addedMs <= SUSPENDING_MS)
+
+    fun startsHold(passedMs: Long): Boolean =
+        passedMs >= DAY_MS || passedMs < -TOLERANCE_MS || (addedMs > 0 && totalMs >= DAY_MS)
+}
+
+private fun PhoneState.forward(driftMs: Long?): Forward {
+    // A sum of a day or more has had its hold: once that is gone, it starts over.
+    val before = if (jump == null && forwardStepsMs >= DAY_MS) 0 else forwardStepsMs
+    val step = driftMs?.takeIf { abs(it) > TOLERANCE_MS } ?: 0
+    val total = maxOf(0, before + step)
+    return Forward(total, total - before)
+}
+
 // What automatic removal from the bin has to know of the change from the last time seen to now.
 private fun PhoneState.noted(
     nowMs: Long,
@@ -69,18 +94,20 @@ private fun PhoneState.noted(
 ): PhoneState {
     val seen = lastSeenMs
     val drift = drift(nowMs, elapsedMs, boot)
-    val after = copy(lastSeenMs = nowMs, lastSeenElapsedMs = elapsedMs, lastSeenBoot = boot)
+    val forward = forward(drift)
+    val after =
+        copy(lastSeenMs = nowMs, lastSeenElapsedMs = elapsedMs, lastSeenBoot = boot, forwardStepsMs = forward.totalMs)
     val isSteady = drift != null && abs(drift) <= TOLERANCE_MS
     if (seen == null || isSteady) return after
     val passed = nowMs - seen
     val here = ClockJump(nowMs, elapsedMs, boot)
-    val isSuspending = passed > SUSPENDING_MS
+    val isSuspending = forward.isSuspending(passed)
     val isBack = minOf(passed, drift ?: passed) < -TOLERANCE_MS
-    // A forward step of less than a day is no jump: a code can be moved to the bin that much early.
+    // Forward steps of less than a day in all are no jump: a code can be moved to the bin that much early.
     // Any further jump starts a hold again, or two jumps could pass for a day.
     val isHolding = jump != null && drift != null
     // Also with a jump that suspends: a code of a minute ago must not pass for a day old.
-    val starts = passed > DAY_MS || passed < -TOLERANCE_MS
+    val starts = forward.startsHold(passed)
     return after.copy(
         purgeSuspended = purgeSuspended || isSuspending,
         jump = if (isHolding || starts) here else jump,

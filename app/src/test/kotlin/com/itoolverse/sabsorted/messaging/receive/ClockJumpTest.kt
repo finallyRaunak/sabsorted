@@ -14,6 +14,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import kotlin.random.Random
 
 private const val MINUTE = 60_000L
 private const val HOUR = 60 * MINUTE
@@ -32,8 +33,16 @@ class ClockJumpTest {
     private fun note(): Boolean =
         runBlocking {
             val noted = File(folder.root, "clock_note")
-            ClockWatch(phone, noted, { HighestIds(1, 1) }, { now }, { elapsed }, { boot }).note()
+            ClockWatch(phone, noted, { ids }, { now }, { elapsed }, { boot }).note()
         }
+
+    // Null where a test notes hundreds of times: then no file of ids is written, and flushed, each time.
+    private var ids: HighestIds? = HighestIds(1, 1)
+
+    private fun clearHold() = runBlocking { phone.update { it.copy(jump = null) } }
+
+    // A phone with no hold and no step added up.
+    private fun clearForward() = runBlocking { phone.update { it.copy(jump = null, forwardStepsMs = 0) } }
 
     private fun state() = runBlocking { phone.state.first() }
 
@@ -107,6 +116,207 @@ class ClockJumpTest {
         later(HOUR, jumpedBy = 20 * HOUR)
 
         assertTrue(isUntouched())
+    }
+
+    @Test
+    fun `exactly a day later starts a hold, and a millisecond less does not`() {
+        note()
+        later(0, jumpedBy = DAY - 1)
+        assertNull(state().jump)
+
+        clearForward()
+        later(0, jumpedBy = DAY)
+
+        assertEquals(ClockJump(now, elapsed, boot), state().jump)
+    }
+
+    @Test
+    fun `exactly a day after a restart starts a hold`() {
+        note()
+
+        restarted(DAY)
+
+        assertEquals(ClockJump(now, elapsed, boot), state().jump)
+    }
+
+    @Test
+    fun `exactly seven days later holds, and a millisecond more suspends`() {
+        note()
+        later(0, jumpedBy = 7 * DAY)
+        assertFalse(state().purgeSuspended)
+        assertEquals(ClockJump(now, elapsed, boot), state().jump)
+
+        clearForward()
+        later(0, jumpedBy = 7 * DAY + 1)
+
+        assertTrue(state().purgeSuspended)
+    }
+
+    @Test
+    fun `small steps forward add up to a day and then start a hold`() {
+        note()
+
+        later(HOUR, jumpedBy = 12 * HOUR)
+        later(40 * DAY)
+        assertNull(state().jump)
+        later(HOUR, jumpedBy = 12 * HOUR)
+
+        assertEquals(ClockJump(now, elapsed, boot), state().jump)
+        assertFalse(state().purgeSuspended)
+    }
+
+    @Test
+    fun `steps within the tolerance are not added up`() {
+        note()
+        later(0, jumpedBy = DAY - MINUTE)
+
+        repeat(5) { later(HOUR, jumpedBy = MINUTE) }
+
+        assertNull(state().jump)
+    }
+
+    @Test
+    fun `small steps add up across a restart between them`() {
+        note()
+        later(HOUR, jumpedBy = 12 * HOUR)
+        restarted(HOUR)
+
+        later(HOUR, jumpedBy = 12 * HOUR)
+
+        assertEquals(ClockJump(now, elapsed, boot), state().jump)
+    }
+
+    @Test
+    fun `once a hold is cleared the adding starts again`() {
+        note()
+        later(HOUR, jumpedBy = DAY)
+        clearHold()
+
+        later(HOUR, jumpedBy = 12 * HOUR)
+        assertNull(state().jump)
+        later(HOUR, jumpedBy = 12 * HOUR)
+
+        assertEquals(ClockJump(now, elapsed, boot), state().jump)
+    }
+
+    @Test
+    fun `small steps that add up to more than seven days suspend, once`() {
+        note()
+        repeat(7) { later(0, jumpedBy = DAY - HOUR) }
+        assertFalse(state().purgeSuspended)
+        later(0, jumpedBy = DAY - HOUR)
+        assertTrue(state().purgeSuspended)
+
+        // The person confirms, and one more small step comes while the hold still runs.
+        runBlocking { phone.update { it.copy(purgeSuspended = false) } }
+        later(HOUR, jumpedBy = HOUR)
+
+        assertFalse(state().purgeSuspended)
+    }
+
+    @Test
+    fun `a step whose note did not get into the phone state is counted once`() {
+        note()
+        later(HOUR, jumpedBy = 6 * HOUR)
+        phone.writable = false
+        later(HOUR, jumpedBy = 10 * HOUR)
+        phone.writable = true
+
+        assertTrue(note())
+        assertNull(state().jump)
+        later(HOUR, jumpedBy = 8 * HOUR)
+
+        assertEquals(ClockJump(now, elapsed, boot), state().jump)
+    }
+
+    @Test
+    fun `a clock that swings back and forth by hours and ends right does not suspend`() {
+        note()
+
+        repeat(9) {
+            later(HOUR, jumpedBy = -20 * HOUR)
+            later(HOUR, jumpedBy = 20 * HOUR)
+        }
+
+        assertFalse(state().purgeSuspended)
+        assertEquals(20 * HOUR, state().forwardStepsMs)
+    }
+
+    @Test
+    fun `small swings back and forth never add up to a hold`() {
+        ids = null
+        note()
+
+        repeat(720) {
+            later(0, jumpedBy = -2 * MINUTE)
+            // Each hold of a step back is over and cleared by the next run.
+            clearHold()
+            later(0, jumpedBy = 2 * MINUTE)
+        }
+
+        assertNull(state().jump)
+        assertFalse(state().purgeSuspended)
+    }
+
+    @Test
+    fun `a step back comes off the sum and what stays ahead still holds`() {
+        note()
+        later(0, jumpedBy = 20 * HOUR)
+        later(0, jumpedBy = -10 * HOUR)
+        assertEquals(ClockJump(now, elapsed, boot), state().jump)
+        clearHold()
+        later(0, jumpedBy = 13 * HOUR)
+        assertNull(state().jump)
+
+        later(0, jumpedBy = HOUR)
+
+        assertEquals(ClockJump(now, elapsed, boot), state().jump)
+    }
+
+    @Test
+    fun `a step back is not counted below nothing`() {
+        note()
+        later(0, jumpedBy = -5 * DAY)
+        clearHold()
+
+        later(0, jumpedBy = 12 * HOUR)
+        later(0, jumpedBy = 12 * HOUR)
+
+        assertEquals(ClockJump(now, elapsed, boot), state().jump)
+    }
+
+    // Whatever the mix: without a hold, the clock is less than a day ahead of where the last hold left it.
+    @Test
+    fun `no mix of steps gets a day ahead without a hold`() {
+        ids = null
+        repeat(30) { seed ->
+            clearForward()
+            note()
+            val random = Random(seed)
+            var ahead = 0L
+            repeat(20) {
+                val step = random.nextLong(-30, 31) * HOUR
+                later(0, jumpedBy = step)
+                ahead += step
+                assertTrue("seed $seed", state().jump != null || ahead < DAY)
+                if (state().jump != null && random.nextBoolean()) {
+                    later(DAY)
+                    clearHold()
+                    ahead = 0
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `a sum of exactly seven days does not suspend, and the next step does`() {
+        note()
+        repeat(7) { later(0, jumpedBy = DAY) }
+        assertFalse(state().purgeSuspended)
+
+        later(0, jumpedBy = 2 * MINUTE)
+
+        assertTrue(state().purgeSuspended)
     }
 
     @Test

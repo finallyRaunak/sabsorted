@@ -211,6 +211,39 @@ class AutomaticRemovalTest {
         }
 
     @Test
+    fun `a clock set exactly one day on, or more, removes nothing before a day has gone`() =
+        runBlocking<Unit> {
+            val message = binnedAndWaited(29 * DAY + HOUR)
+            world.clock.note()
+
+            for (jump in listOf(DAY, 1L, 7 * DAY)) {
+                world.phone.now += jump
+                run()
+                assertNotNull("after $jump", world.now(message.ref))
+            }
+            world.pass(DAY - 1)
+            run()
+            assertNotNull(world.now(message.ref))
+        }
+
+    @Test
+    fun `small steps of the clock that add up to days do not empty the bin`() =
+        runBlocking<Unit> {
+            binnedAndWaited(28 * DAY + 2 * HOUR)
+            world.clock.note()
+
+            repeat(3) {
+                world.phone.now += DAY - HOUR
+                run()
+            }
+
+            assertTrue(isThere())
+            world.pass(DAY)
+            run()
+            assertFalse(isThere())
+        }
+
+    @Test
     fun `a jump of more than a week suspends, also across a restart`() =
         runBlocking<Unit> {
             binnedAndWaited(DAY)
