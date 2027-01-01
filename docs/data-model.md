@@ -50,7 +50,7 @@ In short: Android keeps the messages, SabSorted keeps notes about them, and when
 
 So the first start after a jump never removes anything.
 
-A step back is stored in `phone_state`: the time the clock went to and the time it came from (after several, the lowest and the first). It has moved forward again at any forward step against time since boot or, after a restart, once it is past the time it came from. After a restart, a forward step that does not get that far also counts as a correction for what was binned in between, and the stored step stays until the clock is past it. Anything binned in between then has `bin_at` set to that moment, so its days count from no earlier than the correction, and the stored step is cleared **(Proposed)**. Otherwise it could be due as soon as the clock is right.
+A step back is stored in `phone_state`: the time the clock went to and the time it came from (after several, the lowest and the first). Any forward step counts as a correction, also one that does not get as far as the time it came from: against time since boot or, after a restart, against "last seen". Anything binned in between then has `bin_at` set to that moment, so its days count from no earlier than the correction. The stored step stays, also through a further step back, until the clock is past the time it came from **(Proposed)**. Otherwise something could be due as soon as the clock is right. A correction only ever makes `bin_at` later.
 
 ## Kinds of data
 
