@@ -11,6 +11,8 @@ import kotlinx.coroutines.flow.first
 
 /** After every step. */
 internal fun World.checkStep() {
+    // First, as what broke inside a call also shows in what is looked at below.
+    long?.broken?.let { throw it }
     look()
     phone.errors.firstOrNull()?.let { thrown ->
         val at = thrown.stackTrace.filter { "sabsorted" in it.className }.take(8)

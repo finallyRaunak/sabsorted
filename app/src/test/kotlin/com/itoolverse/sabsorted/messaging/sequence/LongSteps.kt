@@ -272,6 +272,7 @@ private fun World.restore(
         if (records == null) model.inFile = model.inFile + anyNumber(copied())
         wasSuspended = model.isSuspended
         model.isSuspended = true
+        model.isLimitComing = source == RestoreSource.BACKUP && withSettings && !ready.isDamaged
         isBegun = engine.begin(ready, withSettings, messagesOnly = ready.isDamaged)
         if (!isBegun) {
             model.isSuspended = wasSuspended
@@ -282,11 +283,10 @@ private fun World.restore(
         val state = engine.progress.first()
         model.count("restore ended ${state.state} ${state.problem ?: ""}")
         // The file's own limit was saved with it.
-        val isSaved = source == RestoreSource.BACKUP && withSettings && !ready.isDamaged
-        if (state.state == OperationState.DONE && isSaved) model.isSuspended = false
+        if (state.state == OperationState.DONE && model.isLimitComing) model.isSuspended = false
     }
-    // Ended inside the beginning with no restore written down: nothing was begun.
-    if (phone.isDead && !isBegun && process.databases.userNow { it.restores().unfinished() }.isEmpty()) {
+    // Ended, or held up, inside the beginning with no restore written down: nothing was begun.
+    if (!isBegun && process.databases.userNow { it.restores().unfinished() }.isEmpty()) {
         model.isSuspended = wasSuspended
     }
     if (isBegun || phone.isDead) kept.check()

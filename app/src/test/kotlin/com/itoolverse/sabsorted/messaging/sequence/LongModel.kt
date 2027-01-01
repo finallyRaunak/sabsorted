@@ -2,6 +2,7 @@
 
 package com.itoolverse.sabsorted.messaging.sequence
 
+import com.itoolverse.sabsorted.data.user.OperationState
 import com.itoolverse.sabsorted.backup.file.BackupFileException
 import com.itoolverse.sabsorted.backup.file.BackupReader
 import com.itoolverse.sabsorted.backup.file.BackupRecord
@@ -61,6 +62,9 @@ internal class LongModel(
 
     /** From a restore begun until its file's limit is saved or the person confirms one. */
     var isSuspended = false
+
+    /** The restore under way saves the file's limit once it is done, also where nobody is left to see that. */
+    var isLimitComing = false
 
     /** When each binned message went to the bin, by a clock that is never set. */
     private val binnedAt = mutableMapOf<String, Long>()
@@ -184,7 +188,8 @@ internal class LongModel(
             world.process.databases.userNow { it.restores().unfinished() }.isNotEmpty() ||
                 state.restoreSuspendsPurge
         check(!isRestoring && !state.isPurgeSuspended, "7 removed while suspended") { what }
-        check(!isSuspended, "7 removed after a restore with no limit saved") { what }
+        val isSaved = isLimitComing && runBlocking { world.process.long!!.engine.progress.first() }.state == OperationState.DONE
+        check(!isSuspended || isSaved, "7 removed after a restore with no limit saved") { what }
         checkNotNull(note.binAt)
         check(note.binAt <= phone.now - days * DAY_MS, "1 removed before its time") { what }
         // A clock set ahead makes things due early, which the app cannot tell. Set back and right again it must not.

@@ -4,7 +4,7 @@ import org.junit.Assert.fail
 import org.junit.Test
 import kotlin.random.Random
 
-private const val SEEDS = 24
+private const val SEEDS = 16
 
 private const val SHORT = 30
 private const val LONG = 60

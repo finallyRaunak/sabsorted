@@ -128,7 +128,6 @@ internal fun World.syncRules() {
 
 /** After every step. */
 internal fun World.longLaws() {
-    long?.broken?.let { throw it }
     val long = checkNotNull(long)
     syncRules()
     long.noteBin()

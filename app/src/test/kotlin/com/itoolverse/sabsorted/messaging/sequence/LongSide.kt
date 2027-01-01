@@ -141,7 +141,6 @@ internal class LongSide(
                     data.catchUp.run()
                 },
                 tidyIndex = { data.writerLock.withLock { data.cleaner.run() } },
-                scope = app,
             ),
         )
 
