@@ -81,6 +81,26 @@ class PictureSenderTest {
     }
 
     @Test
+    fun anotherSimsOwnNumberIsReadWithItsOwnCountry() {
+        phone.world.countries = mapOf(1 to "GB", 2 to "IN")
+        phone.own = mapOf(1 to "+447700900999", 2 to "9000000008")
+        phone.draft("made up words")
+        phone.send("+919000000008", ASHA, RAVI)
+
+        assertEquals(listOf(ASHA, RAVI), phone.given.single().to)
+    }
+
+    @Test
+    fun aCountryThatCannotBeAskedMergesNothingAndTheTapGoesOn() {
+        phone.world.countries = mapOf(1 to "GB")
+        phone.world.failsCountries = true
+        phone.draft("made up words")
+        phone.send("7700900123", "+447700900123")
+
+        assertEquals(listOf("7700900123", "+447700900123"), phone.given.single().to)
+    }
+
+    @Test
     fun aSecondTapSendsNothing() {
         handOver()
 

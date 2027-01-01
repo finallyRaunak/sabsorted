@@ -250,6 +250,9 @@ class DownloadFetchTest {
         assertEquals("${open}7", fetchAddress("${open}7", "T1", appends = true))
         assertEquals(open, fetchAddress(open, null, appends = true))
         assertEquals(open, fetchAddress(open, "", appends = true))
+        // Another app completed the stored address already, and the id itself ends in "=".
+        assertEquals("${open}VDE=", fetchAddress("${open}VDE=", "VDE=", appends = true))
+        assertEquals("${open}VDE=", fetchAddress(open, "VDE=", appends = true))
     }
 
     @Test

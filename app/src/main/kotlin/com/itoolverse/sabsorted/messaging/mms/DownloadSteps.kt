@@ -21,14 +21,18 @@ private const val ERROR_FILE = "file"
 
 /**
  * What Android is asked to fetch. Some networks leave the address of a notice open, ending in "=", for the
- * transaction id to be added. Always made from the stored address, so that the id is never added twice.
+ * transaction id to be added. Always made from the stored address, and an address that ends with the id is left
+ * alone: another app may have completed it, and the id may itself end in "=".
  */
 internal fun fetchAddress(
     location: String,
     transactionId: String?,
     appends: Boolean,
-): String =
-    if (appends && location.endsWith('=') && !transactionId.isNullOrEmpty()) location + transactionId else location
+): String {
+    val isOpen = appends && location.endsWith('=')
+    val missing = transactionId?.takeUnless { it.isEmpty() || location.endsWith(it) }
+    return if (isOpen && missing != null) location + missing else location
+}
 
 @Suppress("TooManyFunctions", "ReturnCount") // One for each step; each stops where nothing is known or written.
 internal class DownloadSteps(

@@ -142,12 +142,18 @@ internal class SendWorld : Closeable {
     /** The country of each SIM, by subscription id. */
     var countries = emptyMap<Int, String>()
 
+    /** Asking the country of a SIM throws. */
+    var failsCountries = false
+
     /** The numbers are in local form: no key without the country of a SIM. */
     var isKeyOfASim = false
 
     private val keys =
         object : DraftKeys {
-            override suspend fun countryOfSim(subId: Int?) = countries[subId]
+            override suspend fun countryOfSim(subId: Int?): String? {
+                check(!failsCountries) { "made up failure" }
+                return countries[subId]
+            }
 
             override suspend fun chatKey(
                 address: String,
