@@ -151,8 +151,9 @@ class CheckedPoster(
 
     override fun count(
         keys: List<Pair<AlertKey, Long>>,
+        silent: Set<AlertKey>,
         done: (AlertEnd) -> Unit,
-    ) = once(done).let { guarded(it) { board.add(Command.Count(keys, it)) } }
+    ) = once(done).let { guarded(it) { board.add(Command.Count(keys, silent, it)) } }
 
     override fun update(alert: NewAlert) =
         guarded(null) {

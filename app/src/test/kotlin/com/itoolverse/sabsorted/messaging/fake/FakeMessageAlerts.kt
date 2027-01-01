@@ -84,6 +84,7 @@ class FakeMessageAlerts(
 
     override fun count(
         keys: List<Pair<AlertKey, Long>>,
+        silent: Set<AlertKey>,
         done: (AlertEnd) -> Unit,
     ) {
         val isAllowed = end != AlertEnd.NOT_ALLOWED && end != AlertEnd.NOT_SHOWING

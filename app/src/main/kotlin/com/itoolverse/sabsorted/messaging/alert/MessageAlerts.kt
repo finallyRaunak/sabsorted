@@ -59,11 +59,21 @@ interface MessageAlerts {
         done: (AlertEnd) -> Unit,
     )
 
-    /** Counts messages in the summary, without alerts of their own. Each with the time lists show it by. */
+    /**
+     * Counts messages in the summary, without alerts of their own. Each with the time lists show it by. Those in
+     * [silent] would have made no sound by themselves; the summary sounds only for one of the others.
+     */
+    fun count(
+        keys: List<Pair<AlertKey, Long>>,
+        silent: Set<AlertKey>,
+        done: (AlertEnd) -> Unit,
+    )
+
+    /** As [count], where every one of them may sound. */
     fun count(
         keys: List<Pair<AlertKey, Long>>,
         done: (AlertEnd) -> Unit,
-    )
+    ) = count(keys, emptySet(), done)
 
     /** Changes an alert that is showing, without a sound. */
     fun update(alert: NewAlert)
