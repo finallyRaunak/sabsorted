@@ -319,17 +319,17 @@ class MissedAlertsTest {
         assertEquals(2, world.alerts.sounds.size)
     }
 
-    // What is only counted says nothing of its chat, so nothing is read of it.
+    // The people are read once for all of them, and only the code is posted before that.
     @Test
-    fun countedPictureMessagesAreNotReadAndTheCodeIsNotCounted() {
+    fun countedPictureMessagesAreReadOnceAndTheCodeIsNotCounted() {
         repeat(6) { world.mms(at = NOW - 10_000 + it * 1_000) }
         world.sms(body = OTP, at = NOW - 1_000)
-        var reads = 0
-        world.whileReading = { reads++ }
+        val postedAtTheRead = mutableListOf<Int>()
+        world.whileReading = { postedAtTheRead.add(world.alerts.posted.size) }
 
         world.missed()
 
-        assertEquals(0, reads)
+        assertEquals(listOf(1), postedAtTheRead)
         assertEquals(6, world.alerts.counted.size)
         assertEquals(1, world.alerts.sounds.size)
     }

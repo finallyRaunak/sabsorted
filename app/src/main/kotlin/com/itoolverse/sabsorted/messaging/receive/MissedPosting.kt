@@ -9,11 +9,19 @@ import com.itoolverse.sabsorted.data.store.UnseenRow
 import com.itoolverse.sabsorted.messaging.alert.AlertContent
 import com.itoolverse.sabsorted.messaging.alert.AlertEnd
 import com.itoolverse.sabsorted.messaging.alert.AlertWay
+import com.itoolverse.sabsorted.messaging.alert.isHeardByItself
 import com.itoolverse.sabsorted.messaging.hand.Hand
 import com.itoolverse.sabsorted.messaging.hand.InHand
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.cancellation.CancellationException
 
 private const val SUMMARY_ABOVE = 5
+
+private val reads = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
 /** Judges what is owed an alert and hands it to the alerts, each delivery once. */
 @Suppress("TooManyFunctions") // One small step each, over the same messages.
@@ -22,6 +30,8 @@ internal class MissedPosting(
     private val inHand: InHand,
     private val sorted: suspend (Map<MessageRef, Long>) -> Map<MessageRef, SortedAs>,
     private val checks: BoundedCheck,
+    /** How long the people of the picture messages are waited for. */
+    private val readWaitMs: Long,
 ) {
     /** A message to alert, in hand from before it is judged until its alert is settled. */
     class Missed(
@@ -30,16 +40,19 @@ internal class MissedPosting(
     ) {
         var judged = Judged()
 
+        /** Its row, once sorted, says it is a code. */
+        var isSortedCode = false
+
         /** Other rows of this one delivery, in hand until its alert is settled. */
         var copies = emptyList<Missed>()
 
         // A check that did not come back may have missed a code, and a code gets its own alert.
-        val isCode get() = judged.codes?.isProtected ?: (message.body != null)
+        val isCode get() = isSortedCode || judged.codes?.isProtected ?: (message.body != null)
     }
 
     /**
      * Oldest first, so that the newest sounds last. False when one could not be handed to the alerts. A message
-     * whose chat is still unread gets it from [whole], after the others are posted and counted.
+     * whose chat is still unread gets it from [whole], after those that need no read are posted.
      */
     suspend fun alert(
         messages: List<SavedMessage>,
@@ -50,33 +63,40 @@ internal class MissedPosting(
         val says = rowsOf(owed)
         owed.forEach { judgeOne(it, says[(it.message.kept as? Kept.Row)?.ref]) }
         val alerting = owed.filter { it.judged.way != AlertWay.HOLD_BACK }
-        val counted = if (alerting.size > SUMMARY_ABOVE) alerting.filterNot { it.isCode } else emptyList()
+        val many = if (alerting.size > SUMMARY_ABOVE) alerting.filterNot { it.isCode } else emptyList()
         // The codes first: none waits for what is read of the others.
-        val (unread, ready) = (owed - counted.toSet()).partition { it.message.chat != null }
-        val isPosted = ready.map(::post).all { it }
+        val (unread, ready) = owed.partition { it.message.chat != null }
+        val isPosted = (ready - many.toSet()).map(::post).all { it }
+        var isRead = false
+        try {
+            readChats(unread, says, whole)
+            isRead = true
+        } finally {
+            if (!isRead) (unread + many).distinct().forEach(::release)
+        }
+        // One that the read has turned into a code, or held back, goes as it would have gone alone.
+        val counted = many.filter { it.judged.way != AlertWay.HOLD_BACK && !it.isCode }
+        val isReadPosted = (unread - counted.toSet()).map(::post).all { it }
         val standing = stillOwed(counted, parts)
         val isCounted = standing.isEmpty() || count(standing)
-        return postRead(unread, says, whole) && isPosted && isCounted
+        return isPosted && isReadPosted && isCounted
     }
 
-    // Judged anew, as a muted group is only now known.
-    private suspend fun postRead(
+    // Judged anew, as a muted group is only now known. With no answer in time each stays as it was judged, and
+    // so may sound. The read is left behind then, as a query of the store does not end when told to.
+    private suspend fun readChats(
         unread: List<Missed>,
         says: Map<MessageRef, SortedAs>,
         whole: suspend (List<SavedMessage>) -> List<SavedMessage>,
-    ): Boolean {
-        if (unread.isEmpty()) return true
-        var isRead = false
-        try {
-            unread.zip(whole(unread.map { it.message })).forEach { (one, read) ->
-                one.message = read
-                judgeOne(one, says[(read.kept as? Kept.Row)?.ref])
-            }
-            isRead = true
-        } finally {
-            if (!isRead) unread.forEach(::release)
+    ) {
+        if (unread.isEmpty()) return
+        val messages = unread.map { it.message }
+        val reading = reads.async { orNothing { whole(messages) } }
+        val read = withTimeoutOrNull(readWaitMs) { reading.await() } ?: return
+        unread.zip(read).forEach { (one, message) ->
+            one.message = message
+            judgeOne(one, says[(message.kept as? Kept.Row)?.ref])
         }
-        return unread.map(::post).all { it }
     }
 
     private fun take(message: SavedMessage): Hand {
@@ -104,7 +124,8 @@ internal class MissedPosting(
         says: SortedAs?,
     ) {
         val judged = judge(one.message, parts, checks)
-        val isCode = judged.codes?.isProtected == true || says?.isCode == true
+        one.isSortedCode = says?.isCode == true
+        val isCode = judged.codes?.isProtected == true || one.isSortedCode
         val quiet = if (says?.isSpam == true && !isCode) judged.quietened() else judged
         one.judged = if (says == null || isCode) quiet else quiet.with(mark = says.mark)
     }
@@ -128,7 +149,7 @@ internal class MissedPosting(
             receiving {
                 val alerts = counted.map(::alertOf)
                 val keys = alerts.map { it.key to it.listDateMs }
-                val silent = alerts.filter { it.way == AlertWay.SILENT }.map { it.key }.toSet()
+                val silent = alerts.filterNot { it.isHeardByItself }.map { it.key }.toSet()
                 parts.messageAlerts().count(keys, silent) { end -> counted.forEach { settle(it, end) } }
             } != null
         if (!isTaken) counted.forEach(::release)

@@ -215,7 +215,7 @@ internal class AlertPass(
         // One noted before was alerted once, and may have been taken away by the person: it is not counted.
         val isCounted = isMessage(item.tag) && desk.isSummaryAllowed && !desk.notes.isWritten(item.tag)
         if (isCounted) {
-            summary.add(item.tag, item.posting.listDateMs, isLoud = item.posting.sound, wasShown = false)
+            summary.add(item.tag, item.posting.listDateMs, isLoud = item.posting.isHeardByItself, wasShown = false)
             summary.await(setOf(item.tag), item.dones)
         } else {
             desk.finish(item.dones, AlertEnd.NOT_SHOWING)

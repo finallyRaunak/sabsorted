@@ -62,6 +62,10 @@ class AlertChannels(
     }
 }
 
+/** Made without a sound. */
+internal val AlertChannel.isQuiet: Boolean
+    get() = own().importance < DEFAULT
+
 internal fun AlertChannel.own(): AlertChannelId =
     when (this) {
         AlertChannel.CODES -> AlertChannelId.CODES

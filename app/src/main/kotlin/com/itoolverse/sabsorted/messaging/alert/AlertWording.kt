@@ -55,3 +55,11 @@ internal fun canBeAnswered(sender: String?): Boolean {
 /** A code, or a clear word of one: never marked, and always on the codes channel. */
 internal val NewAlert.isOfCode: Boolean
     get() = channel == AlertChannel.CODES || codes?.codes?.isNotEmpty() == true
+
+/** Whether its own alert would be heard, on a channel as the app makes it. What the person did to one is not asked. */
+internal val NewAlert.isHeardByItself: Boolean
+    get() = way == AlertWay.SOUND && (isOfCode || !channel.isQuiet)
+
+/** [isHeardByItself] of the message this posts, which may have been told to keep quiet. */
+internal val Posting.isHeardByItself: Boolean
+    get() = sound && (this as? Posting.Message)?.alert?.isHeardByItself != false

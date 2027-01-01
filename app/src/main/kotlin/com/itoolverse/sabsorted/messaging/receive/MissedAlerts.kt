@@ -53,9 +53,10 @@ class MissedAlerts(
     /** Gives those of the refs that Android's store has, for the people of a picture message. */
     private val read: suspend (List<MessageRef>) -> List<StoredMessage> = { emptyList() },
     private val ownNumbers: suspend () -> OwnNumbers = { OwnNumbers() },
+    readWaitMs: Long = 2_000,
 ) {
     private val heldDue = HeldDue(parts, notices, memory)
-    private val posting = MissedPosting(parts, inHand, sorted, checks)
+    private val posting = MissedPosting(parts, inHand, sorted, checks, readWaitMs)
 
     /** False when the check could not finish, and something may still be owed. */
     suspend fun run(): Boolean {

@@ -263,7 +263,8 @@ internal class AlertRoom(
         victim: Victim,
         dones: List<(AlertEnd) -> Unit>,
     ) {
-        val isLoud = !victim.listed && victim.item?.posting?.sound == true && !desk.notes.isWritten(victim.tag)
+        val isLoud =
+            !victim.listed && victim.item?.posting?.isHeardByItself == true && !desk.notes.isWritten(victim.tag)
         summary.add(victim.tag, victim.listDateMs, isLoud, wasShown = victim.listed)
         summary.await(setOf(victim.tag), dones)
     }
