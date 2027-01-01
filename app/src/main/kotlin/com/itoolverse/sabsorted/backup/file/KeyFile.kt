@@ -28,19 +28,37 @@ interface KeyFile {
     fun write(protection: Protection): Boolean
 }
 
-/** Wraps bytes with a key that never leaves the phone. Null when it cannot. */
-interface KeyWrapper {
-    fun wrap(bytes: ByteArray): ByteArray?
+/** Bytes wrapped with the key named [alias]. */
+class Wrapped(
+    val alias: String,
+    val bytes: ByteArray,
+)
 
-    fun unwrap(bytes: ByteArray): ByteArray?
+/**
+ * Wraps bytes with keys that never leave the phone. Each [wrap] makes a key of its own name and touches no other,
+ * so that what an older key wrapped still opens until its owner deletes that key. One instance serves one owner:
+ * [aliases] names only its keys.
+ */
+interface KeyWrapper {
+    /** Null when it cannot. */
+    fun wrap(bytes: ByteArray): Wrapped?
+
+    /** Null when it cannot. */
+    fun unwrap(wrapped: Wrapped): ByteArray?
+
+    fun aliases(): Set<String>
+
+    fun delete(alias: String)
 }
 
+/** One instance for the process: a read removes keys left over, and must not run while a write makes one. */
 class FileKeyFile(
     private val file: File,
     private val wrapper: KeyWrapper,
     private val files: SafeFiles = SafeFiles(),
 ) : KeyFile {
     // Only a file that is surely not there means never on. Anything unsure counts as lost, never as open.
+    @Synchronized
     override fun state(): KeyState =
         if (Files.notExists(file.toPath())) {
             KeyState.NEVER_ON
@@ -52,37 +70,57 @@ class FileKeyFile(
             }
         }
 
+    @Synchronized
     override fun read(): Protection? =
         runCatching {
             check(file.length() <= MAX_FILE)
             val text = file.readText()
-            if (text == NO_PASSPHRASE) return@runCatching Protection.None
-            check(text.startsWith(KEY_START) && text.endsWith(KEY_END))
-            val wrapped = Base64.getDecoder().decode(text.substring(KEY_START.length, text.length - KEY_END.length))
-            wrapper.unwrap(wrapped)?.let(::keySetOf)
+            val stored = if (text == NO_PASSPHRASE) null else wrappedIn(text)
+            val protection =
+                if (stored == null) Protection.None else wrapper.unwrap(stored)?.let(::keySetOf)
+            // Only once the file has been understood: until then no key is known to be left over.
+            if (protection != null) removeKeysBut(stored?.alias)
+            protection
         }.getOrNull()
 
+    @Synchronized
     override fun write(protection: Protection): Boolean =
         runCatching {
+            val wrapped = (protection as? Protection.Passphrase)?.let(::wrap)
             val text =
-                when (protection) {
-                    Protection.None -> {
-                        NO_PASSPHRASE
-                    }
-
-                    is Protection.Passphrase -> {
-                        val set = keySet(protection)
-                        val wrapped = wrapper.wrap(set)
-                        set.fill(0)
-                        KEY_START + Base64.getEncoder().encodeToString(checkNotNull(wrapped)) + KEY_END
-                    }
+                if (wrapped == null) {
+                    NO_PASSPHRASE
+                } else {
+                    val encoded = Base64.getEncoder().encodeToString(wrapped.bytes)
+                    "$KEY_START${wrapped.alias}\n$encoded$KEY_END"
                 }
             files.folderOf(file).mkdirs()
             files.replace(file, text)
+            // Not before: until the file is on disk, the old one and its key are what counts.
+            removeKeysBut(wrapped?.alias)
         }.isSuccess
 
+    private fun wrappedIn(text: String): Wrapped {
+        check(text.startsWith(KEY_START) && text.endsWith(KEY_END))
+        val lines = text.substring(KEY_START.length, text.length - KEY_END.length).split('\n')
+        check(lines.size == 2)
+        return Wrapped(lines[0], Base64.getDecoder().decode(lines[1]))
+    }
+
+    /** A key that stays behind does no harm and is tried again at the next read. */
+    private fun removeKeysBut(alias: String?) {
+        runCatching {
+            val leftOver = wrapper.aliases() - setOfNotNull(alias)
+            if (leftOver.isNotEmpty()) {
+                // The name of the file may not be on disk yet, if a write ended just before this.
+                files.sync(files.folderOf(file))
+                leftOver.forEach(wrapper::delete)
+            }
+        }
+    }
+
     /** Settings, salt, key and hint as one block, which is wrapped whole. */
-    private fun keySet(protection: Protection.Passphrase): ByteArray {
+    private fun wrap(protection: Protection.Passphrase): Wrapped {
         val key = protection.key
         // A longer one would make a file that no longer reads back.
         check(
@@ -101,7 +139,10 @@ class FileKeyFile(
             write(key.bytes)
             writeUTF(protection.hint.orEmpty())
         }
-        return out.toByteArray()
+        val set = out.toByteArray()
+        val wrapped = wrapper.wrap(set)
+        set.fill(0)
+        return checkNotNull(wrapped)
     }
 
     private fun keySetOf(bytes: ByteArray): Protection.Passphrase {

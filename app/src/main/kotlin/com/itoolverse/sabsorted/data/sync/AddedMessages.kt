@@ -27,6 +27,13 @@ internal class AddedMessages {
                 size > MOST_REMEMBERED
         }
 
+    /**
+     * Set around a hold that adds: while it is, a message just read from the store may be one that is not noted
+     * yet. Cleared only after [note], so that such a reader sees one of the two.
+     */
+    @Volatile
+    var isBeingAdded = false
+
     @Synchronized
     fun note(
         messages: List<StoredMessage>,

@@ -29,7 +29,7 @@ data class ClockJump(
 )
 
 /** What the person was told of backups. */
-enum class BackupAlert { FAILED, OLD, SMALLER }
+enum class BackupAlert { FAILED, PAUSED, OLD, SMALLER }
 
 /** What holds for this phone alone and is never in a backup. Some of it is personal. */
 @Suppress("LongParameterList") // One for each thing kept.

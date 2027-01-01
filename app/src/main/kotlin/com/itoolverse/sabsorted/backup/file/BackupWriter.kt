@@ -20,6 +20,8 @@ class Written(
  * One backup into [out]: the header, then the Tink stream of the gzip of the records, streamed. The first record
  * is the manifest; [finish] writes END. A file closed without [finish] is refused by the reader.
  *
+ * Once anything was refused or threw, nothing more is taken and there is no [finish]: what is in [out] is cut.
+ *
  * Refuses with [BackupFileException]: OVER_LIMIT for what no reader would take, DAMAGED for chunks that do not
  * match their message, UNREADABLE for a part that cannot be read. A failure of [out] comes as it is.
  */
@@ -40,6 +42,7 @@ class BackupWriter internal constructor(
     private val counts = sortedMapOf<Int, Int>()
     private var records = 0
     private var finished = false
+    private var spoilt = false
 
     init {
         val key = (protection as? Protection.Passphrase)?.key
@@ -53,21 +56,22 @@ class BackupWriter internal constructor(
         data = DataOutputStream(gzip)
     }
 
-    fun write(record: BackupRecord) {
-        check(!finished && record !is BackupRecord.End)
-        // The manifest is first, and once.
-        check((records == 0) == (record is BackupRecord.Manifest))
-        checked {
-            when (record) {
-                is BackupRecord.Chunk -> due.take(record)
-                is BackupRecord.Mms -> due.start(record)
-                else -> due.end()
+    fun write(record: BackupRecord) =
+        unlessSpoilt {
+            check(record !is BackupRecord.End)
+            // The manifest is first, and once.
+            check((records == 0) == (record is BackupRecord.Manifest))
+            checked {
+                when (record) {
+                    is BackupRecord.Chunk -> due.take(record)
+                    is BackupRecord.OfMessage -> due.start(record)
+                    else -> due.end()
+                }
             }
+            // One place is kept for END.
+            if (records + 1 >= limits.maxRecords) refuse(FileProblem.OVER_LIMIT)
+            put(record)
         }
-        // One place is kept for END.
-        if (records + 1 >= limits.maxRecords) refuse(FileProblem.OVER_LIMIT)
-        put(record)
-    }
 
     /** The [size] bytes of part [index] of message [n], which was written last, cut into chunks. */
     fun part(
@@ -75,9 +79,8 @@ class BackupWriter internal constructor(
         index: Int,
         size: Long,
         bytes: InputStream,
-    ) {
-        if (size == 0L) return
-        if (!due.isAtStartOf(n, index, size)) refuse(FileProblem.DAMAGED)
+    ) = unlessSpoilt {
+        if (size > 0 && !due.isAtStartOf(n, index, size)) refuse(FileProblem.DAMAGED)
         val piece = ByteArray(CHUNK_BYTES)
         var chunk = 0
         var left = size
@@ -91,20 +94,31 @@ class BackupWriter internal constructor(
     }
 
     /** Writes END and the last segment. [out] stays open, so that it can be flushed to disk before [close]. */
-    fun finish(): Written {
-        check(!finished && records > 0)
-        checked { due.end() }
-        val messages = count(RecordType.SMS) + count(RecordType.MMS)
-        put(BackupRecord.End(messages, counts.mapKeys { it.key.toString() }))
-        gzip.close()
-        finished = true
-        return Written(messages, records, sink.hash())
-    }
+    fun finish(): Written =
+        unlessSpoilt {
+            check(records > 0)
+            checked { due.end() }
+            val messages = count(RecordType.SMS) + count(RecordType.MMS)
+            put(BackupRecord.End(messages, counts.mapKeys { it.key.toString() }))
+            gzip.close()
+            finished = true
+            Written(messages, records, sink.hash())
+        }
 
     override fun close() {
         if (!finished) gzip.abandon()
         finished = true
         out.close()
+    }
+
+    private fun <T> unlessSpoilt(work: () -> T): T {
+        check(!finished && !spoilt)
+        var done = false
+        try {
+            return work().also { done = true }
+        } finally {
+            if (!done) spoilt = true
+        }
     }
 
     private fun count(type: RecordType) = counts[type.code] ?: 0

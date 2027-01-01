@@ -135,13 +135,16 @@ internal fun gzip(plain: ByteArray): ByteArray {
 }
 
 /** A file without a passphrase around any [compressed] bytes, authenticated like a real one. */
-internal fun sealed(compressed: ByteArray): ByteArray {
+internal fun sealed(
+    compressed: ByteArray,
+    limits: FormatLimits = FormatLimits(),
+): ByteArray {
     val key = ByteArray(KEY_BYTES) { 3 }
     val header =
         encodeHeader(settings = null, salt = key, createdAt = CREATED, appVersion = "1.0.0", hint = null, key = key)
     val out = ByteArrayOutputStream()
     out.write(header)
-    backupCipher(key, FormatLimits().segmentBytes).newEncryptingStream(out, header).use { it.write(compressed) }
+    backupCipher(key, limits.segmentBytes).newEncryptingStream(out, header).use { it.write(compressed) }
     return out.toByteArray()
 }
 

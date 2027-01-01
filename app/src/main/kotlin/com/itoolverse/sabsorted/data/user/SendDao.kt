@@ -32,10 +32,13 @@ interface SendDao {
         dateMs: Long,
     ): List<SendRow>
 
-    /** The sends of one message: those that name its row, and those of its print that have none recorded. */
+    /**
+     * The sends that may be of one message: those that name its row, those of its print that have none recorded,
+     * and every picture message with none recorded, as its print can differ from its row's.
+     */
     @Query(
         "SELECT * FROM send WHERE kind = :kind AND " +
-            "(provider_id = :providerId OR (provider_id IS NULL AND exact_print = :exactPrint))",
+            "(provider_id = :providerId OR (provider_id IS NULL AND (exact_print = :exactPrint OR kind = 'MMS')))",
     )
     suspend fun sendsNaming(
         kind: MessageKind,
