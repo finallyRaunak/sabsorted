@@ -66,8 +66,8 @@ def _fetch_result(bench, server, key, found, **more):
 
 def _ask_again(bench, found):
     """A person's tap on a picture that waits. A tap while Android is still fetching it does nothing, so that
-    end is waited for."""
-    bench.wait(lambda: all(d["state"] != "MMS_DOWNLOADING" for d in bench.listing()["downloads"]), 90,
+    end is waited for. After a death while Android was asked, the app takes the fetch for lost in ten minutes."""
+    bench.wait(lambda: all(d["state"] != "MMS_DOWNLOADING" for d in bench.listing()["downloads"]), 840,
                "the fetch that runs to end", interval=3)
     waiting = found["waiting"]
     if not waiting and not bench.rooted:
