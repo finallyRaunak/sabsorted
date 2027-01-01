@@ -188,14 +188,159 @@ class BackupRoundTripTest {
                 assertEquals(FileProblem.OVER_LIMIT, refused.problem)
             }
         }
-        BackupWriter(ByteArrayOutputStream(), Protection.None, CREATED, "1.0.0", FormatLimits(maxRecords = 3)).use {
+        val three = FormatLimits(maxRecords = 3)
+        BackupWriter(ByteArrayOutputStream(), Protection.None, CREATED, "1.0.0", three).use {
             records().take(2).forEach(it::write)
-            val third = BackupRecord.Sms(2, body = "x", date = 1, box = FileBox.INBOX, read = true)
             // One place is kept for END.
-            assertThrows(BackupFileException::class.java) { it.write(third) }
             it.finish()
         }
+        BackupWriter(ByteArrayOutputStream(), Protection.None, CREATED, "1.0.0", three).use {
+            records().take(2).forEach(it::write)
+            val third = BackupRecord.Sms(2, body = "x", date = 1, box = FileBox.INBOX, read = true)
+            assertThrows(BackupFileException::class.java) { it.write(third) }
+        }
     }
+
+    private fun sms(n: Int) = BackupRecord.Sms(n, body = "x", date = 1, box = FileBox.INBOX, read = true)
+
+    @Test
+    fun `the writer refuses message numbers that do not rise from 1`() {
+        for (numbers in listOf(listOf(0), listOf(-1), listOf(1, 1), listOf(2, 1))) {
+            BackupWriter(ByteArrayOutputStream(), Protection.None, CREATED, "1.0.0").use { writer ->
+                writer.write(records().first())
+                numbers.dropLast(1).forEach { writer.write(sms(it)) }
+                val refused = assertThrows(BackupFileException::class.java) { writer.write(sms(numbers.last())) }
+                assertEquals(FileProblem.DAMAGED, refused.problem)
+            }
+        }
+    }
+
+    /** Every way the writer can say no, each after a manifest. */
+    private fun refusals(): Map<String, (BackupWriter) -> Unit> {
+        val mms = records()[2]
+        val unreadable =
+            object : InputStream() {
+                override fun read(): Int = throw IOException("made up")
+            }
+        val long = "x".repeat(4_194_304)
+
+        fun mms(parts: List<FilePart>) = BackupRecord.Mms(9, date = 1, box = FileBox.INBOX, read = true, parts = parts)
+
+        fun part(
+            size: Int,
+            bytes: InputStream,
+        ): (BackupWriter) -> Unit =
+            { writer ->
+                writer.write(mms(listOf(FilePart(0, "a/b", size = size.toLong()))))
+                writer.part(9, 0, size.toLong(), bytes)
+            }
+        return mapOf(
+            // Refused after its parts were noted.
+            "record too long" to { it.write(mms(listOf(FilePart(0, "a/b", name = long, size = 1)))) },
+            "too many parts" to { it.write(mms(List(101) { index -> FilePart(index, "a/b", text = "x") })) },
+            // Refused after all the stated bytes were written: the part is cut.
+            "part too long" to part(65_536, ByteArray(65_537).inputStream()),
+            "part too short" to part(9, ByteArray(8).inputStream()),
+            "part unreadable" to part(9, unreadable),
+            "bytes for a part of none" to { it.part(1, 0, 0, ByteArray(1).inputStream()) },
+            "part not stated" to { it.part(1, 0, 9, ByteArray(9).inputStream()) },
+            "chunk not stated" to { it.write(BackupRecord.Chunk(1, 0, 0, ByteArray(1))) },
+            "number from 0" to { it.write(sms(0)) },
+            "part still due" to {
+                it.write(mms)
+                it.write(records().last())
+            },
+            "finished with a part due" to {
+                it.write(mms)
+                it.finish()
+            },
+            "a second manifest" to { it.write(records().first()) },
+            "END from outside" to { it.write(BackupRecord.End(0, emptyMap())) },
+        )
+    }
+
+    @Test
+    fun `a writer that has refused anything takes nothing more and finishes no file`() {
+        for ((what, refusal) in refusals()) {
+            val out = ByteArrayOutputStream()
+            BackupWriter(out, Protection.None, CREATED, "1.0.0", SMALL).use { writer ->
+                writer.write(records().first())
+                assertTrue(what, runCatching { refusal(writer) }.isFailure)
+                assertThrows(what, IllegalStateException::class.java) { writer.write(sms(100)) }
+                assertThrows(what, IllegalStateException::class.java) {
+                    writer.part(1, 0, 0, ByteArray(0).inputStream())
+                }
+                assertThrows(what, IllegalStateException::class.java) { writer.finish() }
+            }
+            assertTrue(what, read(out.toByteArray(), limits = SMALL).end is ReadEnd.Damaged)
+        }
+    }
+
+    @Test
+    fun `a writer whose storage failed finishes no file`() {
+        var full = false
+        val out =
+            object : ByteArrayOutputStream() {
+                override fun write(
+                    b: ByteArray,
+                    off: Int,
+                    len: Int,
+                ) = if (full) throw IOException("made up") else super.write(b, off, len)
+            }
+        val noise = java.util.Random(1)
+        BackupWriter(out, Protection.None, CREATED, "1.0.0", SMALL).use { writer ->
+            writer.write(records().first())
+            full = true
+            assertThrows(IOException::class.java) {
+                for (n in 1..2_000) {
+                    val body = String(CharArray(100) { 'a' + noise.nextInt(26) })
+                    writer.write(BackupRecord.Sms(n, body = body, date = 1, box = FileBox.INBOX, read = true))
+                }
+            }
+            full = false
+            assertThrows(IllegalStateException::class.java) { writer.finish() }
+        }
+    }
+
+    @Test
+    fun `a part of no bytes must have none`() {
+        BackupWriter(ByteArrayOutputStream(), Protection.None, CREATED, "1.0.0").use { writer ->
+            writer.write(records().first())
+            writer.part(1, 0, 0, ByteArray(0).inputStream())
+            val refused =
+                assertThrows(BackupFileException::class.java) { writer.part(1, 0, 0, ByteArray(1).inputStream()) }
+            assertEquals(FileProblem.DAMAGED, refused.problem)
+        }
+    }
+
+    @Test
+    fun `a cancelled reading stops inside a run of unknown records`() =
+        runBlocking {
+            val noise = java.util.Random(1)
+            val unknown = (1..200).fold(ByteArray(0)) { sum, _ -> sum + raw(99, ByteArray(100).also(noise::nextBytes)) }
+            val bytes = sealed(gzip(raw(1, MANIFEST) + unknown), SMALL)
+            var taken = 0
+            var job: kotlinx.coroutines.Job? = null
+            // The cancel comes while a record is being read, not between two that are handed on.
+            val open = {
+                object : java.io.FilterInputStream(bytes.inputStream()) {
+                    override fun read(
+                        b: ByteArray,
+                        off: Int,
+                        len: Int,
+                    ): Int {
+                        if (taken > 4_000) job?.cancel()
+                        return super.read(b, off, len).also { taken += maxOf(it, 0) }
+                    }
+                }
+            }
+            val reading = async { BackupReader(SMALL).read(open, Unlock.None) {} }
+            job = reading
+
+            val failure = runCatching { reading.await() }.exceptionOrNull()
+            assertTrue(failure is CancellationException)
+            assertTrue("$taken of ${bytes.size}", taken < bytes.size / 2)
+        }
 
     @Test
     fun `the writer refuses records out of order`() {

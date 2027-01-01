@@ -46,11 +46,55 @@ sealed interface Protection {
 sealed interface Unlock {
     data object None : Unlock
 
-    /** [chars] are cleared at the first use. The key made from them is kept, so that this can open the file again. */
+    /**
+     * Opens any number of files, with any salts: the derived key of each is kept. It holds its own copy of [chars],
+     * so the caller clears that array itself, and calls [clear] when no more files are to be opened.
+     */
     class Passphrase(
-        internal val chars: CharArray,
-    ) : Unlock {
-        internal var derived: BackupKey? = null
+        chars: CharArray,
+    ) : Unlock,
+        AutoCloseable {
+        private val typed = chars.copyOf()
+        private val derived = mutableListOf<BackupKey>()
+        private var cleared = false
+
+        /** A copy of the key for a file with [salt], which [clear] does not reach. */
+        internal fun keyFor(
+            salt: ByteArray,
+            settings: Argon2Settings,
+            keys: KeyMaker,
+        ): BackupKey {
+            // Using a cleared one is a mistake in the code, and must not look like a wrong passphrase.
+            val chars =
+                synchronized(derived) {
+                    check(!cleared)
+                    derived.find { it.settings == settings && it.salt.contentEquals(salt) }?.let { return it.copy() }
+                    typed.copyOf()
+                }
+            // Takes seconds, so [clear] does not wait for it, and may have come meanwhile.
+            val key = keys.derive(chars, salt, settings)
+            return synchronized(derived) {
+                if (cleared) key.bytes.fill(0)
+                check(!cleared)
+                derived.add(key)
+                key.copy()
+            }
+        }
+
+        private fun BackupKey.copy() = BackupKey(salt.copyOf(), settings, bytes.copyOf())
+
+        fun clear() =
+            synchronized(derived) {
+                cleared = true
+                typed.fill('\u0000')
+                derived.forEach { it.bytes.fill(0) }
+                derived.clear()
+            }
+
+        /** For tests: nothing of the passphrase or of a key is held. */
+        internal fun isEmpty() = derived.isEmpty() && typed.all { it == '\u0000' }
+
+        override fun close() = clear()
     }
 
     class Key(

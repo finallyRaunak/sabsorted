@@ -5,23 +5,30 @@ import java.util.TreeMap
 private const val MAX_PART_INDEX = 0xFFFF
 
 /**
- * The bytes a picture message still has to get. Chunks follow their message with nothing between, in part order
- * and then chunk order, and add up to exactly the size each part states. Writer and reader hold to the same.
+ * What the messages of a file must keep to. Their numbers start at 1 and only rise, or a decision could go to the
+ * wrong one. And the bytes a picture message still has to get: chunks follow their message with nothing between,
+ * in part order and then chunk order, and add up to exactly the size each part states. Writer and reader hold to
+ * the same.
  */
 internal class PartsDue {
+    /** The number of the latest message. */
     private var n = 0
     private val owed = TreeMap<Int, Long>()
     private var nextChunk = 0
 
     val isDue: Boolean get() = owed.isNotEmpty()
 
-    fun start(message: BackupRecord.Mms) {
+    fun start(message: BackupRecord.OfMessage) {
         end()
-        val parts = message.parts
+        if (message.n <= n) broken()
+        n = message.n
+        if (message is BackupRecord.Mms) expect(message.parts)
+    }
+
+    private fun expect(parts: List<FilePart>) {
         val (leftOut, content) = parts.partition { it.leftOut }
         if (content.size > MAX_CONTENT_PARTS || leftOut.size > MAX_LEFT_OUT_PARTS) refuse(FileProblem.OVER_LIMIT)
         if (parts.mapTo(HashSet()) { it.index }.size != parts.size) broken()
-        n = message.n
         parts.forEach(::add)
     }
 
