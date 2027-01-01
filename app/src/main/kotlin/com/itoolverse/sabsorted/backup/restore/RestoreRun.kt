@@ -73,6 +73,9 @@ internal class Gone(
 
     var leftOutParts = 0
 
+    /** Whether the whole of this file has been restored before, its choices too. */
+    var isKnown = false
+
     /** SMS whose body is too long to be read back from Android's store. None of them is added. */
     var tooLong = 0
 }
@@ -194,6 +197,7 @@ internal class RestoreRun(
             go()
             writeMissingRows(phone, data)
             ensure(data.unmatched())
+            gone.isKnown = data.databases.requireUser { it.restores().timesDone(state.headerHash) } > 0
             unchanged { applyChoices(source, pairing, scratch, own, gone) }
             ensure(data.unmatched())
             go()
@@ -265,7 +269,7 @@ internal class RestoreRun(
         gone: Gone,
     ) {
         val choices =
-            MessageChoices(phone.store, data.databases, data.lock, data.catchUp, phone.clock, own)
+            MessageChoices(phone.store, data.databases, data.lock, data.catchUp, phone.clock, own, gone.isKnown)
         val batch = NoteBatch()
 
         suspend fun apply() {

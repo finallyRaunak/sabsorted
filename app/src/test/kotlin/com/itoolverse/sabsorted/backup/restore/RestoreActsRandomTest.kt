@@ -39,6 +39,37 @@ class RestoreActsRandomTest {
 
     private fun printOf(message: StoredMessage) = printsOf(message, OwnNumbers())
 
+    // Found by chance. The phone's own waiting bins took the place of the file's, and one was taken out again.
+    @Test
+    fun aTwinTakenOutOfTheBinIsNotMadeUpForByAWaitingOne() =
+        world.run {
+            val prints = printOf(message(0))
+            repeat(2) { sync.user.dao().insertNote(waiting(prints.fingerprint, prints.exact, isBinned = true)) }
+            val orphan =
+                BackupRecord.MessageNote(
+                    kind = MessageKind.SMS.name,
+                    fingerprint = prints.fingerprint,
+                    exactPrint = prints.exact,
+                    date = TIME,
+                    identicalCount = 1,
+                    binAt = TIME,
+                    decidedAt = TIME,
+                )
+            val stars = List(2) { BackupRecord.MessageNote(n = it + 1, starredAt = TIME) }
+            val twins = List(2) { sms(it + 1, message(0).body, date = TIME) }
+            file(*(twins + stars + orphan + orphan).toTypedArray())
+            restore()
+            val binned = sync.allNotes().first { it.binAt != null && it.providerId != null }
+            sync.user.dao().updateNote(
+                binned.copy(binAt = null, keptAt = sync.phone.now, decidedAt = sync.phone.now),
+            )
+            val before = sync.allNotes()
+
+            restore()
+
+            check(before, "by hand")
+        }
+
     @Test
     fun noRunHidesWhatThePersonShowedOrReplacesADecision() =
         world.run {
@@ -60,6 +91,31 @@ class RestoreActsRandomTest {
                 }
             }
             println("restore acts seen $seen")
+        }
+
+    // Found by chance too: both twins are on the phone, and the file bins one of its own two.
+    @Test
+    fun theOtherTwinIsNotBinnedForOneTakenOut() =
+        world.run {
+            repeat(2) { sync.arrive(message(0, it + 1L)) }
+            val first = messages().first()
+            sync.addNote(first) { it.copy(binAt = sync.phone.now, decidedAt = sync.phone.now) }
+            file(
+                sms(1, message(0).body, date = TIME),
+                sms(2, message(0).body, date = TIME),
+                BackupRecord.MessageNote(n = 1, starredAt = TIME),
+                BackupRecord.MessageNote(n = 2, binAt = TIME),
+            )
+            restore()
+            val binned = sync.allNotes().single { it.binAt != null }
+            sync.user.dao().updateNote(
+                binned.copy(binAt = null, keptAt = sync.phone.now, decidedAt = sync.phone.now),
+            )
+            val before = sync.allNotes()
+
+            restore()
+
+            check(before, "by hand")
         }
 
     // Messages on the phone, some twice; a file with notes of messages it holds and of ones it does not; and
@@ -100,24 +156,28 @@ class RestoreActsRandomTest {
             saw("waiting notes of the phone")
             val prints = printOf(message(random.nextInt(KINDS)))
             val isBinned = random.nextBoolean()
-            sync.user.dao().insertNote(
-                MessageDecisionRow(
-                    kind = MessageKind.SMS,
-                    providerId = null,
-                    fingerprint = prints.fingerprint,
-                    exactPrint = prints.exact,
-                    recipe = 1,
-                    dateMs = TIME,
-                    binAt = 5L.takeIf { isBinned },
-                    keptAt = 5L.takeIf { !isBinned },
-                    identicalCount = 1,
-                    decidedAt = 5,
-                    unmatchedSince = 5,
-                    changeSeq = 0,
-                ),
-            )
+            sync.user.dao().insertNote(waiting(prints.fingerprint, prints.exact, isBinned))
         }
     }
+
+    private fun waiting(
+        fingerprint: String,
+        exactPrint: String,
+        isBinned: Boolean,
+    ) = MessageDecisionRow(
+        kind = MessageKind.SMS,
+        providerId = null,
+        fingerprint = fingerprint,
+        exactPrint = exactPrint,
+        recipe = 1,
+        dateMs = TIME,
+        binAt = 5L.takeIf { isBinned },
+        keptAt = 5L.takeIf { !isBinned },
+        identicalCount = 1,
+        decidedAt = 5,
+        unmatchedSince = 5,
+        changeSeq = 0,
+    )
 
     private suspend fun RestoreWorld.act(random: Random) {
         messages().forEach { message ->
