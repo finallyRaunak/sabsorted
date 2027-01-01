@@ -41,7 +41,10 @@ private sealed interface Found {
     /** The store answered, and that message is not at that id. */
     data object Gone : Found
 
-    /** The store did not answer, or the row may be that message and cannot be told. */
+    /** The store did not answer. */
+    data object Silent : Found
+
+    /** The the row may be that message and cannot be told. */
     data object Unsure : Found
 }
 
@@ -55,16 +58,17 @@ internal class Items(
 ) {
     /**
      * [mayBeAutomatic] is false where the clock's bookkeeping could not be saved: then only what the person asked
-     * for by hand is removed.
+     * for by hand is removed. Where no backup is held off, [isBackupStopped] is false and nothing is deleted.
      */
     suspend fun take(
         item: DeleteItemRow,
         mayBeAutomatic: Boolean,
+        isBackupStopped: Boolean,
     ): Took =
         when {
             item.isStarted && look(item) == Found.Gone -> removed(item)
             item.isAutomatic && !mayBeAutomatic -> Took.Left
-            else -> held(item) ?: fresh(item)
+            else -> held(item) ?: fresh(item, isBackupStopped)
         }
 
     /** Cleans up the started items whose message is gone, before any longer work. */
@@ -103,9 +107,14 @@ internal class Items(
         kind == item.kind && providerId == item.providerId && exactPrint == item.exactPrint
 
     @Suppress("ReturnCount") // Each early answer deletes nothing.
-    private suspend fun fresh(item: DeleteItemRow): Took {
+    private suspend fun fresh(
+        item: DeleteItemRow,
+        isBackupStopped: Boolean,
+    ): Took {
         val found = look(item)
         if (found !is Found.Same) return notSame(found)
+        // Only after the first look did it turn out that it can be deleted: a later run does, with the backup stopped.
+        if (!isBackupStopped) return Took.Left
         if (item.kind == MessageKind.MMS && !parts.downloads.end(item.ref) { held(item) == null }) {
             return held(item) ?: Took.Left
         }
@@ -139,11 +148,18 @@ internal class Items(
         return refused ?: if (look(item) == Found.Gone) removed(item) else unsure()
     }
 
-    /** Whether [take] can be expected to delete now: only then is a running backup worth stopping. */
-    suspend fun isReady(
+    /**
+     * Whether [take] may delete now: only then is a running backup worth stopping. A store that does not answer
+     * counts as yes, as it may answer a moment later.
+     */
+    suspend fun mayDelete(
         item: DeleteItemRow,
         mayBeAutomatic: Boolean,
-    ): Boolean = (!item.isAutomatic || mayBeAutomatic) && held(item) == null && look(item) is Found.Same
+    ): Boolean {
+        if ((item.isAutomatic && !mayBeAutomatic) || held(item) != null) return false
+        val found = look(item)
+        return found is Found.Same || found == Found.Silent
+    }
 
     // "Started" is saved before the delete, with one more look at the note in the same transaction: a message
     // taken out of the bin a moment ago is not deleted.
@@ -162,7 +178,7 @@ internal class Items(
 
     @Suppress("ReturnCount") // Each early answer deletes nothing.
     private suspend fun look(item: DeleteItemRow): Found {
-        val read = parts.store.read(listOf(item.ref)) as? StoreAnswer.Rows ?: return Found.Unsure
+        val read = parts.store.read(listOf(item.ref)) as? StoreAnswer.Rows ?: return Found.Silent
         val message = read.value.firstOrNull { it.ref == item.ref } ?: return Found.Gone
         val own = parts.ownNumbers()
         return when {

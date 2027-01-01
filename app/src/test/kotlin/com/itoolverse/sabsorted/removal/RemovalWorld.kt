@@ -82,6 +82,7 @@ internal class RemovalWorld(
     var sends: (MessageRef) -> Forgotten = { Forgotten.NONE }
     var looks = 0
     var pauses = 0
+    private var isPaused = false
 
     /** Runs while the store's delete is asked for, before the row goes. */
     var duringDelete: suspend () -> Unit = {}
@@ -131,6 +132,7 @@ internal class RemovalWorld(
                 guard: RowGuard,
             ): Boolean {
                 point("delete")
+                assertTrue("a delete while a backup may go on", isPaused)
                 duringDelete()
                 onDelete(message.ref)
                 val row = now(message.ref)
@@ -210,7 +212,12 @@ internal class RemovalWorld(
                                 assertTrue(locks.removal.isLocked)
                                 pauses++
                                 onPause()
-                                return work()
+                                isPaused = true
+                                return try {
+                                    work()
+                                } finally {
+                                    isPaused = false
+                                }
                             }
                         },
                     isRestoring = ::isRestoreUnfinished,
