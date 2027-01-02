@@ -21,10 +21,11 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
-// Robolectric without a picture, as an exception: only a running theme shows what it follows and provides.
+// Draws no picture: only a running theme shows what it follows and provides. Named as a screenshot test so that
+// it runs with the other Robolectric classes, which take seconds to start.
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], application = Application::class)
-class ThemeWiringTest {
+class ThemeWiringScreenshotTest {
     @get:Rule
     val compose = createAndroidComposeRule<ComponentActivity>()
 
