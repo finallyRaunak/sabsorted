@@ -17,4 +17,9 @@
     <string name="lab_gallery_why_money">यह पैसे में क्यों है?</string>
     <string name="lab_gallery_no_signal">सिग्नल नहीं</string>
     <string name="lab_gallery_cups">तस्वीर: कैफ़े की मेज़ पर दो कप</string>
+    <string name="lab_gallery_chat_today">आज</string>
+    <string name="lab_gallery_hard_not_delivered">नेटवर्क पहुँचा नहीं सका</string>
+    <string name="lab_gallery_hard_send_again">पता नहीं, और फिर भेज सकते हैं</string>
+    <string name="lab_gallery_hard_long_word">बहुत लंबा शब्द</string>
+    <string name="lab_gallery_hard_rtl">दाएँ से बाएँ लिखा</string>
 </resources>

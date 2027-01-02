@@ -191,6 +191,7 @@ class BubbleSemanticsScreenshotTest {
                 SendState.SENDING to (R.string.component_sending to "component_message_undo"),
                 SendState.SENT to (R.string.component_sent to null),
                 SendState.DELIVERED to (R.string.component_delivered to null),
+                SendState.NOT_DELIVERED to (R.string.component_not_delivered to null),
                 SendState.FAILED to (R.string.component_not_sent to "component_message_retry"),
                 SendState.UNKNOWN to (R.string.component_not_sure to "component_message_send_again"),
             )
@@ -284,5 +285,56 @@ class BubbleSemanticsScreenshotTest {
         mine = true
         compose.waitForIdle()
         assertEquals(wanted, seen)
+    }
+
+    @Test
+    fun `with one link off, none can be tapped`() {
+        val text = "a.example\nb.example"
+        var taps = 0
+        compose.setContent {
+            SabSortedTheme {
+                val links = listOf(MessageLink(0, 9, off = true), MessageLink(10, 19))
+                MessageBubble(text, "7:15", mine = false, links = links, onLink = { taps++ })
+            }
+        }
+        val node = compose.onNodeWithText(text, useUnmergedTree = true)
+        val string = node.fetchSemanticsNode().config[SemanticsProperties.Text].single()
+        assertTrue(string.getLinkAnnotations(0, text.length).isEmpty())
+        assertEquals(2, string.spanStyles.count { it.item.textDecoration == TextDecoration.LineThrough })
+        node.performTouchInput { click(bottomCenter.copy(x = 10f, y = height * 0.75f)) }
+        assertEquals(0, taps)
+    }
+
+    @Test
+    fun `a picture is said to be a picture message, or what the screen calls it`() {
+        var described by mutableStateOf<String?>(null)
+        compose.setContent {
+            SabSortedTheme {
+                MessageBubble("", "8:41", mine = false, sender = "Asha", picture = {}, pictureDescription = described)
+            }
+        }
+        assertEquals(listOf("Asha", words(R.string.component_picture_message), "8:41"), said())
+        described = "A table with two cups"
+        compose.waitForIdle()
+        assertEquals(listOf("Asha", "A table with two cups", "8:41"), said())
+    }
+
+    @Test
+    fun `no test tag holds the message, a code or the sender`() {
+        compose.setContent {
+            SabSortedTheme {
+                MessageBubble(
+                    "482915 is your Kartly code a.example",
+                    "9:40",
+                    mine = false,
+                    sender = "Kartly",
+                    links = listOf(MessageLink(27, 36)),
+                    onWhy = {},
+                    picture = {},
+                    below = { CodeButton("482915", false, {}) },
+                )
+            }
+        }
+        assertEquals(emptyList<String>(), compose.tagsHolding("482915", "4 8 2", "Kartly", "a.example"))
     }
 }

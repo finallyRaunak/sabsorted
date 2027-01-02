@@ -42,4 +42,12 @@
     <string name="lab_gallery_avatar_v" translatable="false">Vayu Mart</string>
     <string name="lab_gallery_avatar_s" translatable="false">Sona</string>
     <string name="lab_gallery_avatar_t" translatable="false">Tara Travels</string>
+    <string name="lab_gallery_chat_today">Today</string>
+    <string name="lab_gallery_hard_not_delivered">The network could not deliver it</string>
+    <string name="lab_gallery_hard_send_again">Not sure, and it can be sent again</string>
+    <string name="lab_gallery_hard_long_word">A very long word</string>
+    <string name="lab_gallery_hard_rtl">Written right to left</string>
+    <string name="lab_gallery_hard_word" translatable="false">Pneumonoultramicroscopicsilicovolcanoconiosisandsomemoreletters</string>
+    <string name="lab_gallery_hard_blank" translatable="false">\u0020\n\u0020</string>
+    <string name="lab_gallery_hard_urdu" translatable="false">میں سات بجے تک گھر پہنچ جاؤں گا۔ کھانا ساتھ کھائیں گے؟</string>
 </resources>

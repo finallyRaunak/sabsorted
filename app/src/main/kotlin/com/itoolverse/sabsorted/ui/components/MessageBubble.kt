@@ -3,7 +3,6 @@
 package com.itoolverse.sabsorted.ui.components
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,21 +16,15 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layoutId
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
@@ -46,7 +39,7 @@ import com.itoolverse.sabsorted.ui.theme.Size
 import com.itoolverse.sabsorted.ui.theme.Space
 import com.itoolverse.sabsorted.ui.theme.tones
 
-enum class SendState { SENDING, SENT, DELIVERED, FAILED, UNKNOWN }
+enum class SendState { SENDING, SENT, DELIVERED, NOT_DELIVERED, FAILED, UNKNOWN }
 
 /** A link in a message, from [start] to before [end]. [off] for a dangerous one, which cannot be tapped. */
 class MessageLink(
@@ -62,25 +55,37 @@ class MessageLink(
 
 private fun MessageLink.fits(text: String) = start >= 0 && end <= text.length && start < end
 
-/** The text for a screen reader: [switchedOff] goes before each link that cannot be tapped. */
+// One dangerous link flags the message, and then none of its links can be tapped.
+private fun List<MessageLink>.allOff() = any { it.off }
+
+/** The text for a screen reader: with a link off, [switchedOff] goes before each link. */
 internal fun spokenMessage(
     text: String,
     links: List<MessageLink>,
     switchedOff: String,
-): String =
-    links
-        .filter { it.off && it.fits(text) }
-        .sortedByDescending { it.start }
-        .fold(text) { spoken, link -> spoken.substring(0, link.start) + "$switchedOff " + spoken.substring(link.start) }
+): String {
+    if (!links.allOff()) return text
+    return links
+        .filter { it.fits(text) }
+        .map { it.start }
+        .distinct()
+        .sortedDescending()
+        .fold(text) { spoken, start -> spoken.substring(0, start) + "$switchedOff " + spoken.substring(start) }
+}
 
 /**
  * One message of a chat. Its own text is shown whole. To a screen reader it is one stop: who, text, time and SIM,
  * state. Buttons in it and under it are stops of their own.
  *
  * [mine] is a message from this phone; for any other, [sender] is spoken. [sim] is shown where it is given.
- * Holding it calls [onLongClick]. Each button under it needs its state and its own event: [onUndo] while sending,
+ * Holding it anywhere, also on a link or a button in it, calls [onLongClick] and does nothing else. With any link
+ * off, no link can be tapped. Each button under it needs its state and its own event: [onUndo] while sending,
  * [onRetry] after a failure, [onSendAgain] when it is not known whether it went. Nothing is ever sent by this
  * composable itself, and [onSendAgain] must warn that the message may have arrived before it sends.
+ * [onRetry] and [onSendAgain] can come twice from two quick taps: the caller takes the message in the same call
+ * and ignores a repeat.
+ * [picture] fills its room and gives no description of its own: [pictureDescription] is spoken for it, or
+ * "Picture message".
  * [below] follows the text, such as a code to copy; [tags] follow that, with a "why" button where [onWhy] is given.
  */
 @Composable
@@ -103,6 +108,7 @@ fun MessageBubble(
     onWhy: (() -> Unit)? = null,
     whyLabel: String = "",
     picture: (@Composable () -> Unit)? = null,
+    pictureDescription: String? = null,
     below: (@Composable () -> Unit)? = null,
     tags: (@Composable () -> Unit)? = null,
 ) = Column(
@@ -127,7 +133,9 @@ fun MessageBubble(
                     .padding(horizontal = Space.s4, vertical = Space.s2),
             main = {
                 Column {
-                    if (picture != null) Picture(picture)
+                    if (picture != null) {
+                        Picture(picture, pictureDescription ?: stringResource(R.string.component_picture_message))
+                    }
                     if (text.isNotBlank()) {
                         MessageText(text, links, onLink, ink)
                     } else if (picture == null) {
@@ -158,40 +166,21 @@ private fun bubbleShape(mine: Boolean) =
         }
     }
 
-// Not combinedClickable: a bubble has no tap of its own, and would be announced as if it had one.
 @Composable
-private fun Modifier.holdable(onLongClick: (() -> Unit)?): Modifier {
-    if (onLongClick == null) return this
-    val hold by rememberUpdatedState(onLongClick)
-    val haptics = LocalHapticFeedback.current
-    val label = stringResource(R.string.component_message_options)
-    return semantics {
-        onLongClick(label) {
-            hold()
-            true
-        }
-    }.pointerInput(Unit) {
-        detectTapGestures(
-            onLongPress = {
-                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                hold()
-            },
-        )
-    }
+private fun Picture(
+    content: @Composable () -> Unit,
+    description: String,
+) = Box(
+    Modifier
+        .semantics { contentDescription = description }
+        .padding(vertical = Space.s1)
+        .fillMaxWidth()
+        .height(Size.picture)
+        .clip(MaterialTheme.shapes.medium),
+    propagateMinConstraints = true,
+) {
+    content()
 }
-
-@Composable
-private fun Picture(content: @Composable () -> Unit) =
-    Box(
-        Modifier
-            .padding(vertical = Space.s1)
-            .fillMaxWidth()
-            .height(Size.picture)
-            .clip(MaterialTheme.shapes.medium),
-        propagateMinConstraints = true,
-    ) {
-        content()
-    }
 
 @Composable
 private fun MessageText(
@@ -216,8 +205,9 @@ private fun linked(
 ): AnnotatedString =
     buildAnnotatedString {
         append(text)
+        val off = links.allOff()
         links.filter { it.fits(text) }.forEach { link ->
-            if (link.off) {
+            if (off) {
                 addStyle(SpanStyle(textDecoration = TextDecoration.LineThrough), link.start, link.end)
             } else {
                 val styles = TextLinkStyles(SpanStyle(textDecoration = TextDecoration.Underline))

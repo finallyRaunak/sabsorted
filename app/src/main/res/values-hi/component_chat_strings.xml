@@ -8,6 +8,7 @@
     <string name="component_sending">भेजा जा रहा है</string>
     <string name="component_sent">भेजा गया</string>
     <string name="component_delivered">पहुँच गया</string>
+    <string name="component_not_delivered">भेजा गया, पर नेटवर्क पहुँचा नहीं सका</string>
     <string name="component_not_sent">नहीं भेजा गया</string>
     <string name="component_not_sure">पता नहीं भेजा गया या नहीं</string>
     <string name="component_retry">फिर कोशिश करें</string>

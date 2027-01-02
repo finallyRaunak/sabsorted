@@ -59,15 +59,17 @@ internal fun BubbleFooter(
             style = style,
         )
         if (state != null) {
-            val failed = state == SendState.FAILED
+            // Both are bad news, in the error colour.
+            val failed = state == SendState.FAILED || state == SendState.NOT_DELIVERED
+            val tint = if (failed) MaterialTheme.colorScheme.error else colour
             Row(
                 horizontalArrangement = Arrangement.spacedBy(Space.s1),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                state.icon?.let { Icon(painterResource(it), null, Modifier.size(Size.iconSmall), colour) }
+                state.icon?.let { Icon(painterResource(it), null, Modifier.size(Size.iconSmall), tint) }
                 Text(
                     text = stringResource(state.words),
-                    color = if (failed) MaterialTheme.colorScheme.error else colour,
+                    color = tint,
                     style = style,
                 )
             }
@@ -81,6 +83,7 @@ private val SendState.words: Int
             SendState.SENDING -> R.string.component_sending
             SendState.SENT -> R.string.component_sent
             SendState.DELIVERED -> R.string.component_delivered
+            SendState.NOT_DELIVERED -> R.string.component_not_delivered
             SendState.FAILED -> R.string.component_not_sent
             SendState.UNKNOWN -> R.string.component_not_sure
         }
@@ -91,6 +94,7 @@ private val SendState.icon: Int?
             SendState.SENDING -> R.drawable.ic_clock
             SendState.SENT -> R.drawable.ic_check
             SendState.DELIVERED -> R.drawable.ic_check_check
+            SendState.NOT_DELIVERED -> R.drawable.ic_circle_alert
             SendState.FAILED -> null
             SendState.UNKNOWN -> R.drawable.ic_circle_question_mark
         }

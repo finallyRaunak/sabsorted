@@ -3,6 +3,7 @@ package com.itoolverse.sabsorted.lab.gallery
 import android.app.Application
 import android.content.Context
 import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
@@ -160,5 +161,50 @@ class ComposerSemanticsScreenshotTest {
         compose.onNodeWithText(words(R.string.component_cannot_reply)).assertExists()
         compose.onNodeWithTag(FIELD).assertDoesNotExist()
         compose.onNodeWithTag(SEND).assertDoesNotExist()
+    }
+
+    // Both before anything is drawn again, which two gestures of the test's finger would not be.
+    private fun tapTwiceAtOnce() {
+        val click = send().fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
+        compose.runOnUiThread {
+            click()
+            click()
+        }
+    }
+
+    @Test
+    fun `two taps in one frame send once, and a refused send can be tried again`() {
+        picture = true
+        show()
+        compose.mainClock.autoAdvance = false
+        tapTwiceAtOnce()
+        assertEquals(1, sends)
+        compose.mainClock.advanceTimeByFrame()
+        compose.mainClock.advanceTimeByFrame()
+        send().performClick()
+        assertEquals(2, sends)
+    }
+
+    @Test
+    fun `a caller that takes the draft gets one send from two taps`() {
+        compose.setContent {
+            SabSortedTheme {
+                MessageBox(text, 1, {}, {
+                    sends++
+                    text.clearText()
+                }, {})
+            }
+        }
+        write("Hello")
+        compose.mainClock.autoAdvance = false
+        tapTwiceAtOnce()
+        assertEquals(1, sends)
+    }
+
+    @Test
+    fun `no test tag holds the draft`() {
+        show()
+        write("482915 for Kartly")
+        assertEquals(emptyList<String>(), compose.tagsHolding("482915", "Kartly"))
     }
 }

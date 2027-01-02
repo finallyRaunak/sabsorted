@@ -40,7 +40,9 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -64,6 +66,7 @@ import com.itoolverse.sabsorted.R
 import com.itoolverse.sabsorted.ui.theme.Size
 import com.itoolverse.sabsorted.ui.theme.Space
 import com.itoolverse.sabsorted.ui.theme.tones
+import kotlinx.coroutines.launch
 
 // The field grows to as high as three touch targets, then scrolls.
 private const val FIELD_MAX_TOUCHES = 3
@@ -84,6 +87,8 @@ internal fun hasSomethingToSend(
  * Where a message is written. [state] holds the draft and is the caller's, so it stays whatever happens here.
  * [sim] is the SIM this chat sends with, or null when that SIM is not in the phone: then it asks to choose, and
  * Send is off. With a [picture], [pictureSize] says how large it is. [quickReplies] are chips above the field.
+ * [onSend] must take the draft in the same call, emptying [state] and dropping the picture, and ignore a repeat.
+ * Two taps within one frame call it once; a later tap calls it again, so a send the caller refused can be retried.
  * Keeps itself clear of the navigation bar and the keyboard.
  */
 @Composable
@@ -127,7 +132,10 @@ fun MessageBox(
             "component_message_box_add",
         )
         Field(state, sim, onSim, Modifier.weight(1f))
-        SendButton(somethingToSend && sim != null, onSend)
+        SendButton(somethingToSend && sim != null) {
+            // Read now, not as last drawn: the caller may have taken the draft a moment ago.
+            if (hasSomethingToSend(state.text, picture != null)) onSend()
+        }
     }
     if (count != null) {
         Text(
@@ -192,8 +200,20 @@ private fun SendButton(
     onSend: () -> Unit,
 ) {
     val colours = MaterialTheme.colorScheme
+    val scope = rememberCoroutineScope()
+    // One send for each frame: a second tap before the screen has answered the first is the same tap.
+    var sent by remember { mutableStateOf(false) }
     IconButton(
-        onClick = onSend,
+        onClick = {
+            if (!sent) {
+                sent = true
+                onSend()
+                scope.launch {
+                    withFrameNanos {}
+                    sent = false
+                }
+            }
+        },
         modifier = Modifier.size(Size.touch).testTag("component_message_box_send"),
         enabled = enabled,
         colors =

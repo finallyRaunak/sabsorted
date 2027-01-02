@@ -9,6 +9,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -18,6 +19,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import com.itoolverse.sabsorted.R
+import com.itoolverse.sabsorted.ui.components.DateLabel
 import com.itoolverse.sabsorted.ui.components.MessageBubble
 import com.itoolverse.sabsorted.ui.components.MessageLink
 import com.itoolverse.sabsorted.ui.components.SendState
@@ -26,13 +28,14 @@ import com.itoolverse.sabsorted.ui.components.TagKind
 import com.itoolverse.sabsorted.ui.theme.Space
 import com.itoolverse.sabsorted.ui.theme.tones
 
-/** The chat the design draws, without its day label. */
+/** The chat the design draws. */
 @Composable
 internal fun BubbleSamples() =
     Column(
         modifier = Modifier.background(MaterialTheme.tones.page).padding(Space.s3),
         verticalArrangement = Arrangement.spacedBy(Space.s2),
     ) {
+        DateLabel(stringResource(R.string.lab_gallery_chat_today), Modifier.align(Alignment.CenterHorizontally))
         Received()
         Sent()
     }
@@ -106,7 +109,8 @@ private fun Sent() {
         mine = true,
         state = SendState.DELIVERED,
         onLongClick = {},
-        picture = { SamplePicture() },
+        picture = { SamplePicture(described = false) },
+        pictureDescription = stringResource(R.string.lab_gallery_cups),
     )
     Outgoing(R.string.lab_gallery_chat_cake, "9:41", SendState.SENDING)
     Outgoing(R.string.lab_gallery_chat_seven, "8:57", SendState.SENT)
@@ -129,17 +133,18 @@ private fun Outgoing(
     state: SendState,
 ) = MessageBubble(stringResource(text), time, mine = true, state = state, onLongClick = {})
 
-/** A drawing in place of a photo. */
+/** A drawing in place of a photo. A bubble speaks for its picture itself, so there it is not [described]. */
 @Composable
 internal fun SamplePicture(
     modifier: Modifier = Modifier,
     inset: Dp = Space.s6,
+    described: Boolean = true,
 ) {
     val tone = MaterialTheme.tones.due
     Box(modifier.background(tone.fill), propagateMinConstraints = true) {
         Icon(
             painter = painterResource(R.drawable.lab_gallery_cups),
-            contentDescription = stringResource(R.string.lab_gallery_cups),
+            contentDescription = if (described) stringResource(R.string.lab_gallery_cups) else null,
             modifier = Modifier.padding(inset),
             tint = tone.ink,
         )

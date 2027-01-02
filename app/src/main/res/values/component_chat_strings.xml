@@ -10,6 +10,7 @@
     <string name="component_sending">Sending</string>
     <string name="component_sent">Sent</string>
     <string name="component_delivered">Delivered</string>
+    <string name="component_not_delivered">Sent, but the network could not deliver it</string>
     <string name="component_not_sent">Not sent</string>
     <string name="component_not_sure">Not sure if sent</string>
     <string name="component_retry">Tap to try again</string>

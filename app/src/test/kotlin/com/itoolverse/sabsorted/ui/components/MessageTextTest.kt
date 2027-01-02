@@ -25,7 +25,14 @@ class MessageTextTest {
     @Test
     fun `a link that works, or a range outside the text, adds nothing`() {
         val text = "See a.example"
-        val links = listOf(MessageLink(4, 13), MessageLink(20, 30, off = true), MessageLink(-1, 2, off = true))
+        val links = listOf(MessageLink(4, 13), MessageLink(20, 30), MessageLink(-1, 2))
         assertEquals(text, spokenMessage(text, links, "OFF"))
+    }
+
+    @Test
+    fun `with one link off, every link is said to be off`() {
+        val text = "Go to a.example now, or b.example"
+        val links = listOf(MessageLink(6, 15), MessageLink(24, 33, off = true))
+        assertEquals("Go to OFF a.example now, or OFF b.example", spokenMessage(text, links, "OFF"))
     }
 }
