@@ -151,6 +151,22 @@ class PhoneContentTest {
     }
 
     @Test
+    fun `an id given to another message during the count does not end the reading`() {
+        real.add(storedSms(id = 1))
+        real.add(storedSms(id = 2))
+        var walks = 0
+        var reads = 0
+        real.onCall = { method ->
+            if (method == "read" && ++reads == 1) real.remove(MessageRef(MessageKind.SMS, 2))
+            // The seventh is the count itself.
+            if (method == "stubs" && ++walks == 7) real.add(storedSms(id = 2, body = "Another made-up one"))
+        }
+
+        assertEquals(2, done().messages)
+        assertEquals("Another made-up one", (handed.last().record as BackupRecord.Sms).body)
+    }
+
+    @Test
     fun `a draft that is sent to the inbox meanwhile is taken`() {
         real.add(storedSms(id = 1, box = MessageBox.DRAFT))
         var walks = 0

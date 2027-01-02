@@ -21,6 +21,7 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -65,7 +66,6 @@ class DeleteForeverTest {
                     .all()
                     .isEmpty(),
             )
-            assertEquals(1, world.pauses)
             // Only the twin's words are left in the search index.
             world.restore(twin)
             assertEquals(1, world.found("same"))
@@ -365,20 +365,6 @@ class DeleteForeverTest {
         }
 
     @Test
-    fun `no backup is stopped for what cannot be deleted now`() =
-        runBlocking<Unit> {
-            val whole = storedMms(id = 3, parts = listOf(filePart(0, "ab12")))
-            sync.arrive(whole)
-            world.binned(whole)
-            sync.store.replace(whole.ref, storedMms(id = 3, parts = listOf(filePart(0, null, byteLength = 0))))
-
-            world.delete(whole)
-            world.removal.recover()
-
-            assertEquals(0, world.pauses)
-        }
-
-    @Test
     fun `a send record is ended only after the last look`() =
         runBlocking<Unit> {
             val message = world.arrive(1)
@@ -544,6 +530,52 @@ class DeleteForeverTest {
         }
 
     @Test
+    fun `a look that fails leaves that one waiting and the run goes on`() =
+        runBlocking<Unit> {
+            val first = world.arrive(1)
+            val second = world.arrive(2)
+            world.binned(first, second)
+            var isFailed = false
+            world.before = {
+                if (it == "read" && !isFailed) {
+                    isFailed = true
+                    error("made up")
+                }
+            }
+
+            var end = RemovalEnd()
+            world.watched { end = world.delete(first, second) }
+
+            assertTrue(isFailed)
+            assertEquals(RemovalEnd(removed = 1, waiting = 1), end)
+        }
+
+    @Test
+    fun `a look that the store does not answer deletes nothing, and the next run does`() =
+        runBlocking<Unit> {
+            val message = world.arrive(1)
+            world.binned(message)
+            sync.store.failNext = 1
+
+            assertEquals(RemovalEnd(waiting = 1), world.delete(message))
+            assertTrue(world.deleted.isEmpty())
+
+            world.removal.recover()
+
+            assertEquals(listOf(message.ref), world.deleted)
+        }
+
+    @Test
+    fun `a delete does not wait for a backup that runs`() =
+        runBlocking<Unit> {
+            val message = world.arrive(1)
+            world.binned(message)
+            world.locks.backup.lock()
+
+            assertEquals(RemovalEnd(removed = 1), withTimeout(5_000) { world.delete(message) })
+        }
+
+    @Test
     fun `Undo before the note of a removed message has gone says that it is gone`() =
         runBlocking<Unit> {
             val message = world.arrive(1)
@@ -576,7 +608,7 @@ class DeleteForeverTest {
         }
 
     @Test
-    fun `one item that cannot be cleaned up does not keep the next from it before a backup is waited for`() =
+    fun `one item that cannot be cleaned up does not keep the next from it before a longer work`() =
         runBlocking<Unit> {
             val messages = (1L..3L).map { world.arrive(it) }
             world.binned(*messages.toTypedArray())
@@ -595,161 +627,12 @@ class DeleteForeverTest {
                 }
             }
             var wasCleaned = false
-            world.onPause = { wasCleaned = sync.noteAt(messages[1].ref) == null }
+            world.onDelete = { wasCleaned = sync.noteAt(messages[1].ref) == null }
 
             world.watched { world.removal.recover() }
 
             assertTrue(isFailed)
             assertTrue(wasCleaned)
-        }
-
-    @Test
-    fun `a look before the backup that fails does not end the run`() =
-        runBlocking<Unit> {
-            val first = world.arrive(1)
-            val second = world.arrive(2)
-            world.binned(first, second)
-            var isFailed = false
-            world.before = {
-                if (it == "read" && !isFailed) {
-                    isFailed = true
-                    error("made up")
-                }
-            }
-
-            var end = RemovalEnd()
-            world.watched { end = world.delete(first, second) }
-
-            assertTrue(isFailed)
-            assertEquals(RemovalEnd(removed = 2), end)
-        }
-
-    @Test
-    fun `when the look before a delete gets no answer, the backup is stopped all the same`() =
-        runBlocking<Unit> {
-            val message = world.arrive(1)
-            world.binned(message)
-            // A backup has copied the message and is not done: stopped, it reads again.
-            val copied = world.bodies()
-            var isStopped = false
-            world.onPause = { isStopped = true }
-            sync.store.failNext = 1
-
-            val end = world.delete(message)
-
-            assertEquals(RemovalEnd(removed = 1), end)
-            assertEquals(1, world.pauses)
-            val published = if (isStopped) world.bodies() else copied
-            assertTrue(published.isEmpty())
-        }
-
-    @Test
-    fun `when the look before a delete fails, the backup is stopped all the same`() =
-        runBlocking<Unit> {
-            val message = world.arrive(1)
-            world.binned(message)
-            var isFailed = false
-            world.before = {
-                if (it == "read" && !isFailed) {
-                    isFailed = true
-                    error("made up")
-                }
-            }
-
-            var end = RemovalEnd()
-            world.watched { end = world.delete(message) }
-
-            assertTrue(isFailed)
-            assertEquals(RemovalEnd(removed = 1), end)
-            assertEquals(1, world.pauses)
-        }
-
-    @Test
-    fun `a message that could be deleted only after the first look waits for the next run`() =
-        runBlocking<Unit> {
-            val whole = storedMms(id = 3, parts = listOf(filePart(0, "ab12")))
-            sync.arrive(whole)
-            world.binned(whole)
-            val unread = storedMms(id = 3, parts = listOf(filePart(0, null, byteLength = 0)))
-            sync.store.replace(whole.ref, unread)
-            var reads = 0
-            world.before = {
-                if (it == "read" && ++reads == 2) sync.store.replace(whole.ref, whole)
-            }
-
-            var end = RemovalEnd()
-            world.watched { end = world.delete(whole) }
-
-            assertEquals(RemovalEnd(waiting = 1), end)
-            assertEquals(0, world.pauses)
-            assertEquals(0, world.ended)
-            assertTrue(world.forgotten.isEmpty())
-            assertTrue(world.deleted.isEmpty())
-
-            world.removal.recover()
-
-            assertEquals(1, world.pauses)
-            assertEquals(listOf(whole.ref), world.deleted)
-        }
-
-    @Test
-    fun `a later unfinished removal that can go stops the backup though the first cannot`() =
-        runBlocking<Unit> {
-            val first = world.arrive(1)
-            val second = world.arrive(2)
-            world.binned(first, second)
-            world.sends = { Forgotten.SENDING }
-            world.delete(first)
-            world.pass(1)
-            world.delete(second)
-            sync.store.remove(first.ref)
-            world.sends = { Forgotten.NONE }
-            val pauses = world.pauses
-
-            world.removal.recover()
-
-            assertEquals(pauses + 1, world.pauses)
-            assertEquals(listOf(second.ref), world.deleted)
-        }
-
-    @Test
-    fun `an item past the first hundred that can go stops the backup`() =
-        runBlocking<Unit> {
-            val messages = (1L..101L).map { world.arrive(it) }
-            world.binned(*messages.toTypedArray())
-            world.sends = { Forgotten.SENDING }
-            world.delete(*messages.toTypedArray())
-            val work = world.work().single()
-            val last =
-                sync.user
-                    .removals()
-                    .open(work.id, Long.MIN_VALUE, messages.size)
-                    .last()
-            messages.filter { it.ref.id != last.providerId }.forEach { sync.store.remove(it.ref) }
-            world.sends = { Forgotten.NONE }
-
-            world.removal.recover()
-
-            assertEquals(listOf(last.providerId), world.deleted.map { it.id })
-        }
-
-    @Test
-    fun `an item held by a restore stops no backup`() =
-        runBlocking<Unit> {
-            world.confirmed()
-            val message = world.arrive(1)
-            world.binned(message)
-            world.pass(31 * DAY)
-            world.sends = { Forgotten.SENDING }
-            world.removal.emptyDue()
-            world.sends = { Forgotten.NONE }
-            world.isRestoring = true
-            val pauses = world.pauses
-
-            world.removal.recover()
-
-            assertEquals(pauses, world.pauses)
-            assertEquals(1, world.work().size)
         }
 
     private fun repository() =

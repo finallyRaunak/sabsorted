@@ -27,7 +27,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
-import org.junit.Assert.assertTrue
 import java.io.File
 
 internal const val HOUR = 3_600_000L
@@ -81,8 +80,6 @@ internal class RemovalWorld(
     var ended = 0
     var sends: (MessageRef) -> Forgotten = { Forgotten.NONE }
     var looks = 0
-    var pauses = 0
-    private var isPaused = false
 
     /** Runs while the store's delete is asked for, before the row goes. */
     var duringDelete: suspend () -> Unit = {}
@@ -92,9 +89,6 @@ internal class RemovalWorld(
 
     /** Told of each message that "Delete old codes" moved to the bin, with its note as it was. */
     var onCodeBinned: suspend (MessageRef, MessageDecisionRow?) -> Unit = { _, _ -> }
-
-    /** Runs when a backup is stopped, before the work. */
-    var onPause: suspend () -> Unit = {}
 
     /** The records of sends that were ended. */
     val forgotten = mutableListOf<MessageRef>()
@@ -132,7 +126,6 @@ internal class RemovalWorld(
                 guard: RowGuard,
             ): Boolean {
                 point("delete")
-                assertTrue("a delete while a backup may go on", isPaused)
                 duringDelete()
                 onDelete(message.ref)
                 val row = now(message.ref)
@@ -206,20 +199,6 @@ internal class RemovalWorld(
                         point("alert")
                         alertsRemoved += it
                     },
-                    backups =
-                        object : BackupPause {
-                            override suspend fun <T> stopFor(work: suspend () -> T): T {
-                                assertTrue(locks.removal.isLocked)
-                                pauses++
-                                onPause()
-                                isPaused = true
-                                return try {
-                                    work()
-                                } finally {
-                                    isPaused = false
-                                }
-                            }
-                        },
                     isRestoring = ::isRestoreUnfinished,
                     clock = clock,
                     time = PhoneTime({ phone.now }, { elapsed }, { boot }),

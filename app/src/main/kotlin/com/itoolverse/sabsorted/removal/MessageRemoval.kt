@@ -54,8 +54,7 @@ class MessageRemoval(
         return quietly(RemovalEnd(stopped = RemovalWait.UNAVAILABLE)) {
             parts.locks.removal.withLock {
                 val (work, asked) = createByHand(messages)
-                val end =
-                    work?.let { stopping(listOf(it), false) { stopped -> run(it, false, stopped) } } ?: RemovalEnd()
+                val end = work?.let { run(it, false) } ?: RemovalEnd()
                 parts.tidyIndex()
                 end.copy(kept = end.kept + messages.size - asked)
             }
@@ -69,11 +68,9 @@ class MessageRemoval(
             parts.locks.removal.withLock {
                 val unfinished = parts.databases.requireUser { it.removals().unfinished() }
                 if (unfinished.isNotEmpty()) {
-                    // First, and before the wait for a backup: a new message may be given the id of one that is gone.
+                    // First, and before any longer work: a new message may be given the id of one that is gone.
                     unfinished.forEach { work -> eachBatch(work.id) { clean(it) } }
-                    stopping(unfinished, isClockNoted) { stopped ->
-                        unfinished.forEach { run(it, isClockNoted, stopped) }
-                    }
+                    unfinished.forEach { run(it, isClockNoted) }
                     parts.tidyIndex()
                 }
             }
@@ -147,35 +144,8 @@ class MessageRemoval(
                 user.removals().addDue(work.id, latest)
             }
         }
-        stopping(listOf(work), true) { stopped -> run(work, true, stopped) }
+        run(work, true)
         parts.tidyIndex()
-    }
-
-    // A backup is stopped only where something may be deleted now: an item that waits for good would otherwise
-    // stop one at every run. [work] is told whether it was, and deletes only then.
-    private suspend fun <T> stopping(
-        works: List<OperationRow>,
-        mayBeAutomatic: Boolean,
-        work: suspend (isBackupStopped: Boolean) -> T,
-    ): T =
-        if (works.any { mayDeleteAny(it.id, mayBeAutomatic) }) {
-            parts.backups.stopFor { work(true) }
-        } else {
-            work(false)
-        }
-
-    private suspend fun mayDeleteAny(
-        operationId: Long,
-        mayBeAutomatic: Boolean,
-    ): Boolean {
-        var after = Long.MIN_VALUE
-        do {
-            val batch = parts.databases.requireUser { it.removals().open(operationId, after, BATCH) }
-            // What cannot be told counts as yes.
-            if (batch.any { quietly(true) { items.mayDelete(it, mayBeAutomatic) } }) return true
-            after = batch.lastOrNull()?.decisionId ?: after
-        } while (batch.size == BATCH)
-        return false
     }
 
     // Each on its own: one that fails holds up no other.
@@ -283,7 +253,6 @@ class MessageRemoval(
     private suspend fun run(
         work: OperationRow,
         mayBeAutomatic: Boolean,
-        isBackupStopped: Boolean,
     ): RemovalEnd {
         if (!claim(work)) return RemovalEnd()
         var end = RemovalEnd()
@@ -291,7 +260,7 @@ class MessageRemoval(
             batch.forEach { item ->
                 // One that fails waits, and the run goes on.
                 if (end.stopped == null) {
-                    val took = quietly(Took.Left) { items.take(item, mayBeAutomatic, isBackupStopped) }
+                    val took = quietly(Took.Left) { items.take(item, mayBeAutomatic) }
                     end = counted(end, item, took)
                 }
             }

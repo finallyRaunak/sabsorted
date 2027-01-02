@@ -128,7 +128,7 @@ interface Backups {
      *
      * A call into the store or the folder that never returns cannot be ended. The run that made it then keeps
      * its turn: no new backup starts, and [setPassphrase], [removePassphrase], [answerDrop] and whatever stops
-     * a run first (removals, a restore) wait for it, until the process ends.
+     * a run first (a restore) wait for it, until the process ends.
      */
     suspend fun useFolder(tree: Uri): Boolean
 

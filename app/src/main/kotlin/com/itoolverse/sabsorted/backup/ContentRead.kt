@@ -2,6 +2,7 @@
 
 package com.itoolverse.sabsorted.backup
 
+import com.itoolverse.sabsorted.backup.file.BackupRecord
 import com.itoolverse.sabsorted.data.identity.OwnNumbers
 import com.itoolverse.sabsorted.data.model.MessageBox
 import com.itoolverse.sabsorted.data.model.MessageKind
@@ -62,9 +63,15 @@ internal class ContentRead(
         KINDS.forEach { kind ->
             pages(kind, highest.of(kind)) { stubs -> take(kind, missed(kind, stubs)) }
         }
+        // One that turns up only now has the id of one deleted since, and is taken like the rest. A message the
+        // store still holds after it was asked for ends the reading.
         KINDS.forEach { kind ->
-            pages(kind, highest.of(kind)) {
-                if (missed(kind, it).isNotEmpty()) throw ContentEnded(ContentEnd.StoreFailed)
+            pages(kind, highest.of(kind)) { stubs ->
+                val late = missed(kind, stubs)
+                if (late.isEmpty()) return@pages
+                take(kind, late)
+                val held = store.stubsAt(late.map { MessageRef(kind, it) }).value()
+                if (missed(kind, held).isNotEmpty()) throw ContentEnded(ContentEnd.StoreFailed)
             }
         }
         notDownloaded += notices.count { it !in seen.getValue(MessageKind.MMS) }
@@ -125,15 +132,24 @@ internal class ContentRead(
         var tried = attempt(ref)
         if (tried != Attempt.TAKEN) tried = attempt(ref)
         when (tried) {
-            Attempt.TAKEN -> return
-            Attempt.CHANGED -> throw ContentEnded(ContentEnd.StoreFailed)
-            Attempt.NOT_GIVEN -> leaveOut(ref)
+            Attempt.TAKEN -> {
+                return
+            }
+
+            // Deleted between its read and its parts is not a change.
+            Attempt.CHANGED -> {
+                if (store.isThere(ref)) throw ContentEnded(ContentEnd.StoreFailed)
+            }
+
+            Attempt.NOT_GIVEN -> {
+                leaveOut(ref)
+            }
         }
     }
 
     // Only while the store still answers for the message: a silent store is not a broken message.
     private suspend fun leaveOut(ref: MessageRef) {
-        if (store.stubsAt(listOf(ref)).value().isEmpty()) return
+        if (!store.isThere(ref)) return
         seen.getValue(ref.kind) += ref.id
         if (++unreadable > MAX_UNREADABLE) throw ContentEnded(ContentEnd.StoreFailed)
     }
@@ -170,7 +186,7 @@ internal class ContentRead(
             }
 
             is StoreAnswer.Rows -> {
-                val rows = rowsOf(message, answer.value)
+                val rows = rowsOf(message, answer.value)?.takeIf { store.isStillAt(message) }
                 if (rows == null) {
                     Attempt.CHANGED
                 } else {
@@ -215,13 +231,36 @@ internal class ContentRead(
         to: suspend (ContentMessage) -> Unit,
     ) {
         val prepared = records.of(messages + 1, message, rows)
-        messages++
-        leftOut += prepared.leftOut
-        if (prepared.isTooLong) tooLong++
-        to(ContentMessage(prepared.record, prepared.parts, message, ownNumbers))
+        if (!wentMeanwhile(store, content, prepared, message, rows)) {
+            messages++
+            leftOut += prepared.leftOut
+            if (prepared.isTooLong) tooLong++
+            to(ContentMessage(prepared.record, prepared.parts, message, ownNumbers))
+        }
         // What was set aside for this message has served.
         spool.deleteRecursively()
     }
+}
+
+private suspend fun MessageStore.isThere(ref: MessageRef) = stubsAt(listOf(ref)).value().isNotEmpty()
+
+// The id of a deleted message is given to a newer one, whose parts are not to be taken for the old one's.
+private suspend fun MessageStore.isStillAt(message: StoredMessage) =
+    stubsAt(listOf(message.ref)).value().any { it.dateMs == message.dateMs }
+
+// A part of a message that is being deleted cannot be read either. Such a message is left out whole, and is
+// not one with a part that the phone has lost. Android takes the parts away before the message.
+private suspend fun wentMeanwhile(
+    store: MessageStore,
+    content: ContentStore,
+    prepared: Prepared,
+    message: StoredMessage,
+    rows: List<ContentPart>,
+): Boolean {
+    val record = prepared.record as? BackupRecord.Mms
+    if (record == null || record.parts.none { it.unreadable }) return false
+    val now = content.parts(message.ref.id).value().mapTo(HashSet()) { it.id }
+    return !store.isStillAt(message) || !now.containsAll(rows.map { it.id })
 }
 
 private fun HighestIds.of(kind: MessageKind) = if (kind == MessageKind.SMS) sms else mms

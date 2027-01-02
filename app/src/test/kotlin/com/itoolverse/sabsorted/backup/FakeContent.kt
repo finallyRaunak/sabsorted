@@ -80,8 +80,9 @@ class FakeContent : ContentStore {
 
     override suspend fun notices(): StoreAnswer<List<Long>> = StoreAnswer.Rows(noticeIds)
 
+    /** As Android, which takes the bytes away with the rows. */
     fun removeParts(id: Long) {
-        parts.remove(id)
+        parts.remove(id)?.forEach { bytes.remove(it.id) }
     }
 
     override fun open(part: ContentPart): InputStream? {
