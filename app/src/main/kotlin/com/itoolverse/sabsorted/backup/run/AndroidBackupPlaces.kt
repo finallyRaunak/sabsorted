@@ -49,6 +49,9 @@ class AndroidBackupPlaces(
 
     override fun isReady() = quietly { current.isReady() } == true
 
+    override fun needsPermission() =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.Q && quietly { picked.isPicked } == false && !isStorageAllowed()
+
     override fun create(name: String) = quietly { current.create(name) }
 
     override fun write(uri: String): OutputStream? = of(uri).write(uri)

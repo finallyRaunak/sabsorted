@@ -12,6 +12,9 @@ enum class BackupProblem {
     NO_KEY,
     NO_FOLDER,
 
+    /** Android 8 and 9: the storage permission, which Documents needs there, is not given. */
+    NEEDS_PERMISSION,
+
     /** No room where the backup is to go. */
     LOW_STORAGE,
 

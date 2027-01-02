@@ -141,6 +141,7 @@ class StepBackupRunner(
     private val operations = BackupOperation(parts.databases, parts.clock::nowMs)
     private val writing = FileWriting(parts.content, parts.databases, parts.places)
     private val due = Due(parts)
+    val firstOn = FirstOn(parts)
     val rotation =
         Rotation(parts.databases, parts.places, parts.keyFile, parts.notes, onUnasked = { parts.alerts.answered() })
 
@@ -234,7 +235,11 @@ class StepBackupRunner(
                         end =
                             guarded {
                                 rotation.dropUnfinished()
-                                if (reason in BY_SWITCH) rotation.dropGone()
+                                if (reason in BY_SWITCH) {
+                                    rotation.dropGone()
+                                    // The daily look is where one that was not turned on at a start is.
+                                    firstOn.turnOn()
+                                }
                                 isTaken = isTaken || isWanted(reason)
                                 if (isTaken && isStillWanted(reason, offAt)) {
                                     // Old files are large to read: they wait until the backup is made, unless
@@ -395,6 +400,7 @@ class StepBackupRunner(
                 BackupProblem.NO_ROLE,
                 BackupProblem.NO_KEY,
                 BackupProblem.NO_FOLDER,
+                BackupProblem.NEEDS_PERMISSION,
                 BackupProblem.LOW_STORAGE,
                 BackupProblem.LOW_WORKING_STORAGE,
                 -> OperationState.PAUSED
@@ -409,10 +415,18 @@ class StepBackupRunner(
         noteRoom(problem)
         operations.end(operation, state, problem)
         // Nothing is told of an automatic run once backup is off.
-        if (reason.isAutomatic && isSwitchedOn()) {
-            parts.alerts.failed(problem, lastGood()?.verifiedAt ?: operation.createdAt, parts.clock.nowMs())
-        }
+        if (reason.isAutomatic && isSwitchedOn()) tell(problem, operation)
         return RunEnd.Failed(problem)
+    }
+
+    // A permission that was never asked for is no failure to tell of: only one that a backup was made with.
+    private suspend fun tell(
+        problem: BackupProblem,
+        operation: OperationRow,
+    ) {
+        val last = lastGood()
+        if (problem == BackupProblem.NEEDS_PERMISSION && last == null) return
+        parts.alerts.failed(problem, last?.verifiedAt ?: operation.createdAt, parts.clock.nowMs())
     }
 
     // The numbers are of the folder the backup goes to. Of the room to work in, none are known.
@@ -442,6 +456,7 @@ class StepBackupRunner(
         ensure(parts.access.isReady(), BackupProblem.NO_ROLE)
         ensureNoRestore()
         val protection = parts.keyFile.read() ?: throw RunFailed(BackupProblem.NO_KEY)
+        ensure(!parts.places.needsPermission(), BackupProblem.NEEDS_PERMISSION)
         ensure(parts.places.isReady(), BackupProblem.NO_FOLDER)
         ensure(hasRoom(), BackupProblem.LOW_STORAGE)
         return protection

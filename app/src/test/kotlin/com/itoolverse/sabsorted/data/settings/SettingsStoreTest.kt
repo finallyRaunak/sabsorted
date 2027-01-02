@@ -34,6 +34,38 @@ class SettingsStoreTest {
         assertFalse(stores.damaged.exists())
     }
 
+    private fun damageSettings() {
+        stores.close()
+        stores.settingsFile.writeText("made-up damage")
+        stores.restart()
+    }
+
+    private fun isNotedOff() = runBlocking { stores.phoneState.state.first() }.isBackupSwitchedOff
+
+    @Test
+    fun `backup that was switched off stays off when the settings are damaged`() {
+        update { it.copy(weeklyBackup = false, theme = Theme.DARK) }
+
+        damageSettings()
+
+        assertEquals(AppSettings(weeklyBackup = false), read())
+        stores.restart()
+        assertFalse(read().weeklyBackup)
+    }
+
+    @Test
+    fun `backup that was switched on again is not held off after damage`() {
+        update { it.copy(weeklyBackup = false) }
+        assertTrue(isNotedOff())
+        update { it.copy(weeklyBackup = true) }
+        update { it.copy(theme = Theme.DARK) }
+
+        damageSettings()
+
+        assertEquals(AppSettings(), read())
+        assertFalse(isNotedOff())
+    }
+
     @Test
     fun `every setting survives a restart`() {
         val chosen =

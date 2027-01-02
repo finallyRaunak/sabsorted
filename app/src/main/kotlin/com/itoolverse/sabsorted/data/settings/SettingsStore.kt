@@ -1,7 +1,7 @@
 package com.itoolverse.sabsorted.data.settings
 
 import androidx.datastore.preferences.core.Preferences
-import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.mutablePreferencesOf
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -50,21 +50,43 @@ class SettingsStore(
 
     override val settings: Flow<AppSettings> = preferences.values
 
-    override suspend fun update(change: (AppSettings) -> AppSettings) = preferences.update(change)
+    override suspend fun update(change: (AppSettings) -> AppSettings): Boolean {
+        var turned: Boolean? = null
+        val isSaved =
+            preferences.update { before ->
+                change(before).also { after ->
+                    turned = after.weeklyBackup.takeIf { it != before.weeklyBackup }
+                }
+            }
+        // Every way the switch is changed comes by here.
+        val isOn = turned
+        if (isSaved && isOn != null) phoneState.update { it.copy(isBackupSwitchedOff = !isOn) }
+        return isSaved
+    }
+
+    // Damaged settings do not switch on again what was switched off.
+    private fun afterReset(isBackupOff: Boolean): Preferences {
+        val preferences = mutablePreferencesOf()
+        val defaults = AppSettings()
+        SETTINGS_FIELDS.forEach { it.write(defaults, defaults.copy(weeklyBackup = !isBackupOff), preferences) }
+        return preferences
+    }
 
     /**
      * Noted before the defaults replace the file, so that a process that dies in between finds the damage
      * again. The library's handler cannot suspend, so this blocks its background thread.
      */
     private fun reset(): Preferences {
+        var isBackupOff = false
         val noted =
             runBlocking {
                 phoneState.update {
+                    isBackupOff = it.isBackupSwitchedOff
                     it.copy(settingsWereReset = true, purgeSuspended = true, confirmedBinLimit = null)
                 }
             }
         if (!noted) throw IOException("the reset could not be noted")
         if (isResetTold.compareAndSet(false, true)) onReset()
-        return emptyPreferences()
+        return afterReset(isBackupOff)
     }
 }
