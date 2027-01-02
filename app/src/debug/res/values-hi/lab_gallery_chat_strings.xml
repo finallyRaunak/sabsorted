@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="lab_gallery_avatars">अवतार</string>
+    <string name="lab_gallery_bubbles">संदेश के बुलबुले</string>
+    <string name="lab_gallery_box">संदेश बॉक्स</string>
+    <string name="lab_gallery_box_empty">खाली, झटपट जवाब के साथ</string>
+    <string name="lab_gallery_box_text">टेक्स्ट और SMS गिनती के साथ</string>
+    <string name="lab_gallery_box_hindi">हिंदी में कम अक्षर आते हैं</string>
+    <string name="lab_gallery_box_picture">तस्वीर के साथ</string>
+    <string name="lab_gallery_box_no_sim">SIM नहीं है</string>
+    <string name="lab_gallery_box_closed">भेजने वाला जवाब नहीं पा सकता</string>
+    <string name="lab_gallery_chip_okay">ठीक है</string>
+    <string name="lab_gallery_chip_way">रास्ते में</string>
+    <string name="lab_gallery_chip_later">बाद में कॉल</string>
+    <string name="lab_gallery_login">Kartly में लॉगिन</string>
+    <string name="lab_gallery_login_until">9:50 तक</string>
+    <string name="lab_gallery_why_money">यह पैसे में क्यों है?</string>
+    <string name="lab_gallery_no_signal">सिग्नल नहीं</string>
+    <string name="lab_gallery_cups">तस्वीर: कैफ़े की मेज़ पर दो कप</string>
+</resources>

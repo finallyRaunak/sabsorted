@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Titles, captions and the words around the messages. -->
+    <string name="lab_gallery_avatars">Avatars</string>
+    <string name="lab_gallery_bubbles">Message bubbles</string>
+    <string name="lab_gallery_box">Message box</string>
+    <string name="lab_gallery_box_empty">Empty, with quick replies</string>
+    <string name="lab_gallery_box_text">With text and SMS count</string>
+    <string name="lab_gallery_box_hindi">Hindi fits fewer letters</string>
+    <string name="lab_gallery_box_picture">With a picture</string>
+    <string name="lab_gallery_box_no_sim">SIM missing</string>
+    <string name="lab_gallery_box_closed">Sender can’t receive replies</string>
+    <string name="lab_gallery_chip_okay">Okay</string>
+    <string name="lab_gallery_chip_way">On my way</string>
+    <string name="lab_gallery_chip_later">Call you later</string>
+    <string name="lab_gallery_login">Login to Kartly</string>
+    <string name="lab_gallery_login_until">until 9:50</string>
+    <string name="lab_gallery_why_money">Why is this in Money?</string>
+    <string name="lab_gallery_no_signal">No signal</string>
+    <string name="lab_gallery_cups">Picture: a cafe table with two cups</string>
+    <!-- Made-up senders and messages. -->
+    <string name="lab_gallery_chat_book" translatable="false">Looks lovely! I’ll book the table</string>
+    <string name="lab_gallery_chat_code" translatable="false">482915 is your Kartly login code.</string>
+    <string name="lab_gallery_chat_debit" translatable="false">Rs 1,240.00 debited from a/c ending 4821</string>
+    <string name="lab_gallery_chat_link" translatable="false">Update your details: nila-bank.example/update</string>
+    <string name="lab_gallery_chat_dead" translatable="false">nila-bank.example/update</string>
+    <string name="lab_gallery_chat_cafe" translatable="false">Green Leaf Cafe? Window table</string>
+    <string name="lab_gallery_chat_cake" translatable="false">Bring the cake box too</string>
+    <string name="lab_gallery_chat_seven" translatable="false">Great, 7 pm?</string>
+    <string name="lab_gallery_chat_pickup" translatable="false">I can pick you up</string>
+    <string name="lab_gallery_chat_floor" translatable="false">204, second floor</string>
+    <string name="lab_gallery_chat_sender" translatable="false">Asha</string>
+    <string name="lab_gallery_chat_bank" translatable="false">Nila Bank</string>
+    <string name="lab_gallery_draft_see" translatable="false">See you at 7!</string>
+    <string name="lab_gallery_draft_hindi" translatable="false">शाम तक घर पहुँच जाऊँगी</string>
+    <string name="lab_gallery_draft_table" translatable="false">Our table!</string>
+    <string name="lab_gallery_draft_reach" translatable="false">Reaching by 6</string>
+    <string name="lab_gallery_picture_size" translatable="false">240 KB</string>
+    <string name="lab_gallery_avatar_person" translatable="false">Ravi</string>
+    <string name="lab_gallery_avatar_n" translatable="false">Nadi Water</string>
+    <string name="lab_gallery_avatar_k" translatable="false">Kamal Stores</string>
+    <string name="lab_gallery_avatar_v" translatable="false">Vayu Mart</string>
+    <string name="lab_gallery_avatar_s" translatable="false">Sona</string>
+    <string name="lab_gallery_avatar_t" translatable="false">Tara Travels</string>
+</resources>

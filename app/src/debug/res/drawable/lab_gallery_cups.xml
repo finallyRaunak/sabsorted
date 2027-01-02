@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The design's drawing of a table with two cups, in place of a photo. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="192dp"
+    android:height="88dp"
+    android:viewportWidth="240"
+    android:viewportHeight="110">
+    <path
+        android:pathData="M20,90h200M60,90V52h42v38M60,60H48v16h12M138,90V52h42v38M180,60h12v16h-12M72,42c0,-8 6,-8 6,-16M86,42c0,-8 6,-8 6,-16M150,42c0,-8 6,-8 6,-16M164,42c0,-8 6,-8 6,-16"
+        android:strokeWidth="1"
+        android:strokeColor="#000000"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>
