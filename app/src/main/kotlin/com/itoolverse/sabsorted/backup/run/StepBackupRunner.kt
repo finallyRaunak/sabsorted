@@ -306,7 +306,9 @@ class StepBackupRunner(
         }
 
     private suspend fun isWanted(reason: RunReason): Boolean {
-        if (parts.keyFile.state() == KeyState.NEVER_ON) return false
+        // A tap is carried out also where there was never a key, which it then makes.
+        if (reason == RunReason.ASKED) firstOn.keyForTap()
+        if (reason != RunReason.ASKED && parts.keyFile.state() == KeyState.NEVER_ON) return false
         return when (reason) {
             RunReason.ASKED, RunReason.CHANGE -> true
             RunReason.AGAIN -> operations.takeSecondTry() && isSwitchedOn()

@@ -148,6 +148,66 @@ class BackupByDefaultTest {
         }
 
     @Test
+    fun `back up now after it was switched off before ever on makes one backup and stays off`() =
+        runBlocking {
+            neverOn()
+            assertTrue(backups.turnOff())
+
+            backups.backUpNow()
+            settle()
+
+            assertEquals(KeyState.OPEN, world.keyFile.state())
+            assertEquals(1, files())
+            assertFalse(status().isOn)
+            assertEquals(BackupState.OFF, status().state)
+            assertEquals(START, status().lastGoodAt)
+            world.now += 20 * DAY
+            start()
+            for (reason in listOf(RunReason.WEEKLY, RunReason.OVERDUE, RunReason.AGAIN)) {
+                assertEquals(RunEnd.NotWanted, world.run(reason))
+            }
+            assertEquals(1, files())
+            assertFalse(status().isOn)
+        }
+
+    @Test
+    fun `back up now leaves a lost key and a passphrase as they are`() =
+        runBlocking {
+            world.keyFile.isLost = true
+            assertEquals(RunEnd.Failed(BackupProblem.NO_KEY), world.run())
+            assertEquals(KeyState.LOST, world.keyFile.state())
+
+            world.keyFile.isLost = false
+            assertTrue(backups.setPassphrase("made up words".toCharArray(), null))
+            settle()
+            world.run()
+            assertEquals(KeyState.PROTECTED, world.keyFile.state())
+        }
+
+    @Test
+    fun `back up now with a key that cannot be written fails for want of one`() =
+        runBlocking {
+            neverOn()
+            world.keyFile.isReadOnly = true
+
+            assertEquals(RunEnd.Failed(BackupProblem.NO_KEY), world.run())
+
+            assertNeverOn()
+        }
+
+    @Test
+    fun `back up now on a phone whose settings were reset does not turn backup on`() =
+        runBlocking {
+            neverOn()
+            world.phone.update { it.copy(settingsWereReset = true) }
+
+            assertEquals(RunEnd.Done, world.run())
+
+            assertFalse(status().isOn)
+            assertEquals(RunEnd.NotWanted, world.run(RunReason.WEEKLY))
+        }
+
+    @Test
     fun `a lost key is never made unprotected`() =
         runBlocking {
             world.finishImport()

@@ -40,6 +40,39 @@ class FirstOn(
             isTurned
         }
 
+    /**
+     * For "Back up now" on a phone that never had backup: the key of a backup without a passphrase, which turns
+     * nothing on. Where the settings or the phone's state were reset, the switch would read as on, and is set off
+     * first. No key is made where that cannot be done; the run then fails for want of one.
+     */
+    suspend fun keyForTap() =
+        switching.withLock {
+            val isNone = parts.keyFile.state() == KeyState.NEVER_ON
+            if (isNone && isOffOrTrusted() && parts.keyFile.write(Protection.None)) keyChanged()
+        }
+
+    private suspend fun isOffOrTrusted(): Boolean =
+        try {
+            !isSwitchOn() || !wasReset() || parts.settings.update { it.copy(weeklyBackup = false) }
+        } catch (ignored: SettingsUnavailable) {
+            false
+        } catch (ignored: PhoneStateUnavailable) {
+            false
+        }
+
+    // Reading the settings is what finds damage, and notes it in the phone's state: asked before [wasReset].
+    private suspend fun isSwitchOn() =
+        parts.settings.settings
+            .first()
+            .weeklyBackup
+
+    private suspend fun wasReset(): Boolean {
+        val phone =
+            parts.alerts.phone.state
+                .first()
+        return phone.settingsWereReset || phone.phoneStateWasReset
+    }
+
     /** Until the first import has finished. The database tells of its own writes, so nothing polls. */
     suspend fun awaitImport() {
         parts.databases
@@ -60,15 +93,7 @@ class FirstOn(
     suspend fun isWanted(): Boolean {
         if (parts.keyFile.state() != KeyState.NEVER_ON || !parts.access.isReady()) return false
         return try {
-            // The settings first: reading them is what finds damage, and notes it in the phone's state.
-            val isOn =
-                parts.settings.settings
-                    .first()
-                    .weeklyBackup
-            val phone =
-                parts.alerts.phone.state
-                    .first()
-            isOn && !phone.settingsWereReset && !phone.phoneStateWasReset
+            isSwitchOn() && !wasReset()
         } catch (ignored: SettingsUnavailable) {
             false
         } catch (ignored: PhoneStateUnavailable) {

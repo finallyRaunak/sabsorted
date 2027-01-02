@@ -111,6 +111,7 @@ class FakeKeyFile : KeyFile {
     var afterState: (() -> Unit)? = null
     var isNeverOn = false
     var isLost = false
+    var isReadOnly = false
 
     override fun state(): KeyState {
         val state =
@@ -127,6 +128,7 @@ class FakeKeyFile : KeyFile {
     override fun read() = protection.takeUnless { isNeverOn || isLost }
 
     override fun write(protection: Protection): Boolean {
+        if (isReadOnly) return false
         this.protection = protection
         isNeverOn = false
         isLost = false
