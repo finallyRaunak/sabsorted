@@ -61,6 +61,25 @@ internal fun GalleryScreen(
         GallerySection(R.string.lab_gallery_control_choices) { ChoiceSamples() }
         GallerySection(R.string.lab_gallery_control_settings_rows) { SettingsSamples() }
         GallerySection(R.string.lab_gallery_control_arrange) { ArrangeSamples() }
+        GallerySection(R.string.lab_gallery_sheet_sheets) {
+            SheetSamples()
+            SheetOpeners()
+        }
+        GallerySection(R.string.lab_gallery_sheet_dialog) {
+            DialogSamples()
+            DialogOpener()
+        }
+        GallerySection(R.string.lab_gallery_sheet_menu) {
+            MenuSamples()
+            MenuOpener()
+        }
+        GallerySection(R.string.lab_gallery_sheet_snackbar) {
+            UndoSamples()
+            UndoOpener()
+        }
+        GallerySection(R.string.lab_gallery_sheet_banners) { BannerSamples() }
+        GallerySection(R.string.lab_gallery_sheet_sender_check) { SenderCodeSamples() }
+        GallerySection(R.string.lab_gallery_sheet_progress) { ProgressSamples() }
         GallerySection(R.string.lab_gallery_empty) { EmptySamples() }
         GallerySection(R.string.lab_gallery_small) { SmallSamples() }
         GallerySection(R.string.lab_gallery_hard) { HardSamples() }
