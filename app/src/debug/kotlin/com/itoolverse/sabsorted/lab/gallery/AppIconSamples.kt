@@ -34,6 +34,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -135,6 +136,8 @@ private fun Shapes() =
                 CircleShape,
                 size,
                 R.drawable.ic_launcher_monochrome,
+                // A phone with themed icons colours the one-colour layer too.
+                ColorFilter.tint(MaterialTheme.colorScheme.onPrimaryContainer),
             )
         }
         Figure(R.string.lab_gallery_icon_small) {
@@ -164,8 +167,9 @@ private fun Launcher(
     shape: Shape,
     size: Dp,
     @DrawableRes art: Int = R.drawable.ic_launcher_foreground,
+    tint: ColorFilter? = null,
 ) = Box(Modifier.size(size).clip(shape).background(background), Alignment.Center) {
-    Image(painterResource(art), contentDescription = null, Modifier.requiredSize(size * LAYER))
+    Image(painterResource(art), contentDescription = null, Modifier.requiredSize(size * LAYER), colorFilter = tint)
 }
 
 @Composable

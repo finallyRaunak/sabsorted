@@ -111,6 +111,25 @@ They are put together in `di/`. A part reaches Android through an interface, so 
 
 See [backup file](data-model.md#backup-file) and the sections after it.
 
+## Design system
+
+The design source is `design/`; `design/handoff.md` says how it behaves. The packages of `:app` under `ui/`:
+
+| Package | What it holds |
+|---------|---------------|
+| `theme` | Colours, type, shapes, spacing, sizes and motion, by the names of `design/tokens/tokens.css` |
+| `components` | The parts that screens are built from. They draw what they are given and report events: no repository, no clipboard, no sending |
+| `brand` | The initial and colour of a sender, and the place for brand logos. No logo is bundled yet |
+| `appicon` | Changing the app icon between the five theme colours |
+
+- **Values come from the theme**, never as a literal in a component. A test reads `tokens.css` and compares every value, and another checks the contrast of every text and its background.
+- **`SabSortedTheme`** takes the mode, the colour and the black page. Only the outermost one sets the system bars. Animations stop when the phone's animations are off or battery saver is on, so a component takes its motion from `MaterialTheme.motion`.
+- **`TightLines` and an ellipsis do not go together:** a text that can end in "…" is clipped to its lines, which cuts the marks off Hindi letters.
+- **A name or a message in a one-line place** goes through `oneLine`, or a line break hides the rest of it.
+- **A type that holds text** and is handed to a component has `equals` written by hand. A data class would print the text.
+- **A code is never cut.** Its button drops the word OTP, then shrinks the digits, then breaks between groups.
+- **The gallery** in the debug build (Lab, "Design gallery") shows every component in every state. Its screenshot tests draw each section in light, dark, Hindi, and Hindi with large text.
+
 ## Receiving a message
 
 1. Save it to the shared SMS store. If the app dies before that, save it from the `SMS_RECEIVED` broadcast that follows (to be proven on real phones).
