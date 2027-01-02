@@ -11,7 +11,9 @@ from collections import Counter
 from pathlib import Path
 
 import bkp_device
+import bkp_final as final
 import bkp_judge
+import bkp_strict
 import bkp_last as last
 import bkp_store
 import labkit
@@ -49,7 +51,8 @@ def install(serial, cls, apk=None):
 
 
 USER_DB = "/data/data/%s/databases/user.db" % PKG
-FLAGS = (("star", "starred_at"), ("archived", "archived_at"), ("bin", "bin_at"))
+FLAGS = (("star", "starred_at"), ("archived", "archived_at"), ("bin", "bin_at"),
+         ("spam", "marked_spam_at"), ("notspam", "not_spam_at"))
 
 
 def noted(bench, messages):
@@ -102,28 +105,34 @@ def minified(bench, out):
     made = pickle.loads((out / "source.pickle").read_bytes())
     theirs = Counter({(print_, flag): n for (print_, flags), n in made["noted"].items()
                       for flag in flags.split("+")})
+    mine, seqs = {}, {}
     for protect in (True, False):
         if not protect:
             bench.sleep(65)  # A name is to the minute.
-        try:
-            done = last.ask(bench, "bkp-backup", last.LONG, protect=protect)
-        except labkit.LabError as error:
-            last.say("a. backup, protected %s: %s" % (protect, labkit.why(error)))
-            continue
-        records = last.ask(bench, "bkp-state").get("records")
-        last.say("a. backup, protected %s: %s %s, verified %s, decisions %d" % (
-            protect, done.get("end"), done.get("messages"), [r["verified"] for r in records], sum(decided.values())))
-        if not records:
-            continue
-        mine = backup_path(bench)
-        bench.device._adb("pull", mine, str(out / ("min.ssbak" if protect else "min-plain.ssbak")), timeout=last.LONG)
+        done = last.ask(bench, "bkp-backup", last.LONG, protect=protect)
+        mine[protect] = backup_path(bench)
+        seqs[protect] = max(r["seq"] for r in last.ask(bench, "bkp-state")["records"] if r["verified"])
+        last.say("record %d for protected %s" % (seqs[protect], protect))
+        last.say("a. backup of the store, protected %s: %s %s" % (protect, done.get("end"), done.get("messages")))
+        bench.device._adb("pull", mine[protect], str(out / ("min.ssbak" if protect else "min-plain.ssbak")),
+                          timeout=last.LONG)
+    for protect in (True, False):
         restored(bench, "a. restored in the minified build, protected %s" % protect, messages, decided,
-                 protect=protect)
-        theirs_name = "made.ssbak" if protect else "plain.ssbak"
+                 protect=protect, seq=seqs[protect])
+    for protect in (True, False):
+        name = "made.ssbak" if protect else "plain.ssbak"
         # The build takes only a file it has a record of: the other build's is put in its own one's place.
-        bench.device._adb("push", str(out / theirs_name), "/data/local/tmp/made.ssbak", timeout=last.LONG)
-        bench.shell("su 0 sh -c %s" % shlex.quote("cat /data/local/tmp/made.ssbak > %s" % shlex.quote(mine)))
-        restored(bench, "b. %s of the ordinary build" % theirs_name, made["messages"], theirs, protect=protect)
+        bench.device._adb("push", str(out / name), "/data/local/tmp/made.ssbak", timeout=last.LONG)
+        bench.shell("su 0 sh -c %s" % shlex.quote("cat /data/local/tmp/made.ssbak > %s" % shlex.quote(mine[protect])))
+        last.empty_store(bench)
+        bkp_device.send(bench, "bkp-restore", xml=False, messagesOnly=False, protect=protect, seq=seqs[protect])
+        answer = bkp_device.wait_for(bench, "bkp-restore", 300) or {}
+        here = bkp_strict.read(bench)
+        notes, lists = final.noted(bench, here)
+        last.say("b. %s of the ordinary build: %s added %s; %s; decisions %d of %d, missing %d, more %d; lists equal %s" % (
+            name, answer.get("end"), answer.get("added"), bkp_strict.compare(made["strict"], here, restored=True),
+            sum(notes.values()), sum(made["notes"].values()), sum((made["notes"] - notes).values()),
+            sum((notes - made["notes"]).values()), lists == made["lists"]))
     export = last.ask(bench, "bkp-xml-export", last.LONG)
     held = bkp_store.read_store(bench)
     last.empty_store(bench)

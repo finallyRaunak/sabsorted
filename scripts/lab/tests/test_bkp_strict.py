@@ -6,6 +6,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+import bkp_judge  # noqa: E402
 import bkp_strict  # noqa: E402
 
 
@@ -46,6 +47,12 @@ class CompareTest(unittest.TestCase):
 
     def test_who_a_message_is_leaves_out_what_opening_it_changes(self):
         self.assertEqual(bkp_strict.who(message(1, read="0", seen="0", row=4)), bkp_strict.who(message(1, row=9)))
+
+    def test_the_judge_by_print_leaves_out_what_android_writes_for_no_recipient(self):
+        with_token = bkp_judge.message("mms", 1, [("137", "a"), ("151", "insert-address-token")], 1, "1", "msg 000001")
+        without = bkp_judge.message("mms", 1, [("137", "a")], 1, "1", "msg 000001")
+
+        self.assertEqual(without.print, with_token.print)
 
 
 if __name__ == "__main__":

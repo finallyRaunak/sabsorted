@@ -21,6 +21,9 @@ def message(kind, row, address, date, box, text, parts=()):
     """`parts`: [(content type, hash)]. Only the number and the print are kept of what it says."""
     # The layout part a writer may add is not the message's.
     parts = sorted(part for part in parts if part[0] != "application/smil")
+    # What Android writes where a message was stored with no recipient is no address.
+    if isinstance(address, list):
+        address = [each for each in address if "insert-address-token" not in each]
     said = json.dumps([kind, address, date, box, text, parts])
     number = msgparse.NUMBERED.search(text)
     return Message(kind, row, int(number.group(1)) if number else None, hashlib.sha256(said.encode()).hexdigest(),
