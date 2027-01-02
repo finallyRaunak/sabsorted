@@ -224,4 +224,8 @@ internal val backupFlowCommands: List<LabCommand> =
         command("bkp-decide") { decide() },
         command("bkp-decisions") { decisions() },
         command("bkp-empty") { emptyBin() },
+        command("bkp-now") { backUpNow() },
+        command("bkp-off") { switchOff() },
+        command("bkp-pass") { passphraseOnly() },
+        command("bkp-find") { offered() },
     )
