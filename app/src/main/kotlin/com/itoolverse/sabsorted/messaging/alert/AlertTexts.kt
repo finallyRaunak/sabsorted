@@ -29,6 +29,14 @@ enum class Word {
     STORAGE_LOW,
     STORAGE_LOW_TEXT,
     ROLE_LOST,
+    BACKUP_FAILED,
+    BACKUP_FAILED_TEXT,
+    BACKUP_PAUSED,
+    BACKUP_PAUSED_TEXT,
+    BACKUP_OLD,
+    BACKUP_OLD_TEXT,
+    BACKUP_SMALLER,
+    BACKUP_SMALLER_TEXT,
     REPLY_LOST,
     EMPTY,
 }
@@ -206,44 +214,10 @@ class AlertTexts(
         posting: Posting.Problem,
         facts: AlertFacts,
     ): AlertDescription {
-        val (title, text) =
-            when (posting.key.kind) {
-                ProblemKind.UNSENT -> {
-                    if (facts.isSendSure) {
-                        Word.NOT_SENT to Word.NOT_SENT_TEXT
-                    } else {
-                        Word.MAYBE_SENT to Word.MAYBE_SENT_TEXT
-                    }
-                }
-
-                ProblemKind.CHOOSE_SIM -> {
-                    Word.CHOOSE_SIM to Word.CHOOSE_SIM_TEXT
-                }
-
-                ProblemKind.STORAGE_REFUSED -> {
-                    Word.STORAGE_REFUSED to null
-                }
-
-                ProblemKind.STORAGE_LOW -> {
-                    Word.STORAGE_LOW to Word.STORAGE_LOW_TEXT
-                }
-
-                ProblemKind.ROLE_LOST -> {
-                    Word.ROLE_LOST to null
-                }
-
-                ProblemKind.REPLY_LOST -> {
-                    Word.REPLY_LOST to null
-                }
-
-                ProblemKind.UNSENT_MANY -> {
-                    null to Word.NOT_SENT_MANY_TEXT
-                }
-            }
+        val (title, text) = wordsOf(posting.key.kind, facts.isSendSure)
         val kind = if (posting.chatKey == null) TapKind.APP else TapKind.CHAT
         return plain(
             posting,
-            // Only the alert that counts has no word for a title.
             title = title?.let(words::word) ?: words.notSentCount(unsentCount()),
             text = text?.let(words::word),
             content = AlertTap(kind, posting.tag, posting.heard, chatKey = posting.chatKey),
@@ -291,3 +265,59 @@ class AlertTexts(
             else -> Noise.ONCE
         }
 }
+
+// The title and the text. Only the alert that counts has no word for a title.
+@Suppress("CyclomaticComplexMethod") // One line for each problem.
+private fun wordsOf(
+    problem: ProblemKind,
+    isSendSure: Boolean,
+): Pair<Word?, Word?> =
+    when (problem) {
+        ProblemKind.UNSENT -> {
+            if (isSendSure) {
+                Word.NOT_SENT to Word.NOT_SENT_TEXT
+            } else {
+                Word.MAYBE_SENT to Word.MAYBE_SENT_TEXT
+            }
+        }
+
+        ProblemKind.CHOOSE_SIM -> {
+            Word.CHOOSE_SIM to Word.CHOOSE_SIM_TEXT
+        }
+
+        ProblemKind.STORAGE_REFUSED -> {
+            Word.STORAGE_REFUSED to null
+        }
+
+        ProblemKind.STORAGE_LOW -> {
+            Word.STORAGE_LOW to Word.STORAGE_LOW_TEXT
+        }
+
+        ProblemKind.ROLE_LOST -> {
+            Word.ROLE_LOST to null
+        }
+
+        ProblemKind.BACKUP_FAILED -> {
+            Word.BACKUP_FAILED to Word.BACKUP_FAILED_TEXT
+        }
+
+        ProblemKind.BACKUP_PAUSED -> {
+            Word.BACKUP_PAUSED to Word.BACKUP_PAUSED_TEXT
+        }
+
+        ProblemKind.BACKUP_OLD -> {
+            Word.BACKUP_OLD to Word.BACKUP_OLD_TEXT
+        }
+
+        ProblemKind.BACKUP_SMALLER -> {
+            Word.BACKUP_SMALLER to Word.BACKUP_SMALLER_TEXT
+        }
+
+        ProblemKind.REPLY_LOST -> {
+            Word.REPLY_LOST to null
+        }
+
+        ProblemKind.UNSENT_MANY -> {
+            null to Word.NOT_SENT_MANY_TEXT
+        }
+    }

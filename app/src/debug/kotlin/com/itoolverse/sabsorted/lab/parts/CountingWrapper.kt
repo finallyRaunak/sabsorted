@@ -26,7 +26,8 @@ internal class LabFault : RuntimeException("lab")
  * lives; `record`, which when there makes every call a line of `calls`; and `done`, a line for each rule that
  * was met, on disk before it is acted on.
  *
- * A checked exception that a part throws without saying so arrives wrapped, as a [Proxy] cannot throw it.
+ * A checked exception that a part throws without saying so arrives wrapped, as a [Proxy] cannot throw it, except
+ * where [asThrown] undoes that.
  */
 internal class CountingWrapper(
     private val folder: File,
@@ -43,9 +44,12 @@ internal class CountingWrapper(
         type: Class<T>,
         part: T,
     ): T =
-        type.cast(
-            Proxy.newProxyInstance(type.classLoader, arrayOf(type), Handler(type.simpleName, part)),
-        )!!
+        if (type.isInterface) {
+            asThrown(type, Proxy.newProxyInstance(type.classLoader, arrayOf(type), Handler(type.simpleName, part)))
+        } else {
+            // A shrunk build makes one class of an interface and its only implementation: then nothing is counted.
+            part
+        }
 
     // A plan that cannot be removed is not used: it would end every process after this one too.
     private fun takePlan(): List<Rule> {

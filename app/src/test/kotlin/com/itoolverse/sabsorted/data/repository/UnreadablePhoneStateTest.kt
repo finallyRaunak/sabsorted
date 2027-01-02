@@ -1,5 +1,6 @@
 package com.itoolverse.sabsorted.data.repository
 
+import com.itoolverse.sabsorted.data.decisions.DecisionLock
 import com.itoolverse.sabsorted.data.decisions.DecisionWriter
 import com.itoolverse.sabsorted.data.fake.MADE_UP_TIME
 import com.itoolverse.sabsorted.data.fake.NO_HOOK
@@ -190,7 +191,16 @@ class UnreadablePhoneStateTest {
     fun noChatIsPinnedOrMutedWhileTheNumbersCannotBeRead() =
         runBlocking {
             fill()
-            val writer = DecisionWriter(sync.databases, sync.store, countries, sync.phone, known::now, sync.phone)
+            val writer =
+                DecisionWriter(
+                    sync.databases,
+                    sync.store,
+                    countries,
+                    sync.phone,
+                    known::now,
+                    sync.phone,
+                    DecisionLock(),
+                )
             val decisions = StoredDecisionRepository(sync.databases, writer, sync.catchUp, NO_HOOK) {}
 
             assertEquals(DecisionOutcome.UNAVAILABLE, decisions.setPinned(world.key(1), true).outcome)
@@ -205,7 +215,15 @@ class UnreadablePhoneStateTest {
             val notes = sync.user.dao().info()
             val rows = sync.rows().size
             val writer =
-                DecisionWriter(sync.databases, sync.store, countries, sync.phone, known::now, sync.phone)
+                DecisionWriter(
+                    sync.databases,
+                    sync.store,
+                    countries,
+                    sync.phone,
+                    known::now,
+                    sync.phone,
+                    DecisionLock(),
+                )
             val decisions = StoredDecisionRepository(sync.databases, writer, sync.catchUp, NO_HOOK) {}
 
             assertEquals(DecisionOutcome.UNAVAILABLE, decisions.setArchived(world.key(1), true).outcome)

@@ -3,12 +3,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
-    <uses-permission
-        android:name="android.permission.WRITE_EXTERNAL_STORAGE"
-        android:maxSdkVersion="28" />
-    <uses-permission
-        android:name="android.permission.READ_EXTERNAL_STORAGE"
-        android:maxSdkVersion="28" />
 
     <application>
 
@@ -31,6 +25,12 @@
         <!-- The app may open it, and so may the shell. No other app may. -->
         <activity
             android:name=".lab.nav.LabNavActivity"
+            android:exported="true"
+            android:permission="android.permission.DUMP" />
+
+        <!-- The folder picker, for a script to set the backup folder. -->
+        <activity
+            android:name=".lab.backupflow.PickFolderActivity"
             android:exported="true"
             android:permission="android.permission.DUMP" />
 

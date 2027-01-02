@@ -12,6 +12,9 @@ internal enum class Mark { BLOCKED, MUTED, TRUSTED, SPAM }
 
 /** What one arrival may rest on for staying quiet: the rules in force, or on their way, while it arrived. */
 internal open class Excused {
+    /** Deleted for good, due by the limit, or deleted by another app. */
+    var isGone = false
+
     var mayBeBlocked = false
 
     /** Muted or marked as spam: excuses all but a code. */
@@ -81,6 +84,9 @@ internal class Tapped(
     /** Tries again that the person asked for. */
     var retries = 0
 
+    /** Its message was deleted for good. */
+    var isGone = false
+
     /** The process ran the tap to its end. */
     var isDone = false
     var deaths = 0
@@ -116,6 +122,9 @@ internal class Tapped(
 
 internal class Model {
     var made = 0
+
+    /** Copies another app wrote of a message, by its words. */
+    val twins = mutableMapOf<String, Int>()
     val sms = mutableListOf<Arrived>()
     val notices = mutableListOf<Noticed>()
     val taps = mutableListOf<Tapped>()

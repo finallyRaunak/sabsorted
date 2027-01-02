@@ -3,8 +3,10 @@ package com.itoolverse.sabsorted.di
 import android.content.Context
 import androidx.work.WorkManager
 import com.itoolverse.sabsorted.data.db.DatabaseAccess
+import com.itoolverse.sabsorted.data.db.orNull
 import com.itoolverse.sabsorted.data.decisions.CatchUp
 import com.itoolverse.sabsorted.data.decisions.WriterLock
+import com.itoolverse.sabsorted.data.model.MessageKind
 import com.itoolverse.sabsorted.data.settings.GroupSending
 import com.itoolverse.sabsorted.data.settings.SettingsRepository
 import com.itoolverse.sabsorted.data.settings.SettingsUnavailable
@@ -47,6 +49,7 @@ import com.itoolverse.sabsorted.messaging.send.ResultRecorder
 import com.itoolverse.sabsorted.messaging.send.Sender
 import com.itoolverse.sabsorted.messaging.send.SmsPort
 import com.itoolverse.sabsorted.messaging.send.UndoTimer
+import com.itoolverse.sabsorted.removal.BeingDeleted
 import dagger.Lazy
 import dagger.Module
 import dagger.Provides
@@ -62,6 +65,10 @@ private suspend fun SettingsRepository.forPictures() =
     settings.first().let {
         PictureChoices(it.undoTime.ms, it.groupSending == GroupSending.GROUP_MESSAGE, it.pictureSizeLimitKb)
     }
+
+/** For a download. Without an answer it is not being deleted, as no message may be held up. */
+internal fun beingDeleted(asked: BeingDeleted): suspend (Long) -> Boolean =
+    { noticeId -> orNull { asked.at(MessageKind.MMS, noticeId) } == true }
 
 /** Picture and group messages, both ways. One of each in the process. */
 @Module
@@ -196,6 +203,7 @@ object PictureModule {
             writerLock = writerLock,
             ownNumbers = numbers::now,
             heard = memory::of,
+            isBeingDeleted = beingDeleted(BeingDeleted(databases, messages, numbers::now)),
             work = ManagedWork { WorkManager.getInstance(context) },
             // The person's notes went to the new message: they show once they are caught up with. What fails here
             // is done by the next sync, and must not keep the network from its answer.

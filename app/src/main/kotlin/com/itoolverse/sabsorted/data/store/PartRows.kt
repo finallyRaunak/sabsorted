@@ -41,11 +41,11 @@ private fun storedPart(
     // The store keeps the layout as text and nothing of it is content, so it is never opened.
     val text = if (mimeType == LAYOUT_TYPE) row.text.orEmpty() else row.text.takeIf { mimeType == TEXT_TYPE }
     if (text != null) {
-        return StoredPart(index, contentType, text, text.toByteArray().size.toLong(), null)
+        return StoredPart(index, contentType, text, text.toByteArray().size.toLong(), null, row.id)
     }
     // Other kinds of text, such as HTML, are kept in the text column too and have no file.
     val hashed = hashOf { row.text?.toByteArray()?.inputStream() ?: open(row.id) }
-    return StoredPart(index, contentType, null, hashed?.first ?: 0, hashed?.second)
+    return StoredPart(index, contentType, null, hashed?.first ?: 0, hashed?.second, row.id)
 }
 
 /** Length and SHA-256 of a stream, read 64 KB at a time; null when it cannot be read to its end. */

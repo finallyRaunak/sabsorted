@@ -1,5 +1,6 @@
 package com.itoolverse.sabsorted.lab.parts
 
+import com.itoolverse.sabsorted.backup.run.BackupPlaces
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -13,6 +14,10 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import java.io.FileNotFoundException
+import java.lang.reflect.InvocationHandler
+import java.lang.reflect.Method
+import java.lang.reflect.Proxy
 
 private interface Part {
     fun yes(text: String): Boolean
@@ -28,6 +33,15 @@ private interface Part {
     fun withDefault(value: Int = 7): Int
 
     suspend fun later(value: Int): Int
+}
+
+/** Answers every call with the checked exception Android gives for a file that is gone. */
+private class NoFile : InvocationHandler {
+    override fun invoke(
+        proxy: Any,
+        method: Method,
+        args: Array<out Any?>?,
+    ): Any? = throw FileNotFoundException("made up")
 }
 
 private class RealPart(
@@ -78,6 +92,13 @@ class CountingWrapperTest {
     private fun part(wrapper: CountingWrapper = wrapper()): Part = wrapper.wrapped(Part::class.java, real)
 
     private fun plan(vararg lines: String) = file("plan").writeText(lines.joinToString("\n", postfix = "\n"))
+
+    @Test
+    fun `a part that is no interface is left as it is`() {
+        val part = RealPart(events)
+
+        assertSame(part, wrapper().wrapped(RealPart::class.java, part))
+    }
 
     @Test
     fun `without a plan it only counts`() {
@@ -226,5 +247,15 @@ class CountingWrapperTest {
         assertEquals(part, wrapper.wrapped(Part::class.java, real))
         assertNotEquals(part, RealPart(events))
         assertEquals(emptyMap<String, Int>(), wrapper.counts())
+    }
+
+    @Test
+    fun `a file that is not there is said as Android says it, as the app tells it apart`() {
+        val type = BackupPlaces::class.java
+        val gone = Proxy.newProxyInstance(type.classLoader, arrayOf(type), NoFile()) as BackupPlaces
+        val wrapped = CountingWrapper(folder.newFolder(), kill = {}).wrapped(type, gone)
+
+        assertThrows(FileNotFoundException::class.java) { wrapped.open("made-up") }
+        assertThrows(FileNotFoundException::class.java) { wrapped.write("made-up") }
     }
 }

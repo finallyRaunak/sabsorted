@@ -11,6 +11,7 @@ import androidx.core.graphics.createBitmap
 import androidx.core.net.toUri
 import com.itoolverse.sabsorted.lab.insertRow
 import java.io.ByteArrayOutputStream
+import kotlin.random.Random
 
 private const val MMS_INBOX = 1
 private const val MMS_SENT = 2
@@ -23,12 +24,15 @@ private const val TO = 151
 private const val OWN = "insert-address-token"
 private const val PICTURE_SIDE = 16
 private const val SECOND_MS = 1_000L
+private const val PICTURE_AFTER = 2
 
 internal class PictureInserter(
     private val context: Context,
+    /** Of the picture. Above 0 it is random bytes of that size, and a layout and a second text come with it. */
+    private val bytes: Int = 0,
 ) {
     private val resolver = context.contentResolver
-    private val picture = madeUpPicture()
+    private val picture = if (bytes > 0) Random(bytes).nextBytes(bytes) else madeUpPicture()
 
     /** Returns the message as "m12", or null when the store refused it. */
     fun insert(message: Filled): String? {
@@ -50,6 +54,7 @@ internal class PictureInserter(
         address(id, if (message.incoming) OWN else message.address, TO)
         message.alsoTo?.let { address(id, it, TO) }
         textPart(id, message.body)
+        if (bytes > 0) layoutAndCaption(id)
         picturePart(id)
         return "m$id"
     }
@@ -85,12 +90,29 @@ internal class PictureInserter(
     private fun picturePart(id: Long) {
         val values =
             ContentValues().apply {
-                put("seq", 1)
+                put("seq", if (bytes > 0) PICTURE_AFTER else 1)
                 put("ct", "image/png")
                 put("cl", "made-up.png")
             }
         val part = checkNotNull(resolver.insert("content://mms/$id/part".toUri(), values))
         checkNotNull(resolver.openOutputStream(part)).use { it.write(picture) }
+    }
+
+    /** A layout, first in every other message and between the parts in the rest, and a second text at the end. */
+    private fun layoutAndCaption(id: Long) {
+        listOf(
+            Triple("application/smil", if (id % 2 == 0L) -1 else 1, "<smil/>"),
+            Triple("text/plain", PICTURE_AFTER + 1, "made up second text"),
+        ).forEach { (type, seq, text) ->
+            val values =
+                ContentValues().apply {
+                    put("seq", seq)
+                    put("ct", type)
+                    put("chset", UTF8)
+                    put("text", text)
+                }
+            check(insertRow { resolver.insert("content://mms/$id/part".toUri(), values) } > 0)
+        }
     }
 
     private fun madeUpPicture(): ByteArray {

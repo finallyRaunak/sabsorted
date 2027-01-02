@@ -1,6 +1,7 @@
 package com.itoolverse.sabsorted.data.db
 
 import com.itoolverse.sabsorted.data.decisions.CatchUp
+import com.itoolverse.sabsorted.data.decisions.DecisionLock
 import com.itoolverse.sabsorted.data.decisions.DecisionWriter
 import com.itoolverse.sabsorted.data.decisions.WriterLock
 import com.itoolverse.sabsorted.data.derived.MessageRow
@@ -155,7 +156,7 @@ class KeeperWorld(
         lock = WriterLock()
         catchUp = CatchUp(keeper, lock, sims, phone)
         val countries = Countries(settings, phone)
-        decisions = DecisionWriter(keeper, store, countries, phone, own, phone)
+        decisions = DecisionWriter(keeper, store, countries, phone, own, phone, DecisionLock())
         repo = StoredDecisionRepository(keeper, decisions, catchUp, NO_HOOK) {}
         val sorting =
             MessageSorting(

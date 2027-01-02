@@ -14,6 +14,8 @@ class StartCalls(
     val snapshot: suspend () -> Unit,
     /** The data layer's work at an opening of the app. */
     val appOpened: suspend () -> Unit = {},
+    /** Removals, restore and backups. It only sets them going, as the steps after it are waited for. */
+    val longWork: (StartStepName) -> Unit = {},
 )
 
 /** Each part is asked for only when its step comes, so that none is made before an alert is posted. */
@@ -42,6 +44,7 @@ class AppStartWork(
             StartStepName.SENDS -> sending().recover()
             StartStepName.DOWNLOADS -> pictures().recover()
             StartStepName.DATA -> calls.data()
+            StartStepName.REMOVALS, StartStepName.RESTORE, StartStepName.BACKUPS -> calls.longWork(step)
             StartStepName.SNAPSHOT -> calls.snapshot()
             StartStepName.APP_OPENED -> calls.appOpened()
             StartStepName.AFTER_SORTING -> afterSorting().run(null)

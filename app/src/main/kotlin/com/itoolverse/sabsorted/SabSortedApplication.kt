@@ -5,6 +5,10 @@ import android.app.Application
 import android.content.Context
 import android.content.Intent
 import androidx.work.Configuration
+import com.itoolverse.sabsorted.backup.restore.RestoreSourceProvider
+import com.itoolverse.sabsorted.backup.restore.Restores
+import com.itoolverse.sabsorted.backup.run.BackupRunner
+import com.itoolverse.sabsorted.backup.run.BackupSource
 import com.itoolverse.sabsorted.data.sync.FirstImport
 import com.itoolverse.sabsorted.data.sync.ImportSource
 import com.itoolverse.sabsorted.data.sync.MessageSync
@@ -15,6 +19,7 @@ import com.itoolverse.sabsorted.messaging.alert.AlertChannels
 import com.itoolverse.sabsorted.messaging.alert.OpenTarget
 import com.itoolverse.sabsorted.messaging.hand.EndSource
 import com.itoolverse.sabsorted.messaging.hand.ProcessEnd
+import com.itoolverse.sabsorted.messaging.hand.ReducedState
 import com.itoolverse.sabsorted.messaging.mms.DownloadSource
 import com.itoolverse.sabsorted.messaging.mms.Downloader
 import com.itoolverse.sabsorted.messaging.mms.PictureSender
@@ -31,6 +36,7 @@ import com.itoolverse.sabsorted.messaging.send.Sender
 import com.itoolverse.sabsorted.messaging.send.Sending
 import com.itoolverse.sabsorted.messaging.send.SendingSource
 import com.itoolverse.sabsorted.parser.MessageSorter
+import com.itoolverse.sabsorted.removal.MessageRemoval
 import dagger.Lazy
 import dagger.hilt.android.HiltAndroidApp
 import kotlinx.coroutines.CoroutineScope
@@ -55,7 +61,9 @@ class SabSortedApplication :
     ResultsSource,
     DownloadSource,
     QuickReplySource,
-    AlertActionSource {
+    AlertActionSource,
+    BackupSource,
+    RestoreSourceProvider {
     override lateinit var processEnd: ProcessEnd
         private set
 
@@ -83,6 +91,14 @@ class SabSortedApplication :
     @Inject lateinit var alertSet: Lazy<AlertSet>
 
     @Inject lateinit var actions: Lazy<AlertActions>
+
+    @Inject lateinit var backups: Lazy<BackupRunner>
+
+    @Inject lateinit var removal: Lazy<MessageRemoval>
+
+    @Inject lateinit var restoring: Lazy<Restores>
+
+    @Inject lateinit var reduced: Lazy<ReducedState>
 
     @Inject lateinit var sorter: Lazy<MessageSorter>
 
@@ -138,6 +154,15 @@ class SabSortedApplication :
     override fun quickReply(): QuickReply = answers.get()
 
     override fun alertActions(): AlertActions = actions.get()
+
+    override fun mayDoLongWork(): Boolean = !reduced.get().isOn
+
+    override suspend fun restores(): Restores = restoring.get()
+
+    override fun backupRunner(): BackupRunner = backups.get()
+
+    // Removal looks at the clock first.
+    override suspend fun beforeWeeklyBackup() = removal.get().weekly()
 
     override fun openScreen(
         from: Context,

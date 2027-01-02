@@ -10,6 +10,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.concurrent.TimeUnit
 
@@ -45,6 +46,22 @@ class DownloadJobTest {
 
         assertEquals(listOf(ExistingWorkPolicy.APPEND_OR_REPLACE), planned { world.job() })
         assertEquals(2, world.port.fetches.size)
+    }
+
+    @Test
+    fun aClockSetBackDoesNotMakeAFailedFetchWaitForTheOldTime() {
+        world.notice("T1")
+        world.job()
+        world.answer(null, isSent = false)
+        val before = world.port.fetches.size
+        world.now -= 40 * 24 * 60 * MINUTE
+
+        world.recover()
+
+        assertEquals(before + 1, world.port.fetches.size)
+        // The look for a lost result, and not the old time.
+        val waits = checkNotNull(world.work.request).workSpec.initialDelay
+        assertTrue("planned after $waits ms", waits <= 11 * MINUTE)
     }
 
     @Test

@@ -30,11 +30,7 @@ FORBIDDEN = [
     "sabsorted.lab",
     "lab_",
     "parser/fixtures",
-    # Tink, Bouncy Castle and Navigation 3, as class and as package names.
-    "com/google/crypto/tink",
-    "com.google.crypto.tink",
-    "org/bouncycastle",
-    "org.bouncycastle",
+    # Navigation 3, as class and as package names.
     "androidx/navigation3",
     "androidx.navigation3",
 ]
@@ -44,8 +40,6 @@ NEEDLES = [(text, text.encode(encoding)) for text in FORBIDDEN for encoding in (
 PACKAGES = [
     "com.itoolverse.sabsorted.lab",
     "com.itoolverse.sabsorted.parser.fixtures",
-    "com.google.crypto.tink",
-    "org.bouncycastle",
     "androidx.navigation3",
 ]
 ORIGINAL = re.compile(r"(?<![\w.$])(?:%s)\.[\w$.]*" % "|".join(map(re.escape, PACKAGES)))

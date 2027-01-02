@@ -4,7 +4,9 @@ import com.itoolverse.sabsorted.data.settings.AppSettings
 import com.itoolverse.sabsorted.data.settings.SettingsRepository
 import com.itoolverse.sabsorted.data.settings.UndoTime
 import com.itoolverse.sabsorted.data.store.SmsAccess
+import com.itoolverse.sabsorted.data.sync.FakePhoneState
 import com.itoolverse.sabsorted.messaging.fake.SentRowsStore
+import com.itoolverse.sabsorted.messaging.mms.SendFiles
 import com.itoolverse.sabsorted.messaging.send.CHAT
 import com.itoolverse.sabsorted.messaging.send.Departures
 import com.itoolverse.sabsorted.messaging.send.DraftNotes
@@ -44,6 +46,8 @@ class UndoSettingTest {
                     keys = world.draftKeys,
                     lock = SendLock(),
                     departures = Departures(),
+                    numbers = KnownNumbers(FakePhoneState()),
+                    files = SendFiles(world.folderRoot),
                 )
             world.draft(TEXT, CHAT)
             runBlocking { sender.fromBox(CHAT, listOf(CHAT), 1) }

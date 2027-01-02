@@ -25,6 +25,12 @@ internal class PreferenceField<S, T>(
         stored: Map<String, Any>,
     ): S = stored[name]?.let(decode)?.let { state.put(it) } ?: state
 
+    /** Writes the value, changed or not, as a copy of the settings needs. */
+    fun writeAlways(
+        state: S,
+        preferences: MutablePreferences,
+    ) = preferences.encode(name, state.get())
+
     /** Writes only a value that was changed, so an unknown one stays until the person replaces it. */
     fun write(
         before: S,
@@ -84,6 +90,12 @@ internal fun <S> optionalIntField(
     val preference = intPreferencesKey(key)
     if (value == null) remove(preference) else this[preference] = value
 }
+
+internal fun <S> longField(
+    name: String,
+    get: S.() -> Long,
+    put: S.(Long) -> S,
+) = PreferenceField(name, get, put, { it as? Long }) { key, value -> this[longPreferencesKey(key)] = value }
 
 internal fun <S> optionalLongField(
     name: String,

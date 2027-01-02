@@ -5,6 +5,7 @@ import androidx.work.WorkManager
 import com.itoolverse.sabsorted.data.db.DatabaseAccess
 import com.itoolverse.sabsorted.data.db.DatabaseKeeper
 import com.itoolverse.sabsorted.data.decisions.CatchUp
+import com.itoolverse.sabsorted.data.decisions.DecisionLock
 import com.itoolverse.sabsorted.data.decisions.DecisionWriter
 import com.itoolverse.sabsorted.data.decisions.WriterLock
 import com.itoolverse.sabsorted.data.repository.DecisionRepository
@@ -151,13 +152,19 @@ object DataModule {
 
     @Provides
     @Singleton
+    fun decisionLock() = DecisionLock()
+
+    @Provides
+    @Singleton
+    @Suppress("LongParameterList") // What the writer needs.
     fun decisionWriter(
         databases: DatabaseAccess,
         store: MessageStore,
         countries: Countries,
         phone: AndroidPhoneFacts,
         numbers: KnownNumbers,
-    ) = DecisionWriter(databases, store, countries, phone, numbers::now, phone)
+        lock: DecisionLock,
+    ) = DecisionWriter(databases, store, countries, phone, numbers::now, phone, lock)
 
     @Provides
     @Singleton

@@ -1,10 +1,31 @@
 package com.itoolverse.sabsorted.di
 
+import android.content.ContentResolver
 import android.content.Context
 import android.content.ContextWrapper
+import androidx.room3.useWriterConnection
+import com.itoolverse.sabsorted.data.db.requireUser
+import com.itoolverse.sabsorted.data.decisions.WriterLock
+import com.itoolverse.sabsorted.data.fake.FakeMessageStore
+import com.itoolverse.sabsorted.data.fake.storedMms
+import com.itoolverse.sabsorted.data.identity.OwnNumbers
+import com.itoolverse.sabsorted.data.identity.printsOf
+import com.itoolverse.sabsorted.data.model.MessageBox
+import com.itoolverse.sabsorted.data.model.MessageKind
+import com.itoolverse.sabsorted.data.model.MessageRef
+import com.itoolverse.sabsorted.data.model.Party
+import com.itoolverse.sabsorted.data.model.PartyRole
+import com.itoolverse.sabsorted.data.store.MessageStore
 import com.itoolverse.sabsorted.data.store.PictureSendStore
 import com.itoolverse.sabsorted.data.store.PictureStore
 import com.itoolverse.sabsorted.data.store.SmsAccess
+import com.itoolverse.sabsorted.data.store.StoreAnswer
+import com.itoolverse.sabsorted.data.sync.FakePhoneState
+import com.itoolverse.sabsorted.data.user.OperationRow
+import com.itoolverse.sabsorted.data.user.OperationState
+import com.itoolverse.sabsorted.data.user.OperationType
+import com.itoolverse.sabsorted.data.user.SendRow
+import com.itoolverse.sabsorted.data.user.SendState
 import com.itoolverse.sabsorted.messaging.alert.ASKED_BY
 import com.itoolverse.sabsorted.messaging.alert.AlertState
 import com.itoolverse.sabsorted.messaging.alert.ProblemKind
@@ -19,13 +40,17 @@ import com.itoolverse.sabsorted.messaging.fake.SentRowsStore
 import com.itoolverse.sabsorted.messaging.hand.End
 import com.itoolverse.sabsorted.messaging.hand.EndRecordFile
 import com.itoolverse.sabsorted.messaging.hand.ReducedState
+import com.itoolverse.sabsorted.messaging.mms.DownloadParts
+import com.itoolverse.sabsorted.messaging.mms.Downloader
 import com.itoolverse.sabsorted.messaging.mms.PictureRows
 import com.itoolverse.sabsorted.messaging.mms.SendFiles
 import com.itoolverse.sabsorted.messaging.receive.AlertMemory
 import com.itoolverse.sabsorted.messaging.receive.ReserveFile
 import com.itoolverse.sabsorted.messaging.receive.StartStepName
 import com.itoolverse.sabsorted.messaging.send.CHAT
+import com.itoolverse.sabsorted.messaging.send.Departures
 import com.itoolverse.sabsorted.messaging.send.DraftNotes
+import com.itoolverse.sabsorted.messaging.send.Forgotten
 import com.itoolverse.sabsorted.messaging.send.SendWorld
 import com.itoolverse.sabsorted.messaging.send.TEXT
 import com.itoolverse.sabsorted.messaging.send.boxRead
@@ -35,6 +60,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -48,6 +74,15 @@ class JoinedPartsTest {
     private fun context(folder: File): Context =
         object : ContextWrapper(null) {
             override fun getFilesDir() = folder
+
+            override fun getNoBackupFilesDir() = folder
+
+            override fun getCacheDir() = folder
+
+            override fun getApplicationContext() = this
+
+            // Taken by the stores as they are made, and asked nothing here.
+            override fun getContentResolver(): ContentResolver? = null
         }
 
     private fun <T> never(): Lazy<T> = Lazy { error("not asked for here") }
@@ -110,6 +145,7 @@ class JoinedPartsTest {
                     pictures = never(),
                     codes = never(),
                     storage = never(),
+                    long = never(),
                 )
 
             runBlocking { work.run(StartStepName.SENDS) }
@@ -137,6 +173,8 @@ class JoinedPartsTest {
                     keys = world.draftKeys,
                     lock = SendLock(),
                     departures = departures,
+                    numbers = KnownNumbers(FakePhoneState()),
+                    files = SendFiles(world.folderRoot),
                 )
 
             assertSame(departures, sender.departures)
@@ -225,4 +263,117 @@ class JoinedPartsTest {
 
             rig.addresses()
         }
+
+    // A picture send whose print differs from the row's, which only this phone's number explains.
+    @Test
+    fun theSenderForgetsByThePhonesNumbersAndRemovesTheFiles() =
+        SendWorld().use { world ->
+            val folder = world.folderRoot
+            val file = File(folder, "made-up.pdu").apply { writeText("made up") }
+            val message =
+                storedMms(
+                    id = 7,
+                    parties = listOf(Party(PartyRole.TO, CHAT), Party(PartyRole.TO, OWN)),
+                    box = MessageBox.FAILED,
+                )
+            val phoneState = FakePhoneState()
+            runBlocking {
+                phoneState.update { it.copy(ownNumbers = mapOf(1 to OWN)) }
+                world.dao.insertOperation(OperationRow(1, OperationType.SEND, OperationState.FAILED, "x", 0, 0))
+                world.dao.insertSend(
+                    SendRow(
+                        id = 1,
+                        operationId = 1,
+                        chatKey = CHAT,
+                        recipient = CHAT,
+                        kind = MessageKind.MMS,
+                        providerId = 7,
+                        fingerprint = "made up",
+                        exactPrint = "with this phone",
+                        body = null,
+                        messageDateMs = message.dateMs,
+                        simSlot = null,
+                        simSubId = null,
+                        state = SendState.FAILED,
+                        pduFile = file.name,
+                    ),
+                )
+            }
+            val sender =
+                SendModule.sender(
+                    databases = world.databasesThere,
+                    store = world.store,
+                    messages =
+                        object : MessageStore by FakeMessageStore() {
+                            override suspend fun read(refs: Collection<MessageRef>) = StoreAnswer.Rows(listOf(message))
+                        },
+                    port = world.radio,
+                    access = unused(),
+                    results = world.recorder,
+                    settings = unused(),
+                    timer = SendModule.undoTimer(CoroutineScope(Dispatchers.Unconfined)),
+                    notes = DraftNotes(folder),
+                    keys = world.draftKeys,
+                    lock = SendLock(),
+                    departures = Departures(),
+                    numbers = KnownNumbers(phoneState),
+                    files = SendFiles(folder),
+                )
+            val print = printsOf(message, OwnNumbers(listOf(OWN))).exact
+
+            assertEquals(Forgotten.FORGOTTEN, runBlocking { sender.forget(message.ref, print) })
+            assertFalse(file.exists())
+        }
+
+    @Test
+    fun aDownloadAsksWhatIsBeingDeleted() =
+        SendWorld().use { world ->
+            val message = storedMms(7, dateMs = 1_000)
+            val print = printsOf(message, OwnNumbers()).exact
+            val store = FakeMessageStore()
+            store.add(message)
+            runBlocking {
+                world.dao.insertOperation(
+                    OperationRow(1, OperationType.DELETE_FOREVER, OperationState.RUNNING, "x", 0, 0),
+                )
+                world.databasesThere.requireUser { database ->
+                    database.useWriterConnection { connection ->
+                        connection.usePrepared(
+                            "INSERT INTO delete_item (operation_id, decision_id, kind, provider_id, " +
+                                "exact_print, automatic, bin_at, started, done) " +
+                                "VALUES (1, 1, 'MMS', 7, '$print', 0, NULL, 0, 0)",
+                        ) { it.step() }
+                    }
+                }
+            }
+            val downloader =
+                PictureModule.downloader(
+                    memory = AlertMemory(),
+                    context = context(world.folderRoot),
+                    databases = world.databasesThere,
+                    pictures = unused(),
+                    messages = store,
+                    access = unused(),
+                    receiving = unused(),
+                    settings = unused(),
+                    writerLock = WriterLock(),
+                    numbers = KnownNumbers(FakePhoneState()),
+                    catchUp = never(),
+                    sync = never(),
+                    wrapper = Optional.empty(),
+                )
+            // Nothing public asks it from outside a download, so the part it was given is read.
+            val field = Downloader::class.java.getDeclaredField("parts").apply { isAccessible = true }
+            val parts = field.get(downloader) as DownloadParts
+
+            assertTrue(runBlocking { parts.isBeingDeleted(7) })
+
+            // The id was given to another message meanwhile: that one is fetched.
+            store.replace(message.ref, storedMms(7, dateMs = 9_000_000))
+            assertFalse(runBlocking { parts.isBeingDeleted(7) })
+        }
+
+    private companion object {
+        const val OWN = "+910000000009"
+    }
 }

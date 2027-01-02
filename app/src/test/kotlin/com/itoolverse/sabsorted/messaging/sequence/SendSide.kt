@@ -2,6 +2,7 @@
 
 package com.itoolverse.sabsorted.messaging.sequence
 
+import com.itoolverse.sabsorted.data.model.MessageKind
 import com.itoolverse.sabsorted.data.settings.GroupSending
 import com.itoolverse.sabsorted.data.store.AndroidFetchedStore
 import com.itoolverse.sabsorted.data.store.AndroidPictureSendStore
@@ -44,6 +45,7 @@ import com.itoolverse.sabsorted.messaging.send.SendChoices
 import com.itoolverse.sabsorted.messaging.send.Sender
 import com.itoolverse.sabsorted.messaging.send.SmsPort
 import com.itoolverse.sabsorted.messaging.send.UndoTimer
+import com.itoolverse.sabsorted.removal.BeingDeleted
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -218,6 +220,7 @@ internal class SendSide(
                         .let { DownloadChoices(it.downloadPictures, it.downloadWhileRoaming) }
                 },
                 writerLock = data.writerLock,
+                isBeingDeleted = { BeingDeleted(databases, data.store, data.numbers::now).at(MessageKind.MMS, it) },
                 ownNumbers = data.numbers::now,
                 work = phone.work,
                 clock = { phone.now },

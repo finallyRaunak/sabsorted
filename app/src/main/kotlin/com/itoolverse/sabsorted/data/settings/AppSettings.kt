@@ -96,7 +96,7 @@ data class AppSettings(
     val hideOnLockScreen: Boolean = true,
     val blockScreenshots: Boolean = false,
     val hideAmounts: Boolean = false,
-    /** Takes effect once a backup passphrase is set. */
+    /** Backup is on while this is set and there is a backup key; a passphrase is a choice. */
     val weeklyBackup: Boolean = true,
     val backupCopyReminder: Boolean = true,
 )

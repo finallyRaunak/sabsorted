@@ -41,7 +41,7 @@ internal class Acknowledge(
         val last = download.row.expiresAt ?: (download.operation.createdAt + GIVE_UP_AFTER_MS)
         when {
             now > last -> over(download, AckState.GIVEN_UP)
-            !isOffline() && now >= (download.operation.nextTryAt ?: now) -> send(download, now)
+            !isOffline() && now >= (download.operation.nextTry(now) ?: now) -> send(download, now)
         }
     }
 

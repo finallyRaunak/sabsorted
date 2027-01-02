@@ -17,10 +17,12 @@ class PhoneStateTest {
         assertEquals(emptyList<String>(), state.recentSearches)
         assertNull(state.confirmedBinLimit)
         assertFalse(state.purgeSuspended)
+        assertFalse(state.restoreSuspendsPurge)
         assertFalse(state.settingsWereReset)
         assertFalse(state.phoneStateWasReset)
         assertNull(state.userDataSetAsideAt)
         assertNull(state.lastSeenMs)
+        assertEquals(0L, state.forwardStepsMs)
         assertFalse(state.appLock)
         assertEquals(UsageConsent.NOT_ASKED, state.usageConsent)
     }

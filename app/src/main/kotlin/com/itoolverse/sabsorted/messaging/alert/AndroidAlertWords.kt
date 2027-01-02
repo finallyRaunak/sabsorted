@@ -51,6 +51,14 @@ class AndroidAlertWords(
             Word.STORAGE_LOW -> R.string.alert_storage_low
             Word.STORAGE_LOW_TEXT -> R.string.alert_storage_low_text
             Word.ROLE_LOST -> R.string.alert_role_lost
+            Word.BACKUP_FAILED -> R.string.alert_backup_failed
+            Word.BACKUP_FAILED_TEXT -> R.string.alert_backup_failed_text
+            Word.BACKUP_PAUSED -> R.string.alert_backup_paused
+            Word.BACKUP_PAUSED_TEXT -> R.string.alert_backup_paused_text
+            Word.BACKUP_OLD -> R.string.alert_backup_old
+            Word.BACKUP_OLD_TEXT -> R.string.alert_backup_old_text
+            Word.BACKUP_SMALLER -> R.string.alert_backup_smaller
+            Word.BACKUP_SMALLER_TEXT -> R.string.alert_backup_smaller_text
             Word.REPLY_LOST -> R.string.alert_reply_lost
             Word.EMPTY -> R.string.alert_empty
         }

@@ -108,7 +108,7 @@ internal fun World.noticeAskedAtOnce(
 
 /** After the server gave the picture for the last fetch of a notice. */
 internal fun World.pictureDoneAtOnce(noticed: Noticed) {
-    if (!isWell() || noticed.mayBeBlocked) return
+    if (!isWell() || noticed.mayBeBlocked || noticed.isGone) return
     val there = Seen(this).inbox.filter { it.ref.kind == MessageKind.MMS && "m${noticed.n}." in it.body }
     if (there.isEmpty()) throw Fault("6 picture not stored at once", "m${noticed.n}")
     checkSorted(there.map { it.ref }, "picture m${noticed.n}")

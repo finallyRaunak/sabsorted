@@ -2,6 +2,8 @@ package com.itoolverse.sabsorted.data.settings
 
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
+import com.itoolverse.sabsorted.backup.run.settingsOf
+import com.itoolverse.sabsorted.backup.run.settingsValues
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -52,12 +54,15 @@ class PhoneStateStoreTest {
                     isSmsCreatorTrusted = true,
                     isMmsCreatorTrusted = false,
                     clockStep = ClockStep(1, 2, 3, 4, 5, 6),
+                    restoreSuspendsPurge = true,
+                    forwardStepsMs = 14,
                 )
             },
         )
         stores.restart()
 
         val state = read()
+        assertTrue(state.restoreSuspendsPurge)
         assertEquals(mapOf(1 to "IN", 2 to "AE"), state.simCountries)
         assertEquals(mapOf(1 to "+910000000001", 7 to "+910000000002"), state.ownNumbers)
         assertEquals(
@@ -79,6 +84,20 @@ class PhoneStateStoreTest {
         assertEquals(true, state.isSmsCreatorTrusted)
         assertEquals(false, state.isMmsCreatorTrusted)
         assertEquals(ClockStep(1, 2, 3, 4, 5, 6), state.clockStep)
+        assertEquals(14L, state.forwardStepsMs)
+    }
+
+    // A backup holds the settings by their names, and a restore takes those names only.
+    @Test
+    fun `the sum of the clock's steps is the phone's alone, in no backup and set by none`() {
+        update { it.copy(forwardStepsMs = 14, lastSeenMs = 12) }
+        val ofPhone = stores.readRaw(stores.phoneStateFile).keys
+        assertTrue("forward_steps_ms" in ofPhone)
+
+        val ofFile = settingsValues(AppSettings())
+
+        assertTrue(ofFile.keys.none { it in ofPhone })
+        assertEquals(AppSettings(), settingsOf(mapOf("forward_steps_ms" to "14")))
     }
 
     @Test

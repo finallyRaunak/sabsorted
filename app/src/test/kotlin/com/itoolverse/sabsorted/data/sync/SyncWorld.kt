@@ -3,6 +3,7 @@ package com.itoolverse.sabsorted.data.sync
 import com.itoolverse.sabsorted.data.db.openDerived
 import com.itoolverse.sabsorted.data.db.openUser
 import com.itoolverse.sabsorted.data.decisions.CatchUp
+import com.itoolverse.sabsorted.data.decisions.DecisionLock
 import com.itoolverse.sabsorted.data.decisions.DecisionWriter
 import com.itoolverse.sabsorted.data.decisions.WriterLock
 import com.itoolverse.sabsorted.data.derived.DerivedDatabase
@@ -118,6 +119,8 @@ class SyncWorld(
         private set
     lateinit var catchUp: CatchUp
         private set
+    lateinit var decisionLock: DecisionLock
+        private set
     lateinit var decisions: DecisionWriter
         private set
     lateinit var sorting: MessageSorting
@@ -230,7 +233,8 @@ class SyncWorld(
             val saved = phoneState.state.first()
             saved.toOwnNumbers()
         }
-        decisions = DecisionWriter(databases, store, Countries(phoneState, phone), phone, own, phone)
+        decisionLock = DecisionLock()
+        decisions = DecisionWriter(databases, store, Countries(phoneState, phone), phone, own, phone, decisionLock)
         val countries = Countries(phoneState, phone)
         senders = SenderFactsReader(phone, store, phone, own)
         sorting =

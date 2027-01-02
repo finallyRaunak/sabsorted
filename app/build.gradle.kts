@@ -245,9 +245,6 @@ dependencies {
     debugImplementation(libs.androidx.navigation3.ui)
     debugImplementation(libs.androidx.lifecycle.viewmodel.navigation3)
     debugImplementation(libs.androidx.hilt.lifecycle.viewmodel.compose)
-    debugImplementation(libs.tink.android)
-    debugImplementation(libs.bouncycastle)
-    debugImplementation(libs.serialization.core)
 
     "playImplementation"(platform(libs.firebase.bom))
     "playImplementation"(libs.firebase.crashlytics)
@@ -260,6 +257,11 @@ dependencies {
     implementation(libs.androidx.sqlite.bundled)
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.androidx.work.runtime)
+
+    // The backup file: encryption, the key made from a passphrase, and its records.
+    implementation(libs.tink.android)
+    implementation(libs.bouncycastle)
+    implementation(libs.serialization.json)
     ksp(libs.room3.compiler)
     kspAndroidTest(libs.room3.compiler)
 

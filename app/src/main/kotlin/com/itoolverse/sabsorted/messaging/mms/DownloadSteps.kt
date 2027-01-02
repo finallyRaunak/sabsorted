@@ -94,10 +94,11 @@ internal class DownloadSteps(
     }
 
     private fun isDue(download: Download): Boolean {
-        val next = download.operation.nextTryAt
+        val now = parts.clock()
+        val next = download.operation.nextTry(now)
         return when (download.state) {
-            DownloadState.MMS_WAITING -> next == null || next <= parts.clock()
-            DownloadState.MMS_FAILED -> next != null && next <= parts.clock()
+            DownloadState.MMS_WAITING -> next == null || next <= now
+            DownloadState.MMS_FAILED -> next != null && next <= now
             else -> false
         }
     }

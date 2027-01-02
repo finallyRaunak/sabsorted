@@ -4,6 +4,8 @@ package com.itoolverse.sabsorted.messaging.sequence
 
 import com.itoolverse.sabsorted.data.db.SafeFiles
 import com.itoolverse.sabsorted.data.fake.FakePhone
+import com.itoolverse.sabsorted.data.model.MessageKind
+import com.itoolverse.sabsorted.data.model.StoredMessage
 import com.itoolverse.sabsorted.data.settings.AppSettings
 import com.itoolverse.sabsorted.data.settings.SettingsRepository
 import com.itoolverse.sabsorted.data.store.SmsAccess
@@ -53,6 +55,10 @@ internal class Phone(
     val folder: File,
 ) {
     var now = START_AT
+
+    /** As [now], but never set. */
+    var trueMs = START_AT
+        private set
     var boot = 1
 
     /** Numbers the alerts about a lost answer. */
@@ -89,9 +95,27 @@ internal class Phone(
         }
     }
 
+    /** Null where the run has no backup, restore or removal. */
+    var long: LongPhone? = null
+
+    /** Told at each place of the long work, by name: something happens in the middle of it. */
+    var inside: ((String) -> Unit)? = null
+    var onAdded: (MessageKind, Long) -> Unit = { _, _ -> }
+    var onRemoved: (StoredMessage) -> Unit = {}
+    var onOldCodes: () -> Unit = {}
+
+    fun gate(name: String) {
+        point()
+        inside?.invoke(name)
+    }
+
     var generations = 0
 
-    val tables = FakeReceiveTables().also { it.change("ALTER TABLE sms ADD COLUMN thread_id INTEGER") }
+    val tables =
+        FakeReceiveTables().also {
+            it.change("ALTER TABLE sms ADD COLUMN thread_id INTEGER")
+            it.change("ALTER TABLE pdu ADD COLUMN m_id TEXT")
+        }
     val fetched = FakeFetchedTables(tables)
     val facts = FakePhone().apply { countries = mapOf(1 to "IN", 2 to "IN") }
     val made = MadePhone()
@@ -150,6 +174,7 @@ internal class Phone(
 
     fun passes(ms: Long) {
         now += ms
+        trueMs += ms
         clock.advance(ms)
         radio.elapsed += ms
         mms.elapsed += ms

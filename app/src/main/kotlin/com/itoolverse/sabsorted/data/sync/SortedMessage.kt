@@ -22,7 +22,8 @@ class SortedFacts(
     val messageType: MessageType?,
     val senderCheck: SenderCheck?,
     val brandId: String?,
-    val ruleCategory: Category,
+    /** Null only for a message that is not sorted yet. */
+    val ruleCategory: Category?,
     val ruleReason: Reason?,
     val ruleWarnings: String,
     val scamFinding: SpamFinding?,

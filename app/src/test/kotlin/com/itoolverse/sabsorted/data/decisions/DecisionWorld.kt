@@ -107,7 +107,16 @@ class DecisionWorld : ExternalResource() {
         lock = WriterLock()
         val databases = OpenDatabases({ user }, { derived })
         catchUp = CatchUp(databases, lock, sims, phone)
-        writer = DecisionWriter(databases, store, Countries(FakePhoneState(), sims), phone, { ownNumbers }, phone)
+        writer =
+            DecisionWriter(
+                databases,
+                store,
+                Countries(FakePhoneState(), sims),
+                phone,
+                { ownNumbers },
+                phone,
+                DecisionLock(),
+            )
         repo = StoredDecisionRepository(databases, writer, catchUp, NO_HOOK) { wordRulesAdded++ }
     }
 

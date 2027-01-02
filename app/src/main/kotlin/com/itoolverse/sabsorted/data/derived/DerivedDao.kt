@@ -108,6 +108,19 @@ abstract class DerivedDao {
         warnings: String,
     ): Int
 
+    /**
+     * For a merge of rules under [number]: every row in one of [places] stays where it is, whatever rule of
+     * that change or an earlier one says.
+     */
+    @Query(
+        "UPDATE message SET held_seq = MAX(held_seq, :number), rules_seq = MAX(rules_seq, :number) " +
+            "WHERE placement IN (:places)",
+    )
+    abstract suspend fun holdAll(
+        places: List<MessagePlace>,
+        number: Long,
+    ): Int
+
     @Query("UPDATE message SET held_seq = :heldSeq WHERE row_id = :rowId")
     abstract suspend fun updateHeld(
         rowId: Long,

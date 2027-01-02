@@ -56,6 +56,14 @@
     <string name="alert_storage_low">स्टोरेज लगभग भर गई है</string>
     <string name="alert_storage_low_text">नए संदेश सहेजे जा सकें, इसलिए जगह खाली करें।</string>
     <string name="alert_role_lost">SabSorted अब आपका SMS ऐप नहीं है। इसकी सूचनाएँ बंद हैं।</string>
+    <string name="alert_backup_failed">बैकअप नहीं हो सका</string>
+    <string name="alert_backup_failed_text">कारण देखने और फिर कोशिश करने के लिए SabSorted खोलें।</string>
+    <string name="alert_backup_paused">बैकअप रुका हुआ है</string>
+    <string name="alert_backup_paused_text">फ़ोन में स्टोरेज कम है। कुछ फ़ाइलें हटाएँ ताकि बैकअप फिर हो सके।</string>
+    <string name="alert_backup_old">दो हफ़्ते से बैकअप नहीं हुआ</string>
+    <string name="alert_backup_old_text">अभी बैकअप लेने के लिए SabSorted खोलें।</string>
+    <string name="alert_backup_smaller">नया बैकअप बहुत छोटा है</string>
+    <string name="alert_backup_smaller_text">आपके पुराने बैकअप रखे गए हैं। आगे क्या करना है, यह चुनने के लिए SabSorted खोलें।</string>
     <string name="alert_code_copied">कोड कॉपी हो गया</string>
     <string name="alert_copy_unlock">फ़ोन अनलॉक करें, फिर दोबारा कॉपी पर टैप करें</string>
     <string name="alert_copy_in_app">कोड कॉपी करने के लिए SabSorted खोलें</string>
