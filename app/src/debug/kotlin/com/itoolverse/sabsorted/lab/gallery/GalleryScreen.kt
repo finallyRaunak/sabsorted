@@ -48,6 +48,9 @@ internal fun GalleryScreen(
             style = MaterialTheme.typography.headlineMedium,
         )
         ModeChoice(mode, onMode)
+        GallerySection(R.string.lab_gallery_top_bars) { TopBarSamples() }
+        GallerySection(R.string.lab_gallery_bar) { BarSamples() }
+        GallerySection(R.string.lab_gallery_fab) { FloatingSamples() }
         GallerySection(R.string.lab_gallery_rows) { RowSamples() }
         GallerySection(R.string.lab_gallery_avatars) { AvatarSamples() }
         GallerySection(R.string.lab_gallery_tags) { TagSamples() }
@@ -55,7 +58,8 @@ internal fun GalleryScreen(
         GallerySection(R.string.lab_gallery_code) { CodeSamples() }
         GallerySection(R.string.lab_gallery_bubbles) { BubbleSamples() }
         GallerySection(R.string.lab_gallery_box) { ComposerSamples() }
-        GallerySection(R.string.lab_gallery_bar) { BarSamples() }
+        GallerySection(R.string.lab_gallery_empty) { EmptySamples() }
+        GallerySection(R.string.lab_gallery_small) { SmallSamples() }
         GallerySection(R.string.lab_gallery_hard) { HardSamples() }
     }
 }
