@@ -52,17 +52,21 @@ fun ConfirmDialog(
     // The design's margin, as a width: room left inside the dialog would take the taps meant for outside it.
     val screen = LocalWindowInfo.current.containerSize.width
     val width = with(LocalDensity.current) { screen.toDp() } - Space.s6 - Space.s6
-    // One answer for each time it is shown, however fast the taps.
+    // Confirmed at most once for each time it is shown, and never after Cancel, however fast the taps. Cancel, Back
+    // and a tap outside always work, so that nobody is held in a dialog that stays open.
     val answered = remember { booleanArrayOf(false) }
-
-    fun once(answer: () -> Unit) {
+    val dismiss = {
+        answered[0] = true
+        onDismiss()
+    }
+    val confirm = {
         if (!answered[0]) {
             answered[0] = true
-            answer()
+            onConfirm()
         }
     }
     BasicAlertDialog(
-        onDismissRequest = { once(onDismiss) },
+        onDismissRequest = dismiss,
         modifier = modifier.widthIn(max = width).testTag(testTag),
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
@@ -73,8 +77,8 @@ fun ConfirmDialog(
             title = title,
             text = text,
             confirmLabel = confirmLabel,
-            onConfirm = { once(onConfirm) },
-            onDismiss = { once(onDismiss) },
+            onConfirm = confirm,
+            onDismiss = dismiss,
             cancelModifier = Modifier.focusRequester(cancel),
             scrolls = true,
         )

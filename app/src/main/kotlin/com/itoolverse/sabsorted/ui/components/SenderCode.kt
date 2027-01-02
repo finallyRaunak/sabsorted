@@ -19,8 +19,6 @@ import com.itoolverse.sabsorted.parser.MessageType
 import com.itoolverse.sabsorted.ui.theme.BODY_LINE
 import com.itoolverse.sabsorted.ui.theme.Space
 
-// The design's line height for running text, --line-body, which the big letters keep here.
-
 /** The letter an ending is written with, and what it says the sender registered for. */
 private class Ending(
     val letter: String,

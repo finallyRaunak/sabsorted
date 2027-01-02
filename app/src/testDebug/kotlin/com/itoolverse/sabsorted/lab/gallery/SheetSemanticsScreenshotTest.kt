@@ -411,7 +411,7 @@ class SheetSemanticsScreenshotTest {
     }
 
     @Test
-    fun `confirm and cancel together fire once for each time the dialog is shown`() {
+    fun `confirm fires once for each time the dialog is shown, and back still closes one that stays open`() {
         compose.setContent {
             SabSortedTheme {
                 // A caller that keeps it open while it works.
@@ -424,13 +424,24 @@ class SheetSemanticsScreenshotTest {
             open = true
             compose.onNodeWithTag("component_dialog_confirm").performClick()
             compose.onNodeWithTag("component_dialog_confirm").performClick()
-            compose.onNodeWithTag("component_dialog_cancel").performClick()
-            back()
             assertEquals(showing + 1, confirmed)
-            assertEquals(0, dismissed)
+            assertEquals(showing, dismissed)
+            back()
+            assertEquals(showing + 1, dismissed)
             open = false
             compose.waitForIdle()
         }
+    }
+
+    @Test
+    fun `a confirm right after a cancel does nothing`() {
+        compose.setContent {
+            SabSortedTheme { ConfirmDialog("Delete?", "Gone.", "Delete", { confirmed++ }, { dismissed++ }) }
+        }
+        compose.onNodeWithTag("component_dialog_cancel").performClick()
+        compose.onNodeWithTag("component_dialog_confirm").performClick()
+        assertEquals(1, dismissed)
+        assertEquals(0, confirmed)
     }
 
     @Test

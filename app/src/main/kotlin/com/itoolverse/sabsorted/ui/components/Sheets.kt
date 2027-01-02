@@ -105,10 +105,9 @@ fun SheetPanel(
 // A whole touch target high: what scrolls under it takes the taps that Compose would add around a smaller one.
 @Composable
 private fun SheetHandle(modifier: Modifier = Modifier) =
-    Box(modifier.size(Size.fab, Size.touch), contentAlignment = Alignment.TopCenter) {
+    Box(modifier.size(Size.fab, Size.touch), contentAlignment = Alignment.Center) {
         Box(
             Modifier
-                .padding(top = Space.s3)
                 .size(Space.s8, Space.s1)
                 .background(MaterialTheme.colorScheme.outline, CircleShape),
         )
