@@ -126,7 +126,13 @@ detekt {
 tasks.withType<Test>().configureEach {
     val manifests = listOf("main", "play", "debug").map { "src/$it/AndroidManifest.xml" }
     inputs
-        .files(manifests, "src/main/res/xml", "schemas", rootProject.file("design/tokens"))
+        .files(
+            manifests,
+            "src/main/res/xml",
+            "schemas",
+            rootProject.file("design/tokens"),
+            rootProject.file("design/fonts"),
+        )
         .withPropertyName("sourcesReadByTests")
         .withPathSensitivity(PathSensitivity.RELATIVE)
 }
