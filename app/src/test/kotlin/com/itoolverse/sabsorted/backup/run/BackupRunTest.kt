@@ -355,7 +355,7 @@ class BackupRunTest {
         world.keyFile.isNeverOn = true
 
         assertEquals(RunEnd.NotWanted, world.run(RunReason.WEEKLY))
-        assertEquals(RunEnd.NotWanted, world.run(RunReason.ASKED))
+        assertEquals(RunEnd.NotWanted, world.run(RunReason.OVERDUE))
 
         assertNull(world.operation())
         assertTrue(world.folder.files.isEmpty())

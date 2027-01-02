@@ -84,6 +84,8 @@ class PhoneState(
     val restoreSuspendsPurge: Boolean = false,
     /** The steps of the clock added up since their last hold, forward less back, never below 0 (DATA-37). */
     val forwardStepsMs: Long = 0,
+    /** The weekly backup is switched off. Kept here too, so that damaged settings do not switch it on again. */
+    val isBackupSwitchedOff: Boolean = false,
 ) {
     /** Nothing leaves the bin by itself until the person confirms the limit. */
     val isPurgeSuspended: Boolean get() = purgeSuspended || restoreSuspendsPurge
@@ -115,6 +117,7 @@ class PhoneState(
         backupTold: Set<BackupAlert> = this.backupTold,
         restoreSuspendsPurge: Boolean = this.restoreSuspendsPurge,
         forwardStepsMs: Long = this.forwardStepsMs,
+        isBackupSwitchedOff: Boolean = this.isBackupSwitchedOff,
     ) = PhoneState(
         simCountries,
         ownNumbers,
@@ -142,6 +145,7 @@ class PhoneState(
         backupTold,
         restoreSuspendsPurge,
         forwardStepsMs,
+        isBackupSwitchedOff,
     )
 
     override fun toString() = "PhoneState(content hidden)"

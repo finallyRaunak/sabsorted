@@ -31,6 +31,7 @@ private val PAUSING =
         BackupProblem.NO_ROLE,
         BackupProblem.NO_KEY,
         BackupProblem.NO_FOLDER,
+        BackupProblem.NEEDS_PERMISSION,
         BackupProblem.LOW_STORAGE,
         BackupProblem.LOW_WORKING_STORAGE,
     )

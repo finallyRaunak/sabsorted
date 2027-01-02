@@ -30,7 +30,7 @@ private fun MessageDecisionRow.ref() = providerId?.let { MessageRef(kind, it) }
  * as the rest of the app matches one. A note made during the reading is given to its message by ref.
  */
 internal class NoteNumbers(
-    notes: List<MessageDecisionRow>,
+    private val notes: List<MessageDecisionRow>,
 ) {
     private val wanted =
         HashMap<MessageRef, MutableList<Wanted>>().apply {
@@ -52,6 +52,13 @@ internal class NoteNumbers(
         }
     }
 
+    /**
+     * The notes, as they were before the reading, of messages that were handed over and whose notes are no longer
+     * among [ids]: removed for good since. The file holds the message, so it also holds what was chosen for it,
+     * or a restore would bring back a binned message as one of the inbox.
+     */
+    fun removedSince(ids: Set<Long>) = notes.filter { it.id !in ids && it.id in found }
+
     /** Null unless the note's message was handed over, and the note is still of it. */
     fun of(note: MessageDecisionRow): Int? {
         val noted = found[note.id] ?: note.ref()?.let(others::get)
@@ -72,12 +79,13 @@ internal suspend fun DatabaseAccess.decisionRecords(numbers: NoteNumbers): List<
 private suspend fun messageNotes(
     db: UserDatabase,
     numbers: NoteNumbers,
-): List<BackupRecord> =
-    db
-        .decided()
+): List<BackupRecord> {
+    val there = db.backups().messageNotes().mapTo(HashSet()) { it.id }
+    return (db.decided() + numbers.removedSince(there))
         // In the order of the person's acts, so that a restore can number them anew in it.
         .sortedBy { it.decidedSeq ?: 0 }
         .map { note(it, numbers.of(it)) }
+}
 
 private fun note(
     row: MessageDecisionRow,
