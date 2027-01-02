@@ -38,7 +38,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/** The narrowest screen with text twice its size, sized in a straight line as Android 13 and older do. */
+/** The narrowest screen with text at a scale of 2, sized as the app sizes it: large sizes grow less. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [36], application = Application::class, qualifiers = "hi-w320dp-h640dp-xhdpi")
@@ -85,7 +85,7 @@ class NarrowLargeTextScreenshotTest {
 
     @Test
     fun `a chat with a long name keeps its buttons and shows the start of the name`() {
-        val name = "Nila Bank ".repeat(6)
+        val name = "Nila Bank ".repeat(6).trim()
         show {
             ChatTopBar(AvatarLook.Business(name), name, "VM-NILABK-S", {}, {}, insets = none) {
                 TopBarAction(R.drawable.ic_phone, "Call", "test_call", {})

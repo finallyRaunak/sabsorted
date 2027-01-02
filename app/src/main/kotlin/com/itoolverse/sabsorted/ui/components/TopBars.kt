@@ -8,21 +8,25 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -34,10 +38,16 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.TextUnit
 import com.itoolverse.sabsorted.R
+import com.itoolverse.sabsorted.ui.theme.NameTightLineHeight
 import com.itoolverse.sabsorted.ui.theme.Size
 import com.itoolverse.sabsorted.ui.theme.Space
 import com.itoolverse.sabsorted.ui.theme.tones
+
+// The status bar, and at the sides a camera cutout or a navigation bar.
+private val topBarInsets: WindowInsets
+    @Composable get() = WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
 
 /** An icon in a top bar, such as Call or the three dots. [label] is what a screen reader says. */
 @Composable
@@ -61,7 +71,7 @@ fun TopBarAction(
 fun MainTopBar(
     title: String,
     modifier: Modifier = Modifier,
-    insets: WindowInsets = WindowInsets.statusBars,
+    insets: WindowInsets = topBarInsets,
 ) = Text(
     text = title,
     modifier =
@@ -79,7 +89,7 @@ fun BackTopBar(
     title: String,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
-    insets: WindowInsets = WindowInsets.statusBars,
+    insets: WindowInsets = topBarInsets,
 ) = Column(
     modifier =
         modifier
@@ -108,7 +118,7 @@ fun ChatTopBar(
     onBack: () -> Unit,
     onSender: () -> Unit,
     modifier: Modifier = Modifier,
-    insets: WindowInsets = WindowInsets.statusBars,
+    insets: WindowInsets = topBarInsets,
     actions: @Composable RowScope.() -> Unit = {},
 ) = Row(
     modifier = modifier.bar(MaterialTheme.tones.bar, insets, "component_top_bar_chat").padding(Space.s1),
@@ -116,6 +126,9 @@ fun ChatTopBar(
     verticalAlignment = Alignment.CenterVertically,
 ) {
     Back(onBack)
+    // A message or a contact may have given either, line breaks and all.
+    val shownName = remember(name) { oneLine(name) }
+    val shownAbout = remember(about) { oneLine(about) }
     Row(
         modifier =
             Modifier
@@ -128,27 +141,32 @@ fun ChatTopBar(
                     onClickLabel = stringResource(R.string.component_open_sender),
                     role = Role.Button,
                     onClick = onSender,
-                ),
+                )
+                // Inside the clip: the name's box reaches a little above its line.
+                .padding(vertical = Space.s1),
         horizontalArrangement = Arrangement.spacedBy(Space.s3),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Avatar(avatar)
         Column {
             Text(
-                text = name,
+                text = shownName,
                 color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.lineOf(NameTightLineHeight),
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Text(
-                text = about,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodySmall,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            if (shownAbout.isNotEmpty()) {
+                Text(
+                    text = shownAbout,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
     actions()
@@ -160,7 +178,7 @@ fun SelectTopBar(
     count: Int,
     onStop: () -> Unit,
     modifier: Modifier = Modifier,
-    insets: WindowInsets = WindowInsets.statusBars,
+    insets: WindowInsets = topBarInsets,
 ) = Row(
     modifier =
         modifier
@@ -186,6 +204,15 @@ fun SelectTopBar(
         style = MaterialTheme.typography.titleLarge,
     )
 }
+
+// Takes a line of [height] while the text keeps the font's room: not TightLines, because a text with an ellipsis
+// is clipped to its box, which would cut the marks off Hindi letters.
+private fun Modifier.lineOf(height: TextUnit) =
+    layout { measurable, constraints ->
+        val text = measurable.measure(constraints)
+        val line = minOf(height.roundToPx(), text.height)
+        layout(text.width, line) { text.place(0, (line - text.height) / 2) }
+    }
 
 // The bar's colour goes up behind the status bar; what is on it starts below.
 private fun Modifier.bar(

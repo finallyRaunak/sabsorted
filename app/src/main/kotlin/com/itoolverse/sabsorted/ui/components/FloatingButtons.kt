@@ -10,11 +10,17 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.FloatingActionButton
@@ -70,7 +76,8 @@ class FloatingAction(
 
 /**
  * Search above the [main] action. While [list] moves, and for a moment after, a go to top button takes their place.
- * It brings its own margins: put it at the bottom end of the list's room.
+ * It brings its own margins: put it at the bottom end of the list's room. It stays clear of [insets]: where a
+ * bottom bar under it has taken the navigation bar's room, consume that or pass only the sides.
  */
 @Composable
 fun FloatingButtons(
@@ -78,15 +85,19 @@ fun FloatingButtons(
     onSearch: () -> Unit,
     main: FloatingAction?,
     modifier: Modifier = Modifier,
+    insets: WindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom),
 ) {
     val rule = remember(list) { GoTopRule() }
+    val dragged = list.interactionSource.collectIsDraggedAsState()
     LaunchedEffect(rule) {
-        rule.follow(snapshotFlow { ListMovement(list.isScrollInProgress, atTop = !list.canScrollBackward) })
+        rule.follow(
+            snapshotFlow { ListMovement(list.isScrollInProgress, !list.canScrollBackward, dragged.value) },
+        )
     }
     val shows by rule.shows.collectAsState()
     val scope = rememberCoroutineScope()
     val motion = MaterialTheme.motion
-    Box(modifier.padding(Space.s4), contentAlignment = Alignment.BottomEnd) {
+    Box(modifier.windowInsetsPadding(insets).padding(Space.s4), contentAlignment = Alignment.BottomEnd) {
         Layer(shown = shows != GoTopRule.Shows.GO_TOP) { shown ->
             val takesTaps = shown && shows == GoTopRule.Shows.ACTIONS
             Column(
@@ -98,7 +109,14 @@ fun FloatingButtons(
             }
         }
         Layer(shown = shows == GoTopRule.Shows.GO_TOP) { shown ->
-            GoTopButton(onClick = { if (shown) scope.launch { list.goToTop(motion) } })
+            GoTopButton(
+                onClick = {
+                    if (shown) {
+                        rule.tapped()
+                        scope.launch { list.goToTop(motion) }
+                    }
+                },
+            )
         }
     }
 }

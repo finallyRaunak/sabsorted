@@ -17,7 +17,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.toSize
 import com.itoolverse.sabsorted.ui.theme.SabSortedTheme
 
-/** The density of the test screen. Text grows in a straight line with its scale, as up to Android 13. */
+/** The density of the test screen. With a text scale, large sizes grow less than small ones, as in the app. */
 internal const val DENSITY = 2f
 
 /** [content] in a room of [width], with the phone's text size at [textScale]. */
