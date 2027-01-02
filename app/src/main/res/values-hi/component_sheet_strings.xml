@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <string name="component_sim_question">किस सिम से भेजें?</string>
+    <string name="component_sim_slot">SIM %1$d</string>
+
+    <string name="component_cancel">रद्द करें</string>
+
+    <string name="component_undo">वापस लाएँ</string>
+    <plurals name="component_moved_to_bin">
+        <item quantity="one">%1$d संदेश रीसायकल बिन में गया</item>
+        <item quantity="other">%1$d संदेश रीसायकल बिन में गए</item>
+    </plurals>
+
+    <string name="component_sender_operator">नेटवर्क और क्षेत्र</string>
+    <string name="component_sender_name">भेजने वाले का कोड</string>
+    <string name="component_sender_promotional">प्रचार संदेश</string>
+    <string name="component_sender_service">सेवा संदेश</string>
+    <string name="component_sender_transactional">लेन-देन संदेश</string>
+    <string name="component_sender_government">सरकारी संदेश</string>
+
+    <string name="component_sorting_bar">व्यवस्थित हो रहे हैं</string>
+    <string name="component_sorting_title">संदेश व्यवस्थित हो रहे हैं</string>
+    <string name="component_sorting_paused">काम रुका हुआ है</string>
+    <string name="component_sorting_done">सब व्यवस्थित हो गया</string>
+    <string name="component_sorting_count">%2$s में से %1$s</string>
+    <string name="component_sorting_so_far">संदेश अब तक</string>
+    <plurals name="component_sorting_of_here">
+        <item quantity="one">%1$s में से, इसी फ़ोन पर</item>
+        <item quantity="other">%1$s में से, इसी फ़ोन पर</item>
+    </plurals>
+    <plurals name="component_sorting_of">
+        <item quantity="one">%1$s में से</item>
+        <item quantity="other">%1$s में से</item>
+    </plurals>
+    <!-- The number is drawn above these words, so "one" (0 or 1 in Hindi) has none to show. -->
+    <plurals name="component_sorted" tools:ignore="ImpliedQuantity">
+        <item quantity="one">संदेश, अपनी जगह</item>
+        <item quantity="other">संदेश, सब अपनी जगह</item>
+    </plurals>
+</resources>

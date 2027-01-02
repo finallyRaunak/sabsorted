@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- SIM choice. The slot is counted from 1. -->
+    <string name="component_sim_question">Send from which SIM?</string>
+    <string name="component_sim_slot">SIM %1$d</string>
+
+    <!-- Dialog. -->
+    <string name="component_cancel">Cancel</string>
+
+    <!-- Undo message. -->
+    <string name="component_undo">Undo</string>
+    <plurals name="component_moved_to_bin">
+        <item quantity="one">%1$d message moved to the recycle bin</item>
+        <item quantity="other">%1$d messages moved to the recycle bin</item>
+    </plurals>
+
+    <!-- Sender code: what each part of a name like VM-NILABK-S is. -->
+    <string name="component_sender_operator">Network and area</string>
+    <string name="component_sender_name">Sender’s code</string>
+    <string name="component_sender_promotional">Promotional message</string>
+    <string name="component_sender_service">Service message</string>
+    <string name="component_sender_transactional">Transactional message</string>
+    <string name="component_sender_government">Government message</string>
+
+    <!-- Sorting older messages. -->
+    <string name="component_sorting_bar">Sorting</string>
+    <string name="component_sorting_title">Sorting your messages</string>
+    <string name="component_sorting_paused">Sorting is paused</string>
+    <string name="component_sorting_done">All sorted</string>
+    <string name="component_sorting_count">%1$s of %2$s</string>
+    <string name="component_sorting_so_far">messages so far</string>
+    <plurals name="component_sorting_of_here">
+        <item quantity="one">of %1$s message, on this phone</item>
+        <item quantity="other">of %1$s messages, on this phone</item>
+    </plurals>
+    <plurals name="component_sorting_of">
+        <item quantity="one">of %1$s message</item>
+        <item quantity="other">of %1$s messages</item>
+    </plurals>
+    <plurals name="component_sorted">
+        <item quantity="one">message, in its place</item>
+        <item quantity="other">messages, each in its place</item>
+    </plurals>
+</resources>
