@@ -220,6 +220,36 @@ class BubbleSemanticsScreenshotTest {
     }
 
     @Test
+    fun `each button under a message does its own work and no other`() {
+        var state by mutableStateOf(SendState.SENDING)
+        val ran = mutableListOf<String>()
+        compose.setContent {
+            SabSortedTheme {
+                MessageBubble(
+                    "Hi",
+                    "9:36",
+                    mine = true,
+                    state = state,
+                    onRetry = { ran += "retry" },
+                    onSendAgain = { ran += "again" },
+                    onUndo = { ran += "undo" },
+                )
+            }
+        }
+        listOf(
+            Triple(SendState.SENDING, "component_message_undo", "undo"),
+            Triple(SendState.FAILED, "component_message_retry", "retry"),
+            Triple(SendState.UNKNOWN, "component_message_send_again", "again"),
+        ).forEach { (next, button, event) ->
+            ran.clear()
+            state = next
+            compose.waitForIdle()
+            compose.onNodeWithTag(button).performClick()
+            assertEquals(listOf(event), ran)
+        }
+    }
+
+    @Test
     fun `not sure if sent has no button unless the screen gives one, and it never runs by itself`() {
         var sends = 0
         var given by mutableStateOf(false)

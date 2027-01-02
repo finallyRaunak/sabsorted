@@ -103,6 +103,40 @@ class ThemeWiringScreenshotTest {
         assertEquals("navigation bar", true, bars.isAppearanceLightNavigationBars)
     }
 
+    private fun lightBars(): List<Boolean> {
+        compose.waitForIdle()
+        val window = compose.activity.window
+        val bars = WindowCompat.getInsetsController(window, window.decorView)
+        return listOf(bars.isAppearanceLightStatusBars, bars.isAppearanceLightNavigationBars)
+    }
+
+    @Test
+    fun `the bars' icons follow the app's mode, not the phone's`() {
+        val mode = mutableStateOf(ThemeMode.DARK)
+        compose.setContent { SabSortedTheme(mode = mode.value) {} }
+        assertEquals(listOf(false, false), lightBars())
+        mode.value = ThemeMode.LIGHT
+        assertEquals(listOf(true, true), lightBars())
+    }
+
+    @Test
+    @Config(qualifiers = "+night")
+    fun `on a dark phone a light app has dark icons on its bars`() {
+        compose.setContent { SabSortedTheme(mode = ThemeMode.LIGHT) {} }
+        assertEquals(listOf(true, true), lightBars())
+    }
+
+    // Android 8 and 9 give apps no dark switch.
+    @Test
+    @Config(sdk = [28])
+    fun `battery saver turns the theme dark below Android 10`() {
+        var surface = Color.Unspecified
+        compose.setContent { SabSortedTheme { surface = MaterialTheme.colorScheme.surface } }
+        batterySaver(true)
+        compose.waitForIdle()
+        assertEquals(colourScheme(ThemeColour.BLUE, dark = true, black = false).surface, surface)
+    }
+
     @Composable
     private fun ReadMotion() {
         val motion = MaterialTheme.motion

@@ -118,13 +118,23 @@ private fun CodeContent(
         val gap = Space.s3.roundToPx()
         val label = measurables.first().measure(Constraints())
         val icon = measurables.last().measure(Constraints())
-        val natural = measurer.measure(code, codeStyle, softWrap = false, density = this).size.width
-        val labelled = label.width + gap + natural + gap + icon.width <= constraints.maxWidth
-        val start = if (labelled) label.width + gap else 0
-        val room = (constraints.maxWidth - start - gap - icon.width).coerceAtLeast(0)
+        // Asked only for a height, a part says that it is as wide as it may be: its width is asked apart.
+        val labelWidth = measurables.first().maxIntrinsicWidth(Constraints.Infinity)
+        val iconWidth = measurables.last().maxIntrinsicWidth(Constraints.Infinity)
+        val wide = { text: String -> measurer.measure(text, codeStyle, softWrap = false, density = this).size.width }
+        val natural = wide(code)
+        val labelled = labelWidth + gap + natural + gap + iconWidth <= constraints.maxWidth
+        val start = if (labelled) labelWidth + gap else 0
+        // With no limit, in a sideways scroller or when asked how wide, the code takes what it needs.
+        val room =
+            if (constraints.hasBoundedWidth) {
+                (constraints.maxWidth - start - gap - iconWidth).coerceAtLeast(0)
+            } else {
+                maxOf(natural, wide(copiedWord))
+            }
         val digits = measurables[1].measure(Constraints(maxWidth = room))
         val said = measurables[2].measure(Constraints(maxWidth = room))
-        val slot = maxOf(digits.width, said.width)
+        val slot = minOf(maxOf(digits.width, said.width), room)
         val height = maxOf(label.height, digits.height, said.height, icon.height)
         // Rounded as a Row centres its children.
         val top = { child: Int -> Alignment.CenterVertically.align(child, height) }

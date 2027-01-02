@@ -7,23 +7,17 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -92,14 +86,6 @@ fun EmptyState(
         textAlign = TextAlign.Center,
     )
     if (action != null) {
-        Button(
-            onClick = action.onClick,
-            modifier = Modifier.heightIn(min = Size.touch).testTag(action.testTag),
-            contentPadding = PaddingValues(horizontal = Space.s6, vertical = Space.s2),
-        ) {
-            Icon(painterResource(action.icon), contentDescription = null, Modifier.size(Size.icon))
-            Spacer(Modifier.width(Space.s2))
-            Text(action.label, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center)
-        }
+        FilledButton(action.label, action.onClick, icon = action.icon, testTag = action.testTag)
     }
 }

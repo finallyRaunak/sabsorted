@@ -14,10 +14,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -28,7 +25,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -57,14 +53,7 @@ fun TopBarAction(
     testTag: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-) = IconButton(onClick = onClick, modifier = modifier.size(Size.touch).testTag(testTag)) {
-    Icon(
-        painter = painterResource(icon),
-        contentDescription = label,
-        modifier = Modifier.size(Size.icon),
-        tint = MaterialTheme.colorScheme.onSurface,
-    )
-}
+) = IconOnlyButton(icon, label, onClick, modifier, testTag = testTag)
 
 /** The title of a main tab. */
 @Composable

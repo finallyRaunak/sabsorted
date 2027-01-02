@@ -15,7 +15,14 @@ class IconChooserTest {
 
         override fun read(icon: AppIcon) = switches[icon] ?: Switch.DEFAULT
 
-        override fun write(
+        val batches = mutableListOf<Int>()
+
+        override fun write(changes: List<Pair<AppIcon, Boolean>>) {
+            batches += changes.size
+            changes.forEach { (icon, on) -> write(icon, on) }
+        }
+
+        private fun write(
             icon: AppIcon,
             on: Boolean,
         ) {
@@ -70,6 +77,38 @@ class IconChooserTest {
             assertThrows(IllegalStateException::class.java) { IconChooser(switches).choose(AppIcon.IRIS) }
 
             assertTrue(switches.on().isNotEmpty())
+        }
+    }
+
+    @Test
+    fun `a choice asks for all its changes at once`() {
+        val switches = FakeSwitches()
+        IconChooser(switches).choose(AppIcon.MINT)
+        assertEquals(listOf(2), switches.batches)
+    }
+
+    @Test
+    fun `repair leaves one icon on, the one that is not Blue`() {
+        AppIcon.entries.filter { it != AppIcon.BLUE }.forEach { icon ->
+            // Blue as the manifest leaves it, and another one switched on: where a change stopped half way.
+            val switches = FakeSwitches(icon to Switch.ON)
+            IconChooser(switches).repair()
+            assertEquals(listOf(icon), switches.on())
+        }
+        val two = FakeSwitches(AppIcon.MINT to Switch.ON, AppIcon.AMBER to Switch.ON)
+        IconChooser(two).repair()
+        assertEquals(listOf(AppIcon.MINT), two.on())
+    }
+
+    @Test
+    fun `repair changes nothing where one icon is on, or none`() {
+        listOf(
+            FakeSwitches(),
+            FakeSwitches(AppIcon.BLUE to Switch.OFF, AppIcon.ROSE to Switch.ON),
+            FakeSwitches(AppIcon.BLUE to Switch.OFF),
+        ).forEach {
+            IconChooser(it).repair()
+            assertTrue(it.calls.isEmpty())
         }
     }
 

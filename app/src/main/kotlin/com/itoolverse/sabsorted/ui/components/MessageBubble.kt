@@ -16,6 +16,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -86,6 +89,8 @@ internal fun spokenMessage(
  * and ignores a repeat.
  * [picture] fills its room and gives no description of its own: [pictureDescription] is spoken for it, or
  * "Picture message".
+ * [links] is compared by what it holds: give a new list for a change, never change one in place.
+ * [testTag] is the bubble's.
  * [below] follows the text, such as a code to copy; [tags] follow that, with a "why" button where [onWhy] is given.
  */
 @Composable
@@ -111,6 +116,7 @@ fun MessageBubble(
     pictureDescription: String? = null,
     below: (@Composable () -> Unit)? = null,
     tags: (@Composable () -> Unit)? = null,
+    testTag: String = "component_message_bubble",
 ) = Column(
     modifier = modifier.fillMaxWidth(),
     verticalArrangement = Arrangement.spacedBy(Space.s2),
@@ -127,7 +133,7 @@ fun MessageBubble(
                     .widthIn(max = Size.bubble)
                     .clip(bubbleShape(mine))
                     .background(if (mine) colours.primaryContainer else MaterialTheme.tones.bubble)
-                    .testTag("component_message_bubble")
+                    .testTag(testTag)
                     .semantics(mergeDescendants = true) { contentDescription = who }
                     .holdable(onLongClick)
                     .padding(horizontal = Space.s4, vertical = Space.s2),
@@ -190,8 +196,11 @@ private fun MessageText(
     colour: Color,
 ) {
     val spoken = spokenMessage(text, links, stringResource(R.string.component_link_off))
+    // The newest one is called, without the text being built again for it.
+    val tap by rememberUpdatedState(onLink)
+    val built = remember(text, links) { linked(text, links) { tap(it) } }
     Text(
-        text = linked(text, links, onLink),
+        text = built,
         modifier = if (spoken == text) Modifier else Modifier.semantics { contentDescription = spoken },
         color = colour,
         style = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content),
@@ -248,8 +257,12 @@ private fun BubbleLayout(
     val over = Space.s2.roundToPx()
     val body = part(Part.MAIN)!!.measure(loose)
     val button = part(Part.WHY)?.measure(Constraints())
-    val buttonRoom = if (button == null) 0 else button.width - out + gap
-    val row = part(Part.TAGS)?.measure(loose.copy(maxWidth = (loose.maxWidth - buttonRoom).coerceAtLeast(0)))
+    // Its own width, and not the placeable's: asked only for a height, that is as wide as it may be.
+    val buttonWidth = part(Part.WHY)?.maxIntrinsicWidth(Constraints.Infinity)
+    val buttonRoom = if (buttonWidth == null) 0 else buttonWidth - out + gap
+    val rowWidth =
+        if (loose.hasBoundedWidth) (loose.maxWidth - buttonRoom).coerceAtLeast(0) else Constraints.Infinity
+    val row = part(Part.TAGS)?.measure(loose.copy(maxWidth = rowWidth))
     val foot = part(Part.FOOTER)!!.measure(loose)
     val width =
         maxOf(body.width, foot.width, (row?.width ?: 0) + buttonRoom, constraints.minWidth)

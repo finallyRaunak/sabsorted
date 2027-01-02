@@ -381,7 +381,8 @@ private fun NoKeyboardMemory(content: @Composable () -> Unit) =
 /**
  * A passphrase, hidden until [shown]. Hidden, not even its last letter is shown or spoken. The caller
  * keeps [state] out of saved instance state: `remember { TextFieldState() }`, not
- * `rememberTextFieldState()`.
+ * `rememberTextFieldState()`. A [TextFieldState] prints its text in toString(): never keep [state] in a
+ * data class.
  */
 @Composable
 fun PassphraseField(

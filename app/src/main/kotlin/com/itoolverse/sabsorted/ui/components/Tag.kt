@@ -13,6 +13,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
@@ -60,6 +61,7 @@ fun Tag(
     val density = LocalDensity.current
     val drawnAtNormal = style.fontSize.value.dp
     val normalSize = with(density) { drawnAtNormal.toSp() }
+    val shown = remember(text) { oneLine(text) }
     Row(
         modifier =
             modifier
@@ -70,7 +72,7 @@ fun Tag(
     ) {
         Icon(painterResource(kind.icon), contentDescription = null, Modifier.size(Size.iconSmall), tone.ink)
         Text(
-            text = text,
+            text = shown,
             color = tone.ink,
             style = style,
             autoSize = TextAutoSize.StepBased(minFontSize = normalSize, maxFontSize = style.fontSize),

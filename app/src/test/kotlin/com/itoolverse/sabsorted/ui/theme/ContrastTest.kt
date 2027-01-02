@@ -22,6 +22,7 @@ private class Look(
     val name: String,
     val scheme: ColorScheme,
     val tones: Tones,
+    val dark: Boolean,
 )
 
 private val looks =
@@ -29,8 +30,36 @@ private val looks =
         listOf("light" to (false to false), "dark" to (true to false), "black" to (true to true)).map { (mode, flags) ->
             val (dark, black) = flags
             val scheme = colourScheme(colour, dark, black)
-            Look("$colour $mode", scheme, tonesFor(scheme, dark))
+            Look("$colour $mode", scheme, tonesFor(scheme, dark), dark)
         }
+    }
+
+// The dots are drawn without black, whatever the theme.
+private fun ticks(look: Look): List<Triple<String, Color, Color>> =
+    ThemeColour.entries.map { colour ->
+        val dot = colourScheme(colour, look.dark, black = false).primary
+        Triple("on-swatch on the $colour dot", look.tones.onSwatch, dot)
+    }
+
+// A coloured banner's words are its ink on its fill, and its buttons the same two or the other way round.
+private fun banners(look: Look): List<Triple<String, Color, Color>> =
+    with(look.scheme) {
+        val coloured =
+            mapOf(
+                "information" to (onSecondaryContainer to secondaryContainer),
+                "warning" to (look.tones.due.ink to look.tones.due.fill),
+                "danger" to (look.tones.out.ink to look.tones.out.fill),
+            )
+        coloured.flatMap { (kind, colours) ->
+            listOf(
+                Triple("words on a $kind banner", colours.first, colours.second),
+                Triple("a filled button on a $kind banner", colours.second, colours.first),
+            )
+        } +
+            listOf(
+                Triple("words on a plain banner", onSurface, look.tones.plainBanner),
+                Triple("a button on a plain banner", primary, look.tones.plainBanner),
+            )
     }
 
 private fun pairs(look: Look): List<Triple<String, Color, Color>> =
@@ -69,7 +98,7 @@ private fun pairs(look: Look): List<Triple<String, Color, Color>> =
             look.tones.senders.mapIndexed { index, sender ->
                 Triple("on-sender on sender ${index + 1}", look.tones.onSender, sender)
             }
-        onSurfaces + tags + senders +
+        onSurfaces + tags + senders + ticks(look) + banners(look) +
             listOf(
                 Triple("on-primary", onPrimary, primary),
                 Triple("on-primary-container", onPrimaryContainer, primaryContainer),

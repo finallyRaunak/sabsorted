@@ -85,4 +85,5 @@
     <string name="lab_gallery_hard_long_name">लंबा नाम</string>
     <string name="lab_gallery_hard_empty">बिना शब्दों का संदेश</string>
     <string name="lab_gallery_hard_breaks">कई पंक्तियों वाला संदेश</string>
+    <string name="lab_gallery_hard_banners">बटन वाले रंगीन बैनर</string>
 </resources>

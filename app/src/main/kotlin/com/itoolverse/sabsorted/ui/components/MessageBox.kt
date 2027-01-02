@@ -90,6 +90,8 @@ internal fun hasSomethingToSend(
  * [onSend] must take the draft in the same call, emptying [state] and dropping the picture, and ignore a repeat.
  * Two taps within one frame call it once; a later tap calls it again, so a send the caller refused can be retried.
  * Keeps itself clear of the navigation bar and the keyboard.
+ *
+ * A [TextFieldState] prints its text in toString(): never keep [state] in a data class.
  */
 @Composable
 @Suppress("LongParameterList")
@@ -359,10 +361,19 @@ private fun FieldAndSim(
     },
     modifier = modifier,
 ) { (first, second), constraints ->
-    val width = constraints.maxWidth
+    val wanted = second.maxIntrinsicWidth(Constraints.Infinity)
+    val width =
+        if (constraints.hasBoundedWidth) {
+            constraints.maxWidth
+        } else {
+            // Wide enough that the SIM stays beside the field when this width is then given.
+            maxOf(first.maxIntrinsicWidth(Constraints.Infinity), wanted) + wanted
+        }
     val button = second.measure(Constraints(maxWidth = width))
-    val beside = button.width <= width / 2
-    val fieldWidth = if (beside) width - button.width else width
+    // Asked only for a height, the SIM says that it is as wide as it may be.
+    val buttonWidth = minOf(button.width, wanted)
+    val beside = buttonWidth <= width / 2
+    val fieldWidth = if (beside) width - buttonWidth else width
     val text = first.measure(Constraints(minWidth = fieldWidth, maxWidth = fieldWidth))
     val height = if (beside) maxOf(text.height, button.height) else text.height + button.height
     layout(width, height) {
