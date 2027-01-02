@@ -8,15 +8,18 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import com.itoolverse.sabsorted.R
 import com.itoolverse.sabsorted.ui.theme.Size
 import com.itoolverse.sabsorted.ui.theme.Space
@@ -52,6 +55,11 @@ fun Tag(
     modifier: Modifier = Modifier,
 ) {
     val tone = kind.tone(MaterialTheme.tones)
+    val style = MaterialTheme.typography.bodySmall
+    // Where large text leaves too little room, it shrinks as far as its normal size before any of it is cut.
+    val density = LocalDensity.current
+    val drawnAtNormal = style.fontSize.value.dp
+    val normalSize = with(density) { drawnAtNormal.toSp() }
     Row(
         modifier =
             modifier
@@ -64,7 +72,8 @@ fun Tag(
         Text(
             text = text,
             color = tone.ink,
-            style = MaterialTheme.typography.bodySmall,
+            style = style,
+            autoSize = TextAutoSize.StepBased(minFontSize = normalSize, maxFontSize = style.fontSize),
             fontWeight = FontWeight.Medium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,

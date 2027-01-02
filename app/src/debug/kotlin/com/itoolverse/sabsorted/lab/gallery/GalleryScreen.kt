@@ -53,6 +53,7 @@ internal fun GalleryScreen(
         GallerySection(R.string.lab_gallery_delivery) { DeliverySamples() }
         GallerySection(R.string.lab_gallery_code) { CodeSamples() }
         GallerySection(R.string.lab_gallery_bar) { BarSamples() }
+        GallerySection(R.string.lab_gallery_hard) { HardSamples() }
     }
 }
 

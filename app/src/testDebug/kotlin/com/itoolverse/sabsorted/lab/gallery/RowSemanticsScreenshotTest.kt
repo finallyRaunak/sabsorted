@@ -105,9 +105,10 @@ class RowSemanticsScreenshotTest {
     }
 
     @Test
-    fun `a selected row says so`() {
+    fun `a selected row says so, and that a long press takes it out`() {
         show(selected = true)
         row().assertIsSelected()
+        assertEquals("Deselect", row().fetchSemanticsNode().config[SemanticsActions.OnLongClick].label)
     }
 
     @Test

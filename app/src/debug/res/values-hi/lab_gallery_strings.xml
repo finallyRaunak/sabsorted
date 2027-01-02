@@ -59,4 +59,8 @@
     <string name="lab_gallery_time_vastra">दोपहर 1:36</string>
     <string name="lab_gallery_time_papa">सुबह 9:15</string>
     <string name="lab_gallery_time_chai">सुबह 11:20</string>
+    <string name="lab_gallery_hard">मुश्किल मामले</string>
+    <string name="lab_gallery_hard_long_name">लंबा नाम</string>
+    <string name="lab_gallery_hard_empty">बिना शब्दों का संदेश</string>
+    <string name="lab_gallery_hard_breaks">कई पंक्तियों वाला संदेश</string>
 </resources>

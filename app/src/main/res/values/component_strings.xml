@@ -5,6 +5,7 @@
     <string name="component_muted">Muted</string>
     <string name="component_pinned">Pinned</string>
     <string name="component_select">Select</string>
+    <string name="component_deselect">Deselect</string>
 
     <!-- Copy a code. -->
     <string name="component_code_label">OTP</string>

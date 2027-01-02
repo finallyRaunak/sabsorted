@@ -1,15 +1,14 @@
 package com.itoolverse.sabsorted.ui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.heading
@@ -47,14 +46,19 @@ fun SectionHeader(
         } else {
             Modifier.padding(start = Space.s6, end = Space.s2)
         }
-    Row(modifier.fillMaxWidth().then(around), verticalAlignment = Alignment.CenterVertically) {
+    val words = @Composable {
         Text(
             text = text,
-            modifier = Modifier.weight(1f).semantics { heading() },
+            modifier = Modifier.semantics { heading() },
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             style = MaterialTheme.typography.bodySmall,
             fontWeight = FontWeight.SemiBold,
         )
-        action?.invoke()
+    }
+    val placed = modifier.fillMaxWidth().then(around)
+    if (action == null) {
+        Box(placed) { words() }
+    } else {
+        NameAndEnd(gap = Space.s2, modifier = placed, name = words, end = { Box { action() } })
     }
 }

@@ -12,6 +12,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -20,8 +21,10 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.Density
 import com.itoolverse.sabsorted.R
 import com.itoolverse.sabsorted.ui.brand.BrandLogo
 import com.itoolverse.sabsorted.ui.brand.initialOf
@@ -29,17 +32,30 @@ import com.itoolverse.sabsorted.ui.brand.senderColourIndex
 import com.itoolverse.sabsorted.ui.theme.Size
 import com.itoolverse.sabsorted.ui.theme.tones
 
+private const val INITIAL_MAX_SCALE = 1.3f
+private const val HASH_FACTOR = 31
+
 /** Who a row or a chat is from, as a picture. */
 @Immutable
 sealed interface AvatarLook {
+    // Equal by hand: a list compares them to skip rows, and a data class would print the name.
     class Person(
         val name: String,
-    ) : AvatarLook
+    ) : AvatarLook {
+        override fun equals(other: Any?) = other is Person && other.name == name
+
+        override fun hashCode() = name.hashCode()
+    }
 
     class Business(
         val name: String,
         val logo: BrandLogo? = null,
-    ) : AvatarLook
+    ) : AvatarLook {
+        override fun equals(other: Any?) =
+            other is Business && other.name == name && other.logo?.drawable == logo?.drawable
+
+        override fun hashCode() = HASH_FACTOR * name.hashCode() + (logo?.drawable ?: 0)
+    }
 
     data object PlainNumber : AvatarLook
 
@@ -120,7 +136,12 @@ private fun Initial(
     if (initial == null) {
         Symbol(R.drawable.ic_user, colour)
     } else {
-        Text(text = initial, color = colour, style = MaterialTheme.typography.titleLarge, maxLines = 1)
+        // The shape does not grow with the text size, so the letter stops before it reaches the edge.
+        val density = LocalDensity.current
+        val capped = Density(density.density, minOf(density.fontScale, INITIAL_MAX_SCALE))
+        CompositionLocalProvider(LocalDensity provides capped) {
+            Text(text = initial, color = colour, style = MaterialTheme.typography.titleLarge, maxLines = 1)
+        }
     }
 }
 
