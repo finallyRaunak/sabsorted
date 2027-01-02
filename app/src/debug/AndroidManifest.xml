@@ -16,6 +16,11 @@
             </intent-filter>
         </activity>
 
+        <!-- Every component of the design, with made-up messages. -->
+        <activity
+            android:name=".lab.gallery.GalleryActivity"
+            android:exported="false" />
+
         <!-- The DUMP permission is held by the shell, and no installed app can get it. -->
         <receiver
             android:name=".lab.LabCommandReceiver"

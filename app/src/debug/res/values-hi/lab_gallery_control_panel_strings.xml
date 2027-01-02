@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="lab_gallery_black">काला</string>
+    <string name="lab_gallery_mode">मोड</string>
+    <string name="lab_gallery_colour">रंग</string>
+    <string name="lab_gallery_text_size">अक्षरों का आकार</string>
+    <string name="lab_gallery_language">भाषा</string>
+    <string name="lab_gallery_jump_top">ऊपर</string>
+    <string name="lab_gallery_colours">रंग</string>
+    <string name="lab_gallery_colours_about">Material 3 की भूमिकाएँ। हर खाने में एक भूमिका और उसके लिए बना अक्षरों का रंग है। रंग पेज के ऊपर बदलें।</string>
+    <string name="lab_gallery_app_icon">ऐप आइकन</string>
+    <string name="lab_gallery_app_icon_about">एक संदेश, जिसकी पंक्तियाँ क्रम में लगी हैं। तीन रंग कोड, आए पैसे और बकाया वाले टैग के हैं।</string>
+    <string name="lab_gallery_icon_full">पूरा आइकन</string>
+    <string name="lab_gallery_icon_circle">अडैप्टिव, गोल</string>
+    <string name="lab_gallery_icon_rounded">अडैप्टिव, गोल कोने</string>
+    <string name="lab_gallery_icon_one_colour">एक रंग</string>
+    <string name="lab_gallery_icon_small">48 px</string>
+    <string name="lab_gallery_icon_choose">ऐप आइकन चुनें</string>
+    <string name="lab_gallery_icon_warning">आइकन बदलने पर ऐप एक बार बंद हो सकता है, और होम स्क्रीन का शॉर्टकट हट सकता है।</string>
+</resources>

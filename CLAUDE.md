@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 **SabSorted: SMS Organizer** — a free, open-source (GPL-3.0-or-later) Android app that becomes the default SMS app and sorts messages on the phone: OTPs, bank alerts, bills, offers, spam. India first, English and Hindi. No login, no ads, no server. Package `com.itoolverse.sabsorted`.
 
-**State of the repo: foundation, parser, data layer, messaging and backup engine.** The Gradle project, CI, the sorting library in `:parser`, the data layer in `:app` (`data/`), receiving, alerts, sending, picture messages and quick reply (`messaging/`), and backup, restore, XML import and export (`backup/`) and removal for good (`removal/`), wired in `di/`, exist; only the Lab writes an XML file so far. No product screens yet; the debug-only Lab holds experiments and checks. Not proven on real networks or phones. See `docs/roadmap.md`.
+**State of the repo: foundation, parser, data layer, messaging, backup engine and design system.** The Gradle project, CI, the sorting library in `:parser`, the data layer in `:app` (`data/`), receiving, alerts, sending, picture messages and quick reply (`messaging/`), and backup, restore, XML import and export (`backup/`) and removal for good (`removal/`), wired in `di/`, and the theme and components (`ui/theme`, `ui/components`, `ui/brand`, `ui/appicon`), exist; only the Lab writes an XML file so far. No product screens yet; the debug-only Lab holds experiments, checks and the design gallery. Not proven on real networks or phones. See `docs/roadmap.md`.
 
 ## Start here
 
@@ -64,7 +64,7 @@ The test class names above are examples; some are not written yet. Lint for touc
 ## CI and branches
 
 - `main` is protected: no direct push. Work on a branch, open a pull request, and the `gate` check must pass.
-- **Fast tier, every pull request, target under 10 minutes:** private-file guard, parser tests, app JVM tests, lint, `foss` debug build with a permission check. Screenshot tests run only when UI files changed. Jobs run in parallel and skip when their area is untouched.
+- **Fast tier, every pull request, target under 10 minutes:** private-file guard, parser tests, app JVM tests, lint, `foss` debug build with a permission check. Screenshot tests run only when UI, alert or parser files changed. Jobs run in parallel and skip when their area is untouched.
 - **Slow tier, nightly and before a release, never blocks a pull request:** emulator tests, full screenshot run, minified release build. Benchmarks are planned, not built yet.
 - `gate` is the only required check. New jobs are added to its `needs` list in `.github/workflows/ci.yml`.
 

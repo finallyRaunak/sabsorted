@@ -100,8 +100,9 @@ jobs:
           parser/build/test-results/test
           parser/build/test-results/heldOutTest
 
-  app-unit:
-    name: app-unit
+  # The app's unit tests in two halves side by side; app/build.gradle.kts says which test is where.
+  app-unit-data:
+    name: app-unit-data
     needs: changes
     if: needs.changes.outputs.app == 'true'
     runs-on: ubuntu-26.04
@@ -111,8 +112,24 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-build
-      - name: App JVM tests
-        run: ./gradlew :app:testFossDebugUnitTest
+      - name: App JVM tests, data and messaging
+        run: ./gradlew :app:testFossDebugUnitTest -PunitTests=data
+      - name: No test class over the time limit
+        run: python3 scripts/ci/check-test-budget.py app/build/test-results/testFossDebugUnitTest
+
+  app-unit-rest:
+    name: app-unit-rest
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-build
+      - name: App JVM tests, everything else
+        run: ./gradlew :app:testFossDebugUnitTest -PunitTests=rest
       - name: No test class over the time limit
         run: python3 scripts/ci/check-test-budget.py app/build/test-results/testFossDebugUnitTest
 
@@ -189,7 +206,7 @@ jobs:
   gate:
     name: gate
     if: always()
-    needs: [guard, changes, parser, app-unit, lint, build, screenshots]
+    needs: [guard, changes, parser, app-unit-data, app-unit-rest, lint, build, screenshots]
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     steps:

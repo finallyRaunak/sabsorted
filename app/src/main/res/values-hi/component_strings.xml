@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="component_unread">नया</string>
+    <string name="component_muted">आवाज़ बंद</string>
+    <string name="component_pinned">पिन किया हुआ</string>
+    <string name="component_select">चुनें</string>
+    <string name="component_deselect">चयन हटाएँ</string>
+
+    <string name="component_code_label">OTP</string>
+    <string name="component_copy_code">कोड कॉपी करें %1$s</string>
+    <string name="component_copied">कॉपी हुआ</string>
+
+    <string name="component_back">वापस</string>
+    <string name="component_open_sender">भेजने वाले की जानकारी खोलें</string>
+    <string name="component_stop_selecting">चुनना बंद करें</string>
+    <plurals name="component_selected">
+        <item quantity="one">%1$d चुना गया</item>
+        <item quantity="other">%1$d चुने गए</item>
+    </plurals>
+
+    <string name="component_search">खोजें</string>
+    <string name="component_go_to_top">सबसे ऊपर जाएँ</string>
+
+    <string name="component_page">%2$d में से पेज %1$d</string>
+</resources>

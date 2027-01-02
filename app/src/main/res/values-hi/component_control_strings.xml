@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="component_clear">मिटाएँ</string>
+    <string name="component_to">किसे</string>
+    <string name="component_recipient_hint">नाम या फ़ोन नंबर</string>
+    <string name="component_number_keys">नंबर कीपैड</string>
+    <string name="component_letter_keys">अक्षर कीपैड</string>
+    <string name="component_letter_keys_short">ABC</string>
+    <string name="component_remove_person">इसे हटाएँ</string>
+    <string name="component_search_hint">संदेश खोजें</string>
+    <string name="component_passphrase">पासफ़्रेज़</string>
+    <string name="component_show_passphrase">पासफ़्रेज़ दिखाएँ</string>
+    <string name="component_hide_passphrase">पासफ़्रेज़ छिपाएँ</string>
+
+    <string name="component_move_up">ऊपर ले जाएँ</string>
+    <string name="component_move_down">नीचे ले जाएँ</string>
+
+    <string name="component_colour_blue">नीला</string>
+    <string name="component_colour_mint">पुदीना</string>
+    <string name="component_colour_iris">बैंगनी</string>
+    <string name="component_colour_rose">गुलाबी</string>
+    <string name="component_colour_amber">अंबर</string>
+</resources>

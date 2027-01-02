@@ -15,7 +15,9 @@ complexity:
   TooManyFunctions:
     excludes: *testSources
   # A made-up message has one value for each thing it can state.
+  # A Composable takes its state and its events as parameters.
   LongParameterList:
+    ignoreAnnotated: ['Composable']
     excludes: ['**/fixtures/corpus/LabelledSms.kt', '**/fixtures/corpus/CorpusBuilder.kt']
 
 exceptions:

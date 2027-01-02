@@ -1,19 +1,61 @@
+@file:Suppress("MatchingDeclarationName") // Named for what it holds, not for the enum alone.
+
 package com.itoolverse.sabsorted.ui.theme
 
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
 
-// The Blue colour roles from design/tokens/tokens.css.
+// Every value here is from design/tokens/tokens.css.
 
-internal val BlueLightColors =
+/** The five colour choices. */
+enum class ThemeColour { BLUE, MINT, IRIS, ROSE, AMBER }
+
+private const val SCRIM_LIGHT = 0.4f
+private const val SCRIM_DARK = 0.6f
+
+/** [black] is true black, a choice on top of dark only. */
+internal fun colourScheme(
+    colour: ThemeColour,
+    dark: Boolean,
+    black: Boolean,
+): ColorScheme {
+    val scheme =
+        when (colour) {
+            ThemeColour.BLUE -> if (dark) BlueDark else BlueLight
+            ThemeColour.MINT -> if (dark) MintDark else MintLight
+            ThemeColour.IRIS -> if (dark) IrisDark else IrisLight
+            ThemeColour.ROSE -> if (dark) RoseDark else RoseLight
+            ThemeColour.AMBER -> if (dark) AmberDark else AmberLight
+        }
+    if (!dark || !black) return scheme
+    return scheme.copy(
+        background = Color.Black,
+        surface = Color.Black,
+        surfaceDim = Color.Black,
+        surfaceContainerLowest = Color.Black,
+    )
+}
+
+private val BlueLight =
     lightColorScheme(
+        error = Color(0xFFB3261E),
+        onError = Color(0xFFFFFFFF),
+        errorContainer = Color(0xFFFFDAD6),
+        onErrorContainer = Color(0xFF93000A),
         primary = Color(0xFF2959A4),
         onPrimary = Color(0xFFFFFFFF),
         primaryContainer = Color(0xFFD7E2FF),
         onPrimaryContainer = Color(0xFF2A4678),
+        secondary = Color(0xFF565E71),
+        onSecondary = Color(0xFFFFFFFF),
         secondaryContainer = Color(0xFFDAE2F9),
         onSecondaryContainer = Color(0xFF3F4759),
+        tertiary = Color(0xFF705574),
+        onTertiary = Color(0xFFFFFFFF),
+        tertiaryContainer = Color(0xFFFBD7FC),
+        onTertiaryContainer = Color(0xFF573E5B),
         surface = Color(0xFFF9F9FF),
         surfaceContainerLowest = Color(0xFFFFFFFF),
         surfaceContainerLow = Color(0xFFF3F3FA),
@@ -27,19 +69,33 @@ internal val BlueLightColors =
         inverseSurface = Color(0xFF2E3036),
         inverseOnSurface = Color(0xFFF0F0F7),
         inversePrimary = Color(0xFFACC7FF),
-        error = Color(0xFFB3261E),
         background = Color(0xFFF9F9FF),
         onBackground = Color(0xFF1A1B20),
+        surfaceTint = Color(0xFF2959A4),
+        surfaceVariant = Color(0xFFE2E2E9),
+        surfaceDim = Color(0xFFE2E2E9),
+        surfaceBright = Color(0xFFF9F9FF),
+        scrim = Color.Black.copy(alpha = SCRIM_LIGHT),
     )
 
-internal val BlueDarkColors =
+private val BlueDark =
     darkColorScheme(
+        error = Color(0xFFFFB4AB),
+        onError = Color(0xFF690005),
+        errorContainer = Color(0xFF93000A),
+        onErrorContainer = Color(0xFFFFDAD6),
         primary = Color(0xFFABCAFF),
         onPrimary = Color(0xFF0E2F60),
         primaryContainer = Color(0xFF2A4678),
         onPrimaryContainer = Color(0xFFD7E2FF),
+        secondary = Color(0xFFBEC6DC),
+        onSecondary = Color(0xFF283041),
         secondaryContainer = Color(0xFF3F4759),
         onSecondaryContainer = Color(0xFFDAE2F9),
+        tertiary = Color(0xFFDEBCDF),
+        onTertiary = Color(0xFF402844),
+        tertiaryContainer = Color(0xFF573E5B),
+        onTertiaryContainer = Color(0xFFFBD7FC),
         surface = Color(0xFF111318),
         surfaceContainerLowest = Color(0xFF0C0E13),
         surfaceContainerLow = Color(0xFF1A1B20),
@@ -53,7 +109,372 @@ internal val BlueDarkColors =
         inverseSurface = Color(0xFFE2E2E9),
         inverseOnSurface = Color(0xFF2E3036),
         inversePrimary = Color(0xFF435E91),
-        error = Color(0xFFFFB4AB),
         background = Color(0xFF111318),
         onBackground = Color(0xFFE2E2E9),
+        surfaceTint = Color(0xFFABCAFF),
+        surfaceVariant = Color(0xFF33353A),
+        surfaceDim = Color(0xFF111318),
+        surfaceBright = Color(0xFF33353A),
+        scrim = Color.Black.copy(alpha = SCRIM_DARK),
     )
+
+private val MintLight =
+    lightColorScheme(
+        error = Color(0xFFB3261E),
+        onError = Color(0xFFFFFFFF),
+        errorContainer = Color(0xFFFFDAD6),
+        onErrorContainer = Color(0xFF93000A),
+        primary = Color(0xFF08604D),
+        onPrimary = Color(0xFFFFFFFF),
+        primaryContainer = Color(0xFFA3F2D8),
+        onPrimaryContainer = Color(0xFF005140),
+        secondary = Color(0xFF4B635B),
+        onSecondary = Color(0xFFFFFFFF),
+        secondaryContainer = Color(0xFFCEE9DD),
+        onSecondaryContainer = Color(0xFF344C43),
+        tertiary = Color(0xFF416276),
+        onTertiary = Color(0xFFFFFFFF),
+        tertiaryContainer = Color(0xFFC4E7FF),
+        onTertiaryContainer = Color(0xFF284B5E),
+        surface = Color(0xFFF5FBF6),
+        surfaceContainerLowest = Color(0xFFFFFFFF),
+        surfaceContainerLow = Color(0xFFEFF5F1),
+        surfaceContainer = Color(0xFFE9EFEB),
+        surfaceContainerHigh = Color(0xFFE3EAE5),
+        surfaceContainerHighest = Color(0xFFDEE4E0),
+        onSurface = Color(0xFF171D1A),
+        onSurfaceVariant = Color(0xFF3F4945),
+        outline = Color(0xFF6F7975),
+        outlineVariant = Color(0xFFBFC9C3),
+        inverseSurface = Color(0xFF2B322F),
+        inverseOnSurface = Color(0xFFECF2EE),
+        inversePrimary = Color(0xFF87D6BC),
+        background = Color(0xFFF5FBF6),
+        onBackground = Color(0xFF171D1A),
+        surfaceTint = Color(0xFF08604D),
+        surfaceVariant = Color(0xFFDEE4E0),
+        surfaceDim = Color(0xFFDEE4E0),
+        surfaceBright = Color(0xFFF5FBF6),
+        scrim = Color.Black.copy(alpha = SCRIM_LIGHT),
+    )
+
+private val MintDark =
+    darkColorScheme(
+        error = Color(0xFFFFB4AB),
+        onError = Color(0xFF690005),
+        errorContainer = Color(0xFF93000A),
+        onErrorContainer = Color(0xFFFFDAD6),
+        primary = Color(0xFF8FE2C6),
+        onPrimary = Color(0xFF00382B),
+        primaryContainer = Color(0xFF005140),
+        onPrimaryContainer = Color(0xFFA3F2D8),
+        secondary = Color(0xFFB2CCC2),
+        onSecondary = Color(0xFF1D352D),
+        secondaryContainer = Color(0xFF344C43),
+        onSecondaryContainer = Color(0xFFCEE9DD),
+        tertiary = Color(0xFFA8CBE2),
+        onTertiary = Color(0xFF0D3446),
+        tertiaryContainer = Color(0xFF284B5E),
+        onTertiaryContainer = Color(0xFFC4E7FF),
+        surface = Color(0xFF0F1512),
+        surfaceContainerLowest = Color(0xFF090F0D),
+        surfaceContainerLow = Color(0xFF171D1A),
+        surfaceContainer = Color(0xFF1B211E),
+        surfaceContainerHigh = Color(0xFF252B29),
+        surfaceContainerHighest = Color(0xFF303633),
+        onSurface = Color(0xFFDEE4E0),
+        onSurfaceVariant = Color(0xFFBFC9C3),
+        outline = Color(0xFF89938E),
+        outlineVariant = Color(0xFF3F4945),
+        inverseSurface = Color(0xFFDEE4E0),
+        inverseOnSurface = Color(0xFF2B322F),
+        inversePrimary = Color(0xFF116B56),
+        background = Color(0xFF0F1512),
+        onBackground = Color(0xFFDEE4E0),
+        surfaceTint = Color(0xFF8FE2C6),
+        surfaceVariant = Color(0xFF303633),
+        surfaceDim = Color(0xFF0F1512),
+        surfaceBright = Color(0xFF303633),
+        scrim = Color.Black.copy(alpha = SCRIM_DARK),
+    )
+
+private val IrisLight =
+    lightColorScheme(
+        error = Color(0xFFB3261E),
+        onError = Color(0xFFFFFFFF),
+        errorContainer = Color(0xFFFFDAD6),
+        onErrorContainer = Color(0xFF93000A),
+        primary = Color(0xFF6942A4),
+        onPrimary = Color(0xFFFFFFFF),
+        primaryContainer = Color(0xFFECDCFF),
+        onPrimaryContainer = Color(0xFF523C73),
+        secondary = Color(0xFF645A70),
+        onSecondary = Color(0xFFFFFFFF),
+        secondaryContainer = Color(0xFFEBDEF7),
+        onSecondaryContainer = Color(0xFF4C4357),
+        tertiary = Color(0xFF7F525C),
+        onTertiary = Color(0xFFFFFFFF),
+        tertiaryContainer = Color(0xFFFFD9DF),
+        onTertiaryContainer = Color(0xFF643B44),
+        surface = Color(0xFFFEF7FF),
+        surfaceContainerLowest = Color(0xFFFFFFFF),
+        surfaceContainerLow = Color(0xFFF9F1F9),
+        surfaceContainer = Color(0xFFF3ECF4),
+        surfaceContainerHigh = Color(0xFFEDE6EE),
+        surfaceContainerHighest = Color(0xFFE7E0E8),
+        onSurface = Color(0xFF1D1A20),
+        onSurfaceVariant = Color(0xFF4A454E),
+        outline = Color(0xFF7B757F),
+        outlineVariant = Color(0xFFCBC4CF),
+        inverseSurface = Color(0xFF322F35),
+        inverseOnSurface = Color(0xFFF6EEF7),
+        inversePrimary = Color(0xFFD5BBFC),
+        background = Color(0xFFFEF7FF),
+        onBackground = Color(0xFF1D1A20),
+        surfaceTint = Color(0xFF6942A4),
+        surfaceVariant = Color(0xFFE7E0E8),
+        surfaceDim = Color(0xFFE7E0E8),
+        surfaceBright = Color(0xFFFEF7FF),
+        scrim = Color.Black.copy(alpha = SCRIM_LIGHT),
+    )
+
+private val IrisDark =
+    darkColorScheme(
+        error = Color(0xFFFFB4AB),
+        onError = Color(0xFF690005),
+        errorContainer = Color(0xFF93000A),
+        onErrorContainer = Color(0xFFFFDAD6),
+        primary = Color(0xFFD0B5FF),
+        onPrimary = Color(0xFF3A255B),
+        primaryContainer = Color(0xFF523C73),
+        onPrimaryContainer = Color(0xFFECDCFF),
+        secondary = Color(0xFFCEC2DB),
+        onSecondary = Color(0xFF352D40),
+        secondaryContainer = Color(0xFF4C4357),
+        onSecondaryContainer = Color(0xFFEBDEF7),
+        tertiary = Color(0xFFF1B7C3),
+        onTertiary = Color(0xFF4B252E),
+        tertiaryContainer = Color(0xFF643B44),
+        onTertiaryContainer = Color(0xFFFFD9DF),
+        surface = Color(0xFF151218),
+        surfaceContainerLowest = Color(0xFF100D12),
+        surfaceContainerLow = Color(0xFF1D1A20),
+        surfaceContainer = Color(0xFF211E24),
+        surfaceContainerHigh = Color(0xFF2C292F),
+        surfaceContainerHighest = Color(0xFF37333A),
+        onSurface = Color(0xFFE7E0E8),
+        onSurfaceVariant = Color(0xFFCBC4CF),
+        outline = Color(0xFF958E99),
+        outlineVariant = Color(0xFF4A454E),
+        inverseSurface = Color(0xFFE7E0E8),
+        inverseOnSurface = Color(0xFF322F35),
+        inversePrimary = Color(0xFF6A548D),
+        background = Color(0xFF151218),
+        onBackground = Color(0xFFE7E0E8),
+        surfaceTint = Color(0xFFD0B5FF),
+        surfaceVariant = Color(0xFF37333A),
+        surfaceDim = Color(0xFF151218),
+        surfaceBright = Color(0xFF37333A),
+        scrim = Color.Black.copy(alpha = SCRIM_DARK),
+    )
+
+private val RoseLight =
+    lightColorScheme(
+        error = Color(0xFFB3261E),
+        onError = Color(0xFFFFFFFF),
+        errorContainer = Color(0xFFFFDAD6),
+        onErrorContainer = Color(0xFF93000A),
+        primary = Color(0xFF95385A),
+        onPrimary = Color(0xFFFFFFFF),
+        primaryContainer = Color(0xFFFFD9E2),
+        onPrimaryContainer = Color(0xFF703347),
+        secondary = Color(0xFF74565E),
+        onSecondary = Color(0xFFFFFFFF),
+        secondaryContainer = Color(0xFFFFD9E2),
+        onSecondaryContainer = Color(0xFF5B3F47),
+        tertiary = Color(0xFF7C5634),
+        onTertiary = Color(0xFFFFFFFF),
+        tertiaryContainer = Color(0xFFFFDCC1),
+        onTertiaryContainer = Color(0xFF613F1F),
+        surface = Color(0xFFFFF8F8),
+        surfaceContainerLowest = Color(0xFFFFFFFF),
+        surfaceContainerLow = Color(0xFFFFF0F2),
+        surfaceContainer = Color(0xFFFBEAEC),
+        surfaceContainerHigh = Color(0xFFF5E4E7),
+        surfaceContainerHighest = Color(0xFFEFDFE1),
+        onSurface = Color(0xFF22191B),
+        onSurfaceVariant = Color(0xFF514346),
+        outline = Color(0xFF837376),
+        outlineVariant = Color(0xFFD6C2C5),
+        inverseSurface = Color(0xFF372E30),
+        inverseOnSurface = Color(0xFFFEEDEF),
+        inversePrimary = Color(0xFFFFB1C7),
+        background = Color(0xFFFFF8F8),
+        onBackground = Color(0xFF22191B),
+        surfaceTint = Color(0xFF95385A),
+        surfaceVariant = Color(0xFFEFDFE1),
+        surfaceDim = Color(0xFFEFDFE1),
+        surfaceBright = Color(0xFFFFF8F8),
+        scrim = Color.Black.copy(alpha = SCRIM_LIGHT),
+    )
+
+private val RoseDark =
+    darkColorScheme(
+        error = Color(0xFFFFB4AB),
+        onError = Color(0xFF690005),
+        errorContainer = Color(0xFF93000A),
+        onErrorContainer = Color(0xFFFFDAD6),
+        primary = Color(0xFFFFB1CC),
+        onPrimary = Color(0xFF551D31),
+        primaryContainer = Color(0xFF703347),
+        onPrimaryContainer = Color(0xFFFFD9E2),
+        secondary = Color(0xFFE3BDC6),
+        onSecondary = Color(0xFF422930),
+        secondaryContainer = Color(0xFF5B3F47),
+        onSecondaryContainer = Color(0xFFFFD9E2),
+        tertiary = Color(0xFFEEBD93),
+        onTertiary = Color(0xFF47290B),
+        tertiaryContainer = Color(0xFF613F1F),
+        onTertiaryContainer = Color(0xFFFFDCC1),
+        surface = Color(0xFF191113),
+        surfaceContainerLowest = Color(0xFF140C0E),
+        surfaceContainerLow = Color(0xFF22191B),
+        surfaceContainer = Color(0xFF261D1F),
+        surfaceContainerHigh = Color(0xFF31282A),
+        surfaceContainerHighest = Color(0xFF3C3234),
+        onSurface = Color(0xFFEFDFE1),
+        onSurfaceVariant = Color(0xFFD6C2C5),
+        outline = Color(0xFF9E8C90),
+        outlineVariant = Color(0xFF514346),
+        inverseSurface = Color(0xFFEFDFE1),
+        inverseOnSurface = Color(0xFF372E30),
+        inversePrimary = Color(0xFF8C4A5F),
+        background = Color(0xFF191113),
+        onBackground = Color(0xFFEFDFE1),
+        surfaceTint = Color(0xFFFFB1CC),
+        surfaceVariant = Color(0xFF3C3234),
+        surfaceDim = Color(0xFF191113),
+        surfaceBright = Color(0xFF3C3234),
+        scrim = Color.Black.copy(alpha = SCRIM_DARK),
+    )
+
+private val AmberLight =
+    lightColorScheme(
+        error = Color(0xFFB3261E),
+        onError = Color(0xFFFFFFFF),
+        errorContainer = Color(0xFFFFDAD6),
+        onErrorContainer = Color(0xFF93000A),
+        primary = Color(0xFF8C4B0D),
+        onPrimary = Color(0xFFFFFFFF),
+        primaryContainer = Color(0xFFFFDCC4),
+        onPrimaryContainer = Color(0xFF6D3A09),
+        secondary = Color(0xFF745945),
+        onSecondary = Color(0xFFFFFFFF),
+        secondaryContainer = Color(0xFFFFDCC4),
+        onSecondaryContainer = Color(0xFF5B412F),
+        tertiary = Color(0xFF5E6135),
+        onTertiary = Color(0xFFFFFFFF),
+        tertiaryContainer = Color(0xFFE3E7AF),
+        onTertiaryContainer = Color(0xFF464A20),
+        surface = Color(0xFFFFF8F5),
+        surfaceContainerLowest = Color(0xFFFFFFFF),
+        surfaceContainerLow = Color(0xFFFFF1E9),
+        surfaceContainer = Color(0xFFFBEBE1),
+        surfaceContainerHigh = Color(0xFFF5E5DC),
+        surfaceContainerHighest = Color(0xFFF0DFD6),
+        onSurface = Color(0xFF221A14),
+        onSurfaceVariant = Color(0xFF52443B),
+        outline = Color(0xFF84746A),
+        outlineVariant = Color(0xFFD6C3B7),
+        inverseSurface = Color(0xFF382F28),
+        inverseOnSurface = Color(0xFFFEEEE4),
+        inversePrimary = Color(0xFFFFB781),
+        background = Color(0xFFFFF8F5),
+        onBackground = Color(0xFF221A14),
+        surfaceTint = Color(0xFF8C4B0D),
+        surfaceVariant = Color(0xFFF0DFD6),
+        surfaceDim = Color(0xFFF0DFD6),
+        surfaceBright = Color(0xFFFFF8F5),
+        scrim = Color.Black.copy(alpha = SCRIM_LIGHT),
+    )
+
+private val AmberDark =
+    darkColorScheme(
+        error = Color(0xFFFFB4AB),
+        onError = Color(0xFF690005),
+        errorContainer = Color(0xFF93000A),
+        onErrorContainer = Color(0xFFFFDAD6),
+        primary = Color(0xFFFFCA88),
+        onPrimary = Color(0xFF4E2500),
+        primaryContainer = Color(0xFF6D3A09),
+        onPrimaryContainer = Color(0xFFFFDCC4),
+        secondary = Color(0xFFE4BFA7),
+        onSecondary = Color(0xFF422B1A),
+        secondaryContainer = Color(0xFF5B412F),
+        onSecondaryContainer = Color(0xFFFFDCC4),
+        tertiary = Color(0xFFC7CA95),
+        onTertiary = Color(0xFF2F330C),
+        tertiaryContainer = Color(0xFF464A20),
+        onTertiaryContainer = Color(0xFFE3E7AF),
+        surface = Color(0xFF19120D),
+        surfaceContainerLowest = Color(0xFF140D08),
+        surfaceContainerLow = Color(0xFF221A14),
+        surfaceContainer = Color(0xFF261E18),
+        surfaceContainerHigh = Color(0xFF312822),
+        surfaceContainerHighest = Color(0xFF3C332D),
+        onSurface = Color(0xFFF0DFD6),
+        onSurfaceVariant = Color(0xFFD6C3B7),
+        outline = Color(0xFF9F8D83),
+        outlineVariant = Color(0xFF52443B),
+        inverseSurface = Color(0xFFF0DFD6),
+        inverseOnSurface = Color(0xFF382F28),
+        inversePrimary = Color(0xFF895020),
+        background = Color(0xFF19120D),
+        onBackground = Color(0xFFF0DFD6),
+        surfaceTint = Color(0xFFFFCA88),
+        surfaceVariant = Color(0xFF3C332D),
+        surfaceDim = Color(0xFF19120D),
+        surfaceBright = Color(0xFF3C332D),
+        scrim = Color.Black.copy(alpha = SCRIM_DARK),
+    )
+
+internal val TagLight =
+    TagColours(
+        out = Tone(Color(0xFFFFDAD7), Color(0xFF86241C)),
+        credit = Tone(Color(0xFFC5F1DA), Color(0xFF085339)),
+        due = Tone(Color(0xFFFFE7B4), Color(0xFF6B3A00)),
+        code = Tone(Color(0xFFEADCFF), Color(0xFF552887)),
+        order = Tone(Color(0xFFD3E8FB), Color(0xFF0F4A73)),
+        neutral = Tone(Color(0xFFE6E6EA), Color(0xFF45464D)),
+        warn = Tone(Color(0xFFB3261E), Color(0xFFFFFFFF)),
+    )
+
+internal val TagDark =
+    TagColours(
+        out = Tone(Color(0xFF542424), Color(0xFFFFB6AC)),
+        credit = Tone(Color(0xFF123F31), Color(0xFF96F0C4)),
+        due = Tone(Color(0xFF493415), Color(0xFFFFDB90)),
+        code = Tone(Color(0xFF412B63), Color(0xFFE1CAFF)),
+        order = Tone(Color(0xFF173D5A), Color(0xFFB5DCFB)),
+        neutral = Tone(Color(0xFF3A3B42), Color(0xFFD3D4DC)),
+        warn = Tone(Color(0xFFFFB4AB), Color(0xFF5F1410)),
+    )
+
+internal val SenderColours =
+    listOf(
+        Color(0xFFB4431F),
+        Color(0xFF23407F),
+        Color(0xFF8A2F62),
+        Color(0xFF7A5A00),
+        Color(0xFF38664A),
+    )
+
+internal val OnSender = Color(0xFFFFFFFF)
+
+// Behind the navigation buttons below Android 10, where the system adds none. Android's own two values.
+internal val LightNavScrim = Color(0xE6FFFFFF)
+internal val DarkNavScrim = Color(0x801B1B1B)
+
+// The tick on a colour picker dot.
+internal val OnSwatchLight = Color(0xFFFFFFFF)
+internal val OnSwatchDark = Color(0xFF1A1B20)

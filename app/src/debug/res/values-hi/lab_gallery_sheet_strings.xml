@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="lab_gallery_sheet_sheets">बॉटम शीट</string>
+    <string name="lab_gallery_sheet_dialog">डायलॉग</string>
+    <string name="lab_gallery_sheet_menu">मेनू</string>
+    <string name="lab_gallery_sheet_snackbar">वापस लाने का संदेश</string>
+    <string name="lab_gallery_sheet_banners">बैनर और स्थिति कार्ड</string>
+    <string name="lab_gallery_sheet_sender_check">भेजने वाले का कोड</string>
+    <string name="lab_gallery_sheet_progress">गिनती के साथ प्रगति</string>
+    <string name="lab_gallery_sheet_more">और, खुले पन्ने के निशान के साथ</string>
+    <string name="lab_gallery_sheet_sim">सिम का चुनाव</string>
+    <string name="lab_gallery_sheet_offers">ऑफ़र</string>
+    <string name="lab_gallery_sheet_otps">OTP</string>
+    <string name="lab_gallery_sheet_starred">स्टार वाले</string>
+    <string name="lab_gallery_sheet_archive_place">आर्काइव</string>
+    <string name="lab_gallery_sheet_spam">स्पैम</string>
+    <string name="lab_gallery_sheet_blocked">ब्लॉक किए</string>
+    <string name="lab_gallery_sheet_bin">रीसायकल बिन</string>
+    <string name="lab_gallery_sheet_settings">सेटिंग</string>
+    <string name="lab_gallery_sheet_delete_title">हमेशा के लिए हटाएँ?</string>
+    <string name="lab_gallery_sheet_delete">हटाएँ</string>
+    <string name="lab_gallery_sheet_star">स्टार करें</string>
+    <string name="lab_gallery_sheet_mute">म्यूट करें</string>
+    <string name="lab_gallery_sheet_archive">आर्काइव करें</string>
+    <string name="lab_gallery_sheet_block">ब्लॉक करें</string>
+    <string name="lab_gallery_sheet_info">जानकारी</string>
+    <string name="lab_gallery_sheet_neutral">सामान्य</string>
+    <string name="lab_gallery_sheet_warning">चेतावनी</string>
+    <string name="lab_gallery_sheet_danger">गड़बड़ी या खतरा, बटन के साथ</string>
+    <string name="lab_gallery_sheet_older_title">पुराने संदेश अभी देखे जा रहे हैं</string>
+    <string name="lab_gallery_sheet_older_text">और नतीजे आ सकते हैं।</string>
+    <string name="lab_gallery_sheet_format_title">पहचाना हुआ प्रारूप</string>
+    <string name="lab_gallery_sheet_format_text">यह सिर्फ़ भेजने वाले का नाम जाँचता है, संदेश या लिंक नहीं।</string>
+    <string name="lab_gallery_sheet_no_sim_title">SIM 2 फ़ोन में नहीं है</string>
+    <string name="lab_gallery_sheet_no_sim_text">आपका संदेश सुरक्षित है।</string>
+    <string name="lab_gallery_sheet_careful_title">इस संदेश से सावधान रहें</string>
+    <string name="lab_gallery_sheet_careful_text">लिंक बंद है।</string>
+    <string name="lab_gallery_sheet_block_sender">ब्लॉक करें</string>
+    <string name="lab_gallery_sheet_see_why">कारण देखें</string>
+    <string name="lab_gallery_sheet_people">लोग</string>
+    <string name="lab_gallery_sheet_money">पैसे</string>
+    <string name="lab_gallery_sheet_open_more">“और” शीट खोलें</string>
+    <string name="lab_gallery_sheet_open_sim">सिम शीट खोलें</string>
+    <string name="lab_gallery_sheet_open_dialog">डायलॉग खोलें</string>
+    <string name="lab_gallery_sheet_open_menu">मेनू खोलें</string>
+    <string name="lab_gallery_sheet_open_undo">वापस लाने का संदेश दिखाएँ</string>
+    <plurals name="lab_gallery_sheet_cannot_return">
+        <item quantity="one">%1$d संदेश वापस नहीं आएगा।</item>
+        <item quantity="other">ये %1$d संदेश वापस नहीं आएँगे।</item>
+    </plurals>
+</resources>

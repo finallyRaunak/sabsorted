@@ -35,13 +35,22 @@ if [ -n "$base" ] && fork="$(git merge-base "$base" HEAD 2> /dev/null)" &&
                     app/src/*/lab/*) ui=true ;;
                     app/src/test/resources/* | app/src/test/screenshots/*) ui=true ;;
                     app/src/test/*Screenshot*.kt | *ScreenshotTest.kt) ui=true ;;
+                    # Alerts are pictured too.
+                    app/src/*/messaging/alert/*) ui=true ;;
                 esac
                 ;;
-            # The app depends on the parser.
+            # The app depends on the parser, and its alerts draw what the parser finds.
+            parser/src/main/*)
+                parser=true
+                app=true
+                ui=true
+                ;;
             parser/src/*)
                 parser=true
                 app=true
                 ;;
+            # A test of the app compares its theme and fonts with these.
+            design/tokens/* | design/fonts/*) app=true ;;
             # Nothing is built from these.
             *.md | docs/* | design/* | LICENSE* | .gitignore | .github/dependabot.yml | .github/ISSUE_TEMPLATE/*) ;;
             parser/*)

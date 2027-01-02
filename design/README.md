@@ -27,6 +27,11 @@ Plain HTML and CSS. No build step, no CSS framework, no JavaScript framework. A 
 - Every screen in light and dark. English and Hindi, and large text, for at least the main screens. Hindi runs taller and longer.
 - Every state a screen can be in: empty, loading, error, and each dialog or sheet it opens.
 - Only made-up messages, names, numbers and amounts.
-- Interface icons from Lucide, as inline SVG.
+- Interface icons from Lucide, as inline SVG. The SIM card is Lucide's outline with a simpler, solid chip, so that it stays clear at 16 dp.
 - Fonts must be openly licensed, cover Latin and Devanagari, and be stored in `fonts/`, not loaded from the internet.
 - Never colour alone to carry meaning. Respect reduced motion.
+
+## In the app
+
+- Values are in `app/src/main/kotlin/com/itoolverse/sabsorted/ui/theme`, components in `ui/components`. Change a value in `tokens.css` and in the theme together: a test compares them, and the fonts too.
+- The debug build has a gallery with the sections of `components.html` in the same order, to compare the two side by side.

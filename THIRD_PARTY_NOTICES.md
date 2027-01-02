@@ -65,10 +65,10 @@ Licence texts: [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0), [BSD-3
 
 ## Fonts and icons
 
-Used in `design/`. None of these ship in the app yet.
+Used in `design/` and shipped in the app.
 
 - **IBM Plex Sans Devanagari**, copyright 2017 IBM Corp., SIL Open Font License 1.1. Full text: `design/fonts/OFL.txt`.
-- **Lucide** interface icons, ISC licence, with the icons it inherited from Feather under the MIT licence. Full text: `design/mockups/LUCIDE-LICENSE.txt`.
+- **Lucide** interface icons, ISC licence, with the icons it inherited from Feather under the MIT licence. The SIM card icon is changed: a plain solid chip in place of the detailed one. Full text: `design/mockups/LUCIDE-LICENSE.txt`.
 
 The SabSorted app icon in `design/icon/` is original work.
 

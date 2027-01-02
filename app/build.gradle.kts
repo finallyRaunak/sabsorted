@@ -125,8 +125,9 @@ detekt {
 // Some unit tests read these sources themselves. Declared so that editing one reruns them.
 tasks.withType<Test>().configureEach {
     val manifests = listOf("main", "play", "debug").map { "src/$it/AndroidManifest.xml" }
+    val design = listOf("tokens", "fonts").map { rootProject.file("design/$it") }
     inputs
-        .files(manifests, "src/main/res/xml", "schemas")
+        .files(manifests, "src/main/res/xml", "schemas", design)
         .withPropertyName("sourcesReadByTests")
         .withPathSensitivity(PathSensitivity.RELATIVE)
 }
@@ -200,6 +201,12 @@ fun selects(
         abbreviates(request.substringAfterLast(':'), taskName)
 }
 
+// CI runs the unit tests in two jobs side by side: -PunitTests=data and -PunitTests=rest. The second is
+// whatever the first leaves out, so no test can fall between them. Without the property all of them run.
+val unitTestPart = providers.gradleProperty("unitTests").orNull
+val dataTests = listOf("data", "messaging").map { "com.itoolverse.sabsorted.$it.*" }
+require(unitTestPart in setOf(null, "data", "rest")) { "unitTests is data or rest, not $unitTestPart" }
+
 gradle.taskGraph.whenReady {
     val ownTasks = allTasks.filter { it.project == project }
     if (!hasFirebaseConfig && ownTasks.any { Regex("prePlay.*Build") matches it.name }) {
@@ -220,6 +227,10 @@ gradle.taskGraph.whenReady {
             it.filter.includeTestsMatching("*ScreenshotTest")
         } else {
             it.filter.excludeTestsMatching("*ScreenshotTest")
+            when (unitTestPart) {
+                "data" -> dataTests.forEach { part -> it.filter.includeTestsMatching(part) }
+                "rest" -> dataTests.forEach { part -> it.filter.excludeTestsMatching(part) }
+            }
         }
     }
 }

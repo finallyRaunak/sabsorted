@@ -135,6 +135,8 @@ bash scripts/ci/check-no-lab.sh \
   app/build/outputs/mapping/fossRelease/mapping.txt
 ```
 
+**The design gallery** opens from the Lab's home page. It shows every component of `design/mockups/components.html` in every state, without reading or sending anything.
+
 **Receiving and sending are the app's own**, in debug builds as in release builds, so a debug build can be chosen as the SMS app on a phone. The Lab refuses its own commands there. In a debug build on an emulator the app's calls into Android can also be counted by name, and the process ended at a chosen one, by a file that a script writes (`app/src/debug/.../lab/parts`). The scripts in `scripts/lab/` accept only an emulator whose virtual device name starts with `SabLab_`:
 
 ```bash
@@ -170,10 +172,10 @@ python3 scripts/ci/check-source-rules.py
 | `guard` | Checks that no private file is tracked, checks source rules (`check-source-rules.py`), and tests the CI scripts. |
 | `changes` | Works out which areas changed (`scripts/ci/changed-areas.sh`), so other jobs can be skipped. |
 | `parser` | Parser tests. |
-| `app-unit` | App unit tests. |
+| `app-unit-data`, `app-unit-rest` | App unit tests, in two halves side by side. |
 | `lint` | ktlint, detekt and Android Lint. |
 | `build` | `foss` debug build and device-test APK, permission check (`check-permissions.sh`) and Firebase check (`check-no-firebase.sh`). |
-| `screenshots` | Compares screenshots when UI files changed. |
+| `screenshots` | Compares screenshots when UI, alert or parser files changed. |
 | `gate` | The only required check. Passes when every other job passed or was skipped. |
 
 `.github/workflows/nightly.yml` runs the slow checks, which never block a pull request: emulator tests on Android 8, 13 and the newest version, all screenshots, and a minified release build of both variants. A failed nightly run opens an issue.
