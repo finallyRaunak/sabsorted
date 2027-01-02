@@ -32,6 +32,25 @@ internal val gallerySections: List<GallerySection> =
         GallerySection("choices", R.string.lab_gallery_control_choices) { ChoiceSamples() },
         GallerySection("settings-rows", R.string.lab_gallery_control_settings_rows) { SettingsSamples() },
         GallerySection("arrange", R.string.lab_gallery_control_arrange) { ArrangeSamples() },
+        GallerySection("sheets", R.string.lab_gallery_sheet_sheets) {
+            SheetSamples()
+            SheetOpeners()
+        },
+        GallerySection("dialog", R.string.lab_gallery_sheet_dialog) {
+            DialogSamples()
+            DialogOpener()
+        },
+        GallerySection("menu", R.string.lab_gallery_sheet_menu) {
+            MenuSamples()
+            MenuOpener()
+        },
+        GallerySection("snackbar", R.string.lab_gallery_sheet_snackbar) {
+            UndoSamples()
+            UndoOpener()
+        },
+        GallerySection("banners", R.string.lab_gallery_sheet_banners) { BannerSamples() },
+        GallerySection("sender-check", R.string.lab_gallery_sheet_sender_check) { SenderCodeSamples() },
+        GallerySection("progress", R.string.lab_gallery_sheet_progress) { ProgressSamples() },
         GallerySection("empty", R.string.lab_gallery_empty) { EmptySamples() },
         GallerySection("small", R.string.lab_gallery_small) { SmallSamples() },
         GallerySection("app-icon", R.string.lab_gallery_app_icon) { AppIconSamples() },

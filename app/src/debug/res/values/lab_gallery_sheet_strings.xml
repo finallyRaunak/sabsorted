@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="lab_gallery_sheet_sheets">Bottom sheets</string>
+    <string name="lab_gallery_sheet_dialog">Dialog</string>
+    <string name="lab_gallery_sheet_menu">Menu</string>
+    <string name="lab_gallery_sheet_snackbar">Undo message</string>
+    <string name="lab_gallery_sheet_banners">Banners and status cards</string>
+    <string name="lab_gallery_sheet_sender_check">Sender code</string>
+    <string name="lab_gallery_sheet_progress">Progress with counts</string>
+    <string name="lab_gallery_sheet_more">More, with the open page marked</string>
+    <string name="lab_gallery_sheet_sim">SIM choice</string>
+    <string name="lab_gallery_sheet_offers">Offers</string>
+    <string name="lab_gallery_sheet_otps">OTPs</string>
+    <string name="lab_gallery_sheet_starred">Starred</string>
+    <string name="lab_gallery_sheet_archive_place">Archive</string>
+    <string name="lab_gallery_sheet_spam">Spam</string>
+    <string name="lab_gallery_sheet_blocked">Blocked</string>
+    <string name="lab_gallery_sheet_bin">Recycle bin</string>
+    <string name="lab_gallery_sheet_settings">Settings</string>
+    <string name="lab_gallery_sheet_delete_title">Delete for good?</string>
+    <string name="lab_gallery_sheet_delete">Delete</string>
+    <string name="lab_gallery_sheet_star">Star</string>
+    <string name="lab_gallery_sheet_mute">Mute</string>
+    <string name="lab_gallery_sheet_archive">Archive</string>
+    <string name="lab_gallery_sheet_block">Block</string>
+    <string name="lab_gallery_sheet_info">Information</string>
+    <string name="lab_gallery_sheet_neutral">Neutral</string>
+    <string name="lab_gallery_sheet_warning">Warning</string>
+    <string name="lab_gallery_sheet_danger">Error or danger, with actions</string>
+    <string name="lab_gallery_sheet_older_title">Still going through older messages</string>
+    <string name="lab_gallery_sheet_older_text">More results may appear.</string>
+    <string name="lab_gallery_sheet_format_title">Recognised sender format</string>
+    <string name="lab_gallery_sheet_format_text">This checks the sender’s name only, not the message or its links.</string>
+    <string name="lab_gallery_sheet_no_sim_title">SIM 2 is not in the phone</string>
+    <string name="lab_gallery_sheet_no_sim_text">Your message is kept.</string>
+    <string name="lab_gallery_sheet_careful_title">Be careful with this message</string>
+    <string name="lab_gallery_sheet_careful_text">The link is switched off.</string>
+    <string name="lab_gallery_sheet_block_sender">Block sender</string>
+    <string name="lab_gallery_sheet_see_why">See why</string>
+    <string name="lab_gallery_sheet_people">People</string>
+    <string name="lab_gallery_sheet_money">Money</string>
+    <string name="lab_gallery_sheet_open_more">Open the More sheet</string>
+    <string name="lab_gallery_sheet_open_sim">Open the SIM sheet</string>
+    <string name="lab_gallery_sheet_open_dialog">Open the dialog</string>
+    <string name="lab_gallery_sheet_open_menu">Open the menu</string>
+    <string name="lab_gallery_sheet_open_undo">Show the undo message</string>
+    <plurals name="lab_gallery_sheet_cannot_return">
+        <item quantity="one">This message can’t be brought back.</item>
+        <item quantity="other">These %1$d messages can’t be brought back.</item>
+    </plurals>
+</resources>
