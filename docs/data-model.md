@@ -745,7 +745,7 @@ With "Delete old codes" on, the same two moments set `bin_at` on messages in the
 | Search index, extracted values, tags | Removed |
 | Decisions about that message | Removed |
 | Sender lists and sender corrections | Kept, they belong to the sender |
-| New backups | Do not contain it |
+| Backups made afterwards | Do not contain it. One that is being made at that moment does if it had already read it |
 | Older backup files | Still contain it until rotated out, and a restore would bring it back |
 
 A message still in the bin **is** in backups, together with its bin entry.
@@ -878,11 +878,13 @@ All three licences are [compatible with GPL-3.0](https://www.gnu.org/licenses/li
 | Derivation | [Argon2id](https://www.rfc-editor.org/rfc/rfc9106.html), 64 MiB memory, 3 passes, 4 lanes, 16-byte random salt, 32-byte key **(Proposed)**. This is the RFC's second recommended setting |
 | No passphrase | `kdf` 0: a new random 32-byte key for every file, kept in the header as its `salt`. Nothing is derived, so it works on a phone with little memory |
 | Hint | Optional, at most 100 characters and 400 bytes of UTF-8. Kept on the phone and readable in the header of each file. Refused when it contains the passphrase, upper and lower case taken as equal. Never logged |
-| On the phone | One private file, `backup_key`, says which it is: no file, backup was never turned on; "no passphrase"; or the key set. Turning backup off keeps it, so turning it on again never loses the passphrase in silence; only the person's own "remove the passphrase" does. It is replaced in one write (`DATA-38`). A file that is there but cannot be read counts as "passphrase lost", never as "no passphrase". The passphrase is not stored. The derived key, salt and settings are stored together, the key wrapped by an [Android Keystore](https://developer.android.com/privacy-and-security/keystore) key that needs no unlock prompt, so weekly backups run alone |
+| On the phone | One private file, `backup_key`, says which it is: no file, backup was never on (it turns itself on once, see below); "no passphrase"; or the key set. Turning backup off keeps it, so turning it on again never loses the passphrase in silence; only the person's own "remove the passphrase" does. It is replaced in one write (`DATA-38`). A file that is there but cannot be read counts as "passphrase lost", never as "no passphrase". The passphrase is not stored. The derived key, salt and settings are stored together, the key wrapped by an [Android Keystore](https://developer.android.com/privacy-and-security/keystore) key that needs no unlock prompt, so weekly backups run alone |
 | Wrapped key unreadable | Ask for the passphrase again |
 | New phone | The file, and the passphrase if it has one, are enough. Nothing from the old phone is needed |
 | Lost passphrase | The files cannot be opened by anyone |
 | Too little memory | The key step runs only if the app's memory limit leaves room for it (seen on an Android 8 emulator: it fails at a 48 MB limit and works from 80 MB). Otherwise no passphrase can be set there, and the person is told plainly. A restore of a protected file says the same and changes nothing. Never a weaker setting, and never a file without a passphrase, unless the person chooses it. The setting is stored in the file's header, so a smaller one could be allowed later |
+
+**On by default.** A phone that never had backup gets the "no passphrase" file by itself, once: at a start when the first import has finished, or else at the daily look. It needs the SMS role, the switch on in settings that were read cleanly and never reset, and no unfinished restore. A key file that is there, also one that cannot be read, is never replaced this way. That the switch is off is also noted in `phone_state`, so that damaged settings do not switch it on again. Where that is damaged too it cannot be known, and a backup that had been on is on again. "Back up now" on a phone that was switched off before its first backup makes the file and that one backup, and the switch stays off.
 
 **Setting, changing or removing the passphrase:** make a new salt and key, or none, replace the stored set in one write, then back up at once. A crash before the write keeps the old set; after it, the new one. Older files still need the old passphrase, or stay open to anybody, until they rotate out. A backup that runs at that moment ends with the set it began with.
 
@@ -966,11 +968,11 @@ The times and boot count of a `send` record (`handed_elapsed`, `handed_uptime`, 
 
 ### `BACKUP` steps (`DATA-30`)
 
-It runs weekly, only while charging, idle and with enough battery, and can be started by hand. A separate job looks once a day, asking only that the battery is not low. It makes a backup when the last good one is more than 10 days old (3 days late) or dated more than a day ahead, was made under another protection, or is no longer in the folder; it tries once a day for the same reason. One is also made at once when backup is turned on, the passphrase changes or a folder is picked, and one more try follows a run that ended with its process. Battery savers may still delay it. Android may stop a job [after about 10 minutes](https://developer.android.com/reference/android/app/job/JobScheduler): the run then counts as failed, for the reason of time, and says that "Back up now" with the app open has no such limit.
+It runs weekly, only while charging, idle and with enough battery, and can be started by hand. A separate job looks once a day, asking only that the battery is not low. It makes a backup when the last good one is more than 10 days old (3 days late) or dated more than a day ahead, was made under another protection, or is no longer in the folder; it tries once a day for the same reason. One is also made at once when backup turns itself on or is turned on, the passphrase changes or a folder is picked, and one more try follows a run that ended with its process. Battery savers may still delay it. Android may stop a job [after about 10 minutes](https://developer.android.com/reference/android/app/job/JobScheduler): the run then counts as failed, for the reason of time, and says that "Back up now" with the app open has no such limit.
 
 | Step | What happens | Saved before it | If the app dies here | Next start |
 |------|--------------|-----------------|----------------------|------------|
-| 1 | Check role, key, folder and free space. No restore or import is running. Missing role, key, folder or room: `PAUSED`; a restore: `WAITING`. After an automatic run the person is told, except for the role and a restore | the operation | Nothing written | Try again |
+| 1 | Check role, key, folder and free space. No restore or import is running. Missing role, key, folder or room: `PAUSED`; a restore: `WAITING`. On Android 8 and 9 a storage permission that is not given is its own reason. After an automatic run the person is told, except for the role, a restore, and that permission as long as no backup was ever made | the operation | Nothing written | Try again |
 | 2 | Choose a name no file has. Record it in `backup_file`, unverified, **before** creating the file | the operation | A record, no file | Drop the record |
 | 3 | Create the file and save its `uri`, and the name it was given, before writing into it. From Android 10, in `Documents`, it is made [pending](https://developer.android.com/reference/android/provider/MediaStore.MediaColumns), so no other app sees it | the record | An empty file known by name | Remove it (by name only if it is empty), drop the record |
 | 4 | Stream records, compressed and encrypted | record with `uri` | A cut-off file | Remove that file; old backups untouched |
@@ -978,10 +980,10 @@ It runs weekly, only while charging, idle and with enough battery, and can be st
 | 6 | Check that no restore runs, make a pending file visible, check the role again. Then, in one step that no stop, switch-off, folder change or restore gets between, set `verified_at`, `digest`, what the file is without, and `needs_answer` if the file holds less than half the messages of the last verified one | the checked file | Not marked | Same as step 5 |
 | 7 | Delete verified backups beyond the newest two, by `seq`, each only when it is certain which file it is, as below. While a record has `needs_answer`, none from before it; the mark moves on as below | `verified_at` | Three files remain | Delete the extra one next run |
 
-- **A removal comes first.** "Delete forever" and the emptying of the bin stop a running backup, which starts again after them, so no new backup holds a message that was just removed. Nothing is deleted unless the backup is stopped. A store that does not answer the first look counts as something to delete; what turns out to be removable only afterwards is removed by a later run **(Proposed)**.
+- **A removal does not wait for a backup, nor stop it.** "Delete forever" and the emptying of the bin go ahead beside a running one. A message the backup has read stays in that file; one removed before it was read, or while its parts were copied, is left out whole and is not counted as unreadable. The next backup is without it. Nothing watches for removals, and no run is made again for one.
 - The file that an unfinished restore reads is not removed by step 7, nor is the one of a restore whose settings are still to be saved.
 - **Old files are tidied after the new backup is good**, until 8 minutes after the run began, and before it only when room is short, then for three minutes at most, so a slow tidy never stands in the way of a backup. The two to be kept are read whole in the same pass and compared with their `digest`; the one just made counts as read. An older one is removed only if its header carries the recorded time and its size is the recorded one, where the folder tells it. In doubt it stays and the status says so; where another file took its place only the record goes.
-- **A phone with no message makes no backup and replaces none.** No alert is raised; the status says there was nothing to back up, and the last good backup keeps its date **(Proposed)**.
+- **A phone with no message makes no backup and replaces none.** No alert is raised; the status says there was nothing to back up, and the last good backup keeps its date.
 - An automatic run asks the switch again at each attempt and before the file is shown.
 - Lack of room in the backup folder and lack of room on the phone to copy a picture are told apart.
 - **The last good file is taken as gone** only when the folder lists all it holds without it, and opening it says not found. It is then not shown, and a new backup is due. In doubt nothing is forgotten.
@@ -989,8 +991,8 @@ It runs weekly, only while charging, idle and with enough battery, and can be st
 - **The app only ever removes a file it has a record of.** Files with no record, such as every backup after a reinstall, are never touched.
 - A run that fails or is stopped removes its own unverified file and record. What a process that ended left is removed at the next start or by the next run.
 - **Reading a store that changes.** The highest ids are noted first. Pages are read in `_id` order, each starting after the last id read, never by position, so a message added or deleted meanwhile cannot make another one be skipped. Messages arriving during a run go into the next one. A page that fails or returns no cursor fails the run.
-- Decisions, lists and settings are read together in one transaction after the last page.
-- After the last page the rows up to the noted ids are counted again. If more are there than were written, the run fails and nothing old is deleted.
+- Decisions, lists and settings are read together in one transaction after the last page. A message that was removed for good after it was read keeps in the file the choices made on it before the run began, so that a binned message is not restored to the inbox. A choice first made during the run on such a message is not in the file.
+- After the last page the rows up to the noted ids are looked at again. One not yet written, such as a newer message given the id of a removed one, is read then. If the store still holds it and does not give it, the run fails and nothing old is deleted.
 - **A sharp drop asks first**: while `needs_answer` is set, the backups from before the drop are kept, and later runs replace only each other, keeping the newest two. When a record with the mark is removed, the mark and the number (`seq`) of the drop move to the next newer record in the same write, so it is never lost with the file. So at most four files are kept while the question waits. The person chooses to keep the old backups (their records are dropped, so the app never removes those files) or to go on (normal removal). Either answer clears the flag.
 
 ## Restore
@@ -1116,10 +1118,10 @@ The fields below follow that page. Whether real files from other tools read well
 | Drafts | In our database, not in Android's store, not in backups |
 | No send result | "Not sure if sent" after 10 minutes |
 | Search tokenizer | Our own text preparation and `simple` |
-| Turning backup on | Off until one tap; no passphrase asked |
+| Turning backup on | On by itself, without a passphrase, once the first import has finished |
 | Passphrase | The person's choice; at least 8 characters |
 | A part the store can no longer read | Left out of a backup, marked and counted |
-| Backup and removal at the same time | The removal stops the backup, which starts again |
+| Backup and removal at the same time | Neither waits; what the backup has read stays in that file |
 | No jump of the clock | Told by time since boot; under a minute is none |
 | Argon2id | 64 MiB, 3 passes, 4 lanes |
 | Libraries | Tink for encryption, Bouncy Castle for Argon2id |
