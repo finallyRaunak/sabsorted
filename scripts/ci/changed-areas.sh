@@ -42,8 +42,8 @@ if [ -n "$base" ] && fork="$(git merge-base "$base" HEAD 2> /dev/null)" &&
                 parser=true
                 app=true
                 ;;
-            # A test of the app compares its theme with these.
-            design/tokens/*) app=true ;;
+            # A test of the app compares its theme and fonts with these.
+            design/tokens/* | design/fonts/*) app=true ;;
             # Nothing is built from these.
             *.md | docs/* | design/* | LICENSE* | .gitignore | .github/dependabot.yml | .github/ISSUE_TEMPLATE/*) ;;
             parser/*)

@@ -13,11 +13,15 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
+
+private val LocalInsideTheme = staticCompositionLocalOf { false }
 
 @Composable
 fun SabSortedTheme(
@@ -27,17 +31,23 @@ fun SabSortedTheme(
     content: @Composable () -> Unit,
 ) {
     val batterySaver = batterySaverOn()
+    val scale = animatorScale()
     val dark = isDark(mode, isSystemInDarkTheme(), batterySaver, Build.VERSION.SDK_INT)
-    val scheme = colourScheme(colour, dark, black)
-    val motion = motionFor(animatorScale(), batterySaver)
-    SystemBarIcons(dark)
+    // Remembered: none of these has equals, so a new one recomposes everything under the theme.
+    val scheme = remember(colour, dark, black) { colourScheme(colour, dark, black) }
+    val tones = remember(scheme, dark) { tonesFor(scheme, dark) }
+    val motion = remember(scale, batterySaver) { motionFor(scale, batterySaver) }
+    val motionScheme = remember(motion) { TweenMotionScheme(motion) }
+    // The window has one pair of bars. A theme inside another one, such as a preview, leaves them alone.
+    if (!LocalInsideTheme.current) SystemBarIcons(dark)
     CompositionLocalProvider(
-        LocalTones provides tonesFor(scheme, dark),
+        LocalInsideTheme provides true,
+        LocalTones provides tones,
         LocalMotion provides motion,
     ) {
         MaterialTheme(
             colorScheme = scheme,
-            motionScheme = TweenMotionScheme(motion),
+            motionScheme = motionScheme,
             shapes = SabSortedShapes,
             typography = SabSortedTypography,
             content = content,

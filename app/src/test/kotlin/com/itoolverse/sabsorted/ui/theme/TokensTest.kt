@@ -156,26 +156,25 @@ class TokensTest {
 
     private fun checkPlaces() {
         ThemeColour.entries.forEach { colour ->
-            listOf(false, true).forEach { black ->
-                val light = colourScheme(colour, dark = false, black = black)
-                with(tonesFor(light, dark = false)) {
-                    assertEquals(light.surfaceContainer, page)
-                    assertEquals(light.surfaceContainerLowest, card)
-                    assertEquals(light.surfaceContainerLowest, bar)
-                    assertEquals(light.surfaceContainerLow, sheet)
-                    assertEquals(light.surfaceContainerLowest, bubble)
-                    assertEquals(light.surfaceContainerLowest, field)
-                    assertEquals(light.surfaceContainerLowest, plainBanner)
-                }
-                val dark = colourScheme(colour, dark = true, black = black)
-                with(tonesFor(dark, dark = true)) {
-                    assertEquals(dark.surfaceContainerLowest, page)
-                    assertEquals(dark.surfaceContainerLow, card)
-                    assertEquals(dark.surfaceContainer, bar)
-                    assertEquals(dark.surfaceContainer, sheet)
-                    assertEquals(dark.surfaceContainerHigh, bubble)
-                    assertEquals(dark.surfaceContainerLow, field)
-                    assertEquals(dark.surfaceContainerHigh, plainBanner)
+            listOf("light", "dark", "black").forEach { mode ->
+                val dark = mode != "light"
+                val scheme = colourScheme(colour, dark, black = mode == "black")
+                val tones = tonesFor(scheme, dark)
+
+                fun check(
+                    place: String,
+                    drawn: Color,
+                    light: Color,
+                    inDark: Color,
+                ) = assertEquals("$place, $colour $mode", if (dark) inDark else light, drawn)
+                with(scheme) {
+                    check("page", tones.page, surfaceContainer, surfaceContainerLowest)
+                    check("card", tones.card, surfaceContainerLowest, surfaceContainerLow)
+                    check("bar", tones.bar, surfaceContainerLowest, surfaceContainer)
+                    check("sheet", tones.sheet, surfaceContainerLow, surfaceContainer)
+                    check("bubble", tones.bubble, surfaceContainerLowest, surfaceContainerHigh)
+                    check("field", tones.field, surfaceContainerLowest, surfaceContainerLow)
+                    check("plainBanner", tones.plainBanner, surfaceContainerLowest, surfaceContainerHigh)
                 }
             }
         }
@@ -262,6 +261,8 @@ class TokensTest {
             check("labelMedium", labelMedium, "--text-nav", regular, body)
             check("bodyLarge", bodyLarge, "--text-name", regular, body)
             check("labelLarge", labelLarge, "--text-body", bold, body)
+            val twoLines = (css.number("--text-name") * tight).roundToInt().sp
+            assertEquals("a name on two lines", twoLines, NameTightLineHeight)
             listOf(
                 displayLarge,
                 displayMedium,

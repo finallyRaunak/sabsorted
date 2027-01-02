@@ -125,8 +125,9 @@ detekt {
 // Some unit tests read these sources themselves. Declared so that editing one reruns them.
 tasks.withType<Test>().configureEach {
     val manifests = listOf("main", "play", "debug").map { "src/$it/AndroidManifest.xml" }
+    val design = listOf("tokens", "fonts").map { rootProject.file("design/$it") }
     inputs
-        .files(manifests, "src/main/res/xml", "schemas", rootProject.file("design/tokens"))
+        .files(manifests, "src/main/res/xml", "schemas", design)
         .withPropertyName("sourcesReadByTests")
         .withPathSensitivity(PathSensitivity.RELATIVE)
 }

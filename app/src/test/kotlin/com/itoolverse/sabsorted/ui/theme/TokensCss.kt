@@ -6,6 +6,12 @@ import kotlin.math.roundToInt
 
 private const val PATH = "design/tokens/tokens.css"
 
+/** A file by its path from the repository's root, which is above the directory the tests run in. */
+internal fun repositoryFile(path: String): File =
+    generateSequence(File("").absoluteFile) { it.parentFile }
+        .map { File(it, path) }
+        .first { it.isFile }
+
 /** design/tokens/tokens.css, read the way a browser applies it to the page or to one colour picker dot. */
 internal class TokensCss private constructor(
     private val rules: List<Rule>,
@@ -81,11 +87,7 @@ internal class TokensCss private constructor(
         private val DECLARATION = Regex("""(--[\w-]+)\s*:\s*([^;]+);""")
 
         fun load(): TokensCss {
-            val file =
-                generateSequence(File("").absoluteFile) { it.parentFile }
-                    .map { File(it, PATH) }
-                    .first { it.isFile }
-            val text = file.readText().replace(COMMENT, "").replace(AT_RULE, "")
+            val text = repositoryFile(PATH).readText().replace(COMMENT, "").replace(AT_RULE, "")
             val rules =
                 BLOCK.findAll(text).flatMap { block ->
                     val values =
