@@ -81,4 +81,8 @@
     <string name="lab_gallery_no_offers">कोई ऑफ़र नहीं</string>
     <string name="lab_gallery_no_offers_text">ऑफ़र यहाँ रहते हैं, बाकी संदेशों से अलग।</string>
     <string name="lab_gallery_yesterday">कल</string>
+    <string name="lab_gallery_hard">मुश्किल मामले</string>
+    <string name="lab_gallery_hard_long_name">लंबा नाम</string>
+    <string name="lab_gallery_hard_empty">बिना शब्दों का संदेश</string>
+    <string name="lab_gallery_hard_breaks">कई पंक्तियों वाला संदेश</string>
 </resources>

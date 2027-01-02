@@ -1,6 +1,10 @@
 package com.itoolverse.sabsorted.lab.gallery
 
 import android.app.Application
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -43,8 +47,22 @@ class BarSemanticsScreenshotTest {
     val compose = createComposeRule()
 
     private val labels = listOf("All", "People", "Money", "Orders", "More")
-    private val hindi = listOf("सभी", "लोग", "पैसे", "ऑर्डर", "और")
-    private val selecting = listOf("पढ़ा", "आर्काइव", "पिन", "हटाएँ", "और")
+    private val tabs =
+        listOf(
+            R.string.lab_gallery_tab_all,
+            R.string.lab_gallery_tab_people,
+            R.string.lab_gallery_tab_money,
+            R.string.lab_gallery_tab_orders,
+            R.string.lab_gallery_tab_more,
+        )
+    private val actions =
+        listOf(
+            R.string.lab_gallery_act_read,
+            R.string.lab_gallery_act_archive,
+            R.string.lab_gallery_act_pin,
+            R.string.lab_gallery_act_delete,
+            R.string.lab_gallery_act_more,
+        )
     private val tapped = mutableListOf<Int>()
 
     private fun items(names: List<String>) =
@@ -86,16 +104,35 @@ class BarSemanticsScreenshotTest {
 
     @Test
     @Config(qualifiers = "+hi", fontScale = 2f)
-    fun `tab labels fit in Hindi with the largest text`() {
-        compose.setContent { SabSortedTheme { BottomBar(items(hindi), 4, {}) } }
-        assertAllFit(hindi)
-    }
+    fun `labels fit in Hindi with the largest text`() = assertBothFit()
 
     @Test
-    @Config(qualifiers = "+hi", fontScale = 2f)
-    fun `selection labels fit in Hindi with the largest text`() {
-        compose.setContent { SabSortedTheme { SelectionBar(items(selecting), {}) } }
-        assertAllFit(selecting)
+    @Config(qualifiers = "w320dp-h640dp-xhdpi", fontScale = 2f)
+    fun `labels fit on a narrow screen`() = assertBothFit()
+
+    @Test
+    @Config(qualifiers = "hi-w320dp-h640dp-xhdpi", fontScale = 2f)
+    fun `labels fit on a narrow screen in Hindi`() = assertBothFit()
+
+    private fun assertBothFit() {
+        val tabNames = mutableListOf<String>()
+        val actionNames = mutableListOf<String>()
+        var selecting by mutableStateOf(false)
+        compose.setContent {
+            val read = (if (selecting) actions else tabs).map { stringResource(it) }
+            (if (selecting) actionNames else tabNames).apply {
+                clear()
+                addAll(read)
+            }
+            SabSortedTheme {
+                if (selecting) SelectionBar(items(read), {}) else BottomBar(items(read), 4, {})
+            }
+        }
+        compose.waitForIdle()
+        assertAllFit(tabNames)
+        selecting = true
+        compose.waitForIdle()
+        assertAllFit(actionNames)
     }
 
     // Not hasVisualOverflow: the layout handed to tests is as wide as the room, and a Text only as wide as its

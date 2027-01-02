@@ -49,6 +49,11 @@ def _sms_of(tags):
 
 
 class MsgDevice(Bench):
+    # Backup is on by default, and a run of its own would add files and calls to what a proof counts: the Lab
+    # switches it off before the app holds the role. None leaves it as a fresh install has it.
+    first_command = "bkp-off"
+    install_flags = ("-g",)
+
     def __init__(self, device, verdict, apk=APK, **timing):
         super().__init__(device, verdict, 0, **timing)
         self.apk = apk
@@ -71,12 +76,17 @@ class MsgDevice(Bench):
         if fresh or not self.ask("pm path %s || true" % PKG).strip():
             # Uninstalled first: a part of the app switched on or off by an earlier build stays so otherwise.
             self.shell("pm uninstall %s >/dev/null 2>&1 || true" % PKG)
-            self.device._adb("install", "-g", str(self.apk), timeout=600)
+            self.device._adb("install", *self.install_flags, str(self.apk), timeout=600)
         self.stop_dialers()
         self.shell("logcat -G 8M")
         self.shell("svc power stayon true")
         self.shell("appops set com.android.shell WRITE_SMS allow")
         self.grant()
+        if fresh and self.first_command:
+            answer = "files/lab/backupflow/%s.json" % self.first_command
+            self.device.command(self.first_command)
+            self.wait(lambda: self.ask_app("sh -c 'ls %s 2>/dev/null || true'" % answer).strip(), 60,
+                      self.first_command)
         self.give_role(PKG)
         self.unlock()
         self.open_app()

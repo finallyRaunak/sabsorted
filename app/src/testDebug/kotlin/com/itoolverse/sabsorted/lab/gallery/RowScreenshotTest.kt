@@ -13,4 +13,7 @@ import org.robolectric.annotation.GraphicsMode
 class RowScreenshotTest {
     @Test
     fun rows() = GalleryShot().capture("rows") { RowSamples() }
+
+    @Test
+    fun hard() = GalleryShot().capture("hard") { HardSamples() }
 }

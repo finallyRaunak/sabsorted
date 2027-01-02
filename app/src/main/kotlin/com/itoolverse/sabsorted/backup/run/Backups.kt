@@ -12,6 +12,9 @@ enum class BackupProblem {
     NO_KEY,
     NO_FOLDER,
 
+    /** Android 8 and 9: the storage permission, which Documents needs there, is not given. */
+    NEEDS_PERMISSION,
+
     /** No room where the backup is to go. */
     LOW_STORAGE,
 
@@ -96,6 +99,11 @@ data class BackupStatus(
     val tooLong: Int? = null,
     /** Rules, list entries and chats the last backup is without, as a restore would not take them. */
     val choicesLeftOut: Int? = null,
+    /**
+     * Never on yet, and it will turn itself on: a page shows the switch as on, and [Backups.turnOff] switches it
+     * off before that.
+     */
+    val willTurnOn: Boolean = false,
 )
 
 interface Backups {
@@ -125,7 +133,7 @@ interface Backups {
      *
      * A call into the store or the folder that never returns cannot be ended. The run that made it then keeps
      * its turn: no new backup starts, and [setPassphrase], [removePassphrase], [answerDrop] and whatever stops
-     * a run first (removals, a restore) wait for it, until the process ends.
+     * a run first (a restore) wait for it, until the process ends.
      */
     suspend fun useFolder(tree: Uri): Boolean
 
