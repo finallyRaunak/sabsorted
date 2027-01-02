@@ -47,6 +47,10 @@ sealed interface AvatarLook {
         override fun hashCode() = name.hashCode()
     }
 
+    /**
+     * [name] gives the initial and the colour: the brand's name, or the sender code without its operator, so that
+     * one sender looks the same whichever network carried the message.
+     */
     class Business(
         val name: String,
         val logo: BrandLogo? = null,

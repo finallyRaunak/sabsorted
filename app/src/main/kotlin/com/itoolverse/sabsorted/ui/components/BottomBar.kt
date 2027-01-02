@@ -45,11 +45,19 @@ import com.itoolverse.sabsorted.ui.theme.Space
 import com.itoolverse.sabsorted.ui.theme.motion
 import com.itoolverse.sabsorted.ui.theme.tones
 
+/** One place in a bar. Remember the list of them: a new list is drawn again. */
 class BarItem(
     @DrawableRes val icon: Int,
     val label: String,
     val testTag: String,
-)
+) {
+    // By hand, not a data class: the text must not turn up in toString().
+    override fun equals(other: Any?) =
+        this === other ||
+            (other is BarItem && icon == other.icon && label == other.label && testTag == other.testTag)
+
+    override fun hashCode() = listOf(icon, label, testTag).hashCode()
+}
 
 /** The app's tabs. Tapping the open one again also calls [onOpen]. */
 @Composable

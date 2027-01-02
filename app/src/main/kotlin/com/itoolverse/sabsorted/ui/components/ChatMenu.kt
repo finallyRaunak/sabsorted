@@ -24,7 +24,10 @@ import androidx.compose.ui.res.painterResource
 import com.itoolverse.sabsorted.ui.theme.Size
 import com.itoolverse.sabsorted.ui.theme.Space
 
-/** One choice in a menu. [label] says what it does now, such as "Mute" or "Unmute". */
+/**
+ * One choice in a menu. [label] says what it does now, such as "Mute" or "Unmute".
+ * Remember the list of them: a new list is drawn again.
+ */
 class MenuEntry(
     @DrawableRes val icon: Int,
     val label: String,

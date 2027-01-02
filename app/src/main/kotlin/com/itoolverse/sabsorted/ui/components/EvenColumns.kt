@@ -16,7 +16,7 @@ internal fun columnsThatFit(
 
 /**
  * Equal columns, as many of [choices] as keep every word whole: with large text there are fewer, never a word
- * broken in two. Cells of a row are equally high.
+ * broken in two. Cells of a row are equally high. With no limit to the width, it takes the most columns.
  */
 @Composable
 internal fun EvenColumns(
@@ -26,7 +26,13 @@ internal fun EvenColumns(
     content: @Composable () -> Unit,
 ) = Layout(content, modifier) { measurables, constraints ->
     val space = gap.roundToPx()
-    val width = constraints.maxWidth
+    val width =
+        if (constraints.hasBoundedWidth) {
+            constraints.maxWidth
+        } else {
+            val cell = measurables.maxOfOrNull { it.maxIntrinsicWidth(Constraints.Infinity) } ?: 0
+            cell * choices.first() + space * (choices.first() - 1)
+        }
     // The narrowest a text can be without breaking a word is its longest word.
     val widest = measurables.maxOfOrNull { it.minIntrinsicWidth(Constraints.Infinity) } ?: 0
     val columns = columnsThatFit(choices, widest, width, space)

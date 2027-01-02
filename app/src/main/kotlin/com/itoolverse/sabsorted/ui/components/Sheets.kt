@@ -23,12 +23,14 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -51,9 +53,15 @@ import kotlinx.coroutines.launch
 private val sheetShape: CornerBasedShape
     @Composable get() = MaterialTheme.shapes.extraLarge.copy(bottomStart = ZeroCornerSize, bottomEnd = ZeroCornerSize)
 
+// How a choice in a sheet is made. In the real sheet, once for each time it is shown.
+private val LocalChoice = staticCompositionLocalOf<(choice: () -> Unit) -> Unit> { { choice -> choice() } }
+
 /**
  * A sheet from the bottom. Back, a tap outside, its handle and [content]'s `close` all end in [onDismiss], after
  * which the caller stops showing it. It opens whole and scrolls where the screen is too low for it.
+ *
+ * Taps can still land while it slides away. `close` counts once for each time the sheet is shown, and so does a
+ * pick in [SheetTiles] or [SimChoice]. Any other button in [content] can be tapped twice.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -65,13 +73,24 @@ fun ActionSheet(
 ) {
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
+    val closing = remember { booleanArrayOf(false) }
+    val chosen = remember { booleanArrayOf(false) }
     val close: () -> Unit = {
-        scope
-            .launch { state.hide() }
-            .invokeOnCompletion { if (state.targetValue == SheetValue.Hidden) onDismiss() }
+        if (!closing[0]) {
+            closing[0] = true
+            // A touch can stop the hiding: the sheet is done with all the same.
+            scope.launch { state.hide() }.invokeOnCompletion { onDismiss() }
+        }
+    }
+    val choose: (() -> Unit) -> Unit = { choice ->
+        if (!chosen[0]) {
+            chosen[0] = true
+            choice()
+        }
     }
     ModalBottomSheet(
-        onDismissRequest = onDismiss,
+        // While closing, the end of the hiding calls it.
+        onDismissRequest = { if (!closing[0]) onDismiss() },
         modifier = modifier.testTag(testTag),
         sheetState = state,
         shape = sheetShape,
@@ -86,7 +105,9 @@ fun ActionSheet(
         contentWindowInsets = { WindowInsets.safeDrawing },
     ) {
         // Only the real sheet scrolls: one drawn in place may stand in a page that does.
-        SheetBody(Modifier.verticalScroll(rememberScrollState())) { content(close) }
+        SheetBody(Modifier.verticalScroll(rememberScrollState())) {
+            CompositionLocalProvider(LocalChoice provides choose) { content(close) }
+        }
     }
 }
 
@@ -141,7 +162,7 @@ fun SheetTitle(
     style = MaterialTheme.typography.titleLarge,
 )
 
-/** A place that a sheet leads to. */
+/** A place that a sheet leads to. Remember the list of them: a new list is drawn again. */
 class SheetTile(
     @DrawableRes val icon: Int,
     val label: String,
@@ -170,6 +191,7 @@ fun SheetTiles(
     modifier = modifier.fillMaxWidth(),
 ) {
     val colours = MaterialTheme.colorScheme
+    val choose = LocalChoice.current
     tiles.forEachIndexed { index, tile ->
         val open = index == current
         val ink = if (open) colours.onSecondaryContainer else colours.onSurface
@@ -179,7 +201,7 @@ fun SheetTiles(
                     .testTag(tile.testTag)
                     .clip(MaterialTheme.shapes.large)
                     .background(if (open) colours.secondaryContainer else MaterialTheme.tones.sheet)
-                    .clickable(role = Role.Button) { onPick(index) }
+                    .clickable(role = Role.Button) { choose { onPick(index) } }
                     // Only the open one says so: "not selected" would be read on every other tile.
                     .semantics { if (open) selected = true }
                     .heightIn(min = Size.touch + Space.s8)
@@ -192,14 +214,18 @@ fun SheetTiles(
                 text = tile.label,
                 color = ink,
                 style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Medium,
+                // Heavier as well as coloured, so that colour is not the only sign.
+                fontWeight = if (open) FontWeight.SemiBold else FontWeight.Medium,
                 textAlign = TextAlign.Center,
             )
         }
     }
 }
 
-/** A SIM in the phone: its slot, counted from 1, and the network's name for it. */
+/**
+ * A SIM in the phone: its slot, counted from 1, and the network's name for it.
+ * Remember the list of them: a new list is drawn again.
+ */
 class SimOption(
     val slot: Int,
     val carrier: String,
@@ -220,12 +246,13 @@ fun ColumnScope.SimChoice(
     onChoose: (Int) -> Unit,
 ) {
     SheetTitle(stringResource(R.string.component_sim_question))
+    val choose = LocalChoice.current
     Column(Modifier.selectableGroup()) {
         sims.forEach { sim ->
             RadioRow(
                 title = stringResource(R.string.component_sim_slot, sim.slot),
                 selected = sim.slot == chosen,
-                onSelect = { onChoose(sim.slot) },
+                onSelect = { choose { onChoose(sim.slot) } },
                 icon = R.drawable.ic_card_sim,
                 note = oneLine(sim.carrier).ifEmpty { null },
                 testTag = sim.testTag,

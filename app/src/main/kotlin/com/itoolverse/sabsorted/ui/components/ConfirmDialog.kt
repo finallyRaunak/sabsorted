@@ -37,6 +37,9 @@ import com.itoolverse.sabsorted.ui.theme.motion
 /**
  * A choice to make before going on. Back and a tap outside cancel. The keyboard starts on Cancel, so that what
  * cannot be undone is never one key press away.
+ *
+ * [onConfirm] runs at most once for each time the dialog is shown. The caller closes it, also after the action
+ * failed: one that stays open has a confirm button that does nothing.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
