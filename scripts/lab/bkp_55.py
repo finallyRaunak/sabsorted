@@ -81,6 +81,8 @@ def prepared_store(bench, sms, mms, size=0):
     """Messages in the store, and the app gone again."""
     install(bench, "bkp-off")
     last.empty_store(bench)
+    # On screen: Android 17 ends a background process that writes this many rows.
+    bench.open_lab()
     last.seed(bench, sms, mms, size)
     bench.shell("pm uninstall %s >/dev/null 2>&1 || true" % PKG)
     wipe_folder(bench)
@@ -110,7 +112,7 @@ def default(bench):
     rows = Counter(row["msg"] for row in bench.sms_rows("type=1"))
     alerted = {msgparse.tag_row(p.tag) for p in msgparse.enqueued(bench.events()) if msgparse.tag_row(p.tag)}
     ids = {row["msg"]: int(row["_id"]) for row in bench.sms_rows("type=1")}
-    say("codes %d: lost %d, doubled %d, alerted %d; other alerts posted %s; crashes %d; marker files %d; on %s" % (
+    say("codes %d: lost %d, doubled %d, alerted %d; other alerts posted %s; crashes %d; files %d; on %s" % (
         len(sent), sum(not rows[n] for n in sent), sum(rows[n] > 1 for n in sent),
         sum(any(row == ids.get(n) for _, row in alerted) for n in sent), others_posted(bench), bench.crashes(),
         len(files(bench)), found["on"]))
@@ -195,6 +197,7 @@ def removal(bench):
     install(bench, "bkp-off")
     last.empty_store(bench)
     wipe_folder(bench)
+    bench.open_lab()
     last.seed(bench, 3000, 20, 100_000)
     bench.start_app_data()
     before = bkp_strict.read(bench)
