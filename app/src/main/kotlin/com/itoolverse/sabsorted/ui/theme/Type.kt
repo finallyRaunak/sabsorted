@@ -20,6 +20,9 @@ val PlexDevanagari =
 /** Bottom bar labels stop growing with the phone's text size here, so that they fit. */
 const val NAV_TEXT_MAX_SCALE = 1.15f
 
+/** For a name on two lines, such as a settings row, in place of titleMedium's line height. */
+val NameTightLineHeight = 21.sp
+
 // Material's styles with the font, so that the ones the design does not name have it too.
 private val Base = Typography(fontFamily = PlexDevanagari)
 

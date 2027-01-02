@@ -55,8 +55,15 @@ private fun pairs(look: Look): List<Triple<String, Color, Color>> =
             }
         val tags =
             with(look.tones) {
-                listOf(out, credit, due, code, order, neutral, warn)
-                    .mapIndexed { index, tone -> Triple("tag $index", tone.ink, tone.fill) }
+                mapOf(
+                    "out" to out,
+                    "credit" to credit,
+                    "due" to due,
+                    "code" to code,
+                    "order" to order,
+                    "neutral" to neutral,
+                    "warn" to warn,
+                ).map { (name, tone) -> Triple("$name tag", tone.ink, tone.fill) }
             }
         val senders =
             look.tones.senders.mapIndexed { index, sender ->
