@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Message bubble. The first one is spoken before a sent message. -->
+    <string name="component_you">You</string>
+    <string name="component_message_options">Message options</string>
+    <string name="component_message_empty">Empty message</string>
+    <!-- Spoken before a link that cannot be tapped. -->
+    <string name="component_link_off">Switched-off link:</string>
+    <string name="component_time_sim">%1$s, SIM %2$d</string>
+    <string name="component_sending">Sending</string>
+    <string name="component_sent">Sent</string>
+    <string name="component_delivered">Delivered</string>
+    <string name="component_not_delivered">Sent, but the network could not deliver it</string>
+    <string name="component_not_sent">Not sent</string>
+    <string name="component_not_sure">Not sure if sent</string>
+    <string name="component_retry">Tap to try again</string>
+    <string name="component_retry_reason">%1$s. Tap to try again</string>
+    <string name="component_send_again">Send again</string>
+    <string name="component_undo">Undo</string>
+
+    <!-- Message box. -->
+    <string name="component_message_hint">Message</string>
+    <string name="component_add_picture">Add a picture</string>
+    <string name="component_picture_message">Picture message</string>
+    <string name="component_remove_picture">Remove picture</string>
+    <string name="component_send">Send</string>
+    <string name="component_sim">SIM %1$d</string>
+    <string name="component_change_sim">Change SIM</string>
+    <!-- The SIM button when the chat\'s SIM is not in the phone, and what is spoken for it. -->
+    <string name="component_choose">Choose</string>
+    <string name="component_choose_sim">Choose a SIM</string>
+    <plurals name="component_sms_count">
+        <item quantity="one">%1$d left, %2$d SMS</item>
+        <item quantity="other">%1$d left, %2$d SMS</item>
+    </plurals>
+    <string name="component_cannot_reply">This sender can’t receive replies</string>
+</resources>

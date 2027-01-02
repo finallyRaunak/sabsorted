@@ -52,9 +52,12 @@ internal fun GalleryScreen(
         GallerySection(R.string.lab_gallery_bar) { BarSamples() }
         GallerySection(R.string.lab_gallery_fab) { FloatingSamples() }
         GallerySection(R.string.lab_gallery_rows) { RowSamples() }
+        GallerySection(R.string.lab_gallery_avatars) { AvatarSamples() }
         GallerySection(R.string.lab_gallery_tags) { TagSamples() }
         GallerySection(R.string.lab_gallery_delivery) { DeliverySamples() }
         GallerySection(R.string.lab_gallery_code) { CodeSamples() }
+        GallerySection(R.string.lab_gallery_bubbles) { BubbleSamples() }
+        GallerySection(R.string.lab_gallery_box) { ComposerSamples() }
         GallerySection(R.string.lab_gallery_control_buttons) { ButtonSamples() }
         GallerySection(R.string.lab_gallery_control_fields) { FieldSamples() }
         GallerySection(R.string.lab_gallery_control_chips) { ChipSamples() }
