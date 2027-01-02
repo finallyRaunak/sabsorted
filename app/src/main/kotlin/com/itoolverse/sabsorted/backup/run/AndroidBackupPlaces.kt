@@ -11,6 +11,13 @@ import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
 
+/** Documents is reached by the storage permission before Android 10, and a picked folder never is. */
+internal fun isStoragePermissionNeeded(
+    sdk: Int,
+    isPicked: Boolean,
+    isAllowed: Boolean,
+): Boolean = sdk < Build.VERSION_CODES.Q && !isPicked && !isAllowed
+
 /**
  * [BackupPlaces] over Android. New files go to the picked folder when there is one; a file made earlier is found
  * by its own address, wherever it is. Nothing here throws, except that reading and writing a stream may.
@@ -48,6 +55,10 @@ class AndroidBackupPlaces(
         }
 
     override fun isReady() = quietly { current.isReady() } == true
+
+    // Where it cannot be told whether a folder was picked, that is not what is said to be wrong.
+    override fun needsPermission() =
+        isStoragePermissionNeeded(Build.VERSION.SDK_INT, quietly { picked.isPicked } != false, isStorageAllowed())
 
     override fun create(name: String) = quietly { current.create(name) }
 

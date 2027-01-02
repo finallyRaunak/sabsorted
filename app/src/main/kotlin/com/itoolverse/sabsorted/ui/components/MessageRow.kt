@@ -17,6 +17,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -56,6 +57,9 @@ fun MessageRow(
     below: (@Composable () -> Unit)? = null,
 ) {
     val colours = MaterialTheme.colorScheme
+    val shownName = remember(name) { oneLine(name) }
+    val shownSnippet = remember(snippet) { oneLine(snippet) }
+    val longPress = if (selected) R.string.component_deselect else R.string.component_select
     Row(
         modifier =
             modifier
@@ -65,16 +69,16 @@ fun MessageRow(
                 .combinedClickable(
                     onClick = onClick,
                     onLongClick = onLongClick,
-                    onLongClickLabel = stringResource(R.string.component_select),
+                    onLongClickLabel = stringResource(longPress),
                 ).semantics { if (selected) this.selected = true }
                 .padding(horizontal = Space.s4, vertical = Space.s3),
         horizontalArrangement = Arrangement.spacedBy(Space.s3),
     ) {
         Avatar(avatar, selected = selected)
         Column(Modifier.weight(1f)) {
-            NameLine(name, time, unread, pinned, muted)
+            NameLine(shownName, time, unread, pinned, muted)
             Text(
-                text = snippet,
+                text = shownSnippet,
                 color = if (unread) colours.onSurface else colours.onSurfaceVariant,
                 style = MaterialTheme.typography.bodyMedium,
                 maxLines = 1,
@@ -103,40 +107,46 @@ private fun NameLine(
 ) {
     val colours = MaterialTheme.colorScheme
     // The name's words carry what the dot and the icons show, so that they are said right after it.
-    val said =
+    val states =
         listOfNotNull(
-            name,
             stringResource(R.string.component_unread).takeIf { unread },
             stringResource(R.string.component_muted).takeIf { muted },
             stringResource(R.string.component_pinned).takeIf { pinned },
         )
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(Space.s2),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = name,
-            modifier =
-                Modifier
-                    .weight(1f)
-                    .semantics { if (said.size > 1) contentDescription = said.joinToString(", ") },
-            color = colours.onSurface,
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = if (unread) FontWeight.SemiBold else FontWeight.Medium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        if (muted) StateIcon(R.drawable.ic_bell_off)
-        if (pinned) StateIcon(R.drawable.ic_pin)
-        Text(
-            text = time,
-            color = if (unread) colours.primary else colours.onSurfaceVariant,
-            style = MaterialTheme.typography.bodySmall,
-            fontWeight = if (unread) FontWeight.SemiBold else FontWeight.Normal,
-            maxLines = 1,
-        )
-        if (unread) Box(Modifier.size(Size.dot).background(colours.primary, CircleShape))
-    }
+    val said = (listOf(name).filter(String::isNotEmpty) + states).joinToString(", ")
+    NameAndEnd(
+        gap = Space.s2,
+        name = {
+            Text(
+                text = name,
+                modifier = Modifier.semantics { if (states.isNotEmpty()) contentDescription = said },
+                color = colours.onSurface,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = if (unread) FontWeight.SemiBold else FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        },
+        end = {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(Space.s2),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (muted) StateIcon(R.drawable.ic_bell_off)
+                if (pinned) StateIcon(R.drawable.ic_pin)
+                Text(
+                    text = time,
+                    // Measured after the icons and the dot, so that it cannot push them off.
+                    modifier = Modifier.weight(1f, fill = false),
+                    color = if (unread) colours.primary else colours.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = if (unread) FontWeight.SemiBold else FontWeight.Normal,
+                    maxLines = 1,
+                )
+                if (unread) Box(Modifier.size(Size.dot).background(colours.primary, CircleShape))
+            }
+        },
+    )
 }
 
 @Composable

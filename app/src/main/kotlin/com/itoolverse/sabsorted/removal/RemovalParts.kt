@@ -40,7 +40,6 @@ class RemovalParts(
     val downloads: DownloadEnder,
     val sends: RemovalSends,
     val removeAlert: (AlertKey) -> Unit,
-    val backups: BackupPause,
     /** Whether a restore or import is not finished. */
     val isRestoring: suspend () -> Boolean,
     val clock: ClockWatch,

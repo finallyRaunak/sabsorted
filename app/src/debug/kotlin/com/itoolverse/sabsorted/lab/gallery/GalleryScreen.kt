@@ -63,6 +63,7 @@ internal fun GalleryScreen(
         GallerySection(R.string.lab_gallery_control_arrange) { ArrangeSamples() }
         GallerySection(R.string.lab_gallery_empty) { EmptySamples() }
         GallerySection(R.string.lab_gallery_small) { SmallSamples() }
+        GallerySection(R.string.lab_gallery_hard) { HardSamples() }
     }
 }
 

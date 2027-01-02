@@ -20,6 +20,7 @@ import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
@@ -159,6 +160,58 @@ class FloatingSemanticsScreenshotTest {
         compose.onNodeWithTag(TOP).performClick()
         compose.mainClock.advanceTimeByFrame()
         compose.runOnIdle { assertEquals(0, list.firstVisibleItemIndex) }
+    }
+
+    private fun tapBoth() {
+        compose.onNodeWithTag(SEARCH).performClick()
+        compose.onNodeWithTag(WRITE).performClick()
+        compose.mainClock.advanceTimeByFrame()
+    }
+
+    private fun untilSearchShows() =
+        compose.mainClock.advanceTimeUntil(timeoutMillis = 5000) {
+            compose.onAllNodesWithTag(SEARCH).fetchSemanticsNodes().isNotEmpty()
+        }
+
+    private fun assertDeafForAMoment() {
+        tapBoth()
+        compose.mainClock.advanceTimeBy(300)
+        tapBoth()
+        compose.runOnIdle { assertEquals(emptyList<String>(), taps) }
+        compose.mainClock.advanceTimeBy(200)
+        tapBoth()
+        compose.runOnIdle { assertEquals(listOf("search", "write"), taps) }
+    }
+
+    @Test
+    fun `when the wait ends, taps do nothing for a moment`() {
+        show(rows = 100)
+        compose.mainClock.autoAdvance = false
+        scrollDown(2000f)
+        untilSearchShows()
+        assertDeafForAMoment()
+    }
+
+    @Test
+    fun `after go to top, taps do nothing for a moment`() {
+        show(rows = 100)
+        compose.mainClock.autoAdvance = false
+        scrollDown(2000f)
+        compose.onNodeWithTag(TOP).performClick()
+        untilSearchShows()
+        assertDeafForAMoment()
+    }
+
+    @Test
+    fun `with no movements the buttons change places at once`() {
+        show(rows = 100, motion = Motion(0, 0))
+        compose.mainClock.autoAdvance = false
+        scrollDown(2000f)
+        compose.onNodeWithTag(TOP).performClick()
+        repeat(3) { compose.mainClock.advanceTimeByFrame() }
+        val soon = compose.onNodeWithTag(SEARCH).fetchSemanticsNode().positionInRoot
+        compose.mainClock.advanceTimeBy(1000)
+        assertEquals(compose.onNodeWithTag(SEARCH).fetchSemanticsNode().positionInRoot, soon)
     }
 
     @Test

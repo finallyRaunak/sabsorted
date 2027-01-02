@@ -129,8 +129,8 @@ class TopBarSemanticsScreenshotTest {
 
     @Test
     fun `a long name and line about it each take one line with an ellipsis`() {
-        val name = "Nila Bank ".repeat(6)
-        val about = "VM-NILABK-S ".repeat(6)
+        val name = "Nila Bank ".repeat(6).trim()
+        val about = "VM-NILABK-S ".repeat(6).trim()
         showChat(name, about)
         listOf(name, about).forEach {
             val layouts = mutableListOf<TextLayoutResult>()
@@ -140,6 +140,25 @@ class TopBarSemanticsScreenshotTest {
             assertTrue(layouts.single().isLineEllipsized(0))
         }
         assertControl("test_more", "More options")
+    }
+
+    // A text that ends in an ellipsis is clipped to its own box, so that box must hold the marks above and below.
+    @Test
+    fun `a name that ends in an ellipsis keeps the font's room for its marks`() {
+        val name = "हूँ कूँ ".repeat(10).trim()
+        showChat(name, "Mobile")
+        val layouts = mutableListOf<TextLayoutResult>()
+        val text = compose.onNodeWithText(name, useUnmergedTree = true).fetchSemanticsNode()
+        text.config[SemanticsActions.GetTextLayoutResult].action!!(layouts)
+        assertTrue(layouts.single().isLineEllipsized(0))
+        // 16 sp Plex Devanagari stands about 24.5 dp tall; the line in the design is 21.
+        assertTrue("the box is ${layouts.single().size.height} px", layouts.single().size.height >= 48)
+    }
+
+    @Test
+    fun `line breaks and runs of spaces in a name and the line about it are one space`() {
+        showChat("\n Nila \n\n  Bank ", "VM-NILABK-S\r\n\u00A0sender")
+        node("component_top_bar_sender").assertTextEquals("Nila Bank", "VM-NILABK-S sender")
     }
 
     @Test

@@ -113,4 +113,11 @@
     <string name="lab_gallery_code_nila" translatable="false">VM-NILABK-S</string>
     <string name="lab_gallery_match" translatable="false">Debited at Green Leaf Cafe</string>
     <string name="lab_gallery_match_found" translatable="false">Green Leaf</string>
+    <string name="lab_gallery_hard">Hard cases</string>
+    <string name="lab_gallery_hard_long_name">A long name</string>
+    <string name="lab_gallery_hard_empty">A message with no words</string>
+    <string name="lab_gallery_hard_breaks">A message with line breaks</string>
+    <string name="lab_gallery_hard_name" translatable="false">Bharat Cooperative Savings and Credit Society of North Bengal</string>
+    <string name="lab_gallery_hard_nothing" translatable="false"></string>
+    <string name="lab_gallery_hard_lines" translatable="false">\nDear customer,\n\nyour statement is ready</string>
 </resources>

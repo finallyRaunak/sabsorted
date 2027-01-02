@@ -19,6 +19,7 @@ private val REST_AT_TOP = ListMovement(moving = false, atTop = true)
 private val MOVING_AT_TOP = ListMovement(moving = true, atTop = true)
 private val MOVING = ListMovement(moving = true, atTop = false)
 private val REST = ListMovement(moving = false, atTop = false)
+private val DRAGGING = ListMovement(moving = true, atTop = false, dragged = true)
 
 class GoTopRuleTest {
     private val rule = GoTopRule()
@@ -93,31 +94,73 @@ class GoTopRuleTest {
             assertShows(RETURNING)
         }
 
+    // The three ways that search and write come back where go to top was.
+
     @Test
-    fun `a tap on go to top takes the list up and go to top leaves at the top`() =
+    fun `after a tap on go to top they ignore taps for a moment at the top`() =
         test {
             now(MOVING)
             now(REST)
             wait(500)
+            rule.tapped()
             now(MOVING)
             assertShows(GO_TOP)
             now(MOVING_AT_TOP)
             assertShows(RETURNING)
             now(REST_AT_TOP)
-            wait(400)
+            wait(399)
+            assertShows(RETURNING)
+            wait(1)
             assertShows(ACTIONS)
             wait(5000)
             assertShows(ACTIONS)
         }
 
     @Test
-    fun `a jump to the top with no movement also hides it`() =
+    fun `a tap with no movements, which jumps, does the same`() =
         test {
             now(MOVING)
             now(REST)
+            rule.tapped()
             now(REST_AT_TOP)
             assertShows(RETURNING)
             wait(400)
+            assertShows(ACTIONS)
+        }
+
+    @Test
+    fun `reaching the top by hand gives search and write back at once`() =
+        test {
+            now(DRAGGING)
+            now(MOVING_AT_TOP)
+            assertShows(ACTIONS)
+            now(MOVING)
+            now(REST)
+            wait(500)
+            now(DRAGGING)
+            now(MOVING_AT_TOP)
+            assertShows(ACTIONS)
+        }
+
+    @Test
+    fun `a finger that takes over from go to top counts as by hand`() =
+        test {
+            now(MOVING)
+            rule.tapped()
+            now(DRAGGING)
+            now(MOVING_AT_TOP)
+            assertShows(ACTIONS)
+        }
+
+    @Test
+    fun `a tap is forgotten once they are back`() =
+        test {
+            now(MOVING)
+            rule.tapped()
+            now(REST_AT_TOP)
+            wait(400)
+            now(MOVING)
+            now(MOVING_AT_TOP)
             assertShows(ACTIONS)
         }
 

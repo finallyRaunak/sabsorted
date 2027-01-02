@@ -31,7 +31,7 @@ fun initialOf(name: String): String? {
 }
 
 // Not BreakIterator: before Android 15 it cuts a conjunct such as श्री after its virama, leaving a half sign.
-private fun clusterEnd(
+internal fun clusterEnd(
     name: String,
     from: Int,
 ): Int {
