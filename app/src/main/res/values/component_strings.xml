@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Message row. The first three are spoken after the name. -->
+    <string name="component_unread">Unread</string>
+    <string name="component_muted">Muted</string>
+    <string name="component_pinned">Pinned</string>
+    <string name="component_select">Select</string>
+    <string name="component_deselect">Deselect</string>
+
+    <!-- Copy a code. -->
+    <string name="component_code_label">OTP</string>
+    <string name="component_copy_code">Copy code %1$s</string>
+    <string name="component_copied">Copied</string>
+</resources>

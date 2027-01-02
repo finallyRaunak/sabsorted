@@ -1,0 +1,96 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The Lab button and the page. -->
+    <string name="lab_gallery_open">Design gallery</string>
+    <string name="lab_gallery_title">Design gallery</string>
+    <string name="lab_gallery_light">Light</string>
+    <string name="lab_gallery_dark">Dark</string>
+    <string name="lab_gallery_system">Same as phone</string>
+    <!-- Section titles and captions. -->
+    <string name="lab_gallery_rows">Message rows</string>
+    <string name="lab_gallery_tags">Tags</string>
+    <string name="lab_gallery_delivery">Delivery tags</string>
+    <string name="lab_gallery_code">Copy a code</string>
+    <string name="lab_gallery_bar">Bottom bar</string>
+    <string name="lab_gallery_row_code">Unread with a code</string>
+    <string name="lab_gallery_row_person">Person, unread and pinned</string>
+    <string name="lab_gallery_row_business">Business, initials</string>
+    <string name="lab_gallery_row_sim">Read, on SIM 2</string>
+    <string name="lab_gallery_row_muted">Muted</string>
+    <string name="lab_gallery_row_risky">Plain number, risky</string>
+    <string name="lab_gallery_row_selected">Selected</string>
+    <string name="lab_gallery_row_loading">Loading</string>
+    <string name="lab_gallery_when_time">The message gave a time</string>
+    <string name="lab_gallery_when_no_time">No time given</string>
+    <string name="lab_gallery_when_later_day">Another day</string>
+    <string name="lab_gallery_when_passed">Same day, the time has passed</string>
+    <string name="lab_gallery_when_next_day">The next day, no news</string>
+    <string name="lab_gallery_when_long_ago">Later, no news</string>
+    <string name="lab_gallery_when_delivered">A delivered message came</string>
+    <string name="lab_gallery_bar_all_open">All open</string>
+    <string name="lab_gallery_bar_more_open">More open</string>
+    <string name="lab_gallery_bar_selecting">Selecting messages</string>
+    <!-- Bar labels. -->
+    <string name="lab_gallery_tab_all">All</string>
+    <string name="lab_gallery_tab_people">People</string>
+    <string name="lab_gallery_tab_money">Money</string>
+    <string name="lab_gallery_tab_orders">Orders</string>
+    <string name="lab_gallery_tab_more">More</string>
+    <string name="lab_gallery_act_read">Read</string>
+    <string name="lab_gallery_act_archive">Archive</string>
+    <string name="lab_gallery_act_pin">Pin</string>
+    <string name="lab_gallery_act_delete">Delete</string>
+    <string name="lab_gallery_act_more">More</string>
+    <!-- Tags. -->
+    <string name="lab_gallery_debit">Debited ₹1,240</string>
+    <string name="lab_gallery_credit">Credited ₹52,000</string>
+    <string name="lab_gallery_debit_large">Debited ₹1,24,500.75</string>
+    <string name="lab_gallery_due">₹2,180 due 2 Jan</string>
+    <string name="lab_gallery_refund">Refund ₹899</string>
+    <string name="lab_gallery_offer">Offer</string>
+    <string name="lab_gallery_government">Government</string>
+    <string name="lab_gallery_sim">SIM 2</string>
+    <string name="lab_gallery_otp">OTP 482 915</string>
+    <string name="lab_gallery_expired">Expired at 9:16</string>
+    <string name="lab_gallery_suspicious">Suspicious link</string>
+    <string name="lab_gallery_today_by">Today by 7 pm</string>
+    <string name="lab_gallery_today">Arriving today</string>
+    <string name="lab_gallery_arriving">Arriving 29 Dec</string>
+    <string name="lab_gallery_expected_today">Expected today</string>
+    <string name="lab_gallery_expected_yesterday">Expected yesterday</string>
+    <string name="lab_gallery_expected_date">Expected 26 Dec</string>
+    <string name="lab_gallery_delivered">Delivered</string>
+    <!-- Made-up senders and messages. -->
+    <string name="lab_gallery_time_vastra">1:36 pm</string>
+    <string name="lab_gallery_time_papa">9:15 am</string>
+    <string name="lab_gallery_time_chai">11:20 am</string>
+    <string name="lab_gallery_name_kartly" translatable="false">Kartly</string>
+    <string name="lab_gallery_name_maa" translatable="false">Maa</string>
+    <string name="lab_gallery_initial_maa" translatable="false">म</string>
+    <string name="lab_gallery_name_nila" translatable="false">Nila Bank</string>
+    <string name="lab_gallery_name_vastra" translatable="false">Vastra Lane</string>
+    <string name="lab_gallery_name_papa" translatable="false">Papa</string>
+    <string name="lab_gallery_name_chai" translatable="false">Chai Junction</string>
+    <string name="lab_gallery_name_number" translatable="false">+91 00000 41872</string>
+    <string name="lab_gallery_name_dakiya" translatable="false">Dakiya Express</string>
+    <string name="lab_gallery_text_kartly" translatable="false">Login code, valid for 10 minutes</string>
+    <string name="lab_gallery_text_maa" translatable="false">घर पहुँच कर फ़ोन करना</string>
+    <string name="lab_gallery_text_nila" translatable="false">Paid to Green Leaf Cafe from account ending 4821</string>
+    <string name="lab_gallery_text_vastra" translatable="false">Order 7714 was handed to you at the door</string>
+    <string name="lab_gallery_text_papa" translatable="false">Train is on time. Coach B2</string>
+    <string name="lab_gallery_text_chai" translatable="false">Two teas for the price of one till Monday</string>
+    <string name="lab_gallery_text_number" translatable="false">Your account will close today, open this link</string>
+    <string name="lab_gallery_text_dakiya" translatable="false">Your parcel is out for delivery</string>
+    <string name="lab_gallery_time_kartly" translatable="false">9:40</string>
+    <string name="lab_gallery_time_maa" translatable="false">9:22</string>
+    <string name="lab_gallery_time_nila" translatable="false">9:12</string>
+    <string name="lab_gallery_time_number" translatable="false">7:15</string>
+    <string name="lab_gallery_time_dakiya" translatable="false">8:30</string>
+    <string name="lab_gallery_hard">Hard cases</string>
+    <string name="lab_gallery_hard_long_name">A long name</string>
+    <string name="lab_gallery_hard_empty">A message with no words</string>
+    <string name="lab_gallery_hard_breaks">A message with line breaks</string>
+    <string name="lab_gallery_hard_name" translatable="false">Bharat Cooperative Savings and Credit Society of North Bengal</string>
+    <string name="lab_gallery_hard_nothing" translatable="false"></string>
+    <string name="lab_gallery_hard_lines" translatable="false">\nDear customer,\n\nyour statement is ready</string>
+</resources>
