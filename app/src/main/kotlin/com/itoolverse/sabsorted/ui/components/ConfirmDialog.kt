@@ -52,8 +52,17 @@ fun ConfirmDialog(
     // The design's margin, as a width: room left inside the dialog would take the taps meant for outside it.
     val screen = LocalWindowInfo.current.containerSize.width
     val width = with(LocalDensity.current) { screen.toDp() } - Space.s6 - Space.s6
+    // One answer for each time it is shown, however fast the taps.
+    val answered = remember { booleanArrayOf(false) }
+
+    fun once(answer: () -> Unit) {
+        if (!answered[0]) {
+            answered[0] = true
+            answer()
+        }
+    }
     BasicAlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { once(onDismiss) },
         modifier = modifier.widthIn(max = width).testTag(testTag),
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
@@ -64,8 +73,8 @@ fun ConfirmDialog(
             title = title,
             text = text,
             confirmLabel = confirmLabel,
-            onConfirm = onConfirm,
-            onDismiss = onDismiss,
+            onConfirm = { once(onConfirm) },
+            onDismiss = { once(onDismiss) },
             cancelModifier = Modifier.focusRequester(cancel),
             scrolls = true,
         )
@@ -132,7 +141,7 @@ private fun DialogBody(
             )
             Text(
                 text = text,
-                modifier = Modifier.padding(start = Space.s6, end = Space.s6, top = Space.s2, bottom = Space.s4),
+                modifier = Modifier.padding(start = Space.s2, end = Space.s2, top = Space.s2, bottom = Space.s4),
                 color = colours.onSurfaceVariant,
                 style = MaterialTheme.typography.bodyMedium,
             )

@@ -42,6 +42,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import com.itoolverse.sabsorted.R
+import com.itoolverse.sabsorted.ui.theme.BODY_LINE
 import com.itoolverse.sabsorted.ui.theme.Size
 import com.itoolverse.sabsorted.ui.theme.Space
 import com.itoolverse.sabsorted.ui.theme.TightLines
@@ -49,9 +50,6 @@ import com.itoolverse.sabsorted.ui.theme.motion
 import java.text.NumberFormat
 
 enum class SortingState { RUNNING, PAUSED, DONE }
-
-// The design's line height for running text, --line-body.
-private const val BODY_LINE = 1.5f
 
 // Where the still stand-in for a moving bar sits: in the middle third, so that it reads as no amount.
 private const val STILL_PART = 3f
@@ -63,10 +61,16 @@ internal fun sortingFraction(
     state: SortingState,
 ): Float? =
     when {
-        state == SortingState.DONE -> 1f
-        total == null || total <= 0 -> null
-        else -> (done.toFloat() / total).coerceIn(0f, 1f)
+        state == SortingState.DONE || total == 0 -> 1f
+        !isKnown(done, total) -> null
+        else -> (done.toFloat() / total!!).coerceIn(0f, 1f)
     }
+
+// A total that is missing, or that has already been passed, says nothing of how much is left.
+private fun isKnown(
+    done: Int,
+    total: Int?,
+) = total != null && total > 0 && done <= total
 
 @Composable
 private fun numbers(): NumberFormat = NumberFormat.getIntegerInstance(LocalConfiguration.current.locales[0])
@@ -82,16 +86,18 @@ fun SortingCard(
 ) {
     val colours = MaterialTheme.colorScheme
     val format = numbers()
+    // Nothing to sort is sorting done.
+    val shown = if (total == 0) SortingState.DONE else state
     val title =
         stringResource(
-            when (state) {
+            when (shown) {
                 SortingState.RUNNING -> R.string.component_sorting_title
                 SortingState.PAUSED -> R.string.component_sorting_paused
                 SortingState.DONE -> R.string.component_sorting_done
             },
         )
     val count =
-        if (total != null && total > 0) {
+        if (isKnown(done, total)) {
             stringResource(R.string.component_sorting_count, format.format(done), format.format(total))
         } else {
             null
@@ -110,7 +116,7 @@ fun SortingCard(
                 Modifier
                     .fillMaxWidth()
                     .padding(bottom = Space.s2)
-                    .announcedWhenDone(state),
+                    .announcedWhenDone(shown),
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Text(
@@ -123,7 +129,7 @@ fun SortingCard(
                 Text(count, color = colours.onPrimaryContainer, style = MaterialTheme.typography.bodyMedium)
             }
         }
-        SortingBar(sortingFraction(done, total, state), state, colours.surfaceContainerLowest)
+        SortingBar(sortingFraction(done, total, shown), shown, colours.surfaceContainerLowest)
     }
 }
 
@@ -138,18 +144,25 @@ fun SortingCount(
 ) {
     val colours = MaterialTheme.colorScheme
     val format = numbers()
-    val known = total != null && total > 0
+    val known = isKnown(done, total)
+    val shown = if (total == 0) SortingState.DONE else state
+    // A count of nothing out of who knows how many says nothing.
+    val counted = known || done > 0 || shown == SortingState.DONE
     val words =
         when {
-            state == SortingState.DONE -> {
+            shown == SortingState.DONE -> {
                 pluralStringResource(R.plurals.component_sorted, done)
+            }
+
+            !counted -> {
+                stringResource(R.string.component_sorting_title)
             }
 
             !known -> {
                 stringResource(R.string.component_sorting_so_far)
             }
 
-            state == SortingState.PAUSED -> {
+            shown == SortingState.PAUSED -> {
                 pluralStringResource(R.plurals.component_sorting_of, total!!, format.format(total))
             }
 
@@ -157,8 +170,6 @@ fun SortingCount(
                 pluralStringResource(R.plurals.component_sorting_of_here, total!!, format.format(total))
             }
         }
-    // A count of nothing out of who knows how many says nothing.
-    val counted = known || done > 0 || state == SortingState.DONE
     Column(
         modifier =
             modifier
@@ -166,7 +177,7 @@ fun SortingCount(
                 .padding(start = Space.s6, end = Space.s6, top = Space.s6, bottom = Space.s3)
                 .testTag(testTag),
     ) {
-        Column(Modifier.fillMaxWidth().announcedWhenDone(state)) {
+        Column(Modifier.fillMaxWidth().announcedWhenDone(shown)) {
             if (counted) {
                 val big = MaterialTheme.typography.displayMedium
                 Text(
@@ -175,12 +186,10 @@ fun SortingCount(
                     style = big.copy(lineHeightStyle = TightLines, fontFeatureSettings = "tnum"),
                 )
             }
-            if (counted || state != SortingState.DONE) {
-                Text(words, color = colours.onSurface, style = MaterialTheme.typography.bodyMedium)
-            }
+            Text(words, color = colours.onSurface, style = MaterialTheme.typography.bodyMedium)
         }
         Spacer(Modifier.height(Space.s4))
-        SortingBar(sortingFraction(done, total, state), state, colours.surfaceContainerHighest)
+        SortingBar(sortingFraction(done, total, shown), shown, colours.surfaceContainerHighest)
     }
 }
 

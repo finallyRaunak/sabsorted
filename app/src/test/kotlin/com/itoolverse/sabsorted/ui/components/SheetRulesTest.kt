@@ -16,13 +16,18 @@ class SheetRulesTest {
     @Test
     fun `an unknown total gives no fraction`() {
         assertNull(sortingFraction(0, null, SortingState.RUNNING))
-        assertNull(sortingFraction(5, 0, SortingState.PAUSED))
+    }
+
+    @Test
+    fun `more done than the total is a total not known, and a total of none is done`() {
+        assertNull(sortingFraction(30, 20, SortingState.RUNNING))
+        assertEquals(1f, sortingFraction(0, 0, SortingState.RUNNING))
     }
 
     @Test
     fun `a known total gives a fraction that stays inside the bar`() {
         assertEquals(0.25f, sortingFraction(5, 20, SortingState.RUNNING))
-        assertEquals(1f, sortingFraction(30, 20, SortingState.RUNNING))
+        assertEquals(1f, sortingFraction(20, 20, SortingState.RUNNING))
         assertEquals(0f, sortingFraction(-1, 20, SortingState.PAUSED))
         assertEquals(1f, sortingFraction(0, null, SortingState.DONE))
     }

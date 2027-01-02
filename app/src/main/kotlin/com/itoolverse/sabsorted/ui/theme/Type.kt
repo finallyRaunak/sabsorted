@@ -21,6 +21,9 @@ val PlexDevanagari =
 /** Bottom bar labels stop growing with the phone's text size here, so that they fit. */
 const val NAV_TEXT_MAX_SCALE = 1.15f
 
+/** The design's line height for running text, --line-body, as a share of the size. */
+const val BODY_LINE = 1.5f
+
 /** For a name on two lines, such as a settings row, in place of titleMedium's line height. */
 val NameTightLineHeight = 21.sp
 

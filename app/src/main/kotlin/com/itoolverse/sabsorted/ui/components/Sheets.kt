@@ -36,6 +36,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -76,7 +77,11 @@ fun ActionSheet(
         shape = sheetShape,
         containerColor = MaterialTheme.tones.sheet,
         scrimColor = MaterialTheme.colorScheme.scrim,
-        dragHandle = { SheetHandle() },
+        dragHandle = {
+            // Material's wrapper makes it the thing to tap, and takes this name as its own.
+            val label = stringResource(R.string.component_close_sheet)
+            SheetHandle(Modifier.testTag("component_sheet_handle").semantics { contentDescription = label })
+        },
         // With the sides, for a camera cutout or a navigation bar there, and with the keyboard.
         contentWindowInsets = { WindowInsets.safeDrawing },
     ) {
@@ -97,11 +102,16 @@ fun SheetPanel(
     }
 }
 
-// Wider than it looks, so that it is a big enough thing to tap: Compose also takes taps a little above and below.
+// A whole touch target high: what scrolls under it takes the taps that Compose would add around a smaller one.
 @Composable
-private fun SheetHandle() =
-    Box(Modifier.padding(horizontal = Space.s3, vertical = Space.s3)) {
-        Box(Modifier.size(Space.s8, Space.s1).background(MaterialTheme.colorScheme.outline, CircleShape))
+private fun SheetHandle(modifier: Modifier = Modifier) =
+    Box(modifier.size(Size.fab, Size.touch), contentAlignment = Alignment.TopCenter) {
+        Box(
+            Modifier
+                .padding(top = Space.s3)
+                .size(Space.s8, Space.s1)
+                .background(MaterialTheme.colorScheme.outline, CircleShape),
+        )
     }
 
 @Composable
@@ -112,7 +122,7 @@ private fun SheetBody(
     modifier =
         modifier
             .fillMaxWidth()
-            .padding(start = Space.s3, end = Space.s3, bottom = Space.s6),
+            .padding(start = Space.s3, top = Space.s2, end = Space.s3, bottom = Space.s6),
     content = content,
 )
 
@@ -171,7 +181,8 @@ fun SheetTiles(
                     .clip(MaterialTheme.shapes.large)
                     .background(if (open) colours.secondaryContainer else MaterialTheme.tones.sheet)
                     .clickable(role = Role.Button) { onPick(index) }
-                    .semantics { selected = open }
+                    // Only the open one says so: "not selected" would be read on every other tile.
+                    .semantics { if (open) selected = true }
                     .heightIn(min = Size.touch + Space.s8)
                     .padding(horizontal = Space.s1, vertical = Space.s2),
             verticalArrangement = Arrangement.spacedBy(Space.s1, Alignment.CenterVertically),

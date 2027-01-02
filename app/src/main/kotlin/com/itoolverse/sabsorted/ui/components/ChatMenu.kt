@@ -16,6 +16,8 @@ import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -51,14 +53,25 @@ fun ChatMenu(
     entries: List<MenuEntry>,
     modifier: Modifier = Modifier,
     testTag: String = "component_menu",
-) = DropdownMenu(
-    expanded = expanded,
-    onDismissRequest = onDismiss,
-    modifier = modifier.testTag(testTag),
-    shape = MaterialTheme.shapes.large,
-    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
 ) {
-    MenuItems(entries, onDismiss)
+    // The entries can still be tapped while the menu fades out: one choice for each time it is shown.
+    val picked = remember { booleanArrayOf(false) }
+    LaunchedEffect(expanded) { if (expanded) picked[0] = false }
+    DropdownMenu(
+        expanded = expanded,
+        onDismissRequest = onDismiss,
+        modifier = modifier.testTag(testTag),
+        shape = MaterialTheme.shapes.large,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+    ) {
+        MenuItems(entries) { entry ->
+            if (!picked[0]) {
+                picked[0] = true
+                onDismiss()
+                entry.onClick()
+            }
+        }
+    }
 }
 
 /** The same menu without a window, to be drawn in place. */
@@ -72,13 +85,13 @@ fun ChatMenuPanel(
     color = MaterialTheme.colorScheme.surfaceContainerHigh,
     shadowElevation = MenuDefaults.ShadowElevation,
 ) {
-    Column(Modifier.padding(vertical = Space.s2)) { MenuItems(entries, onPicked = {}) }
+    Column(Modifier.padding(vertical = Space.s2)) { MenuItems(entries) { it.onClick() } }
 }
 
 @Composable
 private fun MenuItems(
     entries: List<MenuEntry>,
-    onPicked: () -> Unit,
+    onPick: (MenuEntry) -> Unit,
 ) = entries.forEach { entry ->
     DropdownMenuItem(
         text = {
@@ -89,10 +102,7 @@ private fun MenuItems(
                 style = MaterialTheme.typography.bodyLarge,
             )
         },
-        onClick = {
-            onPicked()
-            entry.onClick()
-        },
+        onClick = { onPick(entry) },
         modifier = Modifier.testTag(entry.testTag),
         leadingIcon = { Icon(painterResource(entry.icon), contentDescription = null, Modifier.size(Size.icon)) },
         colors =

@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:tools="http://schemas.android.com/tools">
+    <string name="component_close_sheet">बंद करें</string>
+
     <string name="component_sim_question">किस सिम से भेजें?</string>
     <string name="component_sim_slot">SIM %1$d</string>
 

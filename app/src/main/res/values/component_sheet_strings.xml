@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- Sheet: what its handle does. -->
+    <string name="component_close_sheet">Close</string>
+
     <!-- SIM choice. The slot is counted from 1. -->
     <string name="component_sim_question">Send from which SIM?</string>
     <string name="component_sim_slot">SIM %1$d</string>

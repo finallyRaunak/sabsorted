@@ -2,15 +2,20 @@ package com.itoolverse.sabsorted.lab.gallery
 
 import android.app.Application
 import android.os.SystemClock
+import android.provider.Settings
 import android.view.MotionEvent
 import androidx.activity.ComponentDialog
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.platform.AccessibilityManager
@@ -23,10 +28,13 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -35,25 +43,33 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.dp
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.test.platform.app.InstrumentationRegistry
+import com.github.takahirom.roborazzi.captureRoboImage
 import com.itoolverse.sabsorted.R
 import com.itoolverse.sabsorted.ui.components.ActionSheet
 import com.itoolverse.sabsorted.ui.components.ChatMenu
 import com.itoolverse.sabsorted.ui.components.ConfirmDialog
 import com.itoolverse.sabsorted.ui.components.MenuEntry
+import com.itoolverse.sabsorted.ui.components.Room
 import com.itoolverse.sabsorted.ui.components.SheetPanel
 import com.itoolverse.sabsorted.ui.components.SheetTile
 import com.itoolverse.sabsorted.ui.components.SheetTiles
+import com.itoolverse.sabsorted.ui.components.SheetTitle
 import com.itoolverse.sabsorted.ui.components.SimChoice
 import com.itoolverse.sabsorted.ui.components.SimOption
 import com.itoolverse.sabsorted.ui.components.TextOnlyButton
 import com.itoolverse.sabsorted.ui.components.UndoHost
+import com.itoolverse.sabsorted.ui.components.UndoMessage
 import com.itoolverse.sabsorted.ui.components.showUndo
 import com.itoolverse.sabsorted.ui.components.whole
 import com.itoolverse.sabsorted.ui.theme.SabSortedTheme
+import com.itoolverse.sabsorted.ui.theme.Size
+import com.itoolverse.sabsorted.ui.theme.Space
 import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -62,6 +78,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
@@ -235,7 +252,7 @@ class SheetSemanticsScreenshotTest {
             .assertTouchSize()
         compose
             .onNodeWithTag("test_blocked")
-            .assertIsNotSelected()
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Selected))
             .assertTouchSize()
             .performClick()
         assertEquals(1, picked)
@@ -325,6 +342,177 @@ class SheetSemanticsScreenshotTest {
         assertEquals(1, muted)
         assertEquals(1, dismissed)
         compose.onNodeWithTag("test_mute").assertDoesNotExist()
+    }
+
+    @Test
+    fun `the sheet's handle says what it does and is big enough to tap`() {
+        sheet()
+        open = true
+        compose.waitForIdle()
+        compose.onNodeWithTag("component_sheet_handle", useUnmergedTree = true).assertExists()
+        // What a screen reader lands on: Material's tappable wrapper, with the handle's name.
+        val handle = compose.onNodeWithContentDescription(words(R.string.component_close_sheet))
+        handle.assertHasClickAction()
+        val size = handle.whole()
+        val least = Size.touch.value * 2
+        assertTrue("size $size", size.width >= least && size.height >= least)
+        // Its lowest part too, where the scrolling content begins just under the drawn bar.
+        handle.performTouchInput { click(bottomCenter - Offset(0f, 2f)) }
+        compose.waitForIdle()
+        assertEquals(1, dismissed)
+    }
+
+    // Tight lines let the marks of Hindi letters reach over the line, and a scrolling column cuts at its edge.
+    @Test
+    @Config(qualifiers = "hi-w360dp-h640dp-xhdpi", fontScale = 2f)
+    fun `the title of a real sheet has room above it inside the scroller`() {
+        compose.setContent {
+            SabSortedTheme {
+                ActionSheet(onDismiss = {}) { SimChoice(listOf(SimOption(1, "Tara Mobile", "test_sim")), 1, {}) }
+            }
+        }
+        compose.waitForIdle()
+        val title = compose.onNodeWithText(words(R.string.component_sim_question))
+        val scroller = compose.onNode(hasScrollAction()).fetchSemanticsNode()
+        val room = title.whole().top - scroller.positionInRoot.y
+        assertTrue("room $room", room >= Space.s2.value * 2)
+        compose.onNodeWithTag("component_sheet").captureRoboImage("component-sheet-real-hindi-large.png")
+    }
+
+    @Test
+    fun `the sheet's title is a heading`() {
+        compose.setContent { SabSortedTheme { SheetPanel { SheetTitle("Which one?") } } }
+        compose.onNodeWithText("Which one?").assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
+    }
+
+    @Test
+    fun `a second tap on a menu entry while it closes does nothing`() {
+        var muted = 0
+        compose.setContent {
+            SabSortedTheme {
+                TextOnlyButton("Open", { open = true }, testTag = "test_open")
+                ChatMenu(open, ::close, listOf(MenuEntry(R.drawable.ic_bell_off, "Mute", "test_mute") { muted++ }))
+            }
+        }
+        repeat(2) { showing ->
+            compose.mainClock.autoAdvance = true
+            compose.onNodeWithTag("test_open").performClick()
+            compose.waitForIdle()
+            compose.mainClock.autoAdvance = false
+            compose.onNodeWithTag("test_mute").performClick()
+            compose.mainClock.advanceTimeBy(48)
+            compose.onNodeWithTag("test_mute").performClick()
+            compose.mainClock.advanceTimeBy(48)
+            // Once for each time it is shown.
+            assertEquals(showing + 1, muted)
+            compose.mainClock.autoAdvance = true
+            compose.waitForIdle()
+        }
+    }
+
+    @Test
+    fun `confirm and cancel together fire once for each time the dialog is shown`() {
+        compose.setContent {
+            SabSortedTheme {
+                // A caller that keeps it open while it works.
+                if (open) {
+                    ConfirmDialog("Delete?", "Gone.", "Delete", { confirmed++ }, { dismissed++ })
+                }
+            }
+        }
+        repeat(2) { showing ->
+            open = true
+            compose.onNodeWithTag("component_dialog_confirm").performClick()
+            compose.onNodeWithTag("component_dialog_confirm").performClick()
+            compose.onNodeWithTag("component_dialog_cancel").performClick()
+            back()
+            assertEquals(showing + 1, confirmed)
+            assertEquals(0, dismissed)
+            open = false
+            compose.waitForIdle()
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h320dp-xhdpi", fontScale = 2f)
+    fun `a real dialog with too many words scrolls them and keeps its buttons`() {
+        compose.setContent {
+            SabSortedTheme {
+                ConfirmDialog("Delete for good?", "Gone after this. ".repeat(40), "Delete", {}, {})
+            }
+        }
+        compose.onNode(hasScrollAction()).assertExists()
+        listOf("component_dialog_cancel", "component_dialog_confirm").forEach {
+            compose.onNodeWithTag(it).assertIsDisplayed().assertTouchSize()
+        }
+    }
+
+    @Test
+    fun `with motion off the dialog's window does not animate`() {
+        Settings.Global.putFloat(
+            RuntimeEnvironment.getApplication().contentResolver,
+            Settings.Global.ANIMATOR_DURATION_SCALE,
+            0f,
+        )
+        dialog()
+        compose.waitForIdle()
+        assertEquals(
+            0,
+            ShadowDialog
+                .getLatestDialog()
+                .window!!
+                .attributes.windowAnimations,
+        )
+    }
+
+    @Test
+    fun `a newer undo message takes the place of the older one, which was not undone`() {
+        val host = SnackbarHostState()
+        val results = mutableListOf<String>()
+        compose.setContent {
+            SabSortedTheme {
+                val scope = rememberCoroutineScope()
+                var count by remember { mutableIntStateOf(0) }
+                TextOnlyButton(
+                    "Move",
+                    {
+                        val message = "Moved ${++count}"
+                        scope.launch { results += "$message ${host.showUndo(message, "Undo")}" }
+                    },
+                    testTag = "test_move",
+                )
+                UndoHost(host)
+            }
+        }
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithTag("test_move").performClick()
+        compose.mainClock.advanceTimeBy(1_000)
+        // By its action: the message lies over the button.
+        compose.onNodeWithTag("test_move").performSemanticsAction(SemanticsActions.OnClick)
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.onNodeWithText("Moved 2").assertIsDisplayed()
+        compose.onNodeWithText("Moved 1").assertDoesNotExist()
+        assertEquals(listOf("Moved 1 false"), results)
+    }
+
+    private fun undoBounds(scale: Float): Pair<Rect, Rect> {
+        val message = "12,345 संदेश रीसायकल बिन में गए"
+        compose.setContent { Room(320.dp, scale) { UndoMessage(message, "वापस लाएँ", {}) } }
+        return compose.onNodeWithText(message, useUnmergedTree = true).whole() to
+            compose.onNodeWithTag("component_undo_button").whole()
+    }
+
+    @Test
+    fun `with large text that does not fit beside it, the undo button has its own line at the end`() {
+        val (words, button) = undoBounds(2f)
+        assertTrue("$button under $words", button.top >= words.bottom)
+        assertTrue("$button at the end", button.right > 320 * 2 * 0.9f)
+    }
+
+    @Test
+    fun `at the normal text size the undo button stays beside the words`() {
+        val (words, button) = undoBounds(1f)
+        assertTrue("$button beside $words", button.left >= words.right && button.top < words.bottom)
     }
 
     private var undone: Boolean? = null

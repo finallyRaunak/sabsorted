@@ -16,10 +16,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import com.itoolverse.sabsorted.R
 import com.itoolverse.sabsorted.parser.MessageType
+import com.itoolverse.sabsorted.ui.theme.BODY_LINE
 import com.itoolverse.sabsorted.ui.theme.Space
 
 // The design's line height for running text, --line-body, which the big letters keep here.
-private const val BODY_LINE = 1.5f
 
 /** The letter an ending is written with, and what it says the sender registered for. */
 private class Ending(
