@@ -73,10 +73,13 @@ for file in build.gradle.kts settings.gradle.kts gradle.properties gradlew gradl
     check true true true "$file"
 done
 
-for file in README.md parser/notes.md docs/roadmap.md docs/a/b.png design/tokens/tokens.css \
+for file in README.md parser/notes.md docs/roadmap.md docs/a/b.png design/mockups/a.css \
     LICENSE .gitignore .github/dependabot.yml .github/ISSUE_TEMPLATE/config.yml; do
     check false false false "$file"
 done
+
+# A test of the app reads the tokens.
+check false true false design/tokens/tokens.css
 
 check true true true docs/roadmap.md parser/src/A.kt app/src/main/res/values/a.xml
 check false true false "app/src/main/kotlin/name with space.kt"

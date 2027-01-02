@@ -170,7 +170,7 @@ python3 scripts/ci/check-source-rules.py
 | `guard` | Checks that no private file is tracked, checks source rules (`check-source-rules.py`), and tests the CI scripts. |
 | `changes` | Works out which areas changed (`scripts/ci/changed-areas.sh`), so other jobs can be skipped. |
 | `parser` | Parser tests. |
-| `app-unit` | App unit tests. |
+| `app-unit-data`, `app-unit-rest` | App unit tests, in two halves side by side. |
 | `lint` | ktlint, detekt and Android Lint. |
 | `build` | `foss` debug build and device-test APK, permission check (`check-permissions.sh`) and Firebase check (`check-no-firebase.sh`). |
 | `screenshots` | Compares screenshots when UI files changed. |
