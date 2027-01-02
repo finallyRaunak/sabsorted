@@ -45,6 +45,40 @@ class InitialTest {
     }
 
     @Test
+    fun `a conjunct stays whole in Kannada`() {
+        assertEquals("ಶ್ರೀ", initialOf("ಶ್ರೀನಿವಾಸ"))
+    }
+
+    @Test
+    fun `a conjunct stays whole in Gurmukhi`() {
+        assertEquals("ਪ੍ਰੀ", initialOf("ਪ੍ਰੀਤ"))
+    }
+
+    @Test
+    fun `a conjunct stays whole in Tamil`() {
+        assertEquals("ஸ்ரீ", initialOf("ஸ்ரீதர்"))
+    }
+
+    @Test
+    fun `a conjunct stays whole in Sinhala, with its joiner inside`() {
+        assertEquals("ශ්\u200Dරී", initialOf("ශ්\u200Dරී ලංකා"))
+    }
+
+    @Test
+    fun `a sign written as a letter is not an initial`() {
+        assertEquals("N", initialOf("\u02BCNila"))
+        // Arabic tatweel only stretches a line.
+        assertEquals("\u0645", initialOf("\u0640\u0645\u062D"))
+        assertNull(initialOf("\u0640"))
+    }
+
+    @Test
+    fun `a joiner with nothing to join is dropped`() {
+        assertEquals("A", initialOf("a\u200D\uD83D\uDE00"))
+        assertEquals("क्", initialOf("क्\u200D"))
+    }
+
+    @Test
     fun `a letter and its accent are one`() {
         assertEquals("E\u0301", initialOf("e\u0301cole"))
         assertEquals("É", initialOf("école"))

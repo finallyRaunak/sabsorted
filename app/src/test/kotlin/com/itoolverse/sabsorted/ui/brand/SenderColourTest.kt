@@ -14,9 +14,9 @@ class SenderColourTest {
 
     @Test
     fun `a negative hash still gives a colour`() {
-        val name = (0..1000).map { "made up sender $it" }.first { it.hashCode() < 0 }
-
-        assertTrue(senderColourIndex(name) in 0..4)
+        // Its plain remainder is below zero.
+        assertTrue("jan seva".hashCode() % 5 < 0)
+        assertEquals(1, senderColourIndex("jan seva"))
         assertTrue(senderColourIndex("") in 0..4)
     }
 

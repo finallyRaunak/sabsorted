@@ -4,8 +4,9 @@ import java.util.Locale
 
 private const val JOINER = 0x200D
 
-// The signs that join two consonants in Devanagari, Bengali, Gujarati, Oriya, Telugu and Malayalam.
-private const val VIRAMAS = "\u094D\u09CD\u0ACD\u0B4D\u0C4D\u0D4D"
+// The signs that join two consonants: Devanagari, Bengali, Gurmukhi, Gujarati, Oriya, Tamil, Telugu, Kannada,
+// Malayalam and Sinhala.
+private const val VIRAMAS = "\u094D\u09CD\u0A4D\u0ACD\u0B4D\u0BCD\u0C4D\u0CCD\u0D4D\u0DCA"
 
 // Letters that draw as nothing.
 private const val BLANK_LETTERS = "\u115F\u1160\u3164\uFFA0"
@@ -24,7 +25,9 @@ fun initialOf(name: String): String? {
     val letter = name.substring(start, afterLetter)
     val upper = letter.uppercase(Locale.ROOT)
     val head = if (upper.codePointCount(0, upper.length) == 1) upper else letter
-    return head + name.substring(afterLetter, clusterEnd(name, afterLetter))
+    val rest = name.substring(afterLetter, clusterEnd(name, afterLetter))
+    // A joiner at the end has nothing to join.
+    return head + rest.trimEnd(JOINER.toChar())
 }
 
 // Not BreakIterator: before Android 15 it cuts a conjunct such as श्री after its virama, leaving a half sign.
@@ -45,7 +48,11 @@ private fun clusterEnd(
     return end
 }
 
-private fun isShownLetter(point: Int): Boolean = Character.isLetter(point) && !isOneOf(point, BLANK_LETTERS)
+// A modifier letter, such as an apostrophe-like mark or the Arabic stretching line, is not one to show.
+private fun isShownLetter(point: Int): Boolean =
+    Character.isLetter(point) &&
+        Character.getType(point) != Character.MODIFIER_LETTER.toInt() &&
+        !isOneOf(point, BLANK_LETTERS)
 
 private fun isOneOf(
     point: Int,
