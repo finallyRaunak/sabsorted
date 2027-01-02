@@ -64,7 +64,7 @@ The test class names above are examples; some are not written yet. Lint for touc
 ## CI and branches
 
 - `main` is protected: no direct push. Work on a branch, open a pull request, and the `gate` check must pass.
-- **Fast tier, every pull request, target under 10 minutes:** private-file guard, parser tests, app JVM tests, lint, `foss` debug build with a permission check. Screenshot tests run only when UI files changed. Jobs run in parallel and skip when their area is untouched.
+- **Fast tier, every pull request, target under 10 minutes:** private-file guard, parser tests, app JVM tests, lint, `foss` debug build with a permission check. Screenshot tests run only when UI, alert or parser files changed. Jobs run in parallel and skip when their area is untouched.
 - **Slow tier, nightly and before a release, never blocks a pull request:** emulator tests, full screenshot run, minified release build. Benchmarks are planned, not built yet.
 - `gate` is the only required check. New jobs are added to its `needs` list in `.github/workflows/ci.yml`.
 
