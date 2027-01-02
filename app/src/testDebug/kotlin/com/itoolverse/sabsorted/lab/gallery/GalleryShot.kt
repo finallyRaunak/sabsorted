@@ -31,15 +31,16 @@ private val VARIANTS =
         Variant("hindi-large-dark", "hi-$SCREEN-night-$DENSITY", textScale = 2f),
     )
 
-/** Draws a section of the gallery four ways, as gallery-<name>-<way>.png. */
+/** Draws a section of the gallery four ways, or those named, as gallery-<name>-<way>.png. */
 class GalleryShot {
     private val options =
         RoborazziOptions(compareOptions = RoborazziOptions.CompareOptions(changeThreshold = 0.0001f))
 
     fun capture(
         name: String,
+        ways: Set<String>? = null,
         content: @Composable () -> Unit,
-    ) = VARIANTS.forEach {
+    ) = VARIANTS.filter { ways == null || it.suffix in ways }.forEach {
         RuntimeEnvironment.setQualifiers(it.qualifiers)
         RuntimeEnvironment.setFontScale(it.textScale)
         captureRoboImage("gallery-$name-${it.suffix}.png", options) {
