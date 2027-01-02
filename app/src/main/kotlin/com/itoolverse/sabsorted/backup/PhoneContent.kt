@@ -16,9 +16,12 @@ import com.itoolverse.sabsorted.data.store.HighestIds
 import com.itoolverse.sabsorted.data.store.MessageStore
 import com.itoolverse.sabsorted.data.store.SimPlace
 import com.itoolverse.sabsorted.data.store.StoreAnswer
+import kotlinx.coroutines.delay
 import java.io.File
 import java.io.InputStream
 import java.util.UUID
+
+private const val MOMENT_MS = 250L
 
 /** The content of part [index] that is not in the record itself: [size] bytes, good only until `each` returns. */
 class ContentBytes(
@@ -87,6 +90,8 @@ class PhoneContent(
     private val unsent: UnsentStates,
     private val ownNumbers: suspend () -> OwnNumbers,
     private val spool: File,
+    /** The wait before a second look at a picture message whose parts are gone while it is there. */
+    private val moment: suspend () -> Unit = { delay(MOMENT_MS) },
 ) {
     /** [upTo] as [count] gave it, so that what arrived since is left for the next time. */
     suspend fun messages(
@@ -110,7 +115,7 @@ class PhoneContent(
             inUse += own
         }
         return try {
-            ContentRead(store, content, unsent, ownNumbers(), own, upTo, each).run()
+            ContentRead(store, content, unsent, ownNumbers(), own, upTo, each, moment).run()
         } catch (ended: ContentEnded) {
             ended.end
         } finally {

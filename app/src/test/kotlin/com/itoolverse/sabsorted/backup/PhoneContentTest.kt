@@ -4,6 +4,7 @@ import com.itoolverse.sabsorted.backup.file.BackupRecord
 import com.itoolverse.sabsorted.backup.file.FileBox
 import com.itoolverse.sabsorted.backup.file.FileSendState
 import com.itoolverse.sabsorted.data.fake.FakeMessageStore
+import com.itoolverse.sabsorted.data.fake.MADE_UP_TIME
 import com.itoolverse.sabsorted.data.fake.storedMms
 import com.itoolverse.sabsorted.data.fake.storedSms
 import com.itoolverse.sabsorted.data.fake.textPart
@@ -14,6 +15,7 @@ import com.itoolverse.sabsorted.data.model.MessageBox
 import com.itoolverse.sabsorted.data.model.MessageKind
 import com.itoolverse.sabsorted.data.model.MessageRef
 import com.itoolverse.sabsorted.data.model.PictureNotice
+import com.itoolverse.sabsorted.data.model.StoredMessage
 import com.itoolverse.sabsorted.data.model.StoredPart
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
@@ -38,7 +40,15 @@ class PhoneContentTest {
     private val handed = mutableListOf<ContentMessage>()
     private val bytes = mutableMapOf<Pair<Int, Int>, ByteArray>()
 
-    private fun phone() = PhoneContent(store, content, unsent, { OwnNumbers() }, folder.root.resolve("spool"))
+    /** What happens during the short wait before a second look. */
+    private var meanwhile: () -> Unit = {}
+    private var moments = 0
+
+    private fun phone() =
+        PhoneContent(store, content, unsent, { OwnNumbers() }, folder.root.resolve("spool")) {
+            moments++
+            meanwhile()
+        }
 
     private fun read(during: (ContentMessage) -> Unit = {}): ContentEnd =
         runBlocking {
@@ -164,6 +174,128 @@ class PhoneContentTest {
 
         assertEquals(2, done().messages)
         assertEquals("Another made-up one", (handed.last().record as BackupRecord.Sms).body)
+    }
+
+    // A picture message with a part that cannot be read: [change] comes while the other one is copied.
+    private fun changedWhileCopied(change: (StoredMessage) -> Unit): ContentEnd.Done {
+        val good = content.filePart(1, 0, byteArrayOf(1, 2, 3))
+        val broken = content.filePart(1, 1, PICTURE)
+        content.breaks[content.rowId(1, 1)] = 70_000
+        val message = storedMms(parts = listOf(good, broken))
+        real.add(message)
+        var isChanged = false
+        content.onOpen = {
+            if (!isChanged) {
+                isChanged = true
+                change(message)
+            }
+        }
+        return done()
+    }
+
+    private fun assertWrittenAndCounted(end: ContentEnd.Done) {
+        assertEquals(1, end.messages)
+        assertEquals(1, end.leftOutParts)
+        assertEquals(1, handed.size)
+    }
+
+    @Test
+    fun `a message one of whose part rows gets a new id is written and its broken part counted`() {
+        assertWrittenAndCounted(changedWhileCopied { content.renumber(1, 1) })
+    }
+
+    @Test
+    fun `a message whose date changes while it is copied is read again`() {
+        assertWrittenAndCounted(
+            changedWhileCopied {
+                real.replace(it.ref, storedMms(parts = it.parts, dateMs = it.dateMs + 1_000))
+            },
+        )
+        assertEquals(MADE_UP_TIME + 1_000, mms.date)
+    }
+
+    @Test
+    fun `a message the store does not answer for once is read again`() {
+        assertWrittenAndCounted(changedWhileCopied { store.blankStubsAt = 1 })
+    }
+
+    @Test
+    fun `a message whose only part row gets a new id is there after a moment, and is written`() {
+        val part = content.filePart(1, 0, PICTURE)
+        real.add(storedMms(parts = listOf(part)))
+        content.breaks[content.rowId(1, 0)] = 70_000
+        var isChanged = false
+        content.onOpen = {
+            if (!isChanged) {
+                isChanged = true
+                content.renumber(1, 0)
+            }
+        }
+
+        assertWrittenAndCounted(done())
+        assertEquals(1, moments)
+    }
+
+    @Test
+    fun `a message read without the parts it had is looked at again, and left out when it is gone`() {
+        content.plainPart(1, 0)
+        real.add(storedMms())
+        content.onParts = { content.removeParts(it) }
+        meanwhile = { real.remove(MessageRef(MessageKind.MMS, 1)) }
+
+        val end = done()
+
+        assertEquals(0, end.messages)
+        assertEquals(1, moments)
+    }
+
+    @Test
+    fun `a message read with no parts at all is looked at again, and left out when it is gone`() {
+        real.add(storedMms(parts = emptyList()))
+        meanwhile = { real.remove(MessageRef(MessageKind.MMS, 1)) }
+
+        assertEquals(0, done().messages)
+        assertEquals(1, moments)
+    }
+
+    @Test
+    fun `a message with no parts that stays is written after one look`() {
+        real.add(storedMms(parts = emptyList()))
+
+        assertEquals(1, done().messages)
+        assertEquals(1, moments)
+    }
+
+    @Test
+    fun `a message whose parts are gone for good while it stays ends the reading`() {
+        content.plainPart(1, 0)
+        real.add(storedMms())
+        content.onParts = { content.removeParts(it) }
+
+        assertEquals(ContentEnd.StoreFailed, read())
+        assertEquals(1, moments)
+    }
+
+    @Test
+    fun `a message whose date changes every time it is copied ends the reading`() {
+        val part = content.filePart(1, 0, PICTURE)
+        real.add(storedMms(parts = listOf(part)))
+        content.breaks[content.rowId(1, 0)] = 70_000
+        var changes = 0
+        content.onOpen = {
+            real.replace(MessageRef(MessageKind.MMS, 1), storedMms(parts = listOf(part), dateMs = ++changes * 1_000L))
+        }
+
+        assertEquals(ContentEnd.StoreFailed, read())
+    }
+
+    @Test
+    fun `a message the store lists, never gives and does not answer for ends the reading`() {
+        real.add(storedSms(id = 5))
+        store.omitted += MessageRef(MessageKind.SMS, 5)
+        store.blankStubsAt = Int.MAX_VALUE
+
+        assertEquals(ContentEnd.StoreFailed, read())
     }
 
     @Test

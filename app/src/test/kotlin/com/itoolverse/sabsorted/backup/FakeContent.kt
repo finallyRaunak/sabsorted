@@ -3,6 +3,7 @@ package com.itoolverse.sabsorted.backup
 import com.itoolverse.sabsorted.backup.file.FileSendState
 import com.itoolverse.sabsorted.data.identity.OwnNumbers
 import com.itoolverse.sabsorted.data.model.MessageRef
+import com.itoolverse.sabsorted.data.model.MessageStub
 import com.itoolverse.sabsorted.data.model.StoredMessage
 import com.itoolverse.sabsorted.data.model.StoredPart
 import com.itoolverse.sabsorted.data.store.ContentPart
@@ -80,6 +81,17 @@ class FakeContent : ContentStore {
 
     override suspend fun notices(): StoreAnswer<List<Long>> = StoreAnswer.Rows(noticeIds)
 
+    /** The row of part [place] of message [id] gets another id, with the same name and no bytes under the old one. */
+    fun renumber(
+        id: Long,
+        place: Int,
+    ) {
+        val old = rowId(id, place)
+        val new = old + 5_000
+        parts[id] = parts[id].orEmpty().map { if (it.id == old) ContentPart(new, it.name, null) else it }
+        bytes.remove(old)?.let { bytes[new] = it }
+    }
+
     /** As Android, which takes the bytes away with the rows. */
     fun removeParts(id: Long) {
         parts.remove(id)?.forEach { bytes.remove(it.id) }
@@ -125,6 +137,17 @@ class BrokenStore(
 
     /** Reading these answers without them. */
     val omitted = mutableSetOf<MessageRef>()
+
+    /** How many of the next looks at single messages answer with none. */
+    var blankStubsAt = 0
+
+    override suspend fun stubsAt(refs: Collection<MessageRef>): StoreAnswer<List<MessageStub>> {
+        if (blankStubsAt > 0) {
+            blankStubsAt--
+            return StoreAnswer.Rows(emptyList())
+        }
+        return real.stubsAt(refs)
+    }
 
     /** How often each was asked for. */
     val asked = mutableMapOf<MessageRef, Int>()
