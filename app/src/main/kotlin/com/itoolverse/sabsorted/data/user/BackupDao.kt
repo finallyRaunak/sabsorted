@@ -74,10 +74,11 @@ abstract class BackupDao {
     @Query("SELECT EXISTS (SELECT 1 FROM operation WHERE type = 'RESTORE' AND state = 'RUNNING')")
     abstract suspend fun isRestoreRunning(): Boolean
 
-    /** What unfinished restores read. */
+    /** What unfinished restores read, and the one that is done but for its settings, which are still to be saved. */
     @Query(
         "SELECT r.* FROM restore_state r JOIN operation o ON o.id = r.operation_id " +
-            "WHERE r.source = 'BACKUP' AND o.state IN ('WAITING', 'RUNNING', 'PAUSED')",
+            "WHERE r.source = 'BACKUP' AND (o.state IN ('WAITING', 'RUNNING', 'PAUSED') " +
+            "OR (o.state = 'DONE' AND o.error_code = 'SETTINGS_NOT_SAVED'))",
     )
     abstract suspend fun unfinishedRestores(): List<RestoreStateRow>
 

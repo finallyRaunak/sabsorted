@@ -1,5 +1,6 @@
 package com.itoolverse.sabsorted.backup.run
 
+import com.itoolverse.sabsorted.backup.restore.RestoreProblem
 import com.itoolverse.sabsorted.data.fake.Died
 import com.itoolverse.sabsorted.data.user.OperationState
 import kotlinx.coroutines.CancellationException
@@ -10,6 +11,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -288,6 +290,39 @@ class BackupPileTest {
         }
 
         assertEquals(4, left)
+    }
+
+    // How many files stay when the oldest of two was read by a finished restore that ended with [error].
+    private fun keptAfterARestore(error: String?): Boolean {
+        twoBackups()
+        val read = world.records().first()
+        world.restoreOf(checkNotNull(read.uri), "made-up", OperationState.DONE, error)
+
+        repeat(3) { assertEquals(RunEnd.Done, world.nextDay(RunReason.WEEKLY)) }
+
+        return read.uri in world.folder.files
+    }
+
+    @Test
+    fun `the file whose settings are still to be saved is kept`() {
+        assertTrue(keptAfterARestore(RestoreProblem.SETTINGS_NOT_SAVED.name))
+        assertEquals("that one and the last two", 3, world.folder.files.size)
+    }
+
+    @Test
+    fun `the file of a restore that is done is not kept`() {
+        assertFalse(keptAfterARestore(error = null))
+        assertEquals(2, world.folder.files.size)
+    }
+
+    @Test
+    fun `a clock that is put back ends the tidying`() {
+        twoBackups()
+        world.folder.step = { if (it == "end of file") world.now -= 60 * 60_000 }
+
+        assertEquals(RunEnd.Done, world.nextDay(RunReason.WEEKLY))
+
+        assertEquals(3, world.folder.files.size)
     }
 
     @Test

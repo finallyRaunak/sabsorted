@@ -239,7 +239,7 @@ class StepBackupRunner(
                                 if (isTaken && isStillWanted(reason, offAt)) {
                                     // Old files are large to read: they wait until the backup is made, unless
                                     // what they take up may be what it lacks.
-                                    if (isShortOfRoom()) tidyUntil(parts.clock.nowMs() + TIDY_BEFORE_MS)
+                                    if (isShortOfRoom()) tidyWithin(TIDY_BEFORE_MS, parts.clock.nowMs())
                                     carryOut(reason, outOfTime, offAt)
                                 } else {
                                     rotation.rotate { stoppers.value > 0 }
@@ -341,7 +341,7 @@ class StepBackupRunner(
             operations.end(operation, OperationState.DONE, null)
             isMade = true
             parts.alerts.good(isAsked = parts.databases.requireUser { db -> db.backups().all().any { it.needsAnswer } })
-            tidy(written, startedAt + TIDY_WITHIN_MS)
+            tidy(written, startedAt)
             RunEnd.Done
         } catch (stopped: Stopped) {
             operations.end(operation, OperationState.WAITING, null)
@@ -535,12 +535,12 @@ class StepBackupRunner(
     @Suppress("TooGenericExceptionCaught", "SwallowedException") // Their messages could quote a message.
     private suspend fun tidy(
         written: WrittenFile,
-        until: Long,
+        startedAt: Long,
     ) {
         try {
             note(written)
             // It ends by itself in time: a job that Android stops is run again, which makes one more file.
-            tidyUntil(until, made = marking)
+            tidyWithin(TIDY_WITHIN_MS, startedAt, made = marking)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (later: Exception) {
@@ -548,10 +548,12 @@ class StepBackupRunner(
         }
     }
 
-    private suspend fun tidyUntil(
-        until: Long,
+    // A clock that is put back would move the limit away, so that ends it too: the next run goes on with it.
+    private suspend fun tidyWithin(
+        limitMs: Long,
+        startedAt: Long,
         made: Long? = null,
-    ) = rotation.rotate(made) { stoppers.value > 0 || parts.clock.nowMs() > until }
+    ) = rotation.rotate(made) { stoppers.value > 0 || parts.clock.nowMs() - startedAt !in 0..limitMs }
 
     // Null when it cannot be told, which is no reason to give the backup up.
     @Suppress("TooGenericExceptionCaught", "SwallowedException") // Their messages could quote a message.

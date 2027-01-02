@@ -227,11 +227,13 @@ class BackupWorld : ExternalResource() {
         uri: String,
         hash: String,
         state: OperationState,
+        error: String? = null,
     ) = db { db ->
         db.useWriterConnection { connection ->
+            val code = error?.let { "'$it'" } ?: "NULL"
             val operation =
-                "INSERT OR REPLACE INTO operation (id, type, state, created_at, updated_at, attempts) " +
-                    "VALUES (9, 'RESTORE', '${state.name}', 0, 0, 0)"
+                "INSERT OR REPLACE INTO operation (id, type, state, created_at, updated_at, attempts, error_code) " +
+                    "VALUES (9, 'RESTORE', '${state.name}', 0, 0, 0, $code)"
             connection.usePrepared(operation) { it.step() }
             val restore =
                 "INSERT OR REPLACE INTO restore_state (operation_id, source, file_uri, header_hash, " +
