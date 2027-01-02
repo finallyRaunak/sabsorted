@@ -72,7 +72,7 @@ A logo is one file named after the brand id, with the artwork unaltered. A logo 
 
 3. One row in [`THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md), with its source and terms.
 
-A logo is shown only when the whole sender is a business header with a listed code and an ending (`-S`, `-T`, `-P` or `-G`). A phone number never has one.
+A logo is shown only when the whole sender is a business header with a listed code, with or without an ending. A phone number never has one.
 
 ## Check your change
 
