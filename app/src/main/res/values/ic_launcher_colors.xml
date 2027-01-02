@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The light primary colour of each theme. Blue is ic_launcher_background. -->
+<resources>
+    <color name="ic_launcher_background_mint">#08604D</color>
+    <color name="ic_launcher_background_iris">#6942A4</color>
+    <color name="ic_launcher_background_rose">#95385A</color>
+    <color name="ic_launcher_background_amber">#8C4B0D</color>
+</resources>
