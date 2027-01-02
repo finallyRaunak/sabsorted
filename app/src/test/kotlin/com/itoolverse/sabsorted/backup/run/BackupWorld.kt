@@ -17,8 +17,11 @@ import com.itoolverse.sabsorted.backup.file.KeyState
 import com.itoolverse.sabsorted.backup.file.Protection
 import com.itoolverse.sabsorted.backup.file.ReadEnd
 import com.itoolverse.sabsorted.backup.file.Unlock
+import com.itoolverse.sabsorted.data.db.openDerived
 import com.itoolverse.sabsorted.data.db.openUser
 import com.itoolverse.sabsorted.data.db.requireUser
+import com.itoolverse.sabsorted.data.derived.DerivedDatabase
+import com.itoolverse.sabsorted.data.derived.SyncKey
 import com.itoolverse.sabsorted.data.fake.CrashingDriver
 import com.itoolverse.sabsorted.data.fake.Died
 import com.itoolverse.sabsorted.data.fake.FakeMessageStore
@@ -29,6 +32,7 @@ import com.itoolverse.sabsorted.data.model.MessageKind
 import com.itoolverse.sabsorted.data.model.MessageRef
 import com.itoolverse.sabsorted.data.settings.AppSettings
 import com.itoolverse.sabsorted.data.settings.SettingsRepository
+import com.itoolverse.sabsorted.data.settings.SettingsUnavailable
 import com.itoolverse.sabsorted.data.store.PhoneClock
 import com.itoolverse.sabsorted.data.store.SmsAccess
 import com.itoolverse.sabsorted.data.sync.FakePhoneState
@@ -39,6 +43,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.runBlocking
 import org.junit.rules.ExternalResource
 import org.junit.rules.TemporaryFolder
@@ -51,7 +56,10 @@ internal const val START = 1_800_000_000_000L
 
 class FakeSettings : SettingsRepository {
     private val values = MutableStateFlow(AppSettings())
-    override val settings: Flow<AppSettings> = values
+
+    /** The file cannot be read. */
+    var isUnreadable = false
+    override val settings: Flow<AppSettings> = values.onEach { if (isUnreadable) throw SettingsUnavailable() }
 
     override suspend fun update(change: (AppSettings) -> AppSettings): Boolean {
         values.value = change(values.value)
@@ -103,6 +111,7 @@ class FakeKeyFile : KeyFile {
     var afterState: (() -> Unit)? = null
     var isNeverOn = false
     var isLost = false
+    var isReadOnly = false
 
     override fun state(): KeyState {
         val state =
@@ -119,6 +128,7 @@ class FakeKeyFile : KeyFile {
     override fun read() = protection.takeUnless { isNeverOn || isLost }
 
     override fun write(protection: Protection): Boolean {
+        if (isReadOnly) return false
         this.protection = protection
         isNeverOn = false
         isLost = false
@@ -155,6 +165,7 @@ class BackupWorld : ExternalResource() {
     var driver = CrashingDriver()
         private set
     private var opened: UserDatabase? = null
+    private var derived: DerivedDatabase? = null
     lateinit var databases: OpenDatabases
         private set
     lateinit var parts: RunnerParts
@@ -172,16 +183,19 @@ class BackupWorld : ExternalResource() {
 
     override fun after() {
         opened?.close()
+        derived?.close()
         temporary.delete()
     }
 
     fun start() {
         opened?.close()
+        derived?.close()
+        derived = null
         driver = CrashingDriver()
         val user = openUser(temporary.root.resolve("user.db").path, driver)
         opened = user
         folder.step = { if (driver.died) throw Died() }
-        databases = OpenDatabases({ user }, { error("not used") })
+        databases = OpenDatabases({ user }, ::derivedDatabase)
         val phoneContent =
             PhoneContent(
                 reading,
@@ -216,6 +230,12 @@ class BackupWorld : ExternalResource() {
             )
         runner = StepBackupRunner(parts, Dispatchers.Unconfined)
     }
+
+    private fun derivedDatabase() =
+        derived ?: openDerived(temporary.root.resolve("derived.db").path, driver).also { derived = it }
+
+    /** As the first import notes it when it has read all. */
+    fun finishImport() = runBlocking { derivedDatabase().dao().putState(SyncKey.IMPORT_FINISHED, "1") }
 
     fun messages(count: Int) {
         store.clear()

@@ -3,7 +3,6 @@ package com.itoolverse.sabsorted.di
 import android.content.Context
 import android.os.SystemClock
 import com.itoolverse.sabsorted.backup.Locks
-import com.itoolverse.sabsorted.backup.run.BackupRunner
 import com.itoolverse.sabsorted.data.db.DatabaseAccess
 import com.itoolverse.sabsorted.data.db.requireUser
 import com.itoolverse.sabsorted.data.decisions.CatchUp
@@ -25,7 +24,6 @@ import com.itoolverse.sabsorted.messaging.receive.ClockWatch
 import com.itoolverse.sabsorted.messaging.send.FailedSends
 import com.itoolverse.sabsorted.messaging.send.Forgotten
 import com.itoolverse.sabsorted.messaging.send.Sender
-import com.itoolverse.sabsorted.removal.BackupPause
 import com.itoolverse.sabsorted.removal.DownloadEnder
 import com.itoolverse.sabsorted.removal.MessageRemoval
 import com.itoolverse.sabsorted.removal.PhoneTime
@@ -51,12 +49,6 @@ private class SendsOf(
     ): Forgotten = sender.get().forget(ref, exactPrint)
 
     override suspend fun look() = failed.get().look()
-}
-
-private class PauseOf(
-    private val runner: Lazy<BackupRunner>,
-) : BackupPause {
-    override suspend fun <T> stopFor(work: suspend () -> T): T = runner.get().stopFor(work)
 }
 
 /** Removing messages for good. One in the process, as it holds the removal lock for its runs. */
@@ -91,7 +83,6 @@ object RemovalModule {
         sender: Lazy<Sender>,
         failed: Lazy<FailedSends>,
         alerts: Lazy<MessageAlerts>,
-        runner: Lazy<BackupRunner>,
         clock: ClockWatch,
         end: ProcessEnd,
         cleaner: IndexCleaner,
@@ -111,7 +102,6 @@ object RemovalModule {
             downloads = DownloadEnder { message, stillDue -> downloader.get().end(message, stillDue) },
             sends = SendsOf(sender, failed),
             removeAlert = { alerts.get().remove(it) },
-            backups = PauseOf(runner),
             isRestoring = { databases.requireUser { it.restores().unfinished() }.isNotEmpty() },
             clock = clock,
             time = PhoneTime(System::currentTimeMillis, SystemClock::elapsedRealtime, end::bootCount),

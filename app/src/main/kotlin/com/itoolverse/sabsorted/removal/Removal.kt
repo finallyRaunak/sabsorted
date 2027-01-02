@@ -76,8 +76,3 @@ interface RemovalSends {
     /** Takes away what is told of sends that are gone. */
     suspend fun look()
 }
-
-/** Ends a running backup, does [work], and lets the backup go on. */
-interface BackupPause {
-    suspend fun <T> stopFor(work: suspend () -> T): T
-}

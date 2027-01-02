@@ -17,7 +17,7 @@ private val QUIET =
 
 class BackupAlerts(
     private val alerts: () -> MessageAlerts,
-    private val phone: PhoneStateRepository,
+    internal val phone: PhoneStateRepository,
 ) {
     /**
      * After an automatic run that made no backup. [goodSince] is when the last good one was made, or when one

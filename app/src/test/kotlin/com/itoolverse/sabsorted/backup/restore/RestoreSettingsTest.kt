@@ -33,6 +33,61 @@ class RestoreSettingsTest {
             it.copy(signature = Signature("Made up"), hiddenCategories = setOf(it.categoryOrder.first()))
         }
 
+    private fun switchFile(isOn: Boolean) = BackupRecord.Settings(settingsValues(AppSettings(weeklyBackup = isOn)))
+
+    private suspend fun RestoreWorld.switchHere(isOn: Boolean) = settings.update { it.copy(weeklyBackup = isOn) }
+
+    private suspend fun RestoreWorld.isSwitchOn() = settings.settings.first().weeklyBackup
+
+    // A restore may switch the weekly backup off, never on.
+    @Test
+    fun theWeeklyBackupStaysOffWhereThisPhoneSwitchedItOff() =
+        world.run {
+            switchHere(false)
+            file(sms(1), switchFile(isOn = true))
+
+            restore(withSettings = true)
+
+            assertEquals(false, isSwitchOn())
+        }
+
+    @Test
+    fun aFileThatHasTheWeeklyBackupOffSwitchesItOff() =
+        world.run {
+            file(sms(1), switchFile(isOn = false))
+
+            restore(withSettings = true)
+
+            assertEquals(false, isSwitchOn())
+        }
+
+    @Test
+    fun savingTheSettingsAgainDoesNotSwitchTheWeeklyBackupOn() =
+        world.run {
+            file(sms(1), switchFile(isOn = true))
+            settings.isSaved = false
+            restore(withSettings = true)
+            settings.isSaved = true
+            switchHere(false)
+
+            assertEquals(true, engine.retrySettings())
+
+            assertEquals(false, isSwitchOn())
+        }
+
+    @Test
+    fun savingTheSettingsAgainStillSwitchesTheWeeklyBackupOff() =
+        world.run {
+            file(sms(1), switchFile(isOn = false))
+            settings.isSaved = false
+            restore(withSettings = true)
+            settings.isSaved = true
+
+            assertEquals(true, engine.retrySettings())
+
+            assertEquals(false, isSwitchOn())
+        }
+
     @Test
     fun whatWasClearedIsClearedHereToo() =
         world.run {

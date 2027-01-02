@@ -39,6 +39,9 @@ interface BackupPlaces {
     /** The folder is there and may be written. */
     fun isReady(): Boolean
 
+    /** Android 8 and 9 only: the folder is Documents, and storage was not allowed. */
+    fun needsPermission(): Boolean = false
+
     /** A new, empty file, hidden from other apps where Android allows that. Never over one that is there. */
     fun create(name: String): PlacedFile?
 

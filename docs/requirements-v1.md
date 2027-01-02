@@ -348,7 +348,7 @@ In version 1, with their requirements still to be written before the screens the
   - If SabSorted is not the SMS app when the time comes, nothing is deleted until it is again.
   - A message deleted while the phone's clock was behind counts its days from no earlier than when the clock was put right. **(Proposed)**
   - Automatic emptying also waits, and the Recycle bin page says so, when settings were damaged, while a restore or import is unfinished, after an import or a restore that did not bring the bin setting or did not finish, or when the phone's clock is more than 7 days ahead of when the app last ran (also after the phone was off that long). It goes on once the person opens the recycle bin or confirms the limit. After a smaller jump of the clock, or the clock being set back, it waits a day and then goes on by itself. **(Proposed)**
-- **BIN-6** "Delete forever" asks first. It removes the message from the phone's store, from search and from new backups. Backups already made still hold it until they are replaced.
+- **BIN-6** "Delete forever" asks first. It removes the message from the phone's store, from search and from backups made afterwards. A backup being made at that moment, and backups already made, may still hold it until they are replaced.
   - If the app dies part way, it finishes the job the next time it runs.
   - If the message in the store is not exactly the one the person chose, it is not deleted.
 - **BIN-7** "Clean inbox" offers three groups: old codes (`OTP`), offers (`OFFERS`) and order updates (`ORDERS`), older than a chosen age: 1, 3, 6 or 12 months. **(Proposed)** Old codes can be from any sender, including a government one. Money messages, people's messages and government notices are never offered. Refunds are never counted as order updates. It shows the count for each group before anything moves, then moves them to the recycle bin with "Undo".
@@ -371,7 +371,7 @@ In version 1, with their requirements still to be written before the screens the
 
 The file format is in the [data model](data-model.md).
 
-- **BACKUP-1** Backup needs no passphrase. It is off until the person turns it on, with one tap and no question to answer. **(Proposed)** From then on it runs by itself.
+- **BACKUP-1** Backup needs no passphrase. It is on by default: once the app is the SMS app and the first sorting is done, it turns itself on, with nothing to answer, and runs by itself. Switched off, also before it ever ran, it stays off.
   - **A passphrase is a choice** for those who want more safety: at least 8 characters **(Proposed)**, typed twice, with a hint if the person wants one. They confirm that nobody can reset it. It can be set, changed or taken away at any time, and the next backup is made at once.
   - The hint is shown when the passphrase is asked for. It is stored readable in the file, so the app says that anyone with the file can read it, and refuses a hint that contains the passphrase.
   - **What the page says about a backup without a passphrase:** "Protects your messages if the app is removed or the phone is reset and you kept a copy. Anyone who gets this file can read your messages." And with one: "Only someone who knows the passphrase can read this file."
@@ -386,6 +386,7 @@ The file format is in the [data model](data-model.md).
   - If the phone is busy, idle limits or battery saving may delay it.
   - If the app dies during a backup, the last good backup is untouched.
 - **BACKUP-4** Backups go to `Documents/SabSorted`, which stays after uninstalling. If the phone does not allow that, the person picks a folder once. On an Android 11 emulator the reinstalled app found the old backups only after the person picked the folder. Real phones: to be proven in Phase 2. Android 8 and 9 need the storage permission ([shared storage](https://developer.android.com/training/data-storage)).
+  - Until the storage permission is given on Android 8 and 9, backup waits and the page says why, without an alert.
 - **BACKUP-5** The Backup page shows the last good backup and says it is on this phone only: if the phone is lost, so is the backup. "Save a copy elsewhere" opens the share menu.
 - **BACKUP-6** Once a month the app reminds the person to save a copy elsewhere. It can be turned off. **(Proposed)**
 - **BACKUP-7** If a backup is overdue, the app says since when and offers "Back up now".
@@ -407,13 +408,13 @@ The file format is in the [data model](data-model.md).
   - If the file was made by a newer version that this one cannot read, it says to update the app.
 - **BACKUP-15** An interrupted restore carries on later. Running the same restore twice adds nothing. At the end it shows how many messages were added, how many were already on the phone, how many the phone refused and how many were passed over.
   - If the phone fills up, restore stops, says why, and carries on once there is space: by itself a few times, and after that when the app is next started.
-- **BACKUP-16** Restore never sends a message and never raises alerts for old ones. Only a code less than a day old may ring once, if the app died while adding it. Settings and category order from a backup are applied only if the person ticks that. App lock and the usage-data switch never change.
+- **BACKUP-16** Restore never sends a message and never raises alerts for old ones. Only a code less than a day old may ring once, if the app died while adding it. Settings and category order from a backup are applied only if the person ticks that. They may switch the weekly backup off, never on. App lock and the usage-data switch never change.
 - **BACKUP-17** "Export a readable file" writes plain XML in a layout that widely used SMS backup tools can read. A warning first says that anyone with the file can read it.
   - If the export fails or is cut off, the app says so and does not show it as done.
 - **BACKUP-18** "Import XML" adds messages from such a file, shows counts first, skips messages already on the phone, and can be interrupted like restore. Import never sends and never alerts, except that a code less than a day old may ring once if the app died while adding it. What it adds counts as already seen; waiting or unsent entries are stored as not sent and show "Not sure if sent".
   - If the file is broken or too large to be safe, the app says so and does not crash. Any messages already added stay, and the count is shown.
-- **BACKUP-19** "Back up every week" is a switch, on once backup is turned on. When off, "Back up now" still works.
-- **BACKUP-20** After the first sorting is done, the inbox shows one card, once, offering to set up the weekly backup. Closing it is final; Settings still shows that backup is off. **(Proposed)**
+- **BACKUP-19** "Back up every week" is a switch, on by default. When off, "Back up now" still works.
+- **BACKUP-20** After the first sorting is done, the inbox shows one card, once: the weekly backup is on, where it is kept, that anyone who gets the file can read it, and the way to a passphrase or to switch it off. Closing it is final. **(Proposed)**
 - **BACKUP-21** If a new backup holds less than half as many messages as the one before, the app removes no old backup and asks, on the Backup page and in one alert: keep the old backups, or go on as usual. Until the person answers, the old backups are kept, and new ones replace only each other, so there are never more than four.
 
 ## LOCK: app lock
@@ -516,14 +517,14 @@ These are targets, to be confirmed in Phase 2, mainly on a phone with 4 GB of me
 | `BIN-7` | Clean-up groups, ages and what is never included |
 | `SEARCH-2` | Devanagari and ordinary digits match |
 | `SEARCH-6` | Search covers archive, spam and blocked, not the bin |
-| `BACKUP-1` | Backup is off until turned on with one tap; a passphrase has at least 8 characters |
+| `BACKUP-1` | A passphrase has at least 8 characters |
 | `BACKUP-2` | Attachments over 32 MiB left out, and said so |
 | `BACKUP-3` | Weekly, keep two |
 | `BACKUP-6` | Monthly reminder to save a copy |
 | `BACKUP-8` | Alert on a failed automatic backup, and again after two weeks without one |
 | `BACKUP-12` | Backup and restore wait without the SMS role |
 | `BACKUP-14` | Restored bin entries start their days again |
-| `BACKUP-20` | One card after first sorting offers weekly backup |
+| `BACKUP-20` | One card after first sorting says that backup is on |
 | `LOCK-2` | Lock after 1 minute away |
 | `LOCK-4` | Locked alerts show no text; reply opens the app; Copy asks to unlock |
 | `LOCK-7` | Block screenshots and hide amounts, both off |

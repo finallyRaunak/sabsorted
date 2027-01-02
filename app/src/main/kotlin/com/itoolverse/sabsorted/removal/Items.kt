@@ -58,17 +58,16 @@ internal class Items(
 ) {
     /**
      * [mayBeAutomatic] is false where the clock's bookkeeping could not be saved: then only what the person asked
-     * for by hand is removed. Where no backup is held off, [isBackupStopped] is false and nothing is deleted.
+     * for by hand is removed.
      */
     suspend fun take(
         item: DeleteItemRow,
         mayBeAutomatic: Boolean,
-        isBackupStopped: Boolean,
     ): Took =
         when {
             item.isStarted && look(item) == Found.Gone -> removed(item)
             item.isAutomatic && !mayBeAutomatic -> Took.Left
-            else -> held(item) ?: fresh(item, isBackupStopped)
+            else -> held(item) ?: fresh(item)
         }
 
     /** Cleans up the started items whose message is gone, before any longer work. */
@@ -107,14 +106,9 @@ internal class Items(
         kind == item.kind && providerId == item.providerId && exactPrint == item.exactPrint
 
     @Suppress("ReturnCount") // Each early answer deletes nothing.
-    private suspend fun fresh(
-        item: DeleteItemRow,
-        isBackupStopped: Boolean,
-    ): Took {
+    private suspend fun fresh(item: DeleteItemRow): Took {
         val found = look(item)
         if (found !is Found.Same) return notSame(found)
-        // Only after the first look did it turn out that it can be deleted: a later run does, with the backup stopped.
-        if (!isBackupStopped) return Took.Left
         if (item.kind == MessageKind.MMS && !parts.downloads.end(item.ref) { held(item) == null }) {
             return held(item) ?: Took.Left
         }
@@ -146,19 +140,6 @@ internal class Items(
             }
         // Whatever the delete said, what the store holds now tells.
         return refused ?: if (look(item) == Found.Gone) removed(item) else unsure()
-    }
-
-    /**
-     * Whether [take] may delete now: only then is a running backup worth stopping. A store that does not answer
-     * counts as yes, as it may answer a moment later.
-     */
-    suspend fun mayDelete(
-        item: DeleteItemRow,
-        mayBeAutomatic: Boolean,
-    ): Boolean {
-        if ((item.isAutomatic && !mayBeAutomatic) || held(item) != null) return false
-        val found = look(item)
-        return found is Found.Same || found == Found.Silent
     }
 
     // "Started" is saved before the delete, with one more look at the note in the same transaction: a message

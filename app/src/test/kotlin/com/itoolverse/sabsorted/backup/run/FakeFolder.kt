@@ -19,6 +19,11 @@ class FakeFolder : BackupPlaces {
     var isThere = true
     var free: Long? = 10L * 1024 * 1024 * 1024
 
+    /** Android 8 and 9 before the person allowed storage. */
+    var isNotAllowed = false
+
+    override fun needsPermission() = isNotAllowed
+
     /** Bytes taken before a write fails, as on a full disk. */
     var roomLeft = Int.MAX_VALUE
     var full: () -> IOException = { IOException("made-up full disk") }
