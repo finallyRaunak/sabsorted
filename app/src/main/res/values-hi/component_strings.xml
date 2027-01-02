@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="component_unread">नया</string>
+    <string name="component_muted">आवाज़ बंद</string>
+    <string name="component_pinned">पिन किया हुआ</string>
+    <string name="component_select">चुनें</string>
+
+    <string name="component_code_label">OTP</string>
+    <string name="component_copy_code">कोड कॉपी करें %1$s</string>
+    <string name="component_copied">कॉपी हुआ</string>
+</resources>
