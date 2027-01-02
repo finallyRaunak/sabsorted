@@ -86,4 +86,31 @@
     <string name="lab_gallery_time_nila" translatable="false">9:12</string>
     <string name="lab_gallery_time_number" translatable="false">7:15</string>
     <string name="lab_gallery_time_dakiya" translatable="false">8:30</string>
+
+    <!-- Top bars, floating buttons, empty state, small parts. -->
+    <string name="lab_gallery_top_bars">Top bars</string>
+    <string name="lab_gallery_fab">Floating buttons</string>
+    <string name="lab_gallery_empty">Empty state</string>
+    <string name="lab_gallery_small">Date, page dots, search match</string>
+    <string name="lab_gallery_top_main">Main tab</string>
+    <string name="lab_gallery_top_back">Page with back</string>
+    <string name="lab_gallery_top_business">Chat, business sender</string>
+    <string name="lab_gallery_top_person">Chat, person</string>
+    <string name="lab_gallery_top_selecting">Selecting</string>
+    <string name="lab_gallery_messages">Messages</string>
+    <string name="lab_gallery_settings">Settings</string>
+    <string name="lab_gallery_mobile">Mobile</string>
+    <string name="lab_gallery_call">Call</string>
+    <string name="lab_gallery_options">More options</string>
+    <string name="lab_gallery_new_message">New message</string>
+    <string name="lab_gallery_no_messages">No messages yet</string>
+    <string name="lab_gallery_no_messages_text">New messages will show up here, already sorted.</string>
+    <string name="lab_gallery_write">Write a message</string>
+    <string name="lab_gallery_no_offers">No offers</string>
+    <string name="lab_gallery_no_offers_text">Offers stay here, away from your other messages.</string>
+    <string name="lab_gallery_yesterday">Yesterday</string>
+    <string name="lab_gallery_name_rohan" translatable="false">Rohan Mehta</string>
+    <string name="lab_gallery_code_nila" translatable="false">VM-NILABK-S</string>
+    <string name="lab_gallery_match" translatable="false">Debited at Green Leaf Cafe</string>
+    <string name="lab_gallery_match_found" translatable="false">Green Leaf</string>
 </resources>
