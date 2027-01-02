@@ -44,7 +44,12 @@ check() { # <parser> <app> <ui> <changed file>...
     expect "$*" "$parser" "$app" "$ui" "$(bash "$script" "$base")"
 }
 
-check true true false parser/src/main/kotlin/A.kt
+check true true true parser/src/main/kotlin/A.kt
+check true true false parser/src/test/kotlin/ATest.kt
+check true true false parser/src/testFixtures/kotlin/Cases.kt
+check false true true app/src/main/kotlin/com/x/messaging/alert/AlertBuilder.kt
+check false true true app/src/test/kotlin/com/x/messaging/alert/AlertRig.kt
+check false true false app/src/main/kotlin/com/x/messaging/send/Send.kt
 check false true false app/src/main/kotlin/com/x/data/Store.kt
 check false true false app/src/main/AndroidManifest.xml
 check false true true app/src/main/kotlin/com/x/ui/home/Home.kt
