@@ -1,6 +1,6 @@
 # Adding a brand or a sender code
 
-You can do this without writing any Kotlin. You edit one or two text files.
+You can add a name or a code without writing any Kotlin. You edit one or two text files.
 
 Both files are in `parser/src/main/resources/com/itoolverse/sabsorted/parser/`.
 
@@ -59,9 +59,20 @@ When you change either file, add one to `RULE_VERSION` in `RuleVersion.kt`. Save
 
 ## Logos
 
-Logos are not shown yet. The app will use initials, which always work.
+Logos are not shown yet. The app uses initials, which always work.
 
-When logos are added, each one will be a single file named after the brand id, with the artwork unaltered. Its source and terms are recorded in [`THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md). A logo without a recorded source and terms is not added.
+A logo is one file named after the brand id, with the artwork unaltered. A logo without a recorded source and terms is not added. It goes in three places:
+
+1. The file, in `app/src/main/res/drawable/`.
+2. One line in `BUNDLED_LOGOS` in `app/src/main/kotlin/com/itoolverse/sabsorted/ui/brand/BrandLogo.kt`:
+
+   ```kotlin
+   "example_bank" to BrandLogo(R.drawable.example_bank),
+   ```
+
+3. One row in [`THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md), with its source and terms.
+
+A logo is shown only when the whole sender is a business header with a listed code, with or without an ending. A phone number never has one.
 
 ## Check your change
 
