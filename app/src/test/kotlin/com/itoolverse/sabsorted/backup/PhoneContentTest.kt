@@ -267,6 +267,14 @@ class PhoneContentTest {
     }
 
     @Test
+    fun `many messages with no parts are all written, and only the first are waited for`() {
+        (1L..100L).forEach { real.add(storedMms(id = it, parts = emptyList())) }
+
+        assertEquals(100, done().messages)
+        assertEquals(40, moments)
+    }
+
+    @Test
     fun `a message whose parts are gone for good while it stays ends the reading`() {
         content.plainPart(1, 0)
         real.add(storedMms())

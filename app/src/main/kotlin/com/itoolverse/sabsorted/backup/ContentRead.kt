@@ -18,6 +18,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import java.io.File
 
+private const val MOST_WAITS = 40
 private const val PAGE = 500
 
 /** Whole messages held at a time. A picture message is read alone, as its texts may be large. */
@@ -263,14 +264,21 @@ private class SecondLook(
     private val content: ContentStore,
     private val moment: suspend () -> Unit,
 ) {
+    private var waits = 0
+
     suspend fun isThere(ref: MessageRef): Boolean {
-        moment()
+        await()
         return store.isThere(ref)
     }
 
     suspend fun isStillAt(message: StoredMessage): Boolean {
-        moment()
+        await()
         return store.isStillAt(message)
+    }
+
+    // A phone may hold thousands of messages without a part: the waits must not use up a run's time.
+    private suspend fun await() {
+        if (++waits <= MOST_WAITS) moment()
     }
 
     // A part of a message that is being deleted cannot be read either. Such a message is left out whole, and is
