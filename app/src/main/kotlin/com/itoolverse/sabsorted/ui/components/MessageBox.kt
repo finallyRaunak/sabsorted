@@ -125,11 +125,11 @@ fun MessageBox(
         horizontalArrangement = Arrangement.spacedBy(Space.s1),
         verticalAlignment = Alignment.Bottom,
     ) {
-        PlainIconButton(
+        IconOnlyButton(
             R.drawable.ic_image,
-            R.string.component_add_picture,
+            stringResource(R.string.component_add_picture),
             onAddPicture,
-            "component_message_box_add",
+            testTag = "component_message_box_add",
         )
         Field(state, sim, onSim, Modifier.weight(1f))
         SendButton(somethingToSend && sim != null) {
@@ -177,21 +177,6 @@ private fun BoxBar(
     Column(Modifier.windowInsetsPadding(insets).padding(Space.s2)) {
         content()
     }
-}
-
-@Composable
-private fun PlainIconButton(
-    icon: Int,
-    label: Int,
-    onClick: () -> Unit,
-    tag: String,
-) = IconButton(onClick, Modifier.size(Size.touch).testTag(tag)) {
-    Icon(
-        painter = painterResource(icon),
-        contentDescription = stringResource(label),
-        modifier = Modifier.size(Size.icon),
-        tint = MaterialTheme.colorScheme.onSurface,
-    )
 }
 
 @Composable
@@ -254,7 +239,12 @@ private fun Attached(
         )
         Text(text = size, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodySmall)
     }
-    PlainIconButton(R.drawable.ic_x, R.string.component_remove_picture, onRemove, "component_message_box_remove")
+    IconOnlyButton(
+        R.drawable.ic_x,
+        stringResource(R.string.component_remove_picture),
+        onRemove,
+        testTag = "component_message_box_remove",
+    )
 }
 
 // The rounded box with the field and the SIM in it.

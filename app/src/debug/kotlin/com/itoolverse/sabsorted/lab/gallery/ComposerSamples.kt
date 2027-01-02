@@ -1,19 +1,14 @@
 package com.itoolverse.sabsorted.lab.gallery
 
 import androidx.annotation.StringRes
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.text.input.rememberTextFieldState
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SuggestionChip
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import com.itoolverse.sabsorted.R
 import com.itoolverse.sabsorted.ui.components.ClosedMessageBox
 import com.itoolverse.sabsorted.ui.components.MessageBox
+import com.itoolverse.sabsorted.ui.components.QuickReplyChip
 import com.itoolverse.sabsorted.ui.components.SmsCount
-import com.itoolverse.sabsorted.ui.theme.Size
 import com.itoolverse.sabsorted.ui.theme.Space
 
 private val REPLIES =
@@ -57,19 +52,9 @@ private fun Sample(
         pictureSize = stringResource(R.string.lab_gallery_picture_size),
         quickReplies =
             if (replies) {
-                { REPLIES.forEach { Reply(it) } }
+                { REPLIES.forEach { QuickReplyChip(stringResource(it), onClick = {}) } }
             } else {
                 null
             },
     )
 }
-
-// A stand-in until the design's own quick reply chip is built.
-@Composable
-private fun Reply(
-    @StringRes words: Int,
-) = SuggestionChip(
-    onClick = {},
-    label = { Text(stringResource(words), style = MaterialTheme.typography.labelLarge) },
-    modifier = Modifier.heightIn(min = Size.touch),
-)

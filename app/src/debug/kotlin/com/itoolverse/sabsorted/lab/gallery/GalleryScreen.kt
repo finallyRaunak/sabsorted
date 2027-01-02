@@ -58,6 +58,12 @@ internal fun GalleryScreen(
         GallerySection(R.string.lab_gallery_code) { CodeSamples() }
         GallerySection(R.string.lab_gallery_bubbles) { BubbleSamples() }
         GallerySection(R.string.lab_gallery_box) { ComposerSamples() }
+        GallerySection(R.string.lab_gallery_control_buttons) { ButtonSamples() }
+        GallerySection(R.string.lab_gallery_control_fields) { FieldSamples() }
+        GallerySection(R.string.lab_gallery_control_chips) { ChipSamples() }
+        GallerySection(R.string.lab_gallery_control_choices) { ChoiceSamples() }
+        GallerySection(R.string.lab_gallery_control_settings_rows) { SettingsSamples() }
+        GallerySection(R.string.lab_gallery_control_arrange) { ArrangeSamples() }
         GallerySection(R.string.lab_gallery_empty) { EmptySamples() }
         GallerySection(R.string.lab_gallery_small) { SmallSamples() }
         GallerySection(R.string.lab_gallery_hard) { HardSamples() }

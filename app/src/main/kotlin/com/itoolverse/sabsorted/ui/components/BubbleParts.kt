@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -21,7 +20,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
 import com.itoolverse.sabsorted.R
 import com.itoolverse.sabsorted.ui.theme.Size
@@ -31,14 +29,7 @@ import com.itoolverse.sabsorted.ui.theme.Space
 internal fun BubbleWhyButton(
     onClick: () -> Unit,
     label: String,
-) = IconButton(onClick, Modifier.size(Size.touch).testTag("component_message_why")) {
-    Icon(
-        painter = painterResource(R.drawable.ic_info),
-        contentDescription = label,
-        modifier = Modifier.size(Size.iconMedium),
-        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-}
+) = IconOnlyButton(R.drawable.ic_info, label, onClick, quiet = true, testTag = "component_message_why")
 
 // Time and SIM, then the state. The state goes to a line of its own where both do not fit.
 @Composable
