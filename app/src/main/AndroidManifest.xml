@@ -57,7 +57,8 @@
             </intent-filter>
         </activity>
 
-        <!-- The launcher entry, one for each app icon to choose from. Exactly one is on. -->
+        <!-- The launcher entry, one for each app icon to choose from. Exactly one is on.
+             Never rename or remove one, or move the default: a person who chose an icon would be left with none. -->
         <activity-alias
             android:name=".icon.BlueIcon"
             android:enabled="true"
