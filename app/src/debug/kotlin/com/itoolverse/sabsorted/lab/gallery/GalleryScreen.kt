@@ -6,109 +6,106 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.FlowRowScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.FilterChip
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import com.itoolverse.sabsorted.R
+import com.itoolverse.sabsorted.ui.components.QuickReplyChip
+import com.itoolverse.sabsorted.ui.theme.SabSortedTheme
 import com.itoolverse.sabsorted.ui.theme.Space
-import com.itoolverse.sabsorted.ui.theme.ThemeMode
 import com.itoolverse.sabsorted.ui.theme.tones
+import kotlinx.coroutines.launch
 
+/** The choices, a row of section names that stays put, and every section in one lazy list. */
 @Composable
 internal fun GalleryScreen(
-    mode: ThemeMode,
-    onMode: (ThemeMode) -> Unit,
     modifier: Modifier = Modifier,
+    sections: List<GallerySection> = gallerySections,
 ) {
-    Column(
-        modifier =
-            modifier
-                .fillMaxSize()
-                .background(MaterialTheme.tones.page)
-                .safeDrawingPadding()
-                .verticalScroll(rememberScrollState()),
-    ) {
-        Text(
-            text = stringResource(R.string.lab_gallery_title),
-            modifier = Modifier.padding(horizontal = Space.s6, vertical = Space.s3).semantics { heading() },
-            color = MaterialTheme.colorScheme.onSurface,
-            style = MaterialTheme.typography.headlineMedium,
-        )
-        ModeChoice(mode, onMode)
-        GallerySection(R.string.lab_gallery_top_bars) { TopBarSamples() }
-        GallerySection(R.string.lab_gallery_bar) { BarSamples() }
-        GallerySection(R.string.lab_gallery_fab) { FloatingSamples() }
-        GallerySection(R.string.lab_gallery_rows) { RowSamples() }
-        GallerySection(R.string.lab_gallery_avatars) { AvatarSamples() }
-        GallerySection(R.string.lab_gallery_tags) { TagSamples() }
-        GallerySection(R.string.lab_gallery_delivery) { DeliverySamples() }
-        GallerySection(R.string.lab_gallery_code) { CodeSamples() }
-        GallerySection(R.string.lab_gallery_bubbles) { BubbleSamples() }
-        GallerySection(R.string.lab_gallery_box) { ComposerSamples() }
-        GallerySection(R.string.lab_gallery_control_buttons) { ButtonSamples() }
-        GallerySection(R.string.lab_gallery_control_fields) { FieldSamples() }
-        GallerySection(R.string.lab_gallery_control_chips) { ChipSamples() }
-        GallerySection(R.string.lab_gallery_control_choices) { ChoiceSamples() }
-        GallerySection(R.string.lab_gallery_control_settings_rows) { SettingsSamples() }
-        GallerySection(R.string.lab_gallery_control_arrange) { ArrangeSamples() }
-        GallerySection(R.string.lab_gallery_empty) { EmptySamples() }
-        GallerySection(R.string.lab_gallery_small) { SmallSamples() }
-        GallerySection(R.string.lab_gallery_hard) { HardSamples() }
-    }
-}
-
-@Composable
-private fun ModeChoice(
-    mode: ThemeMode,
-    onMode: (ThemeMode) -> Unit,
-) {
-    val choices =
-        listOf(
-            Triple(ThemeMode.LIGHT, R.string.lab_gallery_light, "lab_gallery_light_chip"),
-            Triple(ThemeMode.DARK, R.string.lab_gallery_dark, "lab_gallery_dark_chip"),
-            Triple(ThemeMode.SYSTEM, R.string.lab_gallery_system, "lab_gallery_system_chip"),
-        )
-    FlowRow(
-        modifier = Modifier.padding(horizontal = Space.s6),
-        horizontalArrangement = Arrangement.spacedBy(Space.s2),
-    ) {
-        choices.forEach { (choice, words, tag) ->
-            FilterChip(
-                selected = mode == choice,
-                onClick = { onMode(choice) },
-                label = { Text(stringResource(words)) },
-                modifier = Modifier.testTag(tag),
-            )
+    var choices by rememberSaveable { mutableStateOf(GalleryChoices()) }
+    val list = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    SabSortedTheme(choices.mode.theme, choices.colour, black = choices.mode == GalleryMode.BLACK) {
+        Column(modifier.fillMaxSize().background(MaterialTheme.tones.page).safeDrawingPadding()) {
+            // Item 0 is the choices, so a section's place in the list is one more than in the registry.
+            JumpRow(sections) { item -> scope.launch { list.scrollToItem(item) } }
+            LazyColumn(Modifier.weight(1f).testTag("lab_gallery_list"), state = list) {
+                item(key = "controls") {
+                    Column {
+                        Title(R.string.lab_gallery_title, MaterialTheme.typography.headlineMedium)
+                        GalleryControls(choices, onChoose = { choices = it })
+                    }
+                }
+                items(sections, key = { it.key }) { section ->
+                    InChosenWords(choices.language, choices.textScale) {
+                        Column(Modifier.fillMaxWidth()) {
+                            Title(
+                                section.title,
+                                MaterialTheme.typography.titleLarge,
+                                Modifier.testTag("lab_gallery_heading_${section.key}"),
+                            )
+                            section.content()
+                        }
+                    }
+                }
+            }
         }
     }
 }
 
 @Composable
-private fun GallerySection(
-    @StringRes title: Int,
-    content: @Composable () -> Unit,
+private fun JumpRow(
+    sections: List<GallerySection>,
+    onJump: (Int) -> Unit,
+) = LazyRow(
+    contentPadding = PaddingValues(horizontal = Space.s6),
+    horizontalArrangement = Arrangement.spacedBy(Space.s2),
 ) {
-    Text(
-        text = stringResource(title),
-        modifier = Modifier.padding(horizontal = Space.s6, vertical = Space.s3).semantics { heading() },
-        color = MaterialTheme.colorScheme.onSurface,
-        style = MaterialTheme.typography.titleLarge,
-    )
-    content()
+    item(key = "top") {
+        QuickReplyChip(stringResource(R.string.lab_gallery_jump_top), { onJump(0) }, testTag = "lab_gallery_jump_top")
+    }
+    itemsIndexed(sections, key = { _, section -> section.key }) { index, section ->
+        QuickReplyChip(
+            stringResource(section.title),
+            { onJump(index + 1) },
+            testTag = "lab_gallery_jump_${section.key}",
+        )
+    }
 }
+
+@Composable
+private fun Title(
+    @StringRes title: Int,
+    style: TextStyle,
+    modifier: Modifier = Modifier,
+) = Text(
+    text = stringResource(title),
+    modifier = modifier.padding(horizontal = Space.s6, vertical = Space.s3).semantics { heading() },
+    color = MaterialTheme.colorScheme.onSurface,
+    style = style,
+)
 
 // What follows lays the samples out as the design's component sheet does, so that the two compare.
 
