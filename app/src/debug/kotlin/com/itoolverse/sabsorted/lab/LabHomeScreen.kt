@@ -41,6 +41,7 @@ class LabHomeActions(
     val addMessages: () -> Unit = {},
     val showLog: () -> Unit = {},
     val clearLog: () -> Unit = {},
+    val showGallery: () -> Unit = {},
 )
 
 internal fun labTime(wallMillis: Long): String = SimpleDateFormat("HH:mm:ss.SSS", Locale.ROOT).format(Date(wallMillis))
@@ -145,6 +146,12 @@ private fun Actions(
         enabled = !state.busy,
     ) {
         Text(stringResource(R.string.lab_home_clear_log))
+    }
+    OutlinedButton(
+        onClick = actions.showGallery,
+        modifier = Modifier.fillMaxWidth().testTag("lab_home_gallery_button"),
+    ) {
+        Text(stringResource(R.string.lab_gallery_open))
     }
 }
 

@@ -2,6 +2,7 @@ package com.itoolverse.sabsorted.lab
 
 import android.Manifest
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -22,6 +23,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import com.itoolverse.sabsorted.lab.gallery.GalleryActivity
 import com.itoolverse.sabsorted.ui.theme.SabSortedTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -93,7 +95,8 @@ class LabActivity : ComponentActivity() {
 
 @Composable
 private fun Lab(resumes: Int) {
-    val context = LocalContext.current.applicationContext
+    val screen = LocalContext.current
+    val context = screen.applicationContext
     val scope = rememberCoroutineScope()
     var changes by remember { mutableIntStateOf(0) }
     var busy by remember { mutableStateOf(false) }
@@ -135,6 +138,7 @@ private fun Lab(resumes: Int) {
                     logShown = true
                 },
                 clearLog = { work { labLog(context).clear() } },
+                showGallery = { screen.startActivity(Intent(screen, GalleryActivity::class.java)) },
             )
         home?.let { LabHomeScreen(it.copy(busy = busy), actions = actions) }
     }
