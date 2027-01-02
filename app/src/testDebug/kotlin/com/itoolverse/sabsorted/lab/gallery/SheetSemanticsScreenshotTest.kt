@@ -33,6 +33,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
@@ -53,7 +54,6 @@ import com.itoolverse.sabsorted.ui.components.UndoHost
 import com.itoolverse.sabsorted.ui.components.showUndo
 import com.itoolverse.sabsorted.ui.components.whole
 import com.itoolverse.sabsorted.ui.theme.SabSortedTheme
-import com.itoolverse.sabsorted.ui.theme.ThemeMode
 import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -194,18 +194,20 @@ class SheetSemanticsScreenshotTest {
 
     @Test
     fun `the gallery opens its real sheets, dialog and menu`() {
-        compose.setContent { SabSortedTheme { GalleryScreen(ThemeMode.LIGHT, {}) } }
+        compose.setContent { GalleryScreen() }
         listOf(
-            "lab_gallery_open_more" to "component_sheet",
-            "lab_gallery_open_sim" to "component_sheet",
-            "lab_gallery_open_dialog" to "component_dialog",
-        ).forEach { (button, opened) ->
+            Triple("sheets", "lab_gallery_open_more", "component_sheet"),
+            Triple("sheets", "lab_gallery_open_sim", "component_sheet"),
+            Triple("dialog", "lab_gallery_open_dialog", "component_dialog"),
+        ).forEach { (section, button, opened) ->
+            compose.onNodeWithTag("lab_gallery_list").performScrollToKey(section)
             compose.onNodeWithTag(button).performScrollTo().performClick()
             compose.onNodeWithTag(opened).assertExists()
             back()
             compose.onNodeWithTag(opened).assertDoesNotExist()
         }
         // The menu is a popup, not a dialog: a choice closes it.
+        compose.onNodeWithTag("lab_gallery_list").performScrollToKey("menu")
         compose.onNodeWithTag("lab_gallery_open_menu").performScrollTo().performClick()
         compose.onNodeWithTag("lab_gallery_opened_menu_mute").performClick()
         compose.onNodeWithTag("component_menu").assertDoesNotExist()

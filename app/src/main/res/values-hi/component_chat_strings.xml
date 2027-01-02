@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="component_you">आप</string>
+    <string name="component_message_options">संदेश के विकल्प</string>
+    <string name="component_message_empty">खाली संदेश</string>
+    <string name="component_link_off">बंद किया गया लिंक:</string>
+    <string name="component_time_sim">%1$s, सिम %2$d</string>
+    <string name="component_sending">भेजा जा रहा है</string>
+    <string name="component_sent">भेजा गया</string>
+    <string name="component_delivered">पहुँच गया</string>
+    <string name="component_not_delivered">भेजा गया, पर नेटवर्क पहुँचा नहीं सका</string>
+    <string name="component_not_sent">नहीं भेजा गया</string>
+    <string name="component_not_sure">पता नहीं भेजा गया या नहीं</string>
+    <string name="component_retry">फिर कोशिश करें</string>
+    <string name="component_retry_reason">%1$s। फिर कोशिश करें</string>
+    <string name="component_send_again">फिर भेजें</string>
+    <string name="component_undo">वापस लें</string>
+
+    <string name="component_message_hint">संदेश</string>
+    <string name="component_add_picture">तस्वीर जोड़ें</string>
+    <string name="component_picture_message">तस्वीर वाला संदेश</string>
+    <string name="component_remove_picture">तस्वीर हटाएँ</string>
+    <string name="component_send">भेजें</string>
+    <string name="component_sim">SIM %1$d</string>
+    <string name="component_change_sim">सिम बदलें</string>
+    <string name="component_choose">चुनें</string>
+    <string name="component_choose_sim">सिम चुनें</string>
+    <plurals name="component_sms_count">
+        <item quantity="one">%1$d अक्षर बाकी, %2$d SMS</item>
+        <item quantity="other">%1$d अक्षर बाकी, %2$d SMS</item>
+    </plurals>
+    <string name="component_cannot_reply">इस भेजने वाले को जवाब नहीं भेज सकते</string>
+</resources>

@@ -8,7 +8,6 @@
     <string name="component_cancel">Cancel</string>
 
     <!-- Undo message. -->
-    <string name="component_undo">Undo</string>
     <plurals name="component_moved_to_bin">
         <item quantity="one">%1$d message moved to the recycle bin</item>
         <item quantity="other">%1$d messages moved to the recycle bin</item>
@@ -41,4 +40,5 @@
         <item quantity="one">message, in its place</item>
         <item quantity="other">messages, each in its place</item>
     </plurals>
+    <string name="component_undo_move">Undo</string>
 </resources>

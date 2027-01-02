@@ -19,11 +19,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.semantics
 import com.itoolverse.sabsorted.R
 import com.itoolverse.sabsorted.ui.theme.NameTightLineHeight
 import com.itoolverse.sabsorted.ui.theme.Size
 import com.itoolverse.sabsorted.ui.theme.Space
+import com.itoolverse.sabsorted.ui.theme.TightLines
 import com.itoolverse.sabsorted.ui.theme.tones
 
 /** The look of a row of settings or choices. [modifier] makes it do something; [end] stands at its end. */
@@ -64,13 +66,18 @@ internal fun ListRow(
         Text(
             text = title,
             color = if (enabled) colours.onSurface else colours.outline,
-            style = MaterialTheme.typography.titleMedium.copy(lineHeight = NameTightLineHeight),
+            // These words wrap and are never cut with an ellipsis, so the line may be tight.
+            style =
+                MaterialTheme.typography.titleMedium.copy(
+                    lineHeight = NameTightLineHeight,
+                    lineHeightStyle = TightLines,
+                ),
         )
         if (note != null) {
             Text(
                 text = note,
                 color = if (enabled) colours.onSurfaceVariant else colours.outline,
-                style = MaterialTheme.typography.bodyMedium,
+                style = MaterialTheme.typography.bodyMedium.copy(lineHeightStyle = TightLines),
             )
         }
     }
@@ -90,7 +97,7 @@ fun SettingsRow(
 ) {
     val does =
         if (onClick == null) {
-            Modifier.semantics(mergeDescendants = true) {}
+            Modifier.semantics(mergeDescendants = true) { if (!enabled) disabled() }
         } else {
             Modifier.clickable(enabled = enabled, role = Role.Button, onClick = onClick)
         }

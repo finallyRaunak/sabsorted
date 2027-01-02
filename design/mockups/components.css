@@ -254,6 +254,7 @@ textarea::placeholder, input::placeholder { color: var(--color-on-surface-varian
 .scrim.middle { align-items: center; padding: var(--space-6); }
 .dialog { width: 100%; padding: var(--space-6) var(--space-4) var(--space-4); border-radius: var(--shape-xl); background: var(--color-surface-high); }
 .dialog h3 { font-size: var(--text-title); font-weight: var(--weight-bold); line-height: var(--line-tight); padding: 0 var(--space-2) var(--space-3); }
+.dialog .note { padding-left: var(--space-2); padding-right: var(--space-2); }
 .dialog .end { display: flex; justify-content: flex-end; gap: var(--space-1); }
 
 /* Live counts */

@@ -5,7 +5,6 @@
 
     <string name="component_cancel">रद्द करें</string>
 
-    <string name="component_undo">वापस लाएँ</string>
     <plurals name="component_moved_to_bin">
         <item quantity="one">%1$d संदेश रीसायकल बिन में गया</item>
         <item quantity="other">%1$d संदेश रीसायकल बिन में गए</item>
@@ -37,4 +36,5 @@
         <item quantity="one">संदेश, अपनी जगह</item>
         <item quantity="other">संदेश, सब अपनी जगह</item>
     </plurals>
+    <string name="component_undo_move">वापस लाएँ</string>
 </resources>

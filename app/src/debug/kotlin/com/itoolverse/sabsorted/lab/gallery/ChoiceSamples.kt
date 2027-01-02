@@ -1,5 +1,6 @@
 package com.itoolverse.sabsorted.lab.gallery
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -60,8 +61,11 @@ internal fun ChoiceSamples() =
         }
         Captioned(R.string.lab_gallery_control_checks) {
             // Each row brings the page's side room inside its touch target.
-            Tick(startTicked = false)
-            Tick(startTicked = true)
+            // Together, with no gap between them, as the design's sheet has them.
+            Column {
+                Tick(startTicked = false)
+                Tick(startTicked = true)
+            }
         }
         Captioned(R.string.lab_gallery_control_radios) {
             var picked by remember { mutableIntStateOf(0) }

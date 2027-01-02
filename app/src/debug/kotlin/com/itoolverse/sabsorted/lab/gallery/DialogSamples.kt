@@ -112,7 +112,7 @@ internal fun MenuOpener() {
 internal fun UndoSamples() =
     Panel {
         Box(Modifier.padding(horizontal = Space.s3)) {
-            UndoMessage(movedToBin(), stringResource(R.string.component_undo), onUndo = {})
+            UndoMessage(movedToBin(), stringResource(R.string.component_undo_move), onUndo = {})
         }
     }
 
@@ -121,7 +121,7 @@ internal fun UndoOpener() {
     val host = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val message = movedToBin()
-    val undo = stringResource(R.string.component_undo)
+    val undo = stringResource(R.string.component_undo_move)
     Wrapped {
         TextOnlyButton(
             stringResource(R.string.lab_gallery_sheet_open_undo),

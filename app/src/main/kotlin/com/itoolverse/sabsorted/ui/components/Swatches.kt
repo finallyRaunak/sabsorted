@@ -35,6 +35,7 @@ import com.itoolverse.sabsorted.ui.theme.ThemeColour
 import com.itoolverse.sabsorted.ui.theme.colourScheme
 import com.itoolverse.sabsorted.ui.theme.tones
 
+// Halfway between black and white: a surface darker than this is a dark theme's. The theme has no name for it.
 private const val HALF = 0.5f
 
 // The design's ring: 3 dp wide, 3 dp clear of the dot.

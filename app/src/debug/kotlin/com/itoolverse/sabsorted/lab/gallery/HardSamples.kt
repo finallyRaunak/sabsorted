@@ -21,6 +21,7 @@ internal fun HardSamples() =
         Captioned(R.string.lab_gallery_hard_breaks) {
             HardRow(R.string.lab_gallery_name_nila, R.string.lab_gallery_hard_lines)
         }
+        ChatHardSamples()
     }
 
 @Composable

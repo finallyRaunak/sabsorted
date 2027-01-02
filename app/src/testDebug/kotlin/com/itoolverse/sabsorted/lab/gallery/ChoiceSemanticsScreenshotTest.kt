@@ -115,6 +115,12 @@ class ChoiceSemanticsScreenshotTest {
     }
 
     @Test
+    fun `a switched off row that cannot be tapped is announced as off`() {
+        compose.setContent { SabSortedTheme { SettingsRow("Delete after", enabled = false, testTag = "row") } }
+        compose.onNodeWithTag("row").assertIsNotEnabled()
+    }
+
+    @Test
     fun `a settings row is one button and a status row is none`() {
         compose.setContent {
             SabSortedTheme {

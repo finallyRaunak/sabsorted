@@ -17,6 +17,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import com.itoolverse.sabsorted.R
@@ -48,13 +51,20 @@ fun ChoiceChip(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     testTag: String = "component_choice_chip",
+    role: Role? = null,
 ) {
     val colours = MaterialTheme.colorScheme
     FilterChip(
         selected = selected,
         onClick = onClick,
         label = { ChipWords(text) },
-        modifier = modifier.heightIn(min = Size.touch).widthIn(min = Size.touch).testTag(testTag),
+        modifier =
+            modifier
+                .heightIn(min = Size.touch)
+                .widthIn(min = Size.touch)
+                .testTag(testTag)
+                // Material says checkbox. A caller with one choice among several says otherwise.
+                .semantics { if (role != null) this.role = role },
         leadingIcon =
             if (selected) {
                 {

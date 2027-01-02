@@ -17,6 +17,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
@@ -97,6 +99,7 @@ fun IconOnlyButton(
     quiet: Boolean = false,
     enabled: Boolean = true,
     testTag: String = "component_icon_button",
+    tint: Color = Color.Unspecified,
 ) {
     val colours = MaterialTheme.colorScheme
     IconButton(
@@ -105,10 +108,15 @@ fun IconOnlyButton(
         enabled = enabled,
         colors =
             IconButtonDefaults.iconButtonColors(
-                contentColor = if (quiet) colours.onSurfaceVariant else colours.onSurface,
+                contentColor = tint.takeOrElse { if (quiet) colours.onSurfaceVariant else colours.onSurface },
                 disabledContentColor = colours.outline,
             ),
     ) {
-        Icon(painterResource(icon), contentDescription = label, Modifier.size(Size.icon))
+        Icon(
+            painterResource(icon),
+            contentDescription = label,
+            // The design draws a quiet one's icon smaller.
+            modifier = Modifier.size(if (quiet) Size.iconMedium else Size.icon),
+        )
     }
 }

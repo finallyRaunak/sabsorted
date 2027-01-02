@@ -119,8 +119,8 @@ class NarrowSheetScreenshotTest {
     @Test
     fun `the undo message's words and button are whole`() {
         val message = "12,345 संदेश रीसायकल बिन में गए"
-        show { UndoMessage(message, words(R.string.component_undo), {}) }
-        assertWhole(message, words(R.string.component_undo))
+        show { UndoMessage(message, words(R.string.component_undo_move), {}) }
+        assertWhole(message, words(R.string.component_undo_move))
         assertControl("component_undo_button")
     }
 
