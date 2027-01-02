@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="component_clear">Clear</string>
+    <string name="component_to">To</string>
+    <string name="component_recipient_hint">Name or phone number</string>
+    <string name="component_number_keys">Number keys</string>
+    <string name="component_number_keys_short" translatable="false">123</string>
+    <string name="component_letter_keys">Letter keys</string>
+    <string name="component_letter_keys_short">ABC</string>
+    <string name="component_remove_person">Remove this person</string>
+    <string name="component_search_hint">Search messages</string>
+    <string name="component_passphrase">Passphrase</string>
+    <string name="component_show_passphrase">Show passphrase</string>
+    <string name="component_hide_passphrase">Hide passphrase</string>
+
+    <string name="component_move_up">Move up</string>
+    <string name="component_move_down">Move down</string>
+
+    <string name="component_colour_blue">Blue</string>
+    <string name="component_colour_mint">Mint</string>
+    <string name="component_colour_iris">Iris</string>
+    <string name="component_colour_rose">Rose</string>
+    <string name="component_colour_amber">Amber</string>
+</resources>
