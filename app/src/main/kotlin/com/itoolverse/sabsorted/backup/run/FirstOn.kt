@@ -8,9 +8,12 @@ import com.itoolverse.sabsorted.backup.file.Protection
 import com.itoolverse.sabsorted.data.derived.SyncKey
 import com.itoolverse.sabsorted.data.settings.PhoneStateUnavailable
 import com.itoolverse.sabsorted.data.settings.SettingsUnavailable
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
@@ -66,12 +69,16 @@ class FirstOn(
             .first()
             .weeklyBackup
 
-    private suspend fun wasReset(): Boolean {
-        val phone =
+    private suspend fun wasReset() = resets.first()
+
+    // Whether the settings or the phone's state were ever reset.
+    private val resets
+        get() =
             parts.alerts.phone.state
-                .first()
-        return phone.settingsWereReset || phone.phoneStateWasReset
-    }
+                .map { it.settingsWereReset || it.phoneStateWasReset }
+
+    /** Whether nothing was ever reset, as it is now and after each change. Not so where that cannot be told. */
+    val isNothingReset: Flow<Boolean> get() = resets.map { !it }.catch { emit(false) }.distinctUntilChanged()
 
     /** Until the first import has finished. The database tells of its own writes, so nothing polls. */
     suspend fun awaitImport() {

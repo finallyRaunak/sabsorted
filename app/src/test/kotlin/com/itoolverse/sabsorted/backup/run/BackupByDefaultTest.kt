@@ -148,6 +148,40 @@ class BackupByDefaultTest {
         }
 
     @Test
+    fun `before it turns itself on the status says that it will, and off then holds`() =
+        runBlocking {
+            neverOn(imported = false)
+            assertTrue(status().willTurnOn)
+            assertFalse(status().isOn)
+
+            assertTrue(backups.turnOff())
+            assertFalse(status().willTurnOn)
+            world.finishImport()
+            start()
+            world.run(RunReason.OVERDUE)
+
+            assertNeverOn()
+            assertFalse(status().willTurnOn)
+        }
+
+    @Test
+    fun `the status does not say it will turn on once it has, or where it never would`() =
+        runBlocking {
+            neverOn()
+            world.phone.update { it.copy(settingsWereReset = true) }
+            assertFalse(status().willTurnOn)
+            world.phone.update { it.copy(settingsWereReset = false, phoneStateWasReset = true) }
+            assertFalse(status().willTurnOn)
+            world.phone.update { it.copy(phoneStateWasReset = false) }
+
+            start()
+
+            assertFalse(status().willTurnOn)
+            world.keyFile.isLost = true
+            assertFalse(status().willTurnOn)
+        }
+
+    @Test
     fun `back up now after it was switched off before ever on makes one backup and stays off`() =
         runBlocking {
             neverOn()

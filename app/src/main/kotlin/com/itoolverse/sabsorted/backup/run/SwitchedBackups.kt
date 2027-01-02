@@ -59,8 +59,11 @@ class SwitchedBackups(
             parts.notes.counts,
             runner.isRunning,
             firstOn.keyChanges,
-        ) { (records, operation, settings), counts, isRunning, _ ->
-            statusOf(records, operation, settings, counts, isRunning)
+            firstOn.isNothingReset,
+        ) { (records, operation, settings), counts, isRunning, _, isNothingReset ->
+            val status = statusOf(records, operation, settings, counts, isRunning)
+            val isToCome = status.key == KeyState.NEVER_ON && settings.weeklyBackup && isNothingReset
+            status.copy(willTurnOn = isToCome)
         }.onStart { lookBeside() }
             .flowOn(dispatcher)
 

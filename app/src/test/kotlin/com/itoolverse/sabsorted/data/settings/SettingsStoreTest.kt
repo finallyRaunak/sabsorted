@@ -3,9 +3,18 @@ package com.itoolverse.sabsorted.data.settings
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
+import com.itoolverse.sabsorted.data.sync.FakePhoneState
 import com.itoolverse.sabsorted.parser.Category
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -64,6 +73,69 @@ class SettingsStoreTest {
 
         assertEquals(AppSettings(), read())
         assertFalse(isNotedOff())
+    }
+
+    // A store over a phone state of the test's own, whose saves can fail or wait.
+    private fun withPhone(
+        phone: PhoneStateRepository,
+        test: suspend CoroutineScope.(SettingsStore) -> Unit,
+    ) = runBlocking {
+        val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+        try {
+            test(SettingsStore(temporary.root.resolve("own.preferences_pb"), stores.damaged, phone, scope))
+        } finally {
+            scope.coroutineContext.job.cancelAndJoin()
+        }
+    }
+
+    private suspend fun PhoneStateRepository.isOffNoted() = state.first().isBackupSwitchedOff
+
+    @Test
+    fun `a switch noted late is noted by the next save, and the save itself is not failed`() {
+        val phone = FakePhoneState()
+        withPhone(phone) { store ->
+            phone.writable = false
+            assertTrue(store.update { it.copy(weeklyBackup = false) })
+            assertFalse(phone.isOffNoted())
+            phone.writable = true
+
+            assertTrue(store.update { it.copy(theme = Theme.DARK) })
+
+            assertTrue(phone.isOffNoted())
+        }
+    }
+
+    @Test
+    fun `two saves that cross leave the switch and its note agreeing`() {
+        val inner = FakePhoneState()
+        val release = CompletableDeferred<Unit>()
+        var held: CompletableDeferred<Unit>? = null
+        val phone =
+            object : PhoneStateRepository by inner {
+                override suspend fun update(change: (PhoneState) -> PhoneState): Boolean {
+                    held?.also {
+                        held = null
+                        it.complete(Unit)
+                        release.await()
+                    }
+                    return inner.update(change)
+                }
+            }
+        withPhone(phone) { store ->
+            store.update { it.copy(weeklyBackup = false) }
+            val reached = CompletableDeferred<Unit>().also { held = it }
+            val on = async { store.update { it.copy(weeklyBackup = true) } }
+            reached.await()
+            val off = async { store.update { it.copy(weeklyBackup = false) } }
+            withTimeoutOrNull(500) { off.await() }
+
+            release.complete(Unit)
+            on.await()
+            off.await()
+
+            assertFalse(store.settings.first().weeklyBackup)
+            assertTrue(inner.isOffNoted())
+        }
     }
 
     @Test

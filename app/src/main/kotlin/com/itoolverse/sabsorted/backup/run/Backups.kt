@@ -99,6 +99,11 @@ data class BackupStatus(
     val tooLong: Int? = null,
     /** Rules, list entries and chats the last backup is without, as a restore would not take them. */
     val choicesLeftOut: Int? = null,
+    /**
+     * Never on yet, and it will turn itself on: a page shows the switch as on, and [Backups.turnOff] switches it
+     * off before that.
+     */
+    val willTurnOn: Boolean = false,
 )
 
 interface Backups {

@@ -352,10 +352,13 @@ internal suspend fun applySettings(
         data.settings.update { current ->
             // A file with no picture limit follows the network, as the phone it came from did.
             val from = current.copy(pictureSizeLimitKb = null)
-            typed.fold(from) { settings, type ->
-                val stored = allowed.mapNotNull { (name, text) -> type(text)?.let { name to it } }.toMap()
-                SETTINGS_FIELDS.fold(settings) { state, field -> field.read(state, stored) }
-            }
+            val theirs =
+                typed.fold(from) { settings, type ->
+                    val stored = allowed.mapNotNull { (name, text) -> type(text)?.let { name to it } }.toMap()
+                    SETTINGS_FIELDS.fold(settings) { state, field -> field.read(state, stored) }
+                }
+            // A restore may switch the weekly backup off, never on.
+            theirs.copy(weeklyBackup = current.weeklyBackup && theirs.weeklyBackup)
         }
     val limit = allowed["bin_limit"]?.let { named<BinLimit>(it) }
     return SettingsApplied(isSaved, limit.takeIf { isSaved })
