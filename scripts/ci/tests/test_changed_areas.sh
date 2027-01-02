@@ -78,8 +78,9 @@ for file in README.md parser/notes.md docs/roadmap.md docs/a/b.png design/mockup
     check false false false "$file"
 done
 
-# A test of the app reads the tokens.
+# Tests of the app read the tokens and the fonts.
 check false true false design/tokens/tokens.css
+check false true false design/fonts/a.ttf
 
 check true true true docs/roadmap.md parser/src/A.kt app/src/main/res/values/a.xml
 check false true false "app/src/main/kotlin/name with space.kt"

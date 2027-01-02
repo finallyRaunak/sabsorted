@@ -19,6 +19,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.LocalContext
 
@@ -74,7 +75,9 @@ internal class TweenMotionScheme(
 internal fun batterySaverOn(): Boolean {
     val context = LocalContext.current
     val power = context.getSystemService(PowerManager::class.java)
-    val on by produceState(power.isPowerSaveMode, context) {
+    // Asking is a call into the system, so not on every recomposition.
+    val first = remember(context) { power.isPowerSaveMode }
+    val on by produceState(first, context) {
         val receiver =
             object : BroadcastReceiver() {
                 override fun onReceive(
@@ -98,7 +101,8 @@ internal fun animatorScale(): Float {
     val resolver = LocalContext.current.contentResolver
 
     fun read() = Settings.Global.getFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
-    val scale by produceState(read(), resolver) {
+    val first = remember(resolver) { read() }
+    val scale by produceState(first, resolver) {
         val observer =
             object : ContentObserver(Handler(Looper.getMainLooper())) {
                 override fun onChange(selfChange: Boolean) {
