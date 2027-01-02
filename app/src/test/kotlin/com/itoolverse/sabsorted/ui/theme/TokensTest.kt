@@ -10,6 +10,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import java.io.File
 import kotlin.math.roundToInt
 
 private val MODES = listOf("light", "dark")
@@ -74,6 +75,19 @@ class TokensTest {
 
     @Test
     fun `places take the surface that the mockup draws`() = checkPlaces()
+
+    // Seen before the first page is drawn, so it is the page's colour: no flash.
+    @Test
+    fun `the window starts in the page's colour`() {
+        mapOf(
+            "values" to css.colour("--color-surface-container", "blue", "light"),
+            "values-night" to css.colour("--color-surface-lowest", "blue", "dark"),
+        ).forEach { (folder, page) ->
+            val text = File("src/main/res/$folder/colors.xml").readText()
+            val written = Regex("""name="window_background">#([0-9A-Fa-f]{6})<""").find(text)!!.groupValues[1]
+            assertEquals(folder, page, Color(0xFF000000 or written.toLong(16)))
+        }
+    }
 
     @Test
     fun `spacing, sizes and shapes are the tokens`() = checkDimensions()
