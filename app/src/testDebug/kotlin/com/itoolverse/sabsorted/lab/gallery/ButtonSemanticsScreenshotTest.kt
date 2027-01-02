@@ -95,6 +95,16 @@ class ButtonSemanticsScreenshotTest {
     }
 
     @Test
+    fun `a chip for one choice of several is a radio button`() {
+        compose.setContent {
+            SabSortedTheme {
+                ChoiceChip("Money", true, {}, testTag = "chip", role = Role.RadioButton)
+            }
+        }
+        compose.onNodeWithTag("chip").assertRole(Role.RadioButton).assertIsSelected()
+    }
+
+    @Test
     fun `a quick reply is a button`() {
         compose.setContent { SabSortedTheme { QuickReplyChip("Okay", { taps++ }, testTag = "reply") } }
         compose

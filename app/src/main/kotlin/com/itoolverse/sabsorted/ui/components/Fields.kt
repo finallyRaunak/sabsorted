@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicSecureTextField
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.KeyboardActionHandler
 import androidx.compose.foundation.text.input.TextFieldDecorator
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
@@ -154,7 +155,7 @@ private fun PillField(
     hint: String,
     error: String?,
     keyboardOptions: KeyboardOptions,
-    onSearch: (() -> Unit)?,
+    onAction: () -> Unit,
     testTag: String,
     modifier: Modifier,
     start: @Composable () -> Unit,
@@ -169,7 +170,8 @@ private fun PillField(
         cursorBrush = SolidColor(colours.primary),
         lineLimits = TextFieldLineLimits.SingleLine,
         keyboardOptions = keyboardOptions,
-        onKeyboardAction = onSearch?.let { search -> { search() } },
+        onKeyboardAction = thenDefault(onAction),
+        inputTransformation = replacingLineBreaks(" "),
         interactionSource = interaction,
         decorator =
             TextFieldDecorator { inner ->
@@ -209,6 +211,8 @@ fun RecipientField(
     modifier: Modifier = Modifier,
     error: String? = null,
     testTag: String = "component_recipient_field",
+    imeAction: ImeAction = ImeAction.Done,
+    onDone: () -> Unit = {},
 ) = PillField(
     state = state,
     hint = stringResource(R.string.component_recipient_hint),
@@ -217,8 +221,9 @@ fun RecipientField(
         KeyboardOptions(
             keyboardType = if (numberKeys) KeyboardType.Phone else KeyboardType.Text,
             capitalization = KeyboardCapitalization.Words,
+            imeAction = imeAction,
         ),
-    onSearch = null,
+    onAction = onDone,
     testTag = testTag,
     modifier = modifier,
     start = {
@@ -281,7 +286,7 @@ fun SearchField(
     hint = hint,
     error = null,
     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-    onSearch = onSearch,
+    onAction = onSearch,
     testTag = testTag,
     modifier = modifier,
     start = {
@@ -345,6 +350,7 @@ fun PersonChip(
             label = stringResource(R.string.component_remove_person),
             onClick = onRemove,
             testTag = "component_person_chip_remove",
+            tint = colours.onPrimaryContainer,
         )
     }
 }
@@ -388,6 +394,7 @@ fun PassphraseField(
     error: String? = null,
     onDone: () -> Unit = {},
     testTag: String = "component_passphrase_field",
+    imeAction: ImeAction = ImeAction.Done,
 ) {
     val colours = MaterialTheme.colorScheme
     val interaction = remember { MutableInteractionSource() }
@@ -406,9 +413,10 @@ fun PassphraseField(
                     capitalization = KeyboardCapitalization.None,
                     autoCorrectEnabled = false,
                     keyboardType = KeyboardType.Password,
-                    imeAction = ImeAction.Done,
+                    imeAction = imeAction,
                 ),
-            onKeyboardAction = { onDone() },
+            onKeyboardAction = thenDefault(onDone),
+            inputTransformation = replacingLineBreaks(""),
             interactionSource = interaction,
             textObfuscationMode = if (shown) TextObfuscationMode.Visible else TextObfuscationMode.Hidden,
             decorator =

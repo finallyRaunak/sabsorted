@@ -6,8 +6,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertWidthIsAtLeast
@@ -18,6 +20,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.toSize
 import com.itoolverse.sabsorted.R
 import com.itoolverse.sabsorted.ui.components.AvatarLook
 import com.itoolverse.sabsorted.ui.components.ChatTopBar
@@ -66,13 +69,15 @@ class NarrowLargeTextScreenshotTest {
         val layout = layoutOf(words)
         assertFalse("$words is cut at the bottom", layout.didOverflowHeight)
         assertFalse("$words ends in an ellipsis", layout.isLineEllipsized(layout.lineCount - 1))
-        assertInside(words, compose.onNodeWithText(words, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot)
+        assertInside(words, compose.onNodeWithText(words, useUnmergedTree = true).fetchSemanticsNode())
     }
 
+    // Where the node really is: boundsInRoot is cut to what can be seen, and so hides what is pushed out.
     private fun assertInside(
         what: String,
-        bounds: androidx.compose.ui.geometry.Rect,
+        node: SemanticsNode,
     ) {
+        val bounds = Rect(node.positionInRoot, node.size.toSize())
         val root = compose.onRoot().fetchSemanticsNode().boundsInRoot
         assertTrue("$what is pushed out: $bounds", bounds.left >= root.left && bounds.right <= root.right)
     }
@@ -80,7 +85,7 @@ class NarrowLargeTextScreenshotTest {
     private fun assertControl(tag: String) {
         val node = compose.onNodeWithTag(tag)
         node.assertIsDisplayed().assertWidthIsAtLeast(Size.touch).assertHeightIsAtLeast(Size.touch)
-        assertInside(tag, node.fetchSemanticsNode().boundsInRoot)
+        assertInside(tag, node.fetchSemanticsNode())
     }
 
     @Test

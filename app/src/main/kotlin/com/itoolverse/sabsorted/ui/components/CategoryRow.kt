@@ -63,7 +63,7 @@ fun CategoryRow(
                 Icon(
                     painter = painterResource(R.drawable.ic_grip_vertical),
                     contentDescription = null,
-                    modifier = Modifier.size(Size.icon),
+                    modifier = Modifier.size(Size.iconMedium),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
