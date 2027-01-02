@@ -33,7 +33,6 @@ import com.itoolverse.sabsorted.di.LongWork
 import com.itoolverse.sabsorted.di.RestoreStart
 import com.itoolverse.sabsorted.messaging.receive.ClockWatch
 import com.itoolverse.sabsorted.messaging.send.Forgotten
-import com.itoolverse.sabsorted.removal.BackupPause
 import com.itoolverse.sabsorted.removal.DownloadEnder
 import com.itoolverse.sabsorted.removal.MessageRemoval
 import com.itoolverse.sabsorted.removal.PhoneTime
@@ -131,10 +130,6 @@ internal class LongSide(
                         override suspend fun look() = send.failed.look()
                     },
                 removeAlert = { receive.alerts.remove(it) },
-                backups =
-                    object : BackupPause {
-                        override suspend fun <T> stopFor(work: suspend () -> T): T = runner.stopFor(work)
-                    },
                 isRestoring = { databases.requireUser { it.restores().unfinished() }.isNotEmpty() },
                 clock = clock,
                 time = PhoneTime({ phone.now }, phone.clock::now, { phone.boot }),

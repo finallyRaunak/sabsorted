@@ -21,14 +21,12 @@ import com.itoolverse.sabsorted.data.user.OperationState
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.onStart
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.security.SecureRandom
@@ -49,20 +47,23 @@ class SwitchedBackups(
     private val settings: SettingsRepository = parts.settings
     private val keyFile: KeyFile = parts.keyFile
 
-    /** One change of the switch or the key at a time, so that none is based on what another is replacing. */
-    private val switching = Mutex()
+    private val firstOn = runner.firstOn
+    private val switching = firstOn.switching
 
-    /** The key file tells of no change by itself. */
-    private val keyChanges = MutableStateFlow(0)
+    // The wait for the first import, of which there is one.
+    private var waiting: Job? = null
 
     override val status: Flow<BackupStatus> =
         combine(
             combine(records(), operation(), settings.settings, ::Triple),
             parts.notes.counts,
             runner.isRunning,
-            keyChanges,
-        ) { (records, operation, settings), counts, isRunning, _ ->
-            statusOf(records, operation, settings, counts, isRunning)
+            firstOn.keyChanges,
+            firstOn.isNothingReset,
+        ) { (records, operation, settings), counts, isRunning, _, isNothingReset ->
+            val status = statusOf(records, operation, settings, counts, isRunning)
+            val isToCome = status.key == KeyState.NEVER_ON && settings.weeklyBackup && isNothingReset
+            status.copy(willTurnOn = isToCome)
         }.onStart { lookBeside() }
             .flowOn(dispatcher)
 
@@ -129,6 +130,20 @@ class SwitchedBackups(
         val isLeft = runner.cleanUp()
         jobs.schedule()
         if (isLeft) jobs.again()
+        turnOnWhenImported()
+    }
+
+    // In the app's own scope: a start waits for no import, and nothing of a message waits for this.
+    @Synchronized
+    private fun turnOnWhenImported() {
+        if (waiting?.isActive == true) return
+        waiting =
+            scope.launch(dispatcher) {
+                if (!firstOn.isWanted()) return@launch
+                firstOn.awaitImport()
+                // As the daily look, so that it keeps to the switch and tells what an automatic run tells.
+                if (firstOn.turnOn()) runner.run(RunReason.OVERDUE)
+            }
     }
 
     override suspend fun turnOn(): Boolean =
@@ -140,7 +155,7 @@ class SwitchedBackups(
                 }
             if (!isKeyed) return@withLock false
             val isSaved = settings.update { it.copy(weeklyBackup = true) }
-            keyChanges.update { it + 1 }
+            firstOn.keyChanged()
             jobs.schedule()
             runner.changed()
             backUpForChange()
@@ -204,7 +219,7 @@ class SwitchedBackups(
                 }
             }
         if (isWritten) {
-            keyChanges.update { it + 1 }
+            firstOn.keyChanged()
             jobs.schedule()
             backUpForChange()
         }
