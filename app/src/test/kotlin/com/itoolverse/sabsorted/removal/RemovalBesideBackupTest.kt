@@ -67,6 +67,9 @@ class RemovalBesideBackupTest {
     private lateinit var runner: StepBackupRunner
     private var isDone = false
 
+    /** What happens during the short wait before a second look at a picture message. */
+    private var meanwhile: () -> Unit = {}
+
     private fun phone() {
         // The store outlives a world, and so would what an earlier one hooked into it.
         sync.store.afterRead = {}
@@ -74,6 +77,7 @@ class RemovalBesideBackupTest {
         content = FakeContent()
         files = FakeFolder()
         isDone = false
+        meanwhile = {}
         val clock =
             object : PhoneClock {
                 override fun nowMs() = sync.phone.now
@@ -89,7 +93,7 @@ class RemovalBesideBackupTest {
                     StoredUnsentStates(sync.databases),
                     { OwnNumbers() },
                     temporary.newFolder(),
-                ),
+                ) { meanwhile() },
                 files,
                 FakeKeyFile(),
                 sync.phone,
@@ -283,6 +287,7 @@ class RemovalBesideBackupTest {
             sms(1)
             picture(1)
             content.onOpen = { content.removeParts(1) }
+            meanwhile = { sync.store.remove(MessageRef(MessageKind.MMS, 1)) }
 
             assertGood(backUp(), "parts first")
 

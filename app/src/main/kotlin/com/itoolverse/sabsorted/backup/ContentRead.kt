@@ -44,7 +44,10 @@ internal class ContentRead(
     private val upTo: HighestIds?,
     /** Null to count only: no record is made and nothing is copied. */
     private val each: (suspend (ContentMessage) -> Unit)?,
+    moment: suspend () -> Unit,
 ) {
+    private val again = SecondLook(store, content, moment)
+    private val moved = HashSet<MessageRef>()
     private val records = ContentRecords(content, unsent, ownNumbers, spool)
     private val seen = KINDS.associateWith { HashSet<Long>() }
     private val drafts = KINDS.associateWith { HashSet<Long>() }
@@ -64,14 +67,16 @@ internal class ContentRead(
             pages(kind, highest.of(kind)) { stubs -> take(kind, missed(kind, stubs)) }
         }
         // One that turns up only now has the id of one deleted since, and is taken like the rest. A message the
-        // store still holds after it was asked for ends the reading.
+        // store still holds or lists after it was asked for ends the reading.
         KINDS.forEach { kind ->
             pages(kind, highest.of(kind)) { stubs ->
                 val late = missed(kind, stubs)
                 if (late.isEmpty()) return@pages
                 take(kind, late)
+                // Asked both ways: a store that contradicts itself must not lose a message in silence.
                 val held = store.stubsAt(late.map { MessageRef(kind, it) }).value()
-                if (missed(kind, held).isNotEmpty()) throw ContentEnded(ContentEnd.StoreFailed)
+                val listed = store.stubs(kind, late.min() - 1, PAGE).value().filter { it.ref.id in late }
+                if (missed(kind, held + listed).isNotEmpty()) throw ContentEnded(ContentEnd.StoreFailed)
             }
         }
         notDownloaded += notices.count { it !in seen.getValue(MessageKind.MMS) }
@@ -138,7 +143,8 @@ internal class ContentRead(
 
             // Deleted between its read and its parts is not a change.
             Attempt.CHANGED -> {
-                if (store.isThere(ref)) throw ContentEnded(ContentEnd.StoreFailed)
+                // One that is being deleted loses its parts first, and is gone a moment later.
+                if (store.isThere(ref) && again.isThere(ref)) throw ContentEnded(ContentEnd.StoreFailed)
             }
 
             Attempt.NOT_GIVEN -> {
@@ -186,7 +192,11 @@ internal class ContentRead(
             }
 
             is StoreAnswer.Rows -> {
-                val rows = rowsOf(message, answer.value)?.takeIf { store.isStillAt(message) }
+                // A message read with no part at all may have lost them to a delete: it is looked at once more.
+                val rows =
+                    rowsOf(message, answer.value)?.takeIf {
+                        store.isStillAt(message) && (it.isNotEmpty() || again.isStillAt(message))
+                    }
                 if (rows == null) {
                     Attempt.CHANGED
                 } else {
@@ -231,7 +241,12 @@ internal class ContentRead(
         to: suspend (ContentMessage) -> Unit,
     ) {
         val prepared = records.of(messages + 1, message, rows)
-        if (!wentMeanwhile(store, content, prepared, message, rows)) {
+        if (again.wentMeanwhile(prepared, message, rows)) {
+            // A delete does this once to an id. Twice is a store that cannot be relied on.
+            if (!moved.add(message.ref)) throw ContentEnded(ContentEnd.StoreFailed)
+            // The later looks read whatever is at its id now: nothing, a newer message, or this one after all.
+            seen.getValue(message.ref.kind) -= message.ref.id
+        } else {
             messages++
             leftOut += prepared.leftOut
             if (prepared.isTooLong) tooLong++
@@ -242,26 +257,49 @@ internal class ContentRead(
     }
 }
 
+/** The looks at a picture message after its reading, some of them after a short [moment]. */
+private class SecondLook(
+    private val store: MessageStore,
+    private val content: ContentStore,
+    private val moment: suspend () -> Unit,
+) {
+    suspend fun isThere(ref: MessageRef): Boolean {
+        moment()
+        return store.isThere(ref)
+    }
+
+    suspend fun isStillAt(message: StoredMessage): Boolean {
+        moment()
+        return store.isStillAt(message)
+    }
+
+    // A part of a message that is being deleted cannot be read either. Such a message is left out whole, and is
+    // not one with a part that the phone has lost. Android takes the parts away before the message, so one with
+    // no part left is looked at once more. One that stays is written, with what could not be read counted.
+    suspend fun wentMeanwhile(
+        prepared: Prepared,
+        message: StoredMessage,
+        rows: List<ContentPart>,
+    ): Boolean {
+        val record = prepared.record as? BackupRecord.Mms
+        if (record == null || record.parts.none { it.unreadable }) return false
+        return !store.isStillAt(message) || (isNoneLeft(message, rows) && !isStillAt(message))
+    }
+
+    private suspend fun isNoneLeft(
+        message: StoredMessage,
+        rows: List<ContentPart>,
+    ): Boolean {
+        val now = content.parts(message.ref.id).value().mapTo(HashSet()) { it.id }
+        return rows.isNotEmpty() && rows.none { it.id in now }
+    }
+}
+
 private suspend fun MessageStore.isThere(ref: MessageRef) = stubsAt(listOf(ref)).value().isNotEmpty()
 
 // The id of a deleted message is given to a newer one, whose parts are not to be taken for the old one's.
 private suspend fun MessageStore.isStillAt(message: StoredMessage) =
     stubsAt(listOf(message.ref)).value().any { it.dateMs == message.dateMs }
-
-// A part of a message that is being deleted cannot be read either. Such a message is left out whole, and is
-// not one with a part that the phone has lost. Android takes the parts away before the message.
-private suspend fun wentMeanwhile(
-    store: MessageStore,
-    content: ContentStore,
-    prepared: Prepared,
-    message: StoredMessage,
-    rows: List<ContentPart>,
-): Boolean {
-    val record = prepared.record as? BackupRecord.Mms
-    if (record == null || record.parts.none { it.unreadable }) return false
-    val now = content.parts(message.ref.id).value().mapTo(HashSet()) { it.id }
-    return !store.isStillAt(message) || !now.containsAll(rows.map { it.id })
-}
 
 private fun HighestIds.of(kind: MessageKind) = if (kind == MessageKind.SMS) sms else mms
 
