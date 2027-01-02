@@ -175,7 +175,7 @@ python3 scripts/ci/check-source-rules.py
 | `app-unit-data`, `app-unit-rest` | App unit tests, in two halves side by side. |
 | `lint` | ktlint, detekt and Android Lint. |
 | `build` | `foss` debug build and device-test APK, permission check (`check-permissions.sh`) and Firebase check (`check-no-firebase.sh`). |
-| `screenshots` | Compares screenshots when UI files changed. |
+| `screenshots` | Compares screenshots when UI, alert or parser files changed. |
 | `gate` | The only required check. Passes when every other job passed or was skipped. |
 
 `.github/workflows/nightly.yml` runs the slow checks, which never block a pull request: emulator tests on Android 8, 13 and the newest version, all screenshots, and a minified release build of both variants. A failed nightly run opens an issue.
