@@ -12,6 +12,7 @@ import com.itoolverse.sabsorted.messaging.receive.SystemSource
 import com.itoolverse.sabsorted.messaging.send.QuickReplySource
 import com.itoolverse.sabsorted.messaging.send.ResultsSource
 import com.itoolverse.sabsorted.messaging.send.SendingSource
+import com.itoolverse.sabsorted.ui.appicon.AppIcon
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -93,6 +94,37 @@ class ManifestTest {
 
         assertTrue(sources.all { it.isAssignableFrom(SabSortedApplication::class.java) })
     }
+
+    @Test
+    fun `each app icon is an alias of the main screen, and only Blue starts on`() {
+        val aliases = manifest().elements("activity-alias")
+
+        assertEquals(AppIcon.entries.map { it.aliasName }, aliases.map { it.getAttribute("android:name") })
+        assertEquals(
+            AppIcon.entries.map { (it == AppIcon.BLUE).toString() },
+            aliases.map { it.getAttribute("android:enabled") },
+        )
+        aliases.zip(AppIcon.entries).forEach { (alias, icon) ->
+            val suffix = if (icon == AppIcon.BLUE) "" else "_" + icon.name.lowercase()
+            assertEquals(".MainActivity", alias.getAttribute("android:targetActivity"))
+            assertEquals("true", alias.getAttribute("android:exported"))
+            assertEquals("@mipmap/ic_launcher$suffix", alias.getAttribute("android:icon"))
+            assertEquals("@mipmap/ic_launcher$suffix", alias.getAttribute("android:roundIcon"))
+            assertEquals(listOf("android.intent.action.MAIN"), alias.names("action"))
+            assertEquals(listOf("android.intent.category.LAUNCHER"), alias.names("category"))
+        }
+    }
+
+    @Test
+    fun `the main screen has no launcher entry of its own and still takes what an SMS app must`() {
+        val main = declared.getValue("$pkg.MainActivity")
+
+        assertEquals("true", main.getAttribute("android:exported"))
+        assertEquals(listOf("android.intent.action.SENDTO", "android.intent.action.VIEW"), main.names("action"))
+        assertTrue("android.intent.category.LAUNCHER" !in main.names("category"))
+    }
+
+    private fun Element.names(tag: String) = elements(tag).map { it.getAttribute("android:name") }
 
     // Unit tests run with the module directory as the working directory.
     private fun manifest(): Element =
