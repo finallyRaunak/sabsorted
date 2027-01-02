@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="lab_gallery_control_buttons">Buttons</string>
+    <string name="lab_gallery_control_fields">Text fields</string>
+    <string name="lab_gallery_control_chips">Filter chips</string>
+    <string name="lab_gallery_control_choices">Switches, checkboxes, radios</string>
+    <string name="lab_gallery_control_settings_rows">Settings rows and headers</string>
+    <string name="lab_gallery_control_arrange">Category row</string>
+    <string name="lab_gallery_control_buttons_kinds">Filled, with icon, off, text</string>
+    <string name="lab_gallery_control_buttons_icons">Icon buttons</string>
+    <string name="lab_gallery_control_buttons_wide">Wide, at the bottom of a page</string>
+    <string name="lab_gallery_control_continue">Continue</string>
+    <string name="lab_gallery_control_try_again">Try again</string>
+    <string name="lab_gallery_control_turn_on">Turn on</string>
+    <string name="lab_gallery_control_not_now">Not now</string>
+    <string name="lab_gallery_control_set_sms_app">Set as SMS app</string>
+    <string name="lab_gallery_control_back">Back</string>
+    <string name="lab_gallery_control_more_options">More options</string>
+    <string name="lab_gallery_control_why_here">Why is this here?</string>
+    <string name="lab_gallery_control_field_empty">Recipient, empty</string>
+    <string name="lab_gallery_control_field_error">Recipient, error</string>
+    <string name="lab_gallery_control_field_person">Person chosen</string>
+    <string name="lab_gallery_control_field_search">Search</string>
+    <string name="lab_gallery_control_field_search_text">Search, with text</string>
+    <string name="lab_gallery_control_pass_hidden">Passphrase, hidden</string>
+    <string name="lab_gallery_control_pass_shown">Passphrase, shown</string>
+    <string name="lab_gallery_control_pass_error">Passphrase, error</string>
+    <string name="lab_gallery_control_number_short">This number is too short</string>
+    <string name="lab_gallery_control_pass_help">At least 8 characters</string>
+    <string name="lab_gallery_control_pass_mismatch">The two do not match</string>
+    <string name="lab_gallery_control_chip_month">December</string>
+    <string name="lab_gallery_control_quick_replies">Quick replies</string>
+    <string name="lab_gallery_control_reply_okay">Okay</string>
+    <string name="lab_gallery_control_reply_way">On my way</string>
+    <string name="lab_gallery_control_reply_call">Call you later</string>
+    <string name="lab_gallery_control_switches">Switch: on, off, not available</string>
+    <string name="lab_gallery_control_checks">Checkbox: off, on</string>
+    <string name="lab_gallery_control_radios">Radio: on, off</string>
+    <string name="lab_gallery_control_colours">Colour</string>
+    <string name="lab_gallery_control_copy_in_alerts">Copy button in alerts</string>
+    <string name="lab_gallery_control_hide_codes">Hide codes</string>
+    <string name="lab_gallery_control_lock_otps">Lock the OTP list</string>
+    <string name="lab_gallery_control_lock_first">Turn on app lock first</string>
+    <string name="lab_gallery_control_move_future">Also move future messages</string>
+    <string name="lab_gallery_control_mode_light">Light</string>
+    <string name="lab_gallery_control_privacy">Privacy and safety</string>
+    <string name="lab_gallery_control_app_lock">App lock</string>
+    <string name="lab_gallery_control_off">Off</string>
+    <string name="lab_gallery_control_change_pass">Change passphrase</string>
+    <string name="lab_gallery_control_delete_after">Delete after</string>
+    <string name="lab_gallery_control_hours">24 hours</string>
+    <string name="lab_gallery_control_is_sms_app">SabSorted is your SMS app</string>
+    <string name="lab_gallery_control_arrive_here">New messages arrive here</string>
+    <string name="lab_gallery_control_offers">Offers</string>
+    <!-- Made up, and the same in every language. -->
+    <string name="lab_gallery_control_person_name" translatable="false">Maa</string>
+    <string name="lab_gallery_control_person_number" translatable="false">+91 00000 10001</string>
+    <string name="lab_gallery_control_short_number" translatable="false">98 12</string>
+    <string name="lab_gallery_control_search_words" translatable="false">green leaf</string>
+    <string name="lab_gallery_control_secret" translatable="false">mango river lamp</string>
+</resources>
